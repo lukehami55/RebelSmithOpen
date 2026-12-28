@@ -55,6 +55,7 @@ import {mainstreetDoor} from './mainstreet.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
 import {confirmedGone} from './absence.js';
+import {venueClaims} from '../venues/find.js';
 import {beside} from './claims.js';
 
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
@@ -178,10 +179,11 @@ export function planBuildings(tile) {
   const sites=worshipSites(list,tile.vectors.places,tile.lidar?.roofs,false,tile.vectors.zones);
   const shape=new Map(list.map(b=>[b,measure(b)]));
   const downtown=list.filter(b=>b.height>26 || b.levels>=8 || b.parts?.some(q=>q.height>26)).length>=4;
-  const records=[];
+  // Stands about a field are the venue kit's, whichever tile they lie in.
+  const records=[],venue=venueClaims(tile);
   for (const b of list) {
     // Gone since it was mapped.
-    if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || removed.has(b) && !b.parts || tile.uprightBuildings?.has(b.id) || grounds(b,list)) continue;
+    if (gone.has(b) || b.towerReplacement || b.area<5.5 || b.outer.length<3 || removed.has(b) && !b.parts || tile.uprightBuildings?.has(b.id) || venue.has(b.id) || grounds(b,list)) continue;
     const r=features(b,ctx,shape,tile);
     // Overture heights can themselves be derived from the old USGS cloud.
     const stale=absent.has(b.id) && !b.parts;
