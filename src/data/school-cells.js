@@ -22,8 +22,9 @@ export class SchoolCells {
     return this.whole.byteLength>=start+size?this.whole.slice(start,start+size):null;
   }
   async read(key) {
-    const head=await (this.head ??= this.range(0,HEAD));
-    if (!head) return null;
+    // An index that did not come is asked for again: kept as it was, one slow answer lost every cell for the whole visit.
+    const coming=this.head ??= this.range(0,HEAD),head=await coming.catch(()=>null);
+    if (!head) {if (this.head===coming) this.head=null;return null;}
     const v=new DataView(head),count=v.getUint32(0,true);
     if (4+10*count!==HEAD) return null;
     const [x,y]=key.split(',').map(Number);
@@ -36,11 +37,17 @@ export class SchoolCells {
     }
     return new ArrayBuffer(0);
   }
+  /** Three tries: a cell that never comes keeps every tile in its degree from being kept. */
+  async found(key) {
+    let data=null;
+    for (let n=0;n<3 && !data;n++) data=await this.read(key).catch(()=>null);
+    return data;
+  }
   warm(keys) {
     for (const key of keys) if (!this.cells.has(key)) {
       const entry={data:null};
       this.cells.set(key,entry);
-      entry.coming=this.read(key).then(data=>{if (!entry.fixed) entry.data=data;},()=>{});
+      entry.coming=this.found(key).then(data=>{if (!entry.fixed) entry.data=data;});
     }
   }
   /** To a worker's line, which stays open until it has its answer. */
