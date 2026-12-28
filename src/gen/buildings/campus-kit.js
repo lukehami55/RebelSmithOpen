@@ -52,7 +52,7 @@ export function campusLook(p,c) {
   else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.5?2.5:3.7}:age==='mid'?{style:scheme<.62?STRIP:PAIR,bay:scheme<.62?3.4:3.6}:scheme<.55?{style:SASH,bay:3}:{style:PAIR,bay:4};
   else if (use==='library' && age==='mid') win={style:PIERS,bay:2.4};
   else if (age==='old') win={style:SASH,bay:scheme<.26?2.5:scheme<.74?3.6:4.9};
-  else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.48?{style:RIBBON,bay:3.2}:scheme<.78?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
+  else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.16?{style:RIBBON,bay:3.2}:scheme<.8?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
   return {...c,fh,floors,win,wall,foot,stone,metal,glass:pick(random,WALLS.glass),scheme,seed:p.f.seed&255,corner:age==='new' && !OPENHALL.test(use)?cornerOf(p):null};
 }
@@ -167,7 +167,14 @@ export function campusWall(look,w) {
       trims.push({a:pa-.15,b:pb+.15,lo:y1-1.22,hi:y1-.74,o:.95,colour:stone},{a:pa-.05,b:pb+.05,lo:y1+.82,hi:y1+1.04,o:.64,colour:stone});
       if (rows>1) for (const s of [pa,pb]) trims.push({a:s===pa?pa:pb-.7,b:s===pa?pa+.7:pb,lo:floorY(1),hi:y1-1.22,o:.7,colour:stone});
       out.forward={a:pa,b:pb,o:.55,hi:y1+1,skin:wall};
-    } else win(m,len-m,lo,hi);
+    } else {
+      win(m,len-m,lo,hi);
+      // The part of the front that holds the door, where it stands as a piece of its own: pilasters of stone from the second floor to the cornice.
+      if (L && len>=8 && len<=27 && rows>1 && !w.pitched && (/^(main|library|museum)$/.test(use) || look.scheme>.45)) {
+        const n=Math.max(1,Math.round((len-2*m)/look.win.bay));
+        for (let i=0;i<=n;i++) {const s=m+(len-2*m)*i/n;trims.push({a:s-.25,b:s+.25,lo:floorY(1)+.16,hi:y1-1.22,o:.2,colour:stone});}
+      }
+    }
     if (street) {band(y0,y0+.78,.07);if (rows>2) band(floorY(1)-.12,floorY(1)+.16,.09);}
     if (top0 && rows>2 && look.scheme>.3) band(floorY(rows-1)-.1,floorY(rows-1)+.1,.06);
     return out;

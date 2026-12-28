@@ -81,10 +81,11 @@ export function campusUse(f,b) {
  * A mapped year settles it. Else by what each time built: narrow plans under steep roofs and many short wings; long flat slabs and towers of
  * rooms; deep plans, tall storeys and halls for sport, health and research.
  */
-export function campusAge(f,b,use,{obs=null,built=0,roll=.5,corners=0,vault=null}={}) {
+export function campusAge(f,b,use,{obs=null,built=0,roll=.5,local=null,vault=null}={}) {
   if (f.year) return {age:f.year<1946?'old':f.year<1986?'mid':'new',sure:1};
   const name=fold(b.name);
   if (greek(name)) return {age:'old',sure:.6};
+  const corners=local?.length ?? 0,twin=corners>7?mirrored(local):0;
   const levels=f.levels || (f.height?f.height/4:0),deep=f.wid>36,slab=f.wid<21 && f.len/Math.max(1,f.wid)>2.6,s={old:0,mid:0,new:0};
   const steep=Boolean(obs?.good && !obs.flat && obs.pitch>21),flat=Boolean(obs?.good && obs.flat);
   if (/\bold (main|capitol|east|west|north|south)\b/.test(name)) s.old+=4;
@@ -93,14 +94,20 @@ export function campusAge(f,b,use,{obs=null,built=0,roll=.5,corners=0,vault=null
   if (/gabled|hipped|gambrel|mansard/.test(b.roofShape ?? '')) s.old+=1.2;
   if (flat) {s.mid+=.6;s.new+=.5;}
   if (use==='hall') {
+    // Before the war a hall of residence was one house of forty rooms.
+    if (f.area<1250 && corners<21 && levels<5.5) s.old+=1.5;
     if (levels>=6.5) s.mid+=2.4;
     else if (slab) s.mid+=.9;
-    if (levels>=3.5 && levels<6 && !slab && f.area>2200) s.new+=1.1;
+    if (levels>=3.5 && levels<6 && !slab && f.area>2200) s.new+=.4;
     // Halls of suites since the nineties step in and out with every room or two; the slabs of the sixties have a corner where a wing starts.
     if (corners>=26 && corners>f.area*.018 && !steep) s.new+=levels>=2.4 || !levels?1.9:.8;
   } else {
+    // Halls drawn on an axis: a middle and two wings that step out alike on both sides.
+    if (twin>.85 && corners<48 && f.area<3600) s.old+=1.9;
     if (slab && levels>=2.5) s.mid+=.8;
-    if (deep && levels>=3.5) s.new+=1.1;
+    if (deep && levels>=3.5) {s.mid+=.5;s.new+=.45;}
+    // Light came in by courts before it came from lamps.
+    if (b.holes?.length && f.area>1500) s.old+=.9;
     if (deep && levels<3.5 && levels>0) s.mid+=.8;
     if (use==='lab' && f.area>4500 && levels>=3) s.new+=.7;
     if (use==='main') s.old+=1.1;
@@ -119,6 +126,18 @@ export function campusAge(f,b,use,{obs=null,built=0,roll=.5,corners=0,vault=null
   // Too close to call: either of the two, always the same for one building.
   const age=gap<.3 && roll>.6?order[1][0]:order[0][0];
   return {age,sure:Math.min(.9,.35+gap*.22)};
+}
+
+/** How much of an outline is its own mirror image over one of its two axes: the share of the corners with a twin, 0 for a round one. */
+export function mirrored(local) {
+  let u0=Infinity,v0=Infinity,u1=-Infinity,v1=-Infinity,square=0;
+  for (const [i,[u,v]] of local.entries()) {
+    const [a,b]=local[(i+1)%local.length],l=Math.hypot(a-u,b-v);
+    u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);
+    if (Math.min(Math.abs(a-u),Math.abs(b-v))<l*.12+.2) square++;
+  }
+  if (square<local.length*.6) return 0;
+  return Math.max(...[1,0].map(k=>local.filter(([u,v])=>{const x=k?u0+u1-u:u,y=k?v:v0+v1-v;return local.some(q=>Math.hypot(q[0]-x,q[1]-y)<2);}).length/local.length));
 }
 
 /** Storeys and their height. Halls for sport, stages and boilers are one tall room or two. */

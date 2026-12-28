@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,useOfName,vaultOf,walkEnd} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,stacksIn,towerOver,useOfName,vaultOf,walkEnd} from './campus.js';
 import {oneMass} from './masses.js';
 import {frame,inside} from './poly.js';
 import {heightOf} from '../../data/building-footprints.js';
@@ -42,6 +42,13 @@ test('years are read from what each time built',()=>{
   assert.equal(campusAge(f({levels:9,len:60,wid:15}),{name:'Young Hall'},'hall').age,'mid');
   assert.equal(campusAge(f({wid:18}),{name:'Solberg Hall'},'class',{obs:{good:true,flat:false,pitch:34}}).age,'old');
   assert.equal(campusAge(f({area:7000,wid:60,levels:4}),{name:'Science and Innovation Center'},'lab').age,'new');
+});
+
+test('a hall on an axis is old, the same corners without a mirror are not',()=>{
+  const axis=[[-30,-8],[-6,-8],[-6,-12],[6,-12],[6,-8],[30,-8],[30,8],[-30,8]],odd=[[-30,-8],[-20,-8],[-20,-15],[4,-15],[4,-8],[30,-8],[30,8],[-30,8]],b={name:'Baker Hall'},q=f({area:1000,levels:3,len:60,wid:20});
+  assert.ok(mirrored(axis)>.95 && mirrored(odd)<.7);
+  assert.equal(campusAge(q,b,'class',{local:axis}).age,'old');
+  assert.notEqual(campusAge(q,b,'class',{local:odd}).age,'old');
 });
 
 test('storeys are ones people could stand in',()=>{

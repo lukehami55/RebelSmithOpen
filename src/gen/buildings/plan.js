@@ -631,7 +631,7 @@ function readCampus(r,tile) {
     if (c.stacks.length) c.use='plant';
   }
   if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg);
-  const {age,sure}=campusAge(f,r.b,c.use,{obs,corners:r.reg.ring.length,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
+  const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
   // Without a survey the map's height counts, but not where it is ten metres a floor, or a flat three: such
   // heights were made up from the floors.
   const height=obs?.good?obs.flat?f.height:obs.eave:f.levels>1 && (f.height>f.levels*6.4 || Math.abs(f.height/f.levels-3)<.03) && !/^(rec|arts|plant|museum)$/.test(c.use)?0:f.height;
