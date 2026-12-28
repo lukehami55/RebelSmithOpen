@@ -15,7 +15,7 @@ function vote(c,k=1) {
   for (const p of PAINTS) {const d=Math.min(Math.abs(p.h-h),360-Math.abs(p.h-h))+(h>200 && h<232 && (p.i===4)!==(most<150)?14:0);if (d<d0) {d0=d;best=p.i;}}
   return best;
 }
-const median=l=>l.sort((a,b)=>a-b)[l.length>>1];
+const median=l=>l.sort((a,b)=>a-b)[l.length>>1],part=(l,q)=>l.sort((a,b)=>a-b)[Math.floor(l.length*q)];
 
 /** -> {main (the colour a venue goes by),roof,bank(i)->{bench,colour},at(bank,section)->colour,deck(strip)->colour of a flat roof} */
 export function seatColours(tile,v,c,by,seed,rest=[]) {
@@ -51,7 +51,8 @@ export function seatColours(tile,v,c,by,seed,rest=[]) {
     // Painted seats; seats of the house's colour bleached by the sun; dark ones; else bare benches.
     if (e.n>40 && m>e.n*.3) out.set(i,{bench:false,colour:mix(PAINT[p],GREY,.1),paint:p});
     else if (main>=0 && e.n>40 && faint>.33) out.set(i,{bench:false,colour:mix(PAINT[main],FADED,.34),paint:main});
-    else if (e.n>40 && median(e.lum)<bright*.72) out.set(i,{bench:false,colour:DARK,paint:-1});
+    // Dark seats between light aisles; what is darker still is only shade.
+    else if (e.n>40 && (median(e.lum)<bright*.72 || part(e.lum,.4)<bright*.66 && part(e.lum,.3)>bright*.5)) out.set(i,{bench:false,colour:DARK,paint:-1});
     else if (e.under) out.set(i,{bench:false,colour:main>=0?PAINT[main]:GREY,paint:main});
     else out.set(i,{bench:e.n?true:seed%3>0,colour:e.n || seed%3?BENCH:GREY,paint:-1});
   }
@@ -65,7 +66,11 @@ export function seatColours(tile,v,c,by,seed,rest=[]) {
   },deck(s) {
     const l=[];
     s.list.forEach((q,i)=>{for (const u of [.3,.7]) for (const t of [.25,.75]) {const d=q.d0+(q.d1-q.d0)*u,o=probe((s.from+i)%c.n,t,d,d);if (o) l.push(o[0]*.3+o[1]*.59+o[2]*.11);}});
-    const y=l.length>3?median(l):190;
-    return y>185?[.62,.615,.59]:y>125?[.4,.395,.38]:[.13,.13,.135];
-  }};
+    return grey(l);
+  },over:spots=>grey(spots.map(q=>im?.color?.(...q)).filter(Boolean).map(o=>o[0]*.3+o[1]*.59+o[2]*.11))};
+}
+/** A flat roof's tone after how bright it lies in the picture. */
+function grey(l) {
+  const y=l.length>3?median(l):190;
+  return y>185?[.62,.615,.59]:y>125?[.4,.395,.38]:[.13,.13,.135];
 }

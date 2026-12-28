@@ -259,13 +259,15 @@ function vault(s,p) {
   run[0][0]=0;
   return run;
 }
+/** The sky lies blue on a dark roof: the darker it is, the less its tint is its own. */
+const plain=c=>{if (!c) return c;const y=(c[0]+c[1]+c[2])/3,k=Math.max(.2,Math.min(1,y*4));return c.map(v=>y+(v-y)*k);};
 function domed(list,p,[cx,cz],tile) {
   for (const s of list) {
     if (s.area<900) continue;
     const run=vault(s,p);
     s.shape='flat';s.rh=0;s.steps=false;
     // The picture tells how dark the roof is; the middle of many is covered unlike the slopes about it.
-    const part=(lo,hi)=>roofSample(tile,s.ring,(x,z)=>{if (!inside(x,z,s.ring)) return false;const d=edgeDistance(x,z,s.ring);return d>lo && d<hi;},s.box),reach=s.span/2,whole=part(1.5,1e3),a=part(1.5,reach*.4),c=part(reach*.62,1e3),far=a && c && Math.abs(Math.max(...a)-Math.max(...c))>.3*Math.max(...a,...c),rim=far?a:null,crown=far?c:null;
+    const part=(lo,hi)=>plain(roofSample(tile,s.ring,(x,z)=>{if (!inside(x,z,s.ring)) return false;const d=edgeDistance(x,z,s.ring);return d>lo && d<hi;},s.box)),reach=s.span/2,whole=part(1.5,1e3),a=part(1.5,reach*.4),c=part(reach*.62,1e3),far=a && c && Math.abs(Math.max(...a)-Math.max(...c))>.3*Math.max(...a,...c),rim=far?a:null,crown=far?c:null;
     s.seating={field:[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[cx+a,cz+c]),d0:0,d1:s.span/2,low:run[0][1],wings:p.wings ?? null,colour:whole ?? HALL[hashString(String(p.b.id))%HALL.length],rim,crown,roofed:run};
   }
 }

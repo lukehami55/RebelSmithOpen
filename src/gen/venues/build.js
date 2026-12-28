@@ -1,7 +1,9 @@
 // Builds a venue from what was read of it: rows of seats on their rakes, the walls between decks, suites and press boxes, roofs, the outer
 // wall with its concourse and gates, boards and lamps. All of it stands on the rays of curve.js, a section of seats wide.
+import earcut from 'earcut';
 import {box,polygon,post} from '../buildings/mesh.js';
-import {area} from '../buildings/poly.js';
+import {area,inside} from '../buildings/poly.js';
+import {boundsOf,cut,grow} from '../recreation/geometry.js';
 import {FINISH,ROOF,WALL,mix,rgb,scale} from '../buildings/style.js';
 import {grid,panel} from '../buildings/parts-emit.js';
 import {lettering} from '../buildings/signs.js';
@@ -57,6 +59,7 @@ function venue(sink,v,tile) {
   if (!v.open) boards(w);
   masts(w);
   const rim=c.rays.map((_,k)=>at(k,Math.max(3,read.ends[k] ?? 0,read.ends[(k+n-1)%n] ?? 0)));
+  annexes(w,rim);
   return {ring:area(rim)>0?rim:rim.reverse(),top:most,skin:w.skin.colour};
 }
 const SKIN=[['#b8b2a6',WALL.concrete],['#a9a49a',WALL.concrete],['#c6c0b4',WALL.concrete],['#8a4f3c',WALL.brick],['#7c4636',WALL.brick]].map(([c,code])=>({colour:rgb(c),code}));
@@ -332,16 +335,23 @@ function spiral(w,{x,z,r,y}) {
   }
   for (let i=0;i<N;i+=2) {const [px,pz]=at(i,inner-.4);post(T,px,pz,g-.5,level+y+.4,.35,.35,6,tone,C);}
 }
+const under=(w,k,d)=>{let b=w.ground(...w.at(k,d));for (const q of w.by[(k%w.n+w.n)%w.n]) if (d>q.a.d0 && d<q.a.d0+q.a.L+.5) b=Math.max(b,yOf(q.a,d-q.a.d0));return b;};
+/** A mass as a board, or null: thin and tall over the back rows with nothing right behind it, or slender and higher than wide. */
+function screen(w,s) {
+  const n=s.list.length,deep=s.list.reduce((t,q)=>t+q.d1-q.d0,0)/n,y=s.list[0].y0,m=s.list[n>>1],mid=(s.from+(n>>1))%w.n,last=w.by[mid].at(-1),foot=under(w,s.from,s.list[0].d0-3),rise=w.level+y-foot,k=s.from+n/2;
+  if (n<3 && deep<16 && rise>Math.max(14,n*11) && y>w.most+6) return {k,d:m.d0+1,y0:foot+3,y1:w.level+y,W:n*11};
+  if (deep>(n>2?6.5:3.4) || y<11 || n>5 || rise<5 || last && m.d0>last.a.d0+last.a.L+(n>2?16:7) || w.rest.some(o=>o!==s && o.kind==='mass' && o.list.some((q,i)=>(o.from+i)%w.n===mid && q.y0>y-6 && q.d0<m.d1+5 && q.d1>m.d1+1))) return null;
+  return {k,d:m.d0,y0:foot+1.5,y1:w.level+y,W:Math.min(48,n*11)};
+}
 /** Suites, press boxes, whole buildings between the stands: level roofs, glass in rows toward the field. */
 function mass(w,s) {
   const {sink,level}=w,y=s.list[0].y0,T=sink.buf('bldgTrim'),R=sink.buf('bldgRoof'),n=s.list.length,deep=s.list.reduce((t,q)=>t+q.d1-q.d0,0)/n,top=level+y;
   if (s.list.reduce((t,q)=>t+(q.d1-q.d0)*12,0)<26) return;
-  const rest=(k,d)=>{let b=w.ground(...w.at(k,d));for (const q of w.by[(k%w.n+w.n)%w.n]) if (d>q.a.d0 && d<q.a.d0+q.a.L+.5) b=Math.max(b,yOf(q.a,d-q.a.d0));return b;};
-  // Thin and tall over the back rows, with nothing right behind it: a board.
-  const mid=(s.from+(n>>1))%w.n,m=s.list[n>>1],last=w.by[mid].at(-1);
-  if (deep<3.4 && y>11 && n<6 && top-rest(s.from,s.list[0].d0-3)>5 && (!last || m.d0<last.a.d0+last.a.L+7) && !w.rest.some(o=>o!==s && o.kind==='mass' && o.list.some((q,i)=>(o.from+i)%w.n===mid && q.d0<m.d1+5 && q.d1>m.d1+1))) {w.board=(w.board ?? []).concat({k:s.from+n/2,d:s.list[n>>1].d0,y0:rest(s.from,s.list[0].d0-3)+1.5,y1:top,W:Math.min(48,n*11)});return;}
-  // Slender, and higher than it is wide: a board on end.
-  if (n<3 && deep<16 && top-rest(s.from,s.list[0].d0-3)>Math.max(14,n*11)) {w.board=(w.board ?? []).concat({k:s.from+n/2,d:m.d0+1,y0:rest(s.from,s.list[0].d0-3)+3,y1:top,W:n*11});return;}
+  const rest=(k,d)=>under(w,k,d);
+  const mid=(s.from+(n>>1))%w.n,m=s.list[n>>1],last=w.by[mid].at(-1),as=screen(w,s);
+  // Boards stand about as high as the highest of them; what is lower is a stair or a lift.
+  w.high??=Math.max(...w.rest.map(o=>o.kind==='mass' && screen(w,o)?o.list[0].y0:0));
+  if (as && y>w.high-10) {w.board=(w.board ?? []).concat(as);return;}
   // A thin strip far behind the seats is the edge of something the outline does not hold.
   if (deep<4.6 && last && m.d0>last.a.d0+last.a.L+5) return;
   const deck=w.look.deck(s);
@@ -367,6 +377,25 @@ function mass(w,s) {
       const u=w.at(K,r.d0),v=w.at(K,r.d1),e=span(...(out?[u,v]:[v,u]),false);
       panel(sink,e,0,e.len,g,g,top+.5,top+.5,{colour:w.skin.colour,code:w.skin.code},{floor:g,seed:w.seed&255});
     }
+  }
+}
+/** What the outlines hold beyond the reach of the sections, halls and offices built onto the bowl: blocks as high as the survey has them. */
+function annexes(w,rim) {
+  const {sink,v,level}=w,g=w.tile.lidar?.venues?.[v.id];
+  if (w.big<4000) return;
+  for (const b of v.stands) for (const q of cut({outer:b.outer,holes:b.holes ?? []},{outer:rim,holes:[]}).flatMap(q=>grow(q,-3)).flatMap(q=>grow(q,3))) {
+    const [x0,z0,x1,z1]=boundsOf(q.outer),l=[],spots=[];
+    if (Math.abs(area(q.outer))<350) continue;
+    for (let z=z0+1;z<z1;z+=3) for (let x=x0+1;x<x1;x+=3) if (inside(x,z,q.outer)) {spots.push([x,z]);if (!g) continue;const i=Math.floor((x-g.x0)/g.step),j=Math.floor((z-g.z0)/g.step),y=i>=0 && j>=0 && i<g.cols && j<g.rows?g.top[j*g.cols+i]:NaN;if (y===y) l.push(y);}
+    l.sort((a,b)=>a-b);
+    const ring=area(q.outer)>0?q.outer:[...q.outer].reverse(),base=Math.min(...ring.map(p=>w.ground(...p)))-.4,top=l.length>20?l[l.length>>1]:base+11;
+    // A forecourt inside the outline is no building.
+    if (top<base+3.5) continue;
+    const holes=q.holes ?? [],all=[ring,...holes],flat=all.flat(),starts=[];holes.reduce((n,h)=>{starts.push(n);return n+h.length;},ring.length);
+    const t=earcut(flat.flat(),starts,2),R=sink.buf('bldgRoof'),tone=w.look.over(spots);
+    for (let i=0;i<t.length;i+=3) {const f=[flat[t[i]],flat[t[i+1]],flat[t[i+2]]];if (area(f)>0) f.reverse();polygon(R,f.map(([x,z])=>[x,top,z]),tone,o=>[o[0],o[2]],[ROOF.membrane*256+(w.seed&255)]);}
+    ring.forEach((a,i)=>{const e=span(a,ring[(i+1)%ring.length],false);if (e.len>.3) outside(w,e,base,top+.5,top+.5);});
+    sink.colliders.push({type:'prism',ring,y0:base,y1:top,kind:'building'});
   }
 }
 /** Boards: where the survey has one, else over the lower end. What they say fits the game. */
