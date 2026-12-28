@@ -19,7 +19,9 @@ export const HUNG={lamp:[.12,.26,.12],letters:[.19,.16,.12],hose:[.2,.25,.2],dis
 const rule=kind=>RULES[kind] ?? RULES.window,NEAR=.4;
 
 export class Claims {
-  constructor() {this.wall=[];this.ground=[];}
+  constructor() {this.wall=[];this.ground=[];this.floors=[];}
+  /** Something to stand on that has no collider of its own: a slab, a ramp; from s0 to s1, o1 out from the wall, its top at y. */
+  stand(F,s0,s1,o1,y) {this.floors.push({ring:[[s0,0],[s1,0],[s1,o1],[s0,o1]].map(([s,o])=>{const q=F(s,y,o);return [q[0],q[2]];}),y1:F(s0,y,0)[1]});}
   /** Takes a rectangle of wall: s its middle, y its foot, in the frame F(s,y,out) of that wall. */
   take(kind,F,s,y,w,h) {
     const c=spot(kind,F,s,y,w,h),{before}=rule(kind);
@@ -66,6 +68,18 @@ export class Claims {
     let w=half;
     while (w>.2 && this.way(F,s-w,s+w,o1,y,s)) w-=.05;
     return w;
+  }
+}
+/** The ground before what a building opened in its walls, for all who place something out of doors (world/clearance.js): the step and the way out of
+ *  every door at the ground, the room a car takes before a garage, and the view of every low window from its sill up. */
+export function groundClaims(space,claims,id,height) {
+  for (const c of claims.wall) {
+    const door=/^(door|patio|garage)$/.test(c.kind);
+    if (!door && !/^(window|bay)$/.test(c.kind)) continue;
+    const ox=-c.rz,oz=c.rx,x=c.x+ox*.5,z=c.z+oz*.5,y0=c.y0-height(x,z),y1=c.y1-height(x,z);
+    if (!space.known(x,z) || y0>(door?1.6:2.2) || y1<.4) continue;
+    const reach=c.kind==='garage'?3:door?1.5+Math.max(0,y0)*1.6:1.1,hv=c.half+(door?.1:0);
+    space.claim(door?'door':'view',{x:c.x+ox*reach/2,z:c.z+oz*reach/2,ux:ox,uz:oz,hu:reach/2,hv},{id,owner:door?id:'',y0:door?-1:Math.max(.3,y0),y1:door?2.4:y1});
   }
 }
 function spot(kind,F,s,y,w,h) {

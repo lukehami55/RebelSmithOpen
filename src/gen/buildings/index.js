@@ -11,7 +11,11 @@ import {buildLandmarks} from '../landmarks/index.js';
 import {placeSiteSigns} from '../brands/site-sign.js';
 import {buildSkyways,skywayJoins} from './skyways.js';
 import {pierTop} from '../water/docks.js';
+import {buildVenues} from '../venues/build.js';
 import {claimedByRanges} from '../ranges/read.js';
+import {spaceOf} from '../../world/clearance.js';
+import {groundClaims} from './claims.js';
+import {underfoot} from './underfoot.js';
 
 export {planBuildings,generateFarBuildings};
 export {houseFloor} from './site.js';
@@ -24,7 +28,7 @@ export function generateBuildings(tile) {
   try {return generate(tile);} finally {tile.height=height;}
 }
 function generate(tile) {
-  const plan=tile.buildingPlan ?? planBuildings(tile),sink=new Sink(),ctx=createContext(tile),classes={},errors=[],structures=[];
+  const {height}=tile,plan=tile.buildingPlan ?? planBuildings(tile),sink=new Sink(),ctx=createContext(tile),classes={},errors=[],structures=[];
   sink.ground=(x,z)=>tile.surfaceAt?.(x,z);
   try {sink.keepOff=skywayJoins(tile,plan);} catch (error) {errors.push(`skyway joins: ${error.stack ?? error}`);}
   for (const p of plan.buildings) {
@@ -34,16 +38,22 @@ function generate(tile) {
     // Apartment and civic stairs define a raised landing of their own.
     sink.grade=p.kind==='apartment' || p.parts?.approach?null:tile.height;
     sink.own(id,material);
+    sink.soil={at:height,top:Math.max(...p.reg.ring.map(q=>height(...q)))+.5};
+    const from=sink.colliders.length;
     try {
       buildBlock(sink,p,tile,ctx,plan);
+      sink.claims.solid=sink.colliders.slice(from);
+      underfoot(sink,p,tile,ctx);
     } catch (error) {errors.push(`${p.id} ${p.kind}: ${error.stack ?? error}`);}
     const panes=sink.panes;
-    sink.own('');
+    if (tile.stage!==3 && tile.surfaceAt) try {groundClaims(spaceOf(tile),sink.claims,id,tile.height);} catch (error) {errors.push(`${p.id} ground: ${error.stack ?? error}`);}
+    sink.own('');sink.soil=null;
     const structure=structureOf(p,id,material,sink.colliders.slice(first),panes);
     if (structure) structures.push(structure);
     const after=sink.counts(),c=classes[p.kind] ??= {count:0,all:0,near:0};
     c.count++;c.all+=after.all-before.all;c.near+=after.near-before.near;
   }
+  try {structures.push(...buildVenues(sink,tile));} catch (error) {errors.push(`venue: ${error.stack ?? error}`);}
   try {placeSiteSigns(sink,plan,tile,ctx);} catch (error) {errors.push(`signs: ${error.stack ?? error}`);}
   try {structures.push(...buildSkyways(sink,tile,plan));} catch (error) {errors.push(`skyways: ${error.stack ?? error}`);}
   let landmarks=[];

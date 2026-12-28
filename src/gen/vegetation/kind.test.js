@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {coniferChance,judgeKinds} from './kind.js';
+import {coneOf,coniferChance,judgeKinds} from './kind.js';
 import {chooseSpecies,CONIFERS,paletteFor,SPECIES} from './species.js';
 import {regionAt} from '../../core/region.js';
 import {rng} from '../../core/rng.js';
@@ -53,7 +53,8 @@ test('a flight that darkened every crown does not turn a town into a pine wood',
   const crowns=Array.from({length:60},(_,i)=>i%6?{...broad(),look:[.8,.7,.8,.7,.8]}:{...spruce(),look:[.6,.5,.8,.62,.8]});
   judgeKinds(crowns,[],.16);
   const mean=crowns.reduce((s,c)=>s+coniferChance(.16,c.needles),0)/crowns.length;
-  assert.ok(Math.abs(mean-.16)<.02,mean);
+  // (A quarter of what the crowns say of their number is kept: a street of spruces is one.)
+  assert.ok(mean>.13 && mean<.3,mean);
   assert.ok(crowns[0].needles>crowns[1].needles+1);
 });
 
@@ -62,4 +63,13 @@ test('the foothills of the dry southwestern ranges are juniper country, their he
   assert.ok(low.arid && high.arid && !regionAt(40.38,-105.52,2300).arid);
   assert.ok(share(low,'juniperus')>.5 && !share(low,'ponderosa'));
   assert.ok(share(high,'ponderosa')>.5);
+});
+
+test('a crown that begins low and tapers is a spruce among the conifers, a round one over a clear stem a pine',()=>{
+  const palette=paletteFor(regionAt(44.3,-96.8)),random=rng(3);
+  const share=(cone,height)=>{const n={};for (let i=0;i<1500;i++) {const f=SPECIES[chooseSpecies(palette,{radius:3.6,needles:3,cone,height,random})][0];n[f]=(n[f] ?? 0)+1/1500;}return n;};
+  const low=coneOf({habit:[.66,.86],height:14,crownBase:2.6}),high=coneOf({habit:[.8,.9],height:14,crownBase:4.6});
+  assert.ok(low>1 && high<-1,[low,high].join(' '));
+  assert.ok(share(low,14).spruce>.75 && share(high,14).ponderosa>.75);
+  assert.equal(coneOf({height:12}),0);
 });

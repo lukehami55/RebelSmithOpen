@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {Poser} from './pose.js';
-import {paceAt} from './gait.js';
 import {energyCells} from '../zombies/energy.js';
 import {seatPose} from './seated.js';
 import {dryPart,waterline,wetPart} from './submerged.js';
@@ -149,7 +148,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
       st.vx=w.vx;st.vz=w.vz;
       const up=on && speed>.4?clamp((ground(w.x+n*.45,w.z+c*.45,w.y+.3) ?? w.y)-(ground(w.x-n*.45,w.z-c*.45,w.y+.3) ?? w.y),-.4,.4)/.9:0;
       st.grade=damp(st.grade,up,5,dt);
-      const fore=clamp((ax*n+az*c)*.022,-.18,.18)*on+clamp(st.grade*.24,-.07,.1),side=clamp((ax*c-az*n)*.017,-.2,.2)*on;
+      const fore=clamp((ax*n+az*c)*.017,-.17,.13)*on+clamp(st.grade*.24,-.07,.1)*(1-smoothstep(.1,.5,Math.abs(feet.line.grade))),side=clamp((ax*c-az*n)*.017,-.2,.2)*on;
       for (let left=Math.min(dt,.1);left>1e-5;left-=1/120) {
         const h=Math.min(left,1/120);
         st.foreV+=((fore-st.fore)*90-st.foreV*13.5)*h;st.fore+=st.foreV*h;st.sideV+=((side-st.side)*90-st.sideV*13.5)*h;st.side+=st.sideV*h;
@@ -176,7 +175,7 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     st.recoil=damp(st.recoil,weapon?.recoil ?? 0,30,dt);
     st.reloadT=weapon?.reload ?? 0;
     const armed=st.drawn>.5;
-    poser.locomotion({speed:st.speed,phase:st.phase,short:w.short ?? 1,sway:w.time,ease:armed?0:smoothstep(0,1,st.rest),dir:st.dir,back,armsFree:1});
+    poser.locomotion({speed:st.speed,phase:st.phase,short:w.short ?? 1,sway:w.time,ease:armed?0:smoothstep(0,1,st.rest),dir:st.dir,back,armsFree:1,grade:feet.line.grade,rise:w.grounded?feet.rise(w.y+(w.lag ?? 0)):0});
     if (w.grounded && !sw && !w.downed) poser.lean(st.fore,st.side);
     // The eyes go where one is looking, then the head, then the shoulders some of the way; and into a turn before the body.
     const look=armed || sw || w.downed?0:1,gaze=wrap(facing-st.face);
@@ -229,8 +228,9 @@ export function createCharacter(scene,assets,{ground=()=>null}={}) {
     // Feet on the ground stay where they are put, on whatever is under each.
     if (w.grounded && !sw && st.jump<.05 && st.swim<.01 && !feet.off) {
       fc=Math.cos(st.face);fs=Math.sin(st.face);fx=w.x;fy=w.y+(w.lag ?? 0);fz=w.z;
-      feet.update(poser,{phase:back?1-st.phase:st.phase,duty:paceAt(st.speed).duty,speed:st.speed,dt,world:toWorld,model:toModel,ground,still:st.speed<.08,back});
-    } else feet.reset();
+      feet.update(poser,{phase:back?1-st.phase:st.phase,duty:poser.duty,speed:st.speed,dt,world:toWorld,model:toModel,ground,still:st.speed<.08,back,dir:st.dir});
+      w.fit=feet.line.fit;w.ride=feet.height();
+    } else {feet.reset();w.ride=null;}
     if (st.swim>.01 && st.last) {
       const save=poser.q.map((q,i)=>prev[i].copy(q)),rootY=poser.root.y,k=smoothstep(0,1,st.swim);
       st.deep=damp(st.deep ?? 0,st.last.sub?1:0,st.last.sub?4:2.5,dt);

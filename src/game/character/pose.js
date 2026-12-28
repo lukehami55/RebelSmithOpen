@@ -5,7 +5,7 @@ import {Quaternion,Vector3,Euler,Matrix4} from 'three';
 import {clamp,lerp,smoothstep} from '../core/math.js';
 import {legTo} from './feet.js';
 import {strokes} from './strokes.js';
-import {LEG,cadenceOf,paceAt,strider,strideOf} from './gait.js';
+import {LEG,cadenceOf,climbing,paceAt,strider,strideOf} from './gait.js';
 
 export {cadenceOf,strideOf};
 
@@ -121,23 +121,28 @@ export class Poser {
    * Standing, walking, running at `speed` m/s; phase 0..1 (left heel lands at 0). `sway` is time in seconds for breathing; ease: how far the weight has settled
    * on one leg when standing; `lean` into a corner; `dir` the way of travel from the way faced; back: walking backwards, which is walking forwards in reverse; own: steps as long as this body's legs make them; short: of how much of their length.
    */
-  locomotion({speed=0,phase=0,sway=0,lean=0,dir=0,back=false,ease=0,armsFree=1,own=false,short=1}) {
+  locomotion({speed=0,phase=0,sway=0,lean=0,dir=0,back=false,ease=0,armsFree=1,own=false,short=1,grade=0,rise=0}) {
     const move=smoothstep(.04,.75,speed);
-    if (!move) {this.stand(sway,armsFree>0,ease);return this.lean(0,lean);}
+    if (!move) {this.duty=.62;this.stand(sway,armsFree>0,ease);if (rise) {this.root.y+=rise;this.solve();}return this.lean(0,lean);}
     const ph=back?1-phase:phase,m=paceAt(speed),stride=speed*m.time*short*(own?this.legs.leg/LEG:1);
+    // A stair or steep ground has steps of its own, less so at a run.
+    const steep=smoothstep(.1,.55,Math.abs(grade))*(1-.6*smoothstep(2.6,4.5,speed));
+    if (steep) climbing(m,steep,grade>0);
+    this.duty=m.duty;
+    const across=Math.sin(dir)**2*(m.duty>.5?1:0),hips=clamp(dir*.62,-.7,.7)*(1-.75*across);
     if (move<1) {
       this.stand(sway,armsFree>0,ease);
-      const still=this.still ??= this.q.map(()=>new Quaternion()),feet=this.stood,x=this.root.x,y=this.root.y;
+      const still=this.still ??= this.q.map(()=>new Quaternion()),feet=this.stood,x=this.root.x,y=this.root.y+rise;
       this.q.forEach((q,i)=>still[i].copy(q));
       for (const s of 'LR') feet[s].copy(this.wp[this.index.get('foot'+s)]);
-      this.legs.pose(m,ph,stride,undefined,dir,armsFree>0,clamp(dir*.62,-.7,.7));
+      this.legs.pose(m,ph,stride,undefined,dir,armsFree>0,hips,grade,rise);
       this.q.forEach((q,i)=>q.slerp(still[i],1-move));
       this.root.set(this.root.x*move+x*(1-move),this.root.y*move+y*(1-move),this.root.z*move);this.solve();
       // A short step is a low one: the feet between where they stand and where they stride.
-      for (const s of 'LR') {const at=this.legs.at[s];feet[s].set(lerp(feet[s].x,at.x,move),lerp(feet[s].y,at.y,move),at.z);
+      for (const s of 'LR') {const at=this.legs.at[s];feet[s].set(lerp(feet[s].x,at.x,move),lerp(feet[s].y+rise+grade*at.z,at.y,move),at.z);
         legTo(this,s,feet[s],v3.set(s==='L'?.12:-.12,0,1));}
       this.solve();
-    } else this.legs.pose(m,ph,stride,undefined,dir,armsFree>0,clamp(dir*.62,-.7,.7));
+    } else this.legs.pose(m,ph,stride,undefined,dir,armsFree>0,hips,grade,rise);
     this.lean(0,lean);
   }
   /** Tip the whole body over its feet, forward and to a side (left up is positive); the feet stay where they are and the head stays level. */

@@ -6,6 +6,7 @@
 //   space.blocker(kind,shape,{gap,y0,y1,ignore})    null when the shape may stand there, else {kind,id,x,z}
 //   space.claim(kind,shape,{id,y0,y1,owner})        records it; returns the claim
 //   space.place(kind,shapes,options)                first of the shapes that fits, claimed; or null
+//   space.sill(x,z,r)                              how high a plant may grow there before it hides a window ('view' claims, from the sill up)
 //   space.runs(kind,points,{half,...})              free stretches [[s0,s1]] of a line, for fences, walls and rails
 // Shapes: {x,z,r} | {x,z,ux,uz,hu,hv} (hu along ux,uz) | {ring:[[x,z]...]}. Heights are metres above the ground there.
 import {samples} from '../core/line.js';
@@ -13,7 +14,7 @@ import {baseClaims} from './clearance-base.js';
 
 /** Precedence: higher stays, lower yields. Equal ranks: the first to claim stays. */
 export const RANK={deck:96,track:95,building:90,door:88,queue:86,field:84,court:84,pool:84,island:83,median:82,stall:80,stand:79,panel:79,dock:78,gate:77,tower:76,wall:74,aircraft:73,
-  equipment:71,fence:70,play:68,barrier:66,signal:64,pole:62,lamp:60,sign:58,cabinet:56,hydrant:55,siteSign:54,shelter:52,furniture:50,mailbox:48,lotFixture:46,boat:44,car:42,grave:40,way:38,tree:36,hedge:30,plant:20,crop:12,bed:10};
+  equipment:71,fence:70,play:68,barrier:66,signal:64,pole:62,lamp:60,sign:58,cabinet:56,hydrant:55,siteSign:54,shelter:52,furniture:50,mailbox:48,lotFixture:46,boat:44,car:42,grave:40,way:38,view:37,tree:36,hedge:30,plant:20,crop:12,bed:10};
 
 const YARD=['hard','gravel','dirt'],OPEN=['ground'],WALKS=['ground','sidewalk','path',...YARD],FIRM=['ground',...YARD];
 /** on: surfaces it may stand on. road, soft: metres kept from travelled pavement and from walks. tall: metres above the ground it reaches. */
@@ -140,6 +141,12 @@ export class Space {
     if (soft && probe(shape,soft,off)) return hit;
     if (road && probe(shape,road,(x,z)=>{const s=tile.surfaceAt(x,z);if (!TRAVEL.test(s) || on.includes(s)) return false;hit={kind:`surface:${s}`,x,z};return true;})) return hit;
     return null;
+  }
+  /** How high a plant of radius r may grow here before it stands in front of a window: metres above the ground, Infinity where there is none. */
+  sill(x,z,r=.3) {
+    let low=Infinity;
+    this.near([x-r,z-r,x+r,z+r],c=>{if (c.kind==='view' && gapTo(c.shape,x,z)<r) low=Math.min(low,c.y0);return false;});
+    return low;
   }
   blocker(kind,shape,options={}) {
     return this.surface(kind,shape,options) ?? this.standing(kind,shape,options);

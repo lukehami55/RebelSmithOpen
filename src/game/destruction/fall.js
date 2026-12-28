@@ -208,6 +208,13 @@ export function createFall(ctx) {
     const S=b.S,tile=b.tile,live=[];
     for (let c=0;c<S.count;c++) if (S.occ[c] && !S.down[c]) live.push(c);
     for (const c of b.colliders) if (!c.gone && (c.kind ?? 'building')==='building') {c.gone=true;ledger.collider(tile,c);}
+    // Rows of a stand go with the bays under them.
+    for (const c of b.colliders) if (c.kind==='step' && !c.gone) {
+      const [px,pz]=c.ring.reduce((s,q)=>[s[0]+q[0]/c.ring.length,s[1]+q[1]/c.ring.length],[0,0]),[u,v]=gridOf(S,px,pz),i=clamp(Math.floor(u),0,S.nu-1),j=clamp(Math.floor(v),0,S.nv-1),k=clamp(Math.floor((c.y1-.3-S.base)/S.h),0,S.nk-1);
+      let up=true;
+      for (let q=0;q<=k && up;q++) {const a=cellAt(S,i,j,q);if (S.occ[a] && S.down[a]) up=false;}
+      if (!up) {c.gone=true;ledger.collider(tile,c);}
+    }
     const made=[],material=b.colliders[0]?.material;
     for (const q of blocks(S,live)) {
       const ring=[[q.i0,q.j0],[q.i1+1,q.j0],[q.i1+1,q.j1+1],[q.i0,q.j1+1]].map(([i,j])=>at(S,i,j)),top=q.k1>=S.nk-1?b.roof:b.base+(q.k1+1)*S.h;

@@ -119,14 +119,17 @@ export function fuseCrowns(tile,canopy,lidar,sprung=[]) {
       confidence:Math.min(1,.4+c.radius*.15),young:trusted,ratio:trusted?ratio:Math.max(.85,ratio)};
     // Where the survey reached the ground and met nothing as high as a tree none stood then. A young wood may have come up since, no higher than its
     // years allow; else it is the brush the survey met, or a small tree planted since. What is left is weeds, lawn or the shadow of a tree beside it.
-    const met=beams(x,z,reachOf(c));
+    // What it met is asked of the ground no surveyed crown stands over: the shadow of a tree lies right beside it, and in the low sun of autumn
+    // it is as large, as green and as rough as the tree.
+    const met=beams(x,z,reachOf(c)),open=beside(tile.lidar?.vehicles,index,x,z,c.radius),none=open?.n>=7 && open.high<(open.n<14?.12:.16);
+    if (since<STALE && open?.high<.3 && open.brush<.1 && c.nir>=0 && !lit(canopy,c) && c.solitary>.3) continue;
     // (Under the wires of a pole line nothing is let grow into a tree, and how high things stand there the wires say: brush at most.)
     const wired=met && met.bare>.62 && lines.near.some(x,z,(t,d)=>d<t.radius+c.radius+1);
     if (wired && met.brush<.035) continue;
     if (wired) {crown.low=true;crown.radius=Math.min(crown.radius,SHRUB-.05);}
-    else if (met && treeless(met,lit(canopy,c))) {
-      const most=3.2+TALLER*since,brush=met.brush>=.035;
-      if (since>=STALE?!lawnLike(canopy,c):since>=REGROWN && sunlit(canopy,c) && (brush || youngWood(c,empty))) {crown.most=Math.max(most,brush?met.top+TALLER*since:0);crown.radius=Math.min(c.radius,crown.most*.6);}
+    else if (none || met && treeless(met,lit(canopy,c))) {
+      const most=3.2+TALLER*since,brush=(none?open:met).brush>=.035;
+      if (since>=STALE?!lawnLike(canopy,c):since>=REGROWN && sunlit(canopy,c) && (brush || youngWood(c,empty))) {crown.most=Math.max(most,brush?(met?.top ?? 0)+TALLER*since:0);crown.radius=Math.min(c.radius,crown.most*.6);}
       else if (brush) {crown.low=true;crown.radius=Math.min(crown.radius,SHRUB-.05);}
       else if (c.radius>PLANTED+WIDER*since || lawnLike(canopy,c)) {if (sunlit(canopy,c) && !lawnLike(canopy,c)) sprung.push({x,z,radius:c.radius,height:Math.min(3.4,1.4+.3*since)});continue;}
       else {crown.most=most;crown.unmet=true;}
@@ -137,6 +140,20 @@ export function fuseCrowns(tile,canopy,lidar,sprung=[]) {
   return crowns.map(shape).filter(Boolean);
 }
 
+/** What the laser met over the part of a disc that no crown of the survey covers: {n beams, brush, high: shares}, or null where it says too little. */
+export function beside(cells,crowns,x,z,radius) {
+  if (!cells?.high) return null;
+  const {bounds:[w,n],cols,rows,bare,brush,high}=cells,r=Math.max(1.5,radius*.95);
+  let a=0,b=0,c=0;
+  for (let j=Math.max(0,Math.floor(z-r-n));j<=Math.min(rows-1,z+r-n);j++) for (let i=Math.max(0,Math.floor(x-r-w));i<=Math.min(cols-1,x+r-w);i++) {
+    const u=i+.5+w,v=j+.5+n;
+    if ((u-x)**2+(v-z)**2>r*r || crowns.some(u,v,(t,d)=>t.source==='lidar' && d<t.radius+.5)) continue;
+    const k=j*cols+i;
+    a+=bare[k];b+=brush[k];c+=high[k];
+  }
+  const all=a+b+c;
+  return all<4?null:{n:all,brush:b/all,high:c/all};
+}
 const reachOf=c=>Math.max(2,Math.min(4,c.radius));
 /** Whether the survey met nothing tree-high in a square: at most one beam, or a few over many below (a wire, a branch from beside it). Fewer are
  *  enough for a tree where the photograph shows leaves in the sun: a thin crown lets most beams through, and one that leans in the picture stands beside. */

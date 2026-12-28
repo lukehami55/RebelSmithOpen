@@ -14,6 +14,7 @@ import {Near} from './near.js';
 import {scrubRows} from './scrub.js';
 import {atWoodEdge,beamsAt,brushSeen,closedOn,overgrown,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
+import {keptOf} from './kept.js';
 import {viewsOf} from './views.js';
 import {woodsAt} from './woods.js';
 import {CLASS,wander} from '../ground/cover.js';
@@ -49,6 +50,9 @@ export function planPlanting(tile,observations,trees=[],beds=[],yards=[]) {
       // Where only a thicket keeps the mower away the grass is one closed stand to the hip: of the stalks over it one in four.
       if (d<strip.mow+.4 || !o.foot && d<strip.usual+.4 && hashPoint(...at,307)/2**32>.25) return;
     }
+    // Before a window nothing rises over its sill: what still looks itself is clipped to it, the rest is not planted.
+    const [H,R]=FORM_SIZE[piece] ?? [0,0],tall=H*(o.sy ?? 1),sill=tall>.3?site.sill?.(x,z,R*((o.sx ?? 1)+(o.sz ?? 1))*.4) ?? Infinity:Infinity;
+    if (tall>sill+.1) {if (sill<Math.max(.3,tall*.45)) return;o={...o,sy:sill/H};}
     pieces.push({piece,x,z,yaw:0,sx:1,sy:1,sz:1,shade:1,...o});
   };
   const covers=new Set((tile.buildingPlan?.covers ?? []).map(c=>c.id));
@@ -81,13 +85,15 @@ const YARD={cold:[['shrub',3],['lilac',2],['burningbush',2.4],['forsythia',2],['
   wild:[['shrub',5],['thicket',2],['sumac',1.2],['bramble',1.2],['privet',.6]],brush:[['thornbrush',6],['shrub',1.4],['sagebrush',1]]};
 const yardOf=r=>r.biome==='northwest'?YARD.wet:r.biome==='california'?YARD.west:mild(r) || r.biome==='florida' || r.biome==='hawaii'?YARD.warm:YARD.cold;
 
+/** Under a window a bush is clipped below the sill: what stands tall and loose elsewhere is of these kinds there. */
+const SILL=.95,LOOSE=new Set(['shrub','lilac','burningbush','forsythia','rhododendron','privet']);
 /** Above timberline even a broad photo crown can be a low mat of willow. */
-function observedShrubs(tile,{site,crowns},put) {
-  const [w,n,e,s]=tile.bounds;
+function observedShrubs(tile,observations,put) {
+  const {site,crowns}=observations,[w,n,e,s]=tile.bounds,lawns=keptOf(tile,observations);
   for (const c of crowns) {
     if ((!c.low && c.source!=='photo') || c.x<w || c.x>=e || c.z<n || c.z>=s) continue;
     const alpine=tile.region.epa!=null && aboveLine(tile,c.x,c.z);
-    if (!alpine && c.radius>=SHRUB) continue;
+    if (!alpine && (c.radius>=SHRUB || lawns.young(c))) continue;
     const random=rng(hashPoint(...fixedOf(c.x,c.z,tile.origin),71)),at=site.settle(c.x,c.z,1.2,.6,.5);
     if (!at) continue;
     if (alpine) {
@@ -96,11 +102,13 @@ function observedShrubs(tile,{site,crowns},put) {
         sy:height/FORM_SIZE.shrub[0],shade:.83+.2*random()});
       continue;
     }
-    const r=localRegion(tile,...at),wild=site.roofAt(...at)>15;
-    const piece=r.arid?(c.height || random()<.8?'creosote':'bunchgrass'):weighted(random,wild?thorny(r)?YARD.brush:YARD.wild:yardOf(r)),[H,R]=FORM_SIZE[piece];
+    const r=localRegion(tile,...at),wild=site.roofAt(...at)>15 && !lawns.at(...at),clipped=!r.arid && site.roofAt(...at)<3.2;
+    let piece=r.arid?(c.height || random()<.8?'creosote':'bunchgrass'):weighted(random,wild?thorny(r)?YARD.brush:YARD.wild:yardOf(r));
+    if (clipped && LOOSE.has(piece)) piece=mild(r)?'holly':'yew';
+    const [H,R]=FORM_SIZE[piece];
     // As wide as it was seen, and as high as its kind stands at that width where nobody measured it.
     const k=Math.min(1.5,c.radius)/R*(.9+.2*random()),aspect=c.low?c.aspect ?? 1:1;
-    put(piece,at[0],at[1],{yaw:c.low?c.yaw ?? 0:random()*6.28,sx:k*aspect,sy:c.height?c.height/H:Math.min(2.6/H,k**.7*((c.low || r.arid?.5:.85)+.3*random())),sz:k/aspect,...(wild?{wild:piece==='shrub'}:{})});
+    put(piece,at[0],at[1],{yaw:c.low?c.yaw ?? 0:random()*6.28,sx:k*aspect,sy:Math.min(clipped?SILL/H:9,c.height?c.height/H:Math.min(2.6/H,k**.7*((c.low || r.arid?.5:.85)+.3*random()))),sz:k/aspect,...(wild?{wild:piece==='shrub'}:{})});
   }
 }
 
@@ -170,6 +178,7 @@ function trunkFeet(tile,{site,canopy},trees,put) {
 function understory(tile,{site,canopy},put) {
   const dry=aridity(tile,tile.bounds),ferns=ferny(tile.region);
   if (!canopy || dry===true) return;
+  const lawns=keptOf(tile,{site,canopy});
   const water=tile.vectors.water?.length || tile.vectors.streams?.length,rain=rainy(tile.region),thorn=thorny(tile.region),saw=sawy(tile.region),mown=mownOf(tile.vectors,tile.bounds);
   lattice(tile.bounds,2.7,81,(x,z,random)=>{
     const k=canopy.grid.index(x,z);
@@ -189,7 +198,7 @@ function understory(tile,{site,canopy},put) {
       return;
     }
     const edge=canopy.depth[k]<3.2;
-    if (random()>(thorn?.6:rain?.42:saw?.3:.13) || site.lawnAt?.(x,z) || mown?.(x,z)>0 && site.roofAt(x,z)<14 || !site.free(x,z,.8,1.4)) return;
+    if (random()>(thorn?.6:rain?.42:saw?.3:.13) || site.lawnAt?.(x,z) || mown?.(x,z)>0 && site.roofAt(x,z)<14 || lawns.at(x,z) || !site.free(x,z,.8,1.4)) return;
     const piece=random()<.05?'deadfall':weighted(random,thorn?[['thornbrush',8],['bunchgrass',1.2],['yucca',.15]]:rain?[['fern',6],['privet',3],['shrub',1],['bramble',1],['whips',.8]]:saw?[['palmetto',9],['fern',2],['privet',1],['sapling',1],['greenbrier',1]]:[[ferns?'fern':'bunchgrass',5],['sapling',1.4],['whips',1.2],['shrub',1.6],['greenbrier',.6]]);
     const size=.7+.6*random();
     put(piece,x,z,{yaw:random()*6.28,sx:size,sy:size*(.8+.4*random()),sz:size,shade:edge?1:.86,...(rain?{green:piece==='fern' || piece==='shrub'}:{wild:piece==='shrub'})});
@@ -271,12 +280,13 @@ function edgeKinds(region) {
 function woodEdge(tile,{site,canopy:photo},dry,put) {
   const canopy=photo.cover ?? photo;
   // The strip mown beside a road is as wide as the photograph leaves open: only yards and grounds are kept beneath the trees.
-  const mown=mownOf(tile.vectors,tile.bounds),kept=(x,z)=>mown?.home(x,z)>0,kinds=edgeKinds(tile.region),anchor=anchorOf(tile.origin),wild=overgrown(tile,photo),seen=brushSeen(tile.lidar?.vehicles);
+  const mown=mownOf(tile.vectors,tile.bounds),kept=(x,z)=>mown?.home(x,z)>0,kinds=edgeKinds(tile.region),anchor=anchorOf(tile.origin),wild=overgrown(tile,photo),seen=brushSeen(tile.lidar?.vehicles),lawns=keptOf(tile,{site,canopy:photo});
   /** Whether a plant so wide stands out over the strip that is kept open beside a road (ground/verge.js). */
   const onVerge=(x,z,r)=>{const v=tile.verge?.at(x,z);return v && v.d-r<v.clear;},dull=random=>{const v=.7+.16*random();return [v*1.03,v*.98,v*.9];};
-  const unkept=(x,z)=>!kept(x,z) && !(mown?.town(x,z)>.4) && site.roofAt(x,z)>15 && !site.lawnAt?.(x,z) && !site.cropAt(x,z);
+  const unkept=(x,z)=>!kept(x,z) && !lawns.at(x,z) && !(mown?.town(x,z)>.4) && site.roofAt(x,z)>15 && !site.lawnAt?.(x,z) && !site.cropAt(x,z);
   /** The rim at a point, where brush may stand; null else. */
   const edge=(x,z,within,out)=>{
+    if (lawns.at(x,z)) return null;
     const reach=Math.max(6,within+2);
     let rim=rimAt(canopy,x,z,{within,out,reach,mask:canopy.wood}),belt=false;
     if (!rim) {
