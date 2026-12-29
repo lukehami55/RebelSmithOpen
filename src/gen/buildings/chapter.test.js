@@ -59,3 +59,15 @@ test('a porch keeps the door free and stands on clear ground; without room the l
     assert.equal(posts.length>0,deep>2,`${l.chapter.porch} ${deep}`);
   }
 });
+
+test('a chapter house may have low wall storeys, down to 2.3 m where its lowest floor stands half in the ground; no other hall under 2.7',()=>{
+  let low=0;
+  for (const least of [2.3,2.7]) for (const age of ['old','mid','new']) for (let h=3.4;h<16;h+=.1) for (const said of [0,1,2,3,4,5,9]) for (const top of [0,h+3,h*2.2]) {
+    const q=least<2.5?campusStoreys('hall',age,h,said,top,least):campusStoreys('hall',age,h,said,top),wall=(q.h-.9)/q.n,where=`${age} ${h.toFixed(1)} m, ${said} floors, ${least}`;
+    assert.ok(q.n===1 || wall>=least-1e-6,`${where}: ${wall}`);
+    if (least<2.5 && q.n>1 && wall<2.69) low++;
+    const R=campusRows({age,floors:q.n,fh:q.fh ?? 3.05,tall:q.tall,...least<2.5?{chapter:{}}:{}},h,true);
+    assert.ok(R.n===1 || R.fh>=(least<2.5?2.2:2.69),`${where}: rows of ${R.fh}`);
+  }
+  assert.ok(low>50);
+});

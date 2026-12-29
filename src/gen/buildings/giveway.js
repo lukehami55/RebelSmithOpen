@@ -89,7 +89,7 @@ export function settleFootprints(tile) {
     if (/^(parking|garage|garages)$/.test(b.kind) && tunnels.length) {for (const r of tunnels) r.passage=false;tunnels.length=0;}
     if (tunnels.length && b.area>60) {
       const cut=intersect(union(...tunnels.map(r=>corridor(r.points,PASSAGE_HALF,{cap:'square'}))),whole);
-      b.passages=polygons(cut).filter(p=>p.area>6);
+      b.passages=polygons(cut).filter(p=>p.area>6);b.ways=tunnels.map(r=>r.points);
       if (b.passages.length) b.grounds=polygons(open(subtract(b.grounds?union(polygonRegion(b.grounds)):whole,cut),.4)).filter(p=>p.area>4);
     }
     const streets=near.filter(r=>!r.passage && HALF[r.cls]),lanes=near.filter(r=>r.cls==='service' && !r.passage);

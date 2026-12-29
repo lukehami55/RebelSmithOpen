@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {area,frame} from './poly.js';
+import {area,frame,inside} from './poly.js';
 import {readParts,roundOf,weld,shapely} from './parts-read.js';
 import {raise,settleParts,exposedWalls,openDeck} from './parts-walls.js';
 import {roofOf} from './parts-roof.js';
@@ -145,4 +145,21 @@ test('a row of shops in a centre cut into masses has a door and glass in every s
   const row=panes(true),hall=panes(false);
   assert.ok(row.feet.length>=4 && row.feet[0][0]===0 && Math.abs(row.feet.at(-1)[1]-e.len)<1e-6);
   assert.ok(row.glass>=row.feet.length*2 && row.glass>hall.glass*2,`${row.glass} panes in ${row.feet.length} shops, ${hall.glass} in one hall`);
+});
+
+test('a drive through a house: full walls beside it, nothing over it below the head, every loose corner on a post, one mapped roof',()=>{
+  const drive=rect(-10,6,12,5);
+  const read=o=>readParts({...building(rect(0,0,24,14),[],{kind:'residential',height:8.4,levels:3,roofShape:'gabled',...o}),hasParts:false,passages:[{outer:drive,holes:[],area:60}],ways:[[[-10,8.5],[2,8.5]]]},F).solids;
+  const list=read({}),over=list.filter(s=>s.over),walls=list.filter(s=>s.y0===0 && s.area>1),posts=list.filter(s=>s.y0===0 && s.area<1),roof=list.filter(s=>s.rh);
+  assert.ok(over.length && over.every(s=>s.y0>=3.4),'clear of a van');
+  assert.equal(roof.length,1);
+  assert.equal(roof[0].shape,'gabled');
+  const eave=roof[0].y0+.02;
+  for (const s of [...walls,...over]) assert.ok(Math.abs(s.y1-eave)<.05,'walls and the piece over the drive end at one cornice');
+  // No upper floor stands out over a lower one with nothing below it.
+  const held=(x,z)=>[...walls,...posts].some(s=>s.ring.some(([a,c])=>Math.hypot(a-x,c-z)<1.7) || inside(x,z,s.ring));
+  for (const s of over) for (const [x,z] of s.ring) assert.ok(held(x,z) || Math.abs(z-8.5)<1.5,`${x} ${z}`);
+  for (const s of posts) for (const [,z] of s.ring) assert.ok(Math.abs(z-8.5)>1.1,'no post in the way of the wheels');
+  // A single storey keeps its beam over the drive.
+  assert.ok(read({height:4.4,levels:1,roofShape:'flat'}).filter(s=>s.over).every(s=>s.y0>=3.4));
 });

@@ -1,6 +1,6 @@
 // Mapped 3D parts -> solids. A solid is a prism from `y0` to `y1` (metres over the building's one floor)
 // with a roof shape in its upper `rh` metres. Plain data in world coordinates; nothing here draws.
-import {area,centroid,cleanRing,edgeDistance,inside,orientedBox} from './poly.js';
+import {area,centroid,cleanRing,edgeDistance,inside,orientedBox,segmentDistance} from './poly.js';
 import {dominantAngle} from './regularize.js';
 import {footOf,LEVEL} from '../../data/building-footprints.js';
 import {areaOf,fromRing,intersect,offset,open,polygonRegion,subtract,toPolygons} from '../ground/clip.js';
@@ -143,7 +143,7 @@ export function readParts(b,frame,{obs=null,surveyFrame=frame,level=LEVEL}={}) {
   solids=solids.filter(s=>s.ring.length>2 && Math.abs(area(s.ring))>.25);
   if (solids.length>1 && !b.passages?.length) solids=recesses(solids,obs,surveyFrame);
   addBody(b,solids,surveyFrame,obs,level);
-  if (b.passages?.length) solids=opened(solids,b.passages);
+  if (b.passages?.length) solids=opened(solids,b);
   if (!solids.length) return null;
   for (const s of solids) {
     s.area=Math.abs(area(s.ring));
@@ -198,8 +198,8 @@ function recesses(solids,obs,frame) {
 
 /** A passage splits what stands in its way: walls either side, the rest of the height above. */
 const CLEAR=4.6;
-function opened(solids,passages) {
-  const out=[],cut=polygonRegion(passages);
+function opened(solids,b) {
+  const out=[],cut=polygonRegion(b.passages);
   for (const s of solids) {
     if (s.y0>3 || s.shape!=='flat' && s.y1-s.rh<3.4) {out.push(s);continue;}
     const whole=polygonRegion([{outer:s.ring,holes:s.holes}]),over=intersect(whole,cut);
@@ -210,7 +210,25 @@ function opened(solids,passages) {
         if (ring.length>2 && Math.abs(area(ring))>least) out.push({...s,...o,id:`${s.id}${o.tag}${k}`,ring,holes,round:null});
       });
     };
-    const head=Math.max(3.4,Math.min(CLEAR,s.y1-.7));
+    const head=Math.max(3.4,Math.min(s.y1<12?3.4:CLEAR,s.y1-.7)),eave=s.y1-s.rh;
+    // From two storeys up the walls beside it stand their full height, so that windows and cornice run on, and only what lies over the drive
+    // begins above it. One roof covers both; a corner of the upper floors with no wall below rests on a post, clear of the wheels.
+    if (eave>head+2) {
+      piece(open(subtract(whole,cut),.3),3,{tag:'g',y1:eave,shape:'flat',rh:0,stated:true});
+      const n=out.length,walls=out.filter(q=>!q.y0);
+      piece(over,2,{tag:'u',over:true,y0:head,y1:eave,shape:'flat',rh:0});
+      for (const q of out.slice(n)) {
+        const c=centroid(q.ring);
+        for (const [x,z] of q.ring) {
+          const l=Math.hypot(c[0]-x,c[1]-z),px=x+(c[0]-x)/l*.4,pz=z+(c[1]-z)/l*.4;
+          if (walls.some(w=>inside(px,pz,w.ring) || edgeDistance(px,pz,w.ring)<1.6) || b.ways?.some(P=>P.some((p,i)=>i && segmentDistance(px,pz,P[i-1],p)<1.5))) continue;
+          const ring=[[-.2,-.2],[.2,-.2],[.2,.2],[-.2,.2]].map(([u,v])=>[px+u,pz+v]),post={...s,id:`${s.id}p${out.length}`,ring,holes:[],round:null,y0:0,y1:head,shape:'flat',rh:0,stated:true};
+          walls.push(post);out.push(post);
+        }
+      }
+      if (s.rh) out.push({...s,id:s.id+'r',y0:eave-.02,round:null});
+      continue;
+    }
     // The block over the passage carries on whole; below it only the sides stand.
     piece(open(subtract(whole,cut),.3),3,{tag:'g',side:true,y1:head,shape:'flat',rh:0,stated:true});
     piece(whole,3,{tag:'u',over:true,y0:head,y1:Math.max(s.y1,head+.7)});
@@ -243,8 +261,16 @@ function addBody(b,solids,frame,obs,level) {
     // What stands on the body says how high it is.
     if (seen===null && roost>4 && Math.abs(roost-h)>1.5 && high.some(s=>s.y0===roost && inside(...centroid(s.ring),ring))) h=roost;
     solids.push({id:'body',ring,holes:p.holes.map(q=>cleanRing(fromRing(q),.1)).filter(q=>q.length>2 && Math.abs(area(q))>2),y0:0,y1:h,stated:false,shape:'flat',rh:0,dir:null,across:false,
-      wall:hex(b.facadeColor),roof:'',wallMat:b.facadeMaterial ?? '',roofMat:b.roofMaterial ?? '',name:'',kind:'',rest:true});
+      ...pitched(b,ring,h),wall:hex(b.facadeColor),roof:'',wallMat:b.facadeMaterial ?? '',roofMat:b.roofMaterial ?? '',name:'',kind:'',rest:true});
   }
+}
+
+/** The roof the map gives an outline without parts. A height too low for its storeys is the middle of the roof, not its ridge. */
+function pitched(b,ring,h) {
+  const shape=b.parts?.length?'':SHAPES[String(b.roofShape ?? '').toLowerCase()];
+  if (!/^(gabled|hipped|gambrel|halfhip)$/.test(shape)) return {};
+  const {d,w}=orientedBox(ring),rh=b.roofHeight || Math.min(d*.3,h*.45,4.5);
+  return {shape:Math.abs(area(ring))<d*w*.86?shape==='hipped'?shape:'gabled':shape,rh,y1:b.levels*2.9>h && !b.roofHeight?h+rh/2:h};
 }
 
 /** Height of a roof that was given a shape but no height. */

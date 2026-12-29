@@ -60,7 +60,7 @@ export function wantsParts(read,b,kind) {
 
 /** Recipe of one building. p: the plan's record with reg, b, obs, kind, f. */
 export function planParts(p,read,tile,mine) {
-  const b=p.b,campus=p.campus?.age && !read.form.crown && read.form.formed<.25,use=read.masses || campus?useOf(p):'',style=read.masses || use?(use?'plain':'tower'):partStyle(p,read,read.form),fin=read.masses || use?massFinish(p,partFinish(p,read,style,p.seen)):partFinish(p,read,style,p.seen),solids=read.solids.map(s=>({...s}));
+  const b=p.b,campus=p.campus?.age && !read.form.crown && (read.form.formed<.25 || !b.parts?.length),use=read.masses || campus?useOf(p):'',style=read.masses || use?(use?'plain':'tower'):partStyle(p,read,read.form),fin=read.masses || use?massFinish(p,partFinish(p,read,style,p.seen)):partFinish(p,read,style,p.seen),solids=read.solids.map(s=>({...s}));
   // Keep mapped wings and roof steps. An unpainted single-tenant shop
   // still wears the same cladding as its one-piece counterpart.
   if (style==='plain' && p.brand && p.finish.pal && !b.facadeMaterial && !b.facadeColor) {
