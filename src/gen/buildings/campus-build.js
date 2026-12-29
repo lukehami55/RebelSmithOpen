@@ -6,7 +6,7 @@ import {hallFloor,mainFront,plinth} from './retail.js';
 import {emitPitch,measuredPitch} from './massroof.js';
 import {entranceSteps} from './civic.js';
 import {decompose} from './wings.js';
-import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,farCampusWall,glassEnd,shifted,streetWall} from './campus-kit.js';
+import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,farCampusWall,glassEnd,shifted,streetWall,farFront} from './campus-kit.js';
 import {FINISH,WALL,mix,rgb,scale} from './style.js';
 import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
@@ -42,7 +42,7 @@ export function buildPitchedCampus(sink,p,tile) {
     drawCampusWall(sink,m.face(e,.03),0,floor,m.span(e),seed);
   }
   const v=front?.len>4 && m.span(front).forward;
-  if (front?.len>4) campusDoor(sink,front,{s:at},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:m.top(front),steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
+  if (front?.len>4) campusDoor(sink,front,{s:at,main:true},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:m.top(front),steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
   for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) (q.grand?campusDoor:campusSideDoor)(sink,edges[q.i],q.grand?{s:q.s}:q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
   for (const {c,near,s,eave,w,gable} of m.dormers) {
     // F runs along the wall below: its middle, up, and out.
@@ -197,4 +197,4 @@ export function buildBellTower(sink,p,tile,far=null) {
   const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>p.reg.frame.world(cu+a*half,cv+b*half));
   sink.colliders.push({type:'prism',ring,y0:g.lo-1,y1:floor+top,kind:'building'});
 }
-export {farCampusWall};
+export {farCampusWall,farFront};
