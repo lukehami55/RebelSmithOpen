@@ -8,6 +8,7 @@ import {readVenue} from './read.js';
 import {buildVenues} from './build.js';
 import {createWalker} from '../../game/walker.js';
 import {planRecreation} from '../recreation/plan.js';
+import {finishOf} from '../recreation/palette.js';
 import {insideShape,makeFrame} from '../recreation/geometry.js';
 
 const rect=(x0,z0,x1,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],box=r=>[Math.min(...r.map(q=>q[0])),Math.min(...r.map(q=>q[1])),Math.max(...r.map(q=>q[0])),Math.max(...r.map(q=>q[1]))];
@@ -192,4 +193,27 @@ test('past its margin a tile repeats the height at its edge: a venue that reache
   const sink=new Sink();buildVenues(sink,tile);
   const rows=sink.output().colliders.filter(c=>c.kind==='step'),far=rows.filter(c=>c.ring[0][1]<-12);
   assert.ok(far.length>10);assert.ok(rows.every(c=>c.y1>real(...[0,1].map(i=>c.ring.reduce((t,q)=>t+q[i],0)/c.ring.length))-.05));
+});
+
+test('the soil of a ballpark has the colour of its picture, infield and track each by itself; shade, seats and lawn do not count',()=>{
+  const lawn=rect(75,75,185,185),north=stand('n',rect(70,40,190,72)),stands=[north],rim=(x,z)=>x<79 || x>181 || z<79 || z>181,skin=(x,z)=>Math.hypot(x-97,z-97)<36;
+  const plan=paint=>{
+    const tile={...world(stands),origin:{x:0,z:0},padded:[-8,-8,264,264],imagery:{ndvi:(x,z)=>rim(x,z) || skin(x,z)?0:.5,color:(x,z,out=[])=>{paint(x,z).forEach((v,i)=>{out[i]=v;});return out;}}},pitch={id:'p',sport:'baseball',outer:lawn,box:box(lawn)};
+    Object.assign(tile.vectors,{pitches:[pitch],nearBuildings:stands,ranges:[],barriers:[],landmarks:[],trees:[],roads:[],paths:[],parking:[],water:[],playgrounds:[],pools:[],buildings:[],courts:[],decks:[],floodlights:[],land:[]});tile.rawHeight=tile.height;
+    const obs={home:[84,84],bx:Math.SQRT1_2,bz:Math.SQRT1_2,base:27.4,arc:29,foul:2,grass:true,sure:true},r=planRecreation({pads:[],diamonds:[{obs,pitch}],tracks:[],fields:[],playgrounds:[],pools:[],rinks:[],skates:[]},tile).recipes.find(r=>r.kind==='diamond');
+    return {infield:r.regions.find(g=>insideShape(114,114,g))?.finish,track:r.regions.find(g=>insideShape(130,183.8,g) || insideShape(130,73.5,g))?.finish};
+  };
+  const green=[70,110,60],tan=[195,165,130],red=[172,131,110],a=plan((x,z)=>rim(x,z)?(x+z)%3<1?[150,146,140]:red:skin(x,z)?x<92?tan.map(v=>v*.45):tan:green);
+  assert.equal(a.infield,'soil@195@165@130');assert.equal(a.track,'soil@172@131@110');
+  assert.equal(plan(()=>green).track,'infield-red','a picture that shows no soil says nothing');
+  const [t,q]=[a.infield,a.track].map(n=>finishOf(n).rgb),grey=finishOf('soil@120@120@120').rgb,wild=finishOf('soil@250@60@10').rgb;
+  assert.ok(q[0]/q[1]>t[0]/t[1] && t[0]>q[0],'the track is redder and darker');
+  for (const c of [t,q,grey,wild]) assert.ok(c[0]>c[1]*1.1 && c[1]>c[2]*1.2 && c[0]/c[1]<2.4,`${c}`);
+});
+test('where nobody surveyed, a house behind the seats does not make a stand of twice the height',()=>{
+  // The outline runs 14 m farther back over 16 m of its 220.
+  const read=o=>readVenue(venuesOf(world([stand('b',o,{stand:false,kind:'',plain:true})]))[0],null),top=(r,kind)=>Math.max(...r.strips.filter(s=>s.kind===kind).flatMap(s=>s.list.map(q=>q.y1)));
+  const plain=read(rect(20,30,240,220)),r=read([[20,30],[240,30],[240,220],[138,220],[138,234],[122,234],[122,220],[20,220]]);
+  assert.ok(Math.abs(top(r,'seat')-top(plain,'seat'))<1.5,`${top(r,'seat')} ${top(plain,'seat')}`);
+  assert.ok(top(r,'mass')<top(plain,'mass')+1.5);
 });

@@ -421,13 +421,16 @@ function mass(w,s) {
     // Toward the field two or three rows of glass under the roof, a plain wall below them; toward the street, bays of windows.
     const y0=Math.min(front,w.ground(...A))-.4,m=Math.max(1,Math.min(3,Math.round((top-front)/3.7))),H=Math.min(top-front,m*4),foot=top-H;
     polygon(T,[f.F(0,y0),f.F(f.len,y0),f.F(f.len,top+.5),f.F(0,top+.5)],mix(CONCRETE,[.62,.61,.58],.5),null,C);
-    if (H>3 && y>5.5) for (let j=0;j<m;j++) {
+    const rows=(f,foot,H,m)=>{for (let j=0;j<m;j++) {
       const a=foot+H*j/m,h=H/m;
       polygon(T,[f.F(.25,a+.8,.05),f.F(f.len-.25,a+.8,.05),f.F(f.len-.25,a+h-.35,.05),f.F(.25,a+h-.35,.05)],GLASS,null,G);
       box(T,f.F,0,f.len,a-.15,a+.35,0,.7,[.64,.63,.6],C,'blr');
       for (let s=f.len/4;s<f.len-.4;s+=f.len/4) box(sink.near('bldgTrim',170),f.F,s-.06,s+.06,a+.8,a+h-.35,.03,.12,STEEL,[FINISH.metal,170],'bud');
-    }
+    }};
+    if (H>3 && y>5.5) rows(f,foot,H,m);
     outside(w,b,g,top+.5,top+.5);
+    // A press box nobody surveyed has its rows of glass at the back too, over the concourse.
+    if (s.house && top-g>18) {const up=Math.min(top-g-14,8);if (up>3) rows({len:b.len,F:(t,h,o=0)=>b.F(t,h,o+.45)},top-up,up,Math.round(up/3.7));}
     // Where a neighbour is shallower or missing, the side shows.
     for (const [K,r,other,out] of [[k,p,s.list[i-1] ?? (s.loop?s.list[n-1]:null),false],[k+1,q,s.list[i+1] ?? (s.loop?s.list[0]:null),true]]) if (!other) {
       const u=w.at(K,r.d0),v=w.at(K,r.d1),e=span(...(out?[u,v]:[v,u]),true);

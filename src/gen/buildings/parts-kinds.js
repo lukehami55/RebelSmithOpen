@@ -43,9 +43,9 @@ export function shopRow(p,e,role,len,H) {
 }
 
 /** The layout of a stretch of a campus building's wall, the same near and far. */
-export function campusSpan(p,{e,s0,s1,y0,y1,floor,ground,crown,doors},{role,body,main}) {
+export function campusSpan(p,{e,s0,s1,y0,y1,floor,ground,crown,doors,q},{role,body,main}) {
   const d=doors?.find(d=>d.main && d.s>s0 && d.s<s1);
-  return campusWall(p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,door:d?d.s-s0:null,long:p.f.len,open:streetWall(p,e),glassAt:glassEnd(p.campus,e,s0,s1)});
+  return campusWall(p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,side:q?.side ?? null,gabled:Boolean(q?.caps),door:d?d.s-s0:null,long:p.f.len,open:streetWall(p,e),glassAt:glassEnd(p.campus,e,s0,s1)});
 }
 /** One span. v as the walls of parts.js; o: {p,s,use,skin,role,sub,body,main,floor,tile} */
 export function kindWall(sink,v,o) {

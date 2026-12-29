@@ -173,12 +173,15 @@ export function campusStoreys(use,age,height,levels,top=0) {
   const open=/^(rec|arts|plant)$/.test(use) || use==='museum' && age!=='old';
   const h=height || (levels || (open?2:use==='hall'?3:2))*fh+.9;
   if (open) return {n:Math.max(1,Math.min(levels || 9,Math.round((h-.9)/5.2))),h};
-  let n=Math.max(1,Math.round((h-.9)/fh));
+  // No storey is under 2.7 m: what was measured wins over the count.
+  const floors=f=>Math.max(1,Math.min(Math.round((h-.9)/f),Math.floor((h-.9)/2.7)));
   // A mapped count is kept where it makes rooms people could stand in.
   // Under the main roof or, where that is a low wing's, under the highest: whichever gives rooms of the usual height; else with one of them in the attic.
-  const fits=list=>list.map(([k,y])=>({n:k,fh:(y-.9)/k})).filter(q=>q.n && q.fh>=2.3 && q.fh<=6.6).sort((a,b)=>Math.abs(a.fh-fh)-Math.abs(b.fh-fh))[0];
+  const fits=list=>list.map(([k,y])=>({n:k,fh:(y-.9)/k})).filter(q=>q.n && q.fh>=2.7 && q.fh<=6.6).sort((a,b)=>Math.abs(a.fh-fh)-Math.abs(b.fh-fh))[0];
   const own=levels>1 && (fits([[levels,h],[levels,top]]) ?? fits([[levels-1,h]]));
-  return {n,h,...own};
+  // A count that only fits under the highest roof gives the storeys their height; the main walls hold as many as they are high.
+  if (own && Math.abs(own.fh*own.n+.9-h)>.05) {const n=floors(own.fh);if (n!==own.n) return {n,h,fh:own.fh,tall:true};}
+  return {n:floors(fh),h,...own};
 }
 
 /**
@@ -187,16 +190,24 @@ export function campusStoreys(use,age,height,levels,top=0) {
  * A walk that only passes by has no end there. Of several the side with the most of them is the front.
  */
 export function walkEnd(ring,paths) {
-  const found=new Map(),spot=(e,s)=>({i:e.i,s,x:e.b[0]+e.rx*s,z:e.b[1]+e.rz*s,nx:e.nx,nz:e.nz});
+  // late: what a bend, a dead end or a meeting place says. It names the main door only where no walk ends at a wall outright.
+  const found=new Map(),late=new Map(),spot=(e,s)=>({i:e.i,s,x:e.b[0]+e.rx*s,z:e.b[1]+e.rz*s,nx:e.nx,nz:e.nz});
   // No end further off than this can meet a wall by what follows: 24 m before it and 11.6 m past it.
   const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]),x0=Math.min(...xs)-27,z0=Math.min(...zs)-27,x1=Math.max(...xs)+27,z1=Math.max(...zs)+27;
   let sides=null;
+  const near=q=>q[0]>x0 && q[0]<x1 && q[1]>z0 && q[1]<z1,key=q=>Math.round(q[0]*4)+','+Math.round(q[1]*4),meet=new Map(),loose=[];
+  for (const {points:P,bridge,tunnel} of paths ?? []) if (P?.length>1 && !bridge && !tunnel) P.forEach((q,j)=>{if (near(q)) meet.set(key(q),(meet.get(key(q)) ?? 0)+(j && j<P.length-1?100:1));});
   for (const path of paths ?? []) {
     const P=path.points;
     if (!(P?.length>1) || path.bridge || path.tunnel) continue;
-    for (let k=0;k<2;k++) {
-      const end=k?P[P.length-1]:P[0],from=k?P[P.length-2]:P[1];
-      if (!(end[0]>x0 && end[0]<x1 && end[1]>z0 && end[1]<z1)) continue;
+    // Its two ends, and the corners where one that came straight at a wall turns to run along it.
+    const ends=[[P[0],P[1]],[P[P.length-1],P[P.length-2]]];
+    for (let j=1;j<P.length-1;j++) if (near(P[j])) for (const k of [-1,1]) {
+      const [a,q,b]=[P[j-k],P[j],P[j+k]],u=[q[0]-a[0],q[1]-a[1]],v=[b[0]-q[0],b[1]-q[1]],l=Math.hypot(...u);
+      if (l>12 && u[0]*v[0]+u[1]*v[1]<l*Math.hypot(...v)*.5) ends.push([q,a,true]);
+    }
+    for (const [end,from,bend] of ends) {
+      if (!near(end)) continue;
       const l=Math.hypot(from[0]-end[0],from[1]-end[1]) || 1,hx=(end[0]-from[0])/l,hz=(end[1]-from[1])/l;
       sides??=ring.map((a,i)=>{
         const b=ring[(i+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
@@ -206,24 +217,38 @@ export function walkEnd(ring,paths) {
       for (const side of sides) {
         const {i,b,len,nx,nz,rx,rz}=side,dx=end[0]-b[0],dz=end[1]-b[1],o=dx*nx+dz*nz,towards=-(hx*nx+hz*nz);
         // It comes from outside, towards the wall; one that stops short must head straight for it, the longer the further off.
+        if (bend && (o>6.5 || towards<.9)) continue;
         if (o<-3 || o>Math.max(16,Math.min(24,l*.4)) || towards<(o>6.5?.9:o>4?.8:.35)) continue;
         const s=dx*rx+dz*rz+(o>4?(hx*rx+hz*rz)*o/towards:0);
         if (s<.8 || s>len-.8 || o>4 && (len<(l>20 || o<6.5?5:14) || l<(o<6.5?5:9))) continue;
         if (!best || Math.abs(o)<Math.abs(best.o)) best={i,s,o,len,nx,nz,rx,rz,b};
       }
-      if (!best) continue;
-      const q=found.get(best.i) ?? {...best,all:[],n:0},w=best.o>4?.6:1;
+      if (!best) {const n=meet.get(key(end));if (!bend && (n===1 || n>2 && n<100)) loose.push(end);continue;}
+      const to=bend?late:found,q=to.get(best.i) ?? {...best,all:[],n:0},w=best.o>4 && !bend?.6:1;
       // One that meets the middle of a wall was laid out for the door there.
-      q.all.push([best.s,w]);q.n+=w+(Math.abs(best.s-best.len/2)<best.len*.12 && best.len>18?.8:0);found.set(best.i,q);
+      q.all.push([best.s,w]);q.n+=w+(Math.abs(best.s-best.len/2)<best.len*.12 && best.len>18?.8:0);to.set(best.i,q);
     }
   }
-  const order=[...found.values()].sort((p,q)=>q.n+Math.min(1.6,q.len/25)-p.n-Math.min(1.6,p.len/25) || p.i-q.i),e=order[0];
+  // One that stops for good within six metres of a wall, and a place there where three end (none that only passes), lead to a door too, whichever way they come:
+  // in the nearest piece wide enough for one, which on a round wall is one of its facets.
+  for (const end of loose) {
+    let best=null,least=6;
+    const gap=q=>{const s=Math.max(0,Math.min(q.len,(end[0]-q.b[0])*q.rx+(end[1]-q.b[1])*q.rz));return [Math.hypot(q.b[0]+q.rx*s-end[0],q.b[1]+q.rz*s-end[1]),s];};
+    for (const q of sides) {
+      const [l,s]=gap(q);
+      if (q.len>4.1 && l<least && (end[0]-q.b[0])*q.nx+(end[1]-q.b[1])*q.nz>l*.5) {least=l;best={...q,s};}
+    }
+    if (!best) continue;
+    const q=late.get(best.i) ?? {...best,all:[],n:0};
+    if (!q.all.some(([s])=>Math.abs(s-best.s)<6)) {q.all.push([best.s,1]);q.n+=.6;late.set(best.i,q);}
+  }
+  const ranked=l=>[...l.values()].sort((p,q)=>q.n+Math.min(1.6,q.len/25)-p.n-Math.min(1.6,p.len/25) || p.i-q.i),order=[...ranked(found),...ranked(late)],e=order[0];
   if (!e) return null;
   // The walk nearest to the middle leads to the main door; the rest, where they reach the wall, to side doors.
   const hold=(q,s)=>Math.max(2,Math.min(q.len-2,s)),s=hold(e,e.all.reduce((p,q)=>Math.abs(q[0]-e.len/2)<Math.abs(p[0]-e.len/2)?q:p)[0]),main=spot(e,s),more=[];
   for (const q of order) for (const [t,w] of q.all) {
     const d=spot(q,hold(q,t));
-    if (w===1 && q.len>5 && more.length<5 && [main,...more].every(m=>Math.hypot(m.x-d.x,m.z-d.z)>9)) more.push(d);
+    if (w===1 && q.len>4.1 && more.length<5 && [main,...more].every(m=>Math.hypot(m.x-d.x,m.z-d.z)>9)) more.push(d);
   }
   return {...main,more};
 }
