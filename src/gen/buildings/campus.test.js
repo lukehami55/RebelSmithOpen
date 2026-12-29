@@ -313,7 +313,7 @@ const halls=(lat,lon,told,campus)=>{
 test('a campus is of what is built round about, as the register of old buildings and the map have it',()=>{
   const lead=(lat,lon)=>stockOf(at(lat,lon)).kind;
   // Brick in the Carolinas, stone in the Flint Hills, plaster on the Rio Grande and in southern Florida: the country's own ground and trade.
-  assert.equal(lead(35.8,-79.6),0);assert.equal(lead(38.7,-96.4),2);assert.equal(lead(35,-106.8),3);assert.equal(lead(26.2,-80.2),3);
+  assert.equal(lead(35.8,-79.6),0);assert.equal(lead(38.3,-96.8),2);assert.equal(lead(35,-106.8),3);assert.equal(lead(26.2,-80.2),3);
   for (const [lat,lon] of [[35.8,-79.6],[47,-68.5],[49.4,-124.9],[24.5,-81],[31,-85]]) assert.ok(Math.abs(wallOdds(lat,lon).reduce((t,v)=>t+v,0)-1)<.07,`${lat},${lon}`);
 });
 test('all campuses of a place are of one stock, in shades of their own',()=>{
@@ -321,7 +321,7 @@ test('all campuses of a place are of one stock, in shades of their own',()=>{
   assert.equal(new Set(S.map(s=>s.kind)).size,1);assert.ok(new Set(S.map(s=>s.shade)).size>50);
 });
 test('where one stock leads most halls agree and some do not, where none leads they differ more',()=>{
-  const clear=halls(35.8,-79.6),mixed=halls(37.72,-97.29);
+  const clear=halls(35.8,-79.6),mixed=halls(41.31,-105.57);
   assert.ok(clear[0]>.8 && clear[0]<.99,String(clear));assert.ok(Math.max(...mixed)<.75,String(mixed));
 });
 test('halls take after the mapped ones next to them, not after the region',()=>{
@@ -365,5 +365,11 @@ test('a union has great rooms over its glazed ground floor, on every side',()=>{
   for (const role of ['front','side','rear']) {
     const w=campusWall(look,{len:40,y0:0,y1:12.4,body:8,role,ground:true,crown:true,main:false,long:60,door:null}),up=w.fields.filter(f=>f.lo>4 && f.hi-f.lo>5.5);
     assert.ok(up.length>=(role==='rear'?3:1),role);
+  }
+});
+test('glass fills its frame: no blank strip over the last whole floor of it',()=>{
+  for (const use of ['union','hall','class','library']) for (const age of ['mid','new']) for (const h of [7.5,9.2,11,12.4,14.7,16]) for (const role of ['front','side','rear']) {
+    const look=campusLook({b:{},front:0,reg:{edges:[],ring:[[0,0],[60,0],[60,30],[0,30]],box:[0,0,60,30],local:[[0,0],[60,0],[60,30],[0,30]]},f:{seed:h*77|0,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use,age,on:true,n:Math.round(h/4),h});
+    for (const f of campusWall(look,{len:40,y0:0,y1:h,body:h,role,ground:true,crown:true,main:false,long:60,door:20}).fields) if (f.style===3) {const n=(f.hi-f.lo)/f.fh;assert.ok(Math.abs(n-Math.round(n))<.02,`${use} ${age} ${h} ${role} ${n}`);}
   }
 });

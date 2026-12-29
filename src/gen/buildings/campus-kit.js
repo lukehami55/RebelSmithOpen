@@ -143,9 +143,9 @@ export function campusWall(look,w) {
   const alt={code:WALL.panel,colour:metal},base={code:WALL.stone,colour:stone};
   const flat=(a,b,lo,hi,skin=wall,o=0)=>{if (b-a>.02 && hi-lo>.02) fields.push({a,b,lo,hi,o,...skin});};
   const win=(a,b,lo,hi,{style,bay}=look.win,skin=wall,o=0)=>{if (b-a<1.1) flat(a,b,lo,hi,skin,o);else if (hi-lo>.02) {
-    // A wall a hand short of its last floor still shows that floor's windows.
+    // A wall a hand short of its last floor still shows that floor's windows; glass is cut to fill its frame whatever the height.
     const n=Math.max(1,Math.round((hi-lo)/R.fh)),own=(hi-lo)/n;
-    fields.push({a,b,lo,hi,o,...skin,style,bay,fh:Math.abs(own-R.fh)<.35?own:R.fh});
+    fields.push({a,b,lo,hi,o,...skin,style,bay,fh:style===CURTAIN || Math.abs(own-R.fh)<.35?own:R.fh});
   }};
   const glass=(a,b,lo,hi,o=0)=>win(a,b,lo,hi,{style:CURTAIN,bay:1.5},{code:WALL.panel,colour:look.glass},o);
   const band=(lo,hi,o,colour=stone,a=0,b=len,m=false)=>trims.push({a,b,lo,hi,o,colour,metal:m});
@@ -326,7 +326,7 @@ export function campusWall(look,w) {
         continue;
       }
       flat(a,x,y0,y1+1.3,wall,.7);
-      fields.push({a:s-.75,b:s+.75,lo:floorY(1)-.6,hi,o:.73,code:WALL.panel,colour:look.glass,style:CURTAIN,bay:1.5,fh:R.fh});
+      fields.push({a:s-.75,b:s+.75,lo:floorY(1)-.6,hi,o:.73,code:WALL.panel,colour:look.glass,style:CURTAIN,bay:1.5,fh:(hi-floorY(1)+.6)/Math.max(1,rows-1)});
       trims.push({a:a-.06,b:x+.06,lo:y1+1.05,hi:y1+1.33,o:.78,colour:PALE,metal:true});
       (out.risers??=[]).push({a,b:x,lo:y1-.1,hi:y1+1.3,o:.7,deep:3.4,...wall});
     }

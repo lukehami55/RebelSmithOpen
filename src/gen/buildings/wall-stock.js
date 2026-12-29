@@ -10,7 +10,9 @@ let cells=null;
 export function wallOdds(lat,lon) {
   cells??=unpack(raster.runs);
   const at=clamp((north-lat)*scale,height)*width+clamp((lon-west)*scale,width),tan=cells[at]>>4,stone=cells[at]&15,pale=cells[at+width*height];
-  return [Math.max(1,16-tan-stone-pale),tan,stone,pale].map(v=>v/16);
+  // A register of historic buildings leans to stone: 20 in a hundred by the map where 9 of the halls on 108 tagged campuses are of it. Two thirds of it fits them better and still leaves stone where the ground is of it.
+  const odds=[Math.max(1,16-tan-stone-pale),tan,stone*.65,pale],sum=odds[0]+tan+stone*.65+pale;
+  return odds.map(v=>v/sum);
 }
 /** The kind a mapped colour stands for; null for what is none of the four. Colours are linear. */
 export function kindOfColour(c) {
