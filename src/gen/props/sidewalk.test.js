@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Placer} from './place.js';
-import {sidewalkGroups} from './sidewalk.js';
+import {sidewalkGroups,shopStreet,menuBoards} from './sidewalk.js';
 import {diningBay} from '../buildings/frontage.js';
 import {frontCuts} from '../buildings/mainstreet.js';
 import {ringEdges} from '../buildings/flat.js';
@@ -126,4 +126,36 @@ test('a covered medical drop-off clears the service lane and respects a path-lin
     assert.ok(cover.posts.every(([,z])=>Math.abs(z-4.5)>2.5));
     assert.equal(host.door.x===16,path);
   }
+});
+
+test('a shop street has seats, bins, plants and racks at the kerb where 1.9 m stay free before the shops, none before homes, none where the map has its own',()=>{
+  // The road's middle line is z=10, its half 6: the walk runs from z=4 back to the shops at z=0.
+  const town=(kind='mainstreet',walk=4)=>{
+    const tile={surfaceAt:(x,z)=>z>4?'road':z<4-walk?'building':'sidewalk',height:()=>0,bounds:[-80,-30,80,40],vectors:{paths:[]},
+      buildingPlan:{buildings:[{kind,b:{box:[-80,-30,80,4-walk]}}]}};
+    return new Placer(tile);
+  },fill=(put,n=14)=>{const at=shopStreet(put);let k=0;for (let i=0;i<n;i++) k+=at({x:-70+i*10,z:10,dx:1,dz:0},6,-1,i)?1:0;return k;};
+  const put=town(),k=fill(put);
+  assert.ok(k>=9 && k<=12,`${k} of 14`);
+  assert.ok(put.rows.packets().length>=3,'of several kinds');
+  for (const [,z] of put.taken) assert.ok(z>2.9 && z<3.4,'at the kerb, clear of car doors and of the walking line');
+  for (const [kind,walk] of [['house',4],['apartment',4],['mainstreet',3]]) assert.equal(fill(town(kind,walk)),0,`${kind} ${walk}`);
+  const mapped=town();
+  mapped.place('bench',[-40,3.2],0,{});
+  fill(mapped);
+  assert.equal(mapped.rows.packets().find(q=>q.kind==='bench').count,2,'only one more, far from the mapped one');
+});
+
+test('a menu board stands beside the door of an eating house, never in it and never in the way',()=>{
+  const at=(walk,seed=1,food=true)=>{
+    const put=new Placer({surfaceAt:(x,z)=>z>walk?'road':z>=0?'sidewalk':'building',height:()=>0,bounds:[-20,-20,20,20],vectors:{paths:[]},
+      buildingPlan:{buildings:[{kind:'mainstreet',seed,door:{x:0,z:0,dirX:0,dirZ:1},biz:{tenants:[{food}]}}]}});
+    return [menuBoards(put),put.taken];
+  };
+  const [n,[[x,z]]]=at(4);
+  assert.equal(n,1);
+  assert.ok(Math.abs(x)>1.2 && z<1);
+  assert.equal(at(2.4)[0],0,'no room to pass');
+  assert.equal(at(4,3)[0],0,'not every house');
+  assert.equal(at(4,1,false)[0],0);
 });

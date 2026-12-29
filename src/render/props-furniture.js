@@ -152,6 +152,14 @@ function vending() {
     box(.26,.046,.008,C.iron,0,.951,.219),...[-.075,.065].map(x=>box(.113,.127,.009,'#8c9085',x,.831,.219)),
     box(.247,.027,.037,C.edge,0,.607,.202)];
 }
+/** A folding board on the walk: two chalked faces in a wooden frame, leaning on each other. */
+function board() {
+  return [-1,1].flatMap(k=>{
+    const lean=(g,y,z)=>at(g,0,y,z*k,-.2*k);
+    return [lean(box(.62,1.02,.028,'#8a6a48'),.5,.13),lean(box(.52,.8,.012,'#23282a'),.55,.137),lean(box(.36,.035,.006,'#d9d6c9'),.84,.09),
+      ...[.74,.66,.58,.5].map((y,i)=>lean(box([.34,.27,.4,.3][i],.016,.006,['#d9d6c9','#d9c56b','#d9d6c9','#c9d6d9'][i]),y,.107+(.74-y)*.2))];
+  });
+}
 function cart() {
   const body=slab([[-.19,.12],[.19,.12],[.24,.81],[-.24,.81]],.47,'#3d584c');
   return [body,at(box(.51,.065,.53,'#374b42'),0,.83,0,-.05),box(.32,.035,.07,C.black,0,.811,-.27),
@@ -214,7 +222,7 @@ export function furnitureKinds(make) {
       ...[-.35,.35].map(x=>cyl(.092,.083,.17,C.galv,x,-.143,0,8))],90),
     'mailbox.brick':make(brickBox(['#8a4a38','#7c4233','#965342','#6f3b30','#8f5a47'],'#b9b2a4','#a39a8c'),110),'mailbox.tan':make(brickBox(['#9c8169','#92775f','#a48a72','#8a705b','#99796a'],'#b9b2a4','#c3bbad'),110),
     'mailbox.iron':make(postBox(false),110),'mailbox.white':make(postBox(true),110),
-    'mailbox.cluster':make(cluster(),120),newspaper:make(vending(),95),'bin.cart':make(cart(),105),
+    'mailbox.cluster':make(cluster(),120),newspaper:make(vending(),95),'bin.cart':make(cart(),105),'board.menu':make(board(),90),
     'parking.meter':make(meter(),115),planter:make(planter(),120),'tree.grate':make(grate(),80,false),
     'utility.cabinet':make(cabinet(.73,1.23,.46,'#a7ada7',true),140),'utility.transformer':make([...cabinet(1.32,.97,1.04,'#647563'),
       ...[-.31,-.19,-.07,.05,.17].map(z=>box(.068,.48,.043,'#586b57',.684,.41,z)),box(.11,.115,.051,C.iron,.046,.62,.554)],160),

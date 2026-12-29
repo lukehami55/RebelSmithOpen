@@ -2,7 +2,7 @@
 // Mapped objects win; the rest follow ordinary local practice.
 import {samples,project,pointAt} from '../../core/line.js';
 import {Placer,footOf} from './place.js';
-import {sidewalkGroups,rackGroup,hydrantOnWalk} from './sidewalk.js';
+import {sidewalkGroups,rackGroup,hydrantOnWalk,shopStreet,menuBoards} from './sidewalk.js';
 import {gutterDrain} from './drain.js';
 import {culverts} from './culverts.js';
 import {countryMouths} from './post-boxes.js';
@@ -338,6 +338,7 @@ export function generateProps(tile) {
   }
 
   contactLines(tile,put,edges.filter(e=>overlaps(e.box,tile.bounds,40)));
+  const shopWalk=shopStreet(put);
   // The lines before the lamps: a street with poles hangs its lamps on them.
   const {lamps:onPoles}=poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnder,
     lit:(edge,p,spot)=>edge.density>=.6 && lampFrontage(edge,p,fields,roofs) && !illuminated(...spot,30)});
@@ -418,13 +419,7 @@ export function generateProps(tile) {
     }
     if (edge.density>3 && edge.curbed && !edge.freeway) {
       let k=0;
-      along(23,.37,p=>{
-        const side=k%2?1:-1,kind=['bin','planter','bikerack','planter','bin','bikerack','planter','newspaper'][(seed+k)%8];
-        k++;
-        const rx=-p.dz*side,rz=p.dx*side,x=p.x+rx*(edge.half+1.05),z=p.z+rz*(edge.half+1.05),yaw=Math.atan2(-rx,-rz);
-        if (tile.surfaceAt(x,z)!=='sidewalk' || !clear(x,z,2.4) || !put.fits(kind,x,z,yaw)) return;
-        place(kind,[x,z],yaw,{},kind==='bikerack'?.2:.3,1);
-      });
+      along(11,.37,p=>shopWalk(p,edge.half,k%2?1:-1,seed+k++));
     }
     if (major && urban && edge.length>160 && edge.posted!==false) {
       const d=edge.length*.42;
@@ -460,6 +455,7 @@ export function generateProps(tile) {
   }
   for (const m of countryMouths(tile,edges)) if (!boxed.some(q=>Math.hypot(q.x-m.x,q.z-m.z)<9)) {boxed.push(m);letterBox(m,m.edge,true);}
   sidewalkGroups(put);
+  menuBoards(put);
   flatsYard(put);
   campusGrounds(put,names);
   campusFurniture(put,names);
