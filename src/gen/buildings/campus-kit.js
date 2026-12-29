@@ -540,7 +540,7 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
   // The name on the edge of the canopy; one too long for it without what follows the first comma or dash, or not at all.
   if (name) {
     const tall=mid?.3:.36,at=y+h+.12+(thick-tall)/2;
-    for (const text of [name,name.split(/,| [-–(]/)[0]]) if (lettering(sink,f.F,s,at,tall,text,against(edge,[.07,.07,.075]),2*hw-.2,deep+.03,.13)) break;
+    for (const text of [name,name.split(/,| [-\u2013(]/)[0]]) if (lettering(sink,f.F,s,at,tall,text,against(edge,[.07,.07,.075]),2*hw-.2,deep+.03,.13)) break;
   }
   ramp(sink,f,s,half,y,tile);
 }
