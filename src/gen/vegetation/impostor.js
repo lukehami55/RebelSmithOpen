@@ -47,6 +47,12 @@ float vegBlots(vec2 q,float seed) {
   vec2 p=q*vec2(7.,8.)+seed*61.,i=floor(p),f=p-i;f=f*f*(3.-2.*f);
   return mix(mix(vegBlot(i),vegBlot(i+vec2(1.,0.)),f.x),mix(vegBlot(i+vec2(0.,1.)),vegBlot(i+1.),f.x),f.y);
 }
+// Two smooth noises at once, about nought.
+vec2 vegGrain(vec2 p) {
+  vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);
+  vec4 a=vec4(vegBlot(i),vegBlot(i+vec2(1.,0.)),vegBlot(i+vec2(0.,1.)),vegBlot(i+1.)),w=vec4((1.-f.x)*(1.-f.y),f.x*(1.-f.y),(1.-f.x)*f.y,f.x*f.y);
+  return vec2(dot(a,w),dot(fract(a*17.31),w))-.5;
+}
 float vegMelt(vec2 fade,float blot) {return smoothstep(-.12,.12,fade.x*1.24-.12-blot)*smoothstep(-.12,.12,fade.y*1.24-.12-blot);}
 // (glsl.js vegWithin: the top goes first.)
 float vegThinned(float leaf,float up) {return clamp(leaf-4.*leaf*(1.-leaf)*.75*(up-.62),0.,1.);}
@@ -123,7 +129,8 @@ vegFine_=.2;
   vec4 vegAt3=vegR?(vegU?vD:vB):(vegU?vC:vA),vegWide=textureLod(uAtlas,vegCellAt(vegAt3.xy,vFrames.x+(vegR?1.:0.),vFrames.z+(vegU?1.:0.)),3.);
   vegWide.rgb/=max(vegWide.a,.01);
   float vegOver=clamp(dot(vegTexel,vec3(.3,.6,.1))/max(dot(vegWide.rgb*vegWide.rgb,vec3(.3,.6,.1)),1e-4),.15,3.);
-  vegTexel*=pow(vegOver,-.27);vegShine=mix(1.,.85*sqrt(vegOver),vegGreen);
+  vegTexel*=pow(vegOver,-.27);// (Needles lie closer than leaves: less of it.)
+  vegShine=mix(1.,.85*pow(vegOver,vSeason.z>=0. && vSeason.z<1.?.25:.5),vegGreen);
 }
 diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
 // In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked;
@@ -212,7 +219,7 @@ varying vec2 vQuad;
 varying vec4 vFrames;
 varying vec4 vTintSeed;
 varying vec3 vFade;
-varying vec2 vTurn;
+varying vec4 vTurn;
 varying float vLayer;
 varying vec3 vPrune;
 varying vec4 vA;
@@ -278,7 +285,7 @@ vB=vegFrame(vegQ,vegRay,vFrames.x+1.,vFrames.z,vegForm);
 vC=vegFrame(vegQ,vegRay,vFrames.x,vFrames.z+1.,vegForm);
 vD=vegFrame(vegQ,vegRay,vFrames.x+1.,vFrames.z+1.,vegForm);
 vTintSeed=iTint;
-vTurn=vec2(vegC,vegS);
+vTurn=vec4(vegC,vegS,vegWide,vegHigh);
 vCover=vegIn.z;
 vPrune=vec3(transformed.y-iPlace.y,${far?'0.':'iScale.w*step(vegEl,.8)'},max(.35,vegForm.x*iScale.y*.03)/vegWide);`,
       '#include <worldpos_vertex>':`#include <worldpos_vertex>
@@ -298,7 +305,7 @@ varying vec2 vQuad;
 varying vec4 vFrames;
 varying vec4 vTintSeed;
 varying vec3 vFade;
-varying vec2 vTurn;
+varying vec4 vTurn;
 varying float vLayer;
 varying vec3 vPrune;
 varying vec4 vA;
@@ -339,7 +346,7 @@ vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
 #endif
 }`,
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>
-${LIGHT}`,
+${LIGHT.replace('1.+4.*pow4','1.+6.*pow4')/* a crown before a low sun: its picture is of leaves lit from the front, and lets less through than they do */}`,
       '#include <fog_pars_fragment>':HAZE_FRAGMENT_PARS,
       '#include <map_fragment>':`
 vec2 vegDx=dFdx(vA.xy),vegDy=dFdy(vA.xy);
@@ -388,8 +395,15 @@ vw/=max(vw.x+vw.y+vw.z+vw.w,1e-4);
 #endif
 vegNormal=vec4(0.);
 vegBare=0.;
-vec4 ta=vegRead(vA,vFrames.x,vFrames.z,vegDx,vegDy,vw.x),tb=vegRead(vB,vFrames.x+1.,vFrames.z,vegDx,vegDy,vw.y);
-vec4 tc=vegRead(vC,vFrames.x,vFrames.z+1.,vegDx,vegDy,vw.z),td=vegRead(vD,vFrames.x+1.,vFrames.z+1.,vegDx,vegDy,vw.w);
+vec4 vegOff=vec4(0.);
+#ifndef VEG_TWIGS
+// Where a texel is larger than a pixel (a tall tree, a fine screen) the picture is all soft strokes. Each read is moved by up to a texel then, by a
+// noise as fine as leaves: strokes, gaps and outline fall apart into leaves, in the same light and as many. The bole is let be.
+if (vegTexels<2.2) vegOff.xy=vegGrain((vQuad*2.-1.)*vTurn.zw*9.+vTintSeed.w*97.)*((1.-smoothstep(1.,2.2,vegTexels))
+  *max(smoothstep(vPrune.z,vPrune.z*2.,abs(vQuad.x*2.-1.)),smoothstep(.22,.36,vQuad.y))*${(3.2/FRAME).toFixed(5)});
+#endif
+vec4 ta=vegRead(vA+vegOff,vFrames.x,vFrames.z,vegDx,vegDy,vw.x),tb=vegRead(vB+vegOff,vFrames.x+1.,vFrames.z,vegDx,vegDy,vw.y);
+vec4 tc=vegRead(vC+vegOff,vFrames.x,vFrames.z+1.,vegDx,vegDy,vw.z),td=vegRead(vD+vegOff,vFrames.x+1.,vFrames.z+1.,vegDx,vegDy,vw.w);
 ${twigs?BARE_CROWN:LEAFY_CROWN}
 vec2 vegOct=vegN.xy*2.-1.;
 vec3 vegObject=vec3(vegOct.x,1.-abs(vegOct.x)-abs(vegOct.y),vegOct.y);
@@ -415,7 +429,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-44-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-45-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }

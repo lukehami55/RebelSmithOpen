@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 
 const FEW=16; // puffs: an exhaust, a little dust
+const NEAR=30,GONE=70; // metres; trees change from 74 on (gen/vegetation/prototypes.js TIERS)
 /** Meshes of smoke and fire (instanced), each added by whoever makes it. */
 export const veils=new Set();
 export const veiled=()=>{
@@ -16,6 +17,9 @@ export const veiled=()=>{
 const flat=(value,format,type)=>{const t=new THREE.DataTexture(value,1,1,format,type);t.needsUpdate=true;return t;};
 /** Gives the ambient occlusion pass (n8ao) the cover of the smoke in the frame. */
 export function createVeil(ao,camera) {
+  // It shades near things only. Far off its reach is a few pixels: it told a tree's model, which has depth, from its far picture, which has none,
+  // and darkened the one by a sixth. So it gives out before the first of them. The pass lets go with the scene's fog; it is given this one instead.
+  const near={fog:true,fogExp:false,fogNear:NEAR,fogFar:GONE};
   ao.autoDetectTransparency=false;
   ao.configuration.transparencyAware=false;
   let target=null;
@@ -49,6 +53,8 @@ export function createVeil(ao,camera) {
   const render=ao.render;
   ao.render=function(renderer,...rest) {
     const on=veiled(),u=ao.effectCompositerQuad.material.uniforms;
+    // (Before every frame it writes the scene's own there: these hold.)
+    if (u.fogFar.value!==GONE) for (const [name,value] of Object.entries(near)) Object.defineProperty(u[name],'value',{get:()=>value,set() {}});
     if (on) {
       draw(renderer);
       u.transparencyDWFalse.value=target.texture;u.transparencyDWTrue.value=none;u.transparencyDWTrueDepth.value=nowhere;
