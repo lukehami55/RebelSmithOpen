@@ -51,7 +51,7 @@ export function createView(canvas,settings,tier) {
   // listeners know when a frame used more than just the main camera.
   const drawn={type:'viewdrawn',camera,secondary:false};
   scene.onBeforeRender=(renderer,scene,eye)=>{if (eye!==camera || eye.isArrayCamera) drawn.secondary=true;};
-  let composer=null,ao=null,light=null,veil=null,skyState=null;
+  let composer=null,ao=null,light=null,veil=null,soft=null,skyState=null;
   const sent=new WeakSet();
   if (tier.post) {
     composer=new EffectComposer(renderer,{frameBufferType:THREE.HalfFloatType,multisampling:4});
@@ -71,7 +71,7 @@ export function createView(canvas,settings,tier) {
     light=meter();
     composer.addPass(light.pass);
     const street=streetMirror(camera,glow);
-    composer.addPass(street.soft);
+    composer.addPass(soft=street.soft);
     composer.addPass(new EffectPass(camera,street.effect,litAir(camera),sunScatter(camera,()=>skyState),glow,light.effect,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
     composer.addPass(new EffectPass(camera,lens()));
   }
@@ -122,14 +122,16 @@ export function createView(canvas,settings,tier) {
     send(ms=Infinity) {return sendTextures(renderer,scene,sent,ms);},
     /** Begins the programs of the frame's own passes (shade, glow, film curve, edges, lens), `most` at a time, and waits for none; how many
      *  it began, 0 when all are made. The frame goes through its passes as ever, but each is compiled where it would be drawn: twenty that
-     *  were met in the first picture stopped the page until the driver had linked them all. */
+     *  were met in the first picture stopped the page until the driver had linked them all. What rests in dry weather is made too, and once all
+     *  are, the next picture draws it once: a driver finishes a program when it first draws. */
     passes(most) {
       const {programs}=renderer.info,n=programs.length;
       if (!composer) return 0;
       if (veil && !veil.warmed) veil.warm(renderer);
       const draw=renderer.render;
       renderer.render=(what,eye)=>{if (what!==scene && programs.length-n<most) renderer.compile(what,eye);};
-      try {composer.render();} finally {renderer.render=draw;}
+      soft.ahead=true;
+      try {composer.render();} finally {renderer.render=draw;soft.ahead=programs.length===n;}
       return programs.length-n;
     },
     /** Links the programs of root's objects as the frame will draw them (scene: lights, fog), and nothing else. */
@@ -140,7 +142,7 @@ export function createView(canvas,settings,tier) {
     },
     render() {
       renderer.info.reset();
-      if (composer) composer.render();
+      if (composer) {composer.render();soft.ahead=false;}
       else renderer.render(scene,camera);
       scene.dispatchEvent(drawn);
       drawn.secondary=false;
