@@ -198,8 +198,8 @@ function thicken(nodes,kind) {
   nodes.forEach((o,i)=>{o.bears=bears[i];o.r=Math.max(.0014,kind.wood*(bears[i]/most)**.5);o.top=-1;});
 }
 
-/** Up to this share of the order in which leaves go, none do before the far cards have come (model.js BOUGH_IN). */
-const CORE=.55;
+/** Leaves go in this order, by shares of them; the first go last, when the far cards have come (model.js BOUGH_IN). */
+const STAYS=[.3,.5,.75,1],CORE=.55;
 /**
  * No leaves in the air. Most of the twigs in a bush are too thin to be seen or are not drawn, so a shoot that stands out of it hung in the sky by
  * itself, more so once those between had gone with the distance. From the stems outward every spray (three balls along it, as small as a tall
@@ -218,7 +218,7 @@ export function gather(nodes,sprays,random) {
     if (d<q*q) {near[i]=Math.sqrt(d)-r-size[i];by[i]=j;way[i*3]=a;way[i*3+1]=b;way[i*3+2]=c;}
   }};
   for (const o of nodes) if (o.cane && o.parent>=0 && o.r>=.02) for (const t of [.33,.67,1]) reach(...lerp(nodes[o.parent].p,o.p,t),o.r,-1);
-  for (const last of [CORE*n,n]) for (;;) {
+  for (const last of STAYS.map(k=>k*n)) for (;;) {
     let i=-1;
     for (const k of open) if (order[k]<last && (i<0 || near[k]<near[i])) {i=k;if (near[k]<=0) break;}
     if (i<0) break;
@@ -228,7 +228,7 @@ export function gather(nodes,sprays,random) {
       if (own.p===s.p) own.p=p;
       s.low=Math.max(0,s.low+p[1]-s.p[1]);s.p=p;lay(i);
     }
-    if (last===n && by[i]>=0) order[i]=Math.max(order[i],order[by[i]]);
+    if (last>STAYS[0]*n && by[i]>=0) order[i]=Math.max(order[i],order[by[i]]);
     open=open.filter(k=>k!==i);
     for (let o=i*9;o<i*9+9;o+=3) reach(at[o],at[o+1],at[o+2],size[i],i);
   }
