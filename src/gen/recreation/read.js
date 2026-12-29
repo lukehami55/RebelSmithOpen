@@ -12,6 +12,7 @@ import {findPlay} from './find-play.js';
 import {findBlacktops} from './read-games.js';
 import {findCourts} from './find-courts.js';
 import {findDiamonds} from './find-diamonds.js';
+import {venueClaims} from '../venues/find.js';
 import {readGolf} from '../golf/read.js';
 import {discCourses} from '../golf/disc.js';
 import {readPlayground} from './read-playground.js';
@@ -70,7 +71,8 @@ export function* readSteps(tile) {
   yield;
   const every=[...seen,...findDiamonds(tile,seen)];
   yield;
-  const roofs=(v.built ?? v.nearBuildings).filter(b=>b.outer && b.solid!==false && (b.minHeight ?? 0)<2),
+  // What is mapped as one block over a ballpark is its bowl, which the venue kit builds: no roof.
+  const bowls=venueClaims(tile),roofs=(v.built ?? v.nearBuildings).filter(b=>b.outer && !bowls.has(b.id) && b.solid!==false && (b.minHeight ?? 0)<2),
     // A pitch with a hall about its size over its middle is indoors or on the roof: nothing of it is at ground. (A stadium's bowl is far larger.)
     indoor=p=>{const [cx,cz]=centroid(p.outer),a=areaOf(p);return roofs.some(b=>{if (!(cx>b.box[0] && cx<b.box[2] && cz>b.box[1] && cz<b.box[3])) return false;const A=areaOf({outer:b.outer,holes:[]});return A>a*.6 && A<a*3 && insideShape(cx,cz,{outer:b.outer,holes:[]});});},
     pitches=every.filter(p=>near(p) && !indoor(p)),out={pads:[],diamonds:[],fields:[],tracks:[],playgrounds:[],pools:[],golf:null,rinks:[],skates:[],minor:[],dogParks:[],splash:[]};
