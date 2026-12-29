@@ -359,6 +359,9 @@ if (rectAreaLights[6].color.x>=.5) {
 // Each leaf's and ridge's own tilt, in the frame of the card or bark it is on; less of it as the model thins into its atlas.
 vec3 normal=normalize(vNormal);
 {
+  // The far card of a bush holds a few tufts (model.js boughs): each lies its own way.
+  vec2 tuft=floor(vLeafUv.xy)*vLeaf.a,sway=sin(tuft.x*vec2(2.4,4.7)+tuft.y*vec2(5.3,1.9))*.6;
+  normal=normalize(normal+viewMatrix[0].xyz*sway.x+viewMatrix[2].xyz*sway.y);
   vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition),py=cross(dy,normal),px=cross(normal,dx);
   vec2 sx=dFdx(vLeafUv.xy),sy=dFdy(vLeafUv.xy);
   vec3 along=py*sx.x+px*sy.x,down=py*sx.y+px*sy.y;
@@ -383,7 +386,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-65'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-66'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
@@ -432,7 +435,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-19'+(grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-prepass-20'+(grove?'-grove':'');
   return material;
 }
 

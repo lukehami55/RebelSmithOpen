@@ -138,6 +138,7 @@ ${TWIG_COVER}vec2 vegShed(float leafCover,float twigs,float foot,vec2 uv,float o
   if (on>=.999) return vec2(leafCover,0.);
   // From the tip inwards (v: 1 at the foot): what is left hangs by the bough. A patch at the tip of a bare one, whose twigs are finer than a
   // pixel, hung free in the sky.
+  uv.y-=floor(uv.y*.9999);// (each of the tufts of a bush by itself, model.js boughs)
   float n=mix(vegShedNoise(uv*4.+card*37.),1.-uv.y,.7),kept=smoothstep(n-.08,n+.08,on*1.16-.08);
   return vec2(leafCover*kept,vegTwigCover(twigs,foot)*(1.-kept));
 }
@@ -217,7 +218,7 @@ float vegFine(vec2 uv,float needles) {
 float vegEdge(vec2 uv,float salt) {
   vec2 x=dFdx(uv),y=dFdy(uv);
   float on=clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.56-.14*salt)*7.+.5,0.,1.);
-  return clamp((on*1.4-1.2+uv.y-.1*sin(uv.x*31.+salt*19.))*6.+.5,0.,1.);
+  return clamp((on*1.4-1.2+uv.y-floor(uv.y*.9999)-.1*sin(uv.x*31.+salt*19.))*6.+.5,0.,1.);
 }
 float vegLeafCover(float a,vec2 uv,float square,float needles,float salt) {
   float fine=vegFine(uv,needles);
