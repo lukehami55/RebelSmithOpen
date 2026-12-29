@@ -83,15 +83,15 @@ function venue(sink,v,tile) {
   }
   for (const s of seats) seam(s,s.rays);
   const rest=read.strips.filter(s=>s.kind!=='seat'),most=Math.max(...seats.flatMap(s=>s.list.map(q=>q.y1)),4),big=by.reduce((t,l)=>t+l.reduce((u,q)=>u+(q.a.L+q.b.L)*6,0),0);
-  const w={sink,v,tile,c,n,seed,level,ground,at,spot,read,seats,by,rest,most,big,small:most<9.5 && big<5200,skin:SKIN[seed%SKIN.length],look:seatColours(tile,v,c,by,seed,rest),...ways(by,n,at,ground)};
+  const w={sink,v,tile,c,n,seed,level,ground,at,spot,read,seats,by,rest,most,big,small:most<9.5 && big<5200,light:most<9.5 && big<5200 && !rest.some(s=>s.kind==='roof'),skin:SKIN[seed%SKIN.length],look:seatColours(tile,v,c,by,seed,rest),...ways(by,n,at,ground)};
   // A small stand is climbed from its front walk: no gates, no way in under the rows.
-  if (w.small) {w.tunnel.clear();w.over.clear();}
+  if (w.light) {w.tunnel.clear();w.over.clear();}
   w.flights=flights(w);
   for (let k=0;k<n;k++) by[k].forEach((q,i)=>bank(w,k,q,by[k][i-1],by[k][i+1]));
   for (const s of seats) if (!s.loop) for (const end of [0,s.list.length]) sideWall(w,s,end);
-  for (const s of rest) if (s.kind==='roof') roof(w,s);else if (!(w.small && s.list.length<5 && s.list.reduce((t,q)=>t+q.d1-q.d0,0)/s.list.length<7)) mass(w,s);
+  for (const s of rest) if (s.kind==='roof') roof(w,s);else if (!(w.light && s.list.length<5 && s.list.reduce((t,q)=>t+q.d1-q.d0,0)/s.list.length<7)) mass(w,s);
   lookout(w);
-  if (!w.small) for (const t of read.towers ?? []) spiral(w,t);
+  if (!w.light) for (const t of read.towers ?? []) spiral(w,t);
   if (!v.open) boards(w);
   masts(w);
   const rim=c.rays.map((_,k)=>at(k,Math.max(3,read.ends[k] ?? 0,read.ends[(k+n-1)%n] ?? 0)));
@@ -160,7 +160,7 @@ function bank(w,k,q,before,behind) {
     for (let i=1;i<stops.length;i++) {
       const lo=i===1?t=>from:t=>S(stops[i-1],t),hi=t=>S(stops[i],t);
       const pts=[[t0,lo(t0)],[t1,lo(t1)],[t1,hi(t1)],[t0,hi(t0)]],u0=t0*W;
-      polygon(roof,pts.map(([t,m])=>on(t,m)),stair?w.small?scale(ALU,.92):CONCRETE:tone,(_,j)=>[u0+(j===1 || j===2?(t1-t0)*W:0),pts[j][1]],[(stair?ROOF.membrane:ROOF.seats)*256+(w.look.bank(q.s.i).bench?0:128)+(k*7&127)]);
+      polygon(roof,pts.map(([t,m])=>on(t,m)),stair?w.light?scale(ALU,.92):CONCRETE:tone,(_,j)=>[u0+(j===1 || j===2?(t1-t0)*W:0),pts[j][1]],[(stair?ROOF.membrane:ROOF.seats)*256+(w.look.bank(q.s.i).bench?0:128)+(k*7&127)]);
     }
   }
   rows(w,k,q,on,end,tone,aisle,clear);
@@ -171,10 +171,10 @@ function bank(w,k,q,before,behind) {
     for (const [t0,t1] of tunnel?[[aisle*1.4,.32],[.68,1-aisle*1.4]]:[[aisle*1.4,1-aisle*1.4]]) {
       // A low front is padded in the house colour; a high one is a plain wall with a painted band at the rail.
       const high=Math.min(f0-g(0),f1-g(1))>2.6,m0=high?f0-.35:g(0),m1=high?f1-.35:g(1);
-      if (w.small) {rails(w,on(t0,.09),on(t1,.09),rail,true);const A=on(t0,0),B=on(t1,0);curb(w,...[A,B,on(t0,.18),on(t1,.18)].map(q=>[q[0],q[1]+rail,q[2]]),f0-1);continue;}
-      wallIn(w,k,a.d0,b.d0,m0,m1,f0+rail,f1+rail,pad,P,true,t0,t1);
+      if (w.light) {rails(w,on(t0,.09),on(t1,.09),rail,true);const A=on(t0,0),B=on(t1,0);curb(w,...[A,B,on(t0,.18),on(t1,.18)].map(q=>[q[0],q[1]+rail,q[2]]),f0-1);continue;}
+      wallIn(w,k,a.d0,b.d0,m0,m1,f0+rail,f1+rail,w.small?scale(STEEL,1.1):pad,w.small?M:P,true,t0,t1);
       if (high) wallIn(w,k,a.d0,b.d0,g(0),g(1),m0,m1,w.skin.code===WALL.brick?w.skin.colour:CONCRETE,C,true,t0,t1);
-      wallIn(w,k,a.d0+.18,b.d0+.18,f0-.1,f1-.1,f0+rail,f1+rail,scale(pad,.8),P,false,t0,t1);
+      wallIn(w,k,a.d0+.18,b.d0+.18,f0-.1,f1-.1,f0+rail,f1+rail,w.small?scale(STEEL,1.1):scale(pad,.8),w.small?M:P,false,t0,t1);
       const A=on(t0,0),B=on(t1,0),A1=on(t0,.18),B1=on(t1,.18);
       for (const r of [A,B,A1,B1]) r[1]+=rail;
       polygon(sink.buf('bldgTrim'),[A,B,B1,A1],STEEL,null,M);
@@ -220,7 +220,7 @@ function flight(w,k,q,{beside,g}) {
   const high=e=>Math.max(...sides.map(s=>yOf(s,e))),first=high(deep),rise=first-g,m=Math.max(1,Math.ceil(rise/.36)-1);
   for (let i=0;i<m;i++) {
     const o=(m-i)*.32,y=Math.max(g+rise*(i+1)/(m+1),Math.min(first-.1,Math.max(...[l,r].map(t=>{const p=F(t,0,o);return w.ground(p[0],p[2]);}))+.03));
-    box(sink.buf('bldgTrim'),F,l,r,w.small?y-.12:g-.4,y,w.small?o-.34:0,o,w.small?ALU:CONCRETE,w.small?M:C,'bd');
+    box(sink.buf('bldgTrim'),F,l,r,w.light?y-.12:g-.4,y,w.light?o-.34:0,o,w.light?ALU:CONCRETE,w.light?M:C,'bd');
     tread(F,g-.5,y,o,0);
   }
   const O=F(0,0,0),X=F(1,0,0),tx=X[0]-O[0],tz=X[2]-O[2];
@@ -236,7 +236,7 @@ const curb=(w,A,B,A1,B1,y0)=>w.sink.colliders.push({type:'prism',ring:up([A,B,B1
 
 /** Close by, the rows are what they are: steps, with a bench or a line of chairs on each. */
 function rows(w,k,q,on,end,tone,aisle,clear) {
-  const {a,b}=q,near=w.sink.near('bldgTrim',w.big>30000?95:120),L=Math.max(a.L,b.L),D=[w.small?FINISH.metal:FINISH.concrete,near.fade],plank=w.small?ALU:CONCRETE,bench=w.look.bank(q.s.i).bench,x=[bench?FINISH.metal:FINISH.seat,near.fade],Q=(p,c,e)=>polygon(near,p,c,null,e);
+  const {a,b}=q,near=w.sink.near('bldgTrim',w.big>30000?95:120),L=Math.max(a.L,b.L),D=[w.light?FINISH.metal:FINISH.concrete,near.fade],plank=w.light?ALU:CONCRETE,bench=w.look.bank(q.s.i).bench,x=[bench?FINISH.metal:FINISH.seat,near.fade],Q=(p,c,e)=>polygon(near,p,c,null,e);
   for (let r=0;(r+1)*ROW<L;r++) {
     const s=r*ROW,e=s+ROW;
     let t0=aisle,t1=1-aisle;
@@ -257,7 +257,7 @@ function rows(w,k,q,on,end,tone,aisle,clear) {
     // Half steps down the aisles, with a pale nosing.
     for (const [u,v] of [[0,aisle],[1-aisle,1]]) if (e<=Math.min(a.L,b.L)) for (const z of [0,.5]) {
       const F=[on(u,s+z*ROW),on(v,s+z*ROW)],B=[on(u,s+(z+.5)*ROW),on(v,s+(z+.5)*ROW)],hi=(p,i)=>[p[0],B[i][1]+.02,p[2]];
-      Q([F[0],F[1],hi(F[1],1),hi(F[0],0)],w.small?[.6,.585,.49]:[.62,.61,.57],D);Q([hi(F[0],0),hi(F[1],1),hi(B[1],1),hi(B[0],0)],scale(plank,w.small?.92:1.1),D);
+      Q([F[0],F[1],hi(F[1],1),hi(F[0],0)],w.light?[.6,.585,.49]:[.62,.61,.57],D);Q([hi(F[0],0),hi(F[1],1),hi(B[1],1),hi(B[0],0)],scale(plank,w.light?.92:1.1),D);
     }
   }
 }
@@ -303,12 +303,12 @@ function rails(w,A,B,h,kick=false) {
 function sideWall(w,s,end) {
   const r=s.rays.get(end),{sink}=w,T=sink.buf('bldgTrim'),upper=r.p[0].y-w.ground(...w.at(r.k,r.d0))>6;
   for (let i=1;i<5;i++) {
-    if (w.small) {const [a,b]=[r.p[i-1],r.p[i]].map(p=>{const q=w.at(r.k,r.d0+p.s);return [q[0],p.y,q[1]];});rails(w,a,b,1.05,true);}
+    if (w.light) {const [a,b]=[r.p[i-1],r.p[i]].map(p=>{const q=w.at(r.k,r.d0+p.s);return [q[0],p.y,q[1]];});rails(w,a,b,1.05,true);}
     const [a,b]=[r.p[i-1],r.p[i]],[A,B]=[a,b].map(p=>w.at(r.k,r.d0+p.s)),low=p=>upper?r.p[0].y-1.5:w.small?-1:-.4;
     const y=[[a,A],[b,B]].map(([p,q])=>upper?r.p[0].y-1.5:w.ground(...q)-.4);
     if (w.small) y.forEach((_,j)=>{y[j]=Math.max(y[j],[a,b][j].y-.45);});
     const f=[[A[0],y[0],A[1]],[B[0],y[1],B[1]],[B[0],b.y+.95,B[1]],[A[0],a.y+.95,A[1]]],tone=w.small?STEEL:w.skin.code===WALL.brick && !upper?w.skin.colour:CONCRETE,x=w.small?M:C;
-    if (!w.small) {polygon(T,f,tone,null,x);polygon(T,f.slice().reverse(),tone,null,x);}
+    if (!w.light) {polygon(T,f,tone,null,x);polygon(T,f.slice().reverse(),tone,null,x);}
     const l=Math.hypot(B[0]-A[0],B[1]-A[1]) || 1,nx=-(B[1]-A[1])/l*.12,nz=(B[0]-A[0])/l*.12;
     sink.colliders.push({type:'prism',ring:up([[A[0]-nx,A[1]-nz],[B[0]-nx,B[1]-nz],[B[0]+nx,B[1]+nz],[A[0]+nx,A[1]+nz]]),y0:Math.min(...y),y1:Math.max(a.y,b.y)+.9,kind:'building'});
   }
@@ -318,16 +318,16 @@ function back(w,k,q) {
   const {sink}=w,{a,b}=q,T=sink.buf('bldgTrim'),da=a.d0+a.L,db=b.d0+b.L,ya=a.p[4].y,yb=b.p[4].y,over=w.over.has(k),e=span(w.at(k,da+.3),w.at(k+1,db+.3),false),g=Math.min(w.ground(...w.at(k,da+2)),w.ground(...w.at(k+1,db+2)));
   const ring=(t0,t1)=>up([w.spot(k,t0,lerp(da,db,t0)+.05),w.spot(k,t1,lerp(da,db,t1)+.05),w.spot(k,t1,lerp(da,db,t1)+.35),w.spot(k,t0,lerp(da,db,t0)+.35)]),H=Math.min(ya,yb)-g;
   for (const [t0,t1] of over?[[0,.3],[.7,1]]:[[0,1]]) {
-    if (w.small) {
+    if (w.light) {
       const P=t=>{const [x,z]=w.spot(k,t,lerp(da,db,t)+.12);return [x,lerp(ya,yb,t),z];};
       // Mesh would hide the sky: only the rails, as high as a man where the drop is deep.
       rails(w,P(t0),P(t1),H>2.5?1.35:1.05,true);
-    } else wallIn(w,k,da+.05,db+.05,ya-.2,yb-.2,ya+1.1,yb+1.1,CONCRETE,C,true,t0,t1);
-    if (H<3 && !w.small) wallIn(w,k,da+.3,db+.3,g-.5,g-.5,ya+1.1,yb+1.1,w.skin.colour,C,false,t0,t1);
+    } else wallIn(w,k,da+.05,db+.05,ya-.2,yb-.2,ya+1.1,yb+1.1,w.small?STEEL:CONCRETE,w.small?M:C,true,t0,t1);
+    if (!w.light && (H<3 || w.small)) wallIn(w,k,da+.3,db+.3,w.small?ya-.5:g-.5,w.small?yb-.5:g-.5,ya+1.1,yb+1.1,w.small?STEEL:w.skin.colour,w.small?M:C,false,t0,t1);
     sink.colliders.push({type:'prism',ring:ring(t0,t1),y0:Math.min(ya,yb)-.5,y1:Math.min(ya,yb)+1.1,kind:'building'});
   }
   if (over) gate(w,k,e,g,'over');
-  if (w.small) {frame(w,k,q,g);return;}
+  if (w.small) {(w.light?frame:posts)(w,k,q,g);return;}
   if (H<3) return;
   const way=w.tunnel.has(k);
   outside(w,e,g,yb+1.1,ya+1.1);
@@ -344,6 +344,16 @@ function outside(w,e,g,ya,yb) {
   for (let i=0;i<bays;i++) box(T,e.F,e.len*i/bays-.42,e.len*i/bays+.42,g-.5,Math.min(ya,yb)-.35,0,.75,mix(CONCRETE,w.skin.colour,.35),C,'bd');
   box(T,e.F,0,e.len,g+open-.3,g+open+.5,0,.55,CONCRETE,C,'blr');
   polygon(T,[e.F(0,ya-.4,.4),e.F(e.len,yb-.4,.4),e.F(e.len,yb+.05,.4),e.F(0,ya+.05,.4)],mix(CONCRETE,[.7,.69,.66],.5),null,C);
+}
+/** Posts and braces under a small stand with a roof. */
+function posts(w,k,q,g) {
+  const T=w.sink.buf('bldgTrim'),{a}=q;
+  for (let s=a.L;s>1.5;s-=3) {
+    const [x,z]=w.at(k,a.d0+s-.1),y=yOf(a,s-.1);
+    if (y-g>.8) post(T,x,z,w.ground(x,z)-.3,y-.1,.07,.07,5,STEEL,M,false);
+  }
+  const near=w.sink.near('bldgTrim',130),A=w.at(k,a.d0+a.L-.1),B=w.at(k,a.d0+Math.max(1.6,a.L-3.1)),x=[FINISH.metal,near.fade];
+  beam(near,[A[0],g+.2,A[1]],[B[0],yOf(a,Math.max(1.5,a.L-3.1))-.2,B[1]],.04,STEEL,x);beam(near,[A[0],yOf(a,a.L)-.4,A[1]],[B[0],g+.2,B[1]],.04,STEEL,x);
 }
 /** What carries a small stand, open on all sides: bents of steel posts under sloping beams, braces, and the planks seen from below. */
 function frame(w,k,q,g) {
@@ -369,7 +379,7 @@ function frame(w,k,q,g) {
 /** The press box of a small ground: a box of sheet metal with one row of windows, on legs behind the middle of its home stand. */
 function lookout(w) {
   const {sink,by,n,level}=w;
-  if (!w.small || w.v.open || /rodeo|racing/.test(w.v.sport) || w.big<330) return;
+  if (!w.light || w.v.open || /rodeo|racing/.test(w.v.sport) || w.big<330) return;
   // Home is the larger stand; where the survey sees something small stand on the back rows, that is the box.
   const seen=w.rest.filter(s=>s.kind==='mass' && s.list.length<5 && s.list[0].y0<16),s=w.seats.map(s=>({s,a:s.list.reduce((t,q)=>t+q.d1-q.d0,0)})).sort((p,q)=>q.a-p.a)[0]?.s;
   if (!s) return;
