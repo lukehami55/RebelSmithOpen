@@ -2,6 +2,7 @@
 import {overlaps} from '../../data/geography.js';
 import {areaOf,boundsOf,boxesOverlap,cut,grow,insideRing,insideShape,join,lineDistance,makeFrame,meet,rectFrame,segmentDistance} from './geometry.js';
 import {patch} from './evidence.js';
+import {oncePerPicture} from '../ground/pixels.js';
 import {planCourt} from './plan-court.js';
 import {fitDiamondFixtures} from './fixtures.js';
 import {planDiamond} from './plan-diamond.js';
@@ -33,12 +34,30 @@ function bareRim(tile,ring) {
   for (const g of grow({outer:ring,holes:[]},-2)) g.outer.forEach(([x,z],i)=>{const [a,b]=g.outer[(i+1)%g.outer.length],n=Math.ceil(Math.hypot(a-x,b-z)/4);for (let k=0;k<n;k++) if (tile.imagery?.color(x+(a-x)*k/n,z+(b-z)*k/n,c)) {all++;if (c[0]>=c[1]*.98) bare++;}});
   return all>20 && bare>all*.5;
 }
+/**
+ * The dirt of these shapes as the picture has it, a finish, or null where it shows too little: lawn, lines, shade and the shapes' own edges are left out.
+ * mixed: this share is taken for something else, the least red first; a track is a narrow band with grey seats and walls against it.
+ */
+function soilSeen(tile,name,shapes,least,mixed=0) {
+  const inner=shapes.flatMap(g=>grow(g,-1));
+  if (!tile.imagery || !inner.length) return null;
+  const boxes=inner.map(g=>boundsOf(g.outer)),box=boxes.reduce((a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[2],b[2]),Math.max(a[3],b[3])]);
+  return oncePerPicture(tile.imagery,`soil ${name}`,box,()=>{
+    const got=[];let all=0;
+    inner.forEach((g,i)=>{const [w,n,e,s]=boxes[i];for (let z=Math.ceil(n);z<s;z++) for (let x=Math.ceil(w);x<e;x++) if (insideShape(x,z,g)) {all++;const c=tile.imagery.color(x,z);if (c && c[0]>c[1]*1.03 && c[1]>c[2]) got.push([c[0],c[1],c[2],c[0]*.21+c[1]*.72+c[2]*.07]);}});
+    if (all<60 || got.length<all*least) return null;
+    if (mixed) got.sort((a,b)=>a[0]/a[1]-b[0]/b[1]).splice(0,Math.floor(got.length*mixed));
+    got.sort((a,b)=>a[3]-b[3]);
+    const lit=got[Math.floor(got.length*.75)][3]*.72,sun=got.filter(c=>c[3]>lit),mid=k=>sun.map(c=>c[k]).sort((a,b)=>a-b)[sun.length>>1];
+    return `soil@${[0,1,2].map(k=>Math.round(mid(k))).join('@')}`;
+  });
+}
 /** Between the lawn of a ballpark and its seats lies the warning track, of red-brown clay or cinder; so is the infield where the picture has it that red. */
 function warningTrack(r,v,rgb,tile) {
   if (!r.big || !r.regions.some(g=>g.kind==='infield')) return;
-  const soil='infield-red';
-  if (rgb?.[0]>rgb?.[2]*1.45) {for (const g of r.regions) if (g.kind==='infield') g.finish=soil;for (const q of r.pieces) if (q.kind==='sport.mound') q.tint=soil;}
-  const field={outer:v.field,holes:[]},core=bareRim(tile,v.field)?grow(field,-2.5):[field],ring=grow(field,4.5).flatMap(g=>cut(g,...core,...r.regions)),front=join(v.stands.flatMap(b=>grow({outer:b.outer,holes:[]},7)));
+  const skin=r.regions.filter(g=>g.kind==='infield'),own=soilSeen(tile,`${r.id} infield`,skin,.4) ?? (rgb?.[0]>rgb?.[2]*1.45?'infield-red':null);
+  if (own) {for (const g of skin) g.finish=own;for (const q of r.pieces) if (q.kind==='sport.mound') q.tint=own;}
+  const field={outer:v.field,holes:[]},core=bareRim(tile,v.field)?grow(field,-2.5):[field],ring=grow(field,4.5).flatMap(g=>cut(g,...core,...r.regions)),soil=soilSeen(tile,`${r.id} track`,ring,.15,.55) ?? 'infield-red',front=join(v.stands.flatMap(b=>grow({outer:b.outer,holes:[]},7)));
   for (const g of ring) for (const f of [...front,...cut(field,...core)]) for (const q of meet(g,f)) if (areaOf(q)>4) r.regions.push({kind:'infield',...q,finish:soil});
   // The kit draws all the soil of the ground; what lies between is lawn, however the picture blurs the two (ground/cover.js).
   r.lawn={outer:grow(field,5)[0].outer,box:boundsOf(grow(field,5)[0].outer)};

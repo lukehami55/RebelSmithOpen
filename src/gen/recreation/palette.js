@@ -72,13 +72,14 @@ export function lightness(c) {return c[0]*.21+c[1]*.72+c[2]*.07;}
 
 // --- Ground finishes -------------------------------------------------------
 // code picks a pattern in the surface material; rgb is linear reflectance.
-const hex=h=>[1,3,5].map(i=>{const v=parseInt(h.slice(i,i+2),16)/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
+const hexOf=c=>c.map(q=>{const v=q/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}),hex=h=>hexOf([1,3,5].map(i=>parseInt(h.slice(i,i+2),16)));
 export const PATTERN={acrylic:0,asphalt:1,concrete:2,pavers:3,brick:4,flagstone:5,soil:6,chips:7,rubber:8,sand:9,turf:10,mown:11,gravel:12,wood:13,tile:14,fairway:15,putting:16,teebox:17,golfRough:18,pea:19};
 // Swatches are picked by eye on a lit screen; ground in full sun reflects rather less, and weather greys it.
-const F=(h,p)=>{
-  const c=hex(h),l=c[0]*.21+c[1]*.72+c[2]*.07,k=.5+.22*Math.min(1,Math.max(0,(.16-l)/.14)),grey=p==='acrylic' || p==='rubber'?.16:.06;
+const F=(h,p)=>paint(hex(h),p);
+function paint(c,p) {
+  const l=c[0]*.21+c[1]*.72+c[2]*.07,k=.5+.22*Math.min(1,Math.max(0,(.16-l)/.14)),grey=p==='acrylic' || p==='rubber'?.16:.06;
   return {rgb:c.map(v=>(v+(l-v)*grey)*k),code:PATTERN[p]};
-};
+}
 export const FINISHES={
   'acrylic-green':F('#4e7a5c','acrylic'),'acrylic-lightgreen':F('#729a7d','acrylic'),'acrylic-darkgreen':F('#33553f','acrylic'),'acrylic-blue':F('#3d62a0','acrylic'),
   'acrylic-lightblue':F('#5f8fb4','acrylic'),'acrylic-red':F('#94463c','acrylic'),'acrylic-purple':F('#5d5387','acrylic'),
@@ -113,3 +114,14 @@ export function courtFinish(cls,l,fallback='acrylic-green',rgb=null) {
 export const linear=hex;
 export const PAINT={white:[.62,.62,.6],chalk:[.56,.57,.53],gold:[.62,.42,.06],soil:[.2,.15,.095],yellow:[.85,.6,.1],blue:[.1,.2,.5],black:[.03,.03,.035],orange:[.75,.25,.05],green:[.1,.3,.15],lime:[.45,.62,.12],
   red:[.5,.07,.05],grey:[.25,.25,.25],hole:[.01,.01,.01]};
+
+/**
+ * A finish by its name. 'soil@r@g@b' is ball-field dirt of the colour the picture has there (0..255), kept to what such dirt is:
+ * from pale tan to red-brown, never grey, green or white.
+ */
+export function finishOf(name) {
+  if (!String(name).startsWith('soil@')) return FINISHES[name];
+  const [r,g,b]=hexOf(String(name).split('@').slice(1).map(Number)),red=clamp(r/g,1.14,2.4),blue=clamp(b/g,.45,.76),l=clamp(r*.21+g*.72+b*.07,.16,.56),k=l/(red*.21+.72+blue*.07);
+  return paint([red*k,k,blue*k],'soil');
+}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
