@@ -10,6 +10,7 @@ import {awaited,wantedSoon} from './hurry.js';
 import {assumeLanes,densityAlong,readRoads,readingStretch} from '../gen/roads/network.js';
 import {sightPlaces} from '../gen/roads/passing.js';
 import {structureBoxes} from '../gen/roads/structures.js';
+import {venueAsks} from '../gen/venues/find.js';
 import {computeWorldOrigin,geoBounds,toGeo} from './geography.js';
 import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
@@ -115,7 +116,8 @@ export class TileSource {
     // window. Nothing waits for it here: the lines are painted late, and take the ground that is known by then (sight, below).
     const places=sightPlaces(vectors.roads,padded,road=>densityAlong(readingStretch(road.read ?? road.points),vectors.built)<.6);
     const seen=places.length?this.elevation.under(places,origin,signal,allow):null;
-    const spans=[padded,...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
+    // So is the ground under a whole stadium, which one tile builds.
+    const spans=[padded,...venueAsks({vectors,bounds}).map(v=>v.box),...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
     for (const box of spans) for (const [sx,sz] of this.elevation.sheetsUnder(box)) netHint(this.elevation.geoOf(sx,sz,origin),geo);
     const under=(await lap('spans',Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal,allow))))).flat(),far=blockSampler([...new Set(under)]);
     dropLots(vectors,far);
