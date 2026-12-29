@@ -265,6 +265,8 @@ float vegGloss=1.;
 float vegSunny=1.;
 // Of a far picture: how much of the sun this leaf has, against the leaves about it.
 float vegShine=1.;
+// How much more a crown lets through right before the sun.
+float vegGlow=4.;
 // The share of the pixel that is bare twigs: round sticks lying every way, lit alike on every side of the crown.
 float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
@@ -301,7 +303,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   lit=mix(lit,found*same,vegLeaf);
   // Light comes through where the sun is behind one or two leaves: at the rim of a crown, not in its depth, where there are many. It goes on much
   // the way it came, so a thin crown lights up when one looks through it right at a low sun.
-  back=found*through*mix(.2,1.,smoothstep(.5,.92,vegAo))*(1.-.65*vegBury)*(1.+4.*pow4(toward)*pow4(toward));
+  back=found*through*mix(.2,1.,smoothstep(.5,.92,vegAo))*(1.-.65*vegBury)*(1.+vegGlow*pow4(toward)*pow4(toward));
 #endif
   float rim=1.-abs(dot(geometryNormal,geometryViewDir));
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;

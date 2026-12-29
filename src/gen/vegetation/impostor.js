@@ -122,6 +122,8 @@ vegAo=vegN.a;
 // A leaf has the sun or it has not. A texel is the mean of a few, of like depth in the crown: they go over from one to the other faster than
 // they would were they spread through all of it. This is what sets one bough off from the next.
 vegFine_=.2;
+// Its picture is of leaves lit from the front, and lets less through than they do.
+vegGlow=6.;
 {
   // The baked light and dark of the leaves (atlas.js) is the sun's more than the sky's: what a leaf has over those about it (the nearest frame,
   // eight texels wide) is taken in part out of its colour and given to the sun on it. Under a cloud the crown is then as even as the model.
@@ -346,7 +348,7 @@ vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
 #endif
 }`,
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>
-${LIGHT.replace('1.+4.*pow4','1.+6.*pow4')/* a crown before a low sun: its picture is of leaves lit from the front, and lets less through than they do */}`,
+${LIGHT}`,
       '#include <fog_pars_fragment>':HAZE_FRAGMENT_PARS,
       '#include <map_fragment>':`
 vec2 vegDx=dFdx(vA.xy),vegDy=dFdy(vA.xy);
@@ -430,7 +432,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-46-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-47-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
