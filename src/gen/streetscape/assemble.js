@@ -19,6 +19,7 @@ import {islandHeight} from './islands.js';
 import {shadePieces,standPieces} from './forms.js';
 import {mergePackets} from '../ground/mesh.js';
 import {polygonRegion,intersect,fromRing} from '../ground/clip.js';
+import {createGrid,fillRegion} from '../ground/raster.js';
 import {lightness} from '../recreation/palette.js';
 
 export function assembleIsland(i,tile,paint,relief,pieces) {
@@ -230,12 +231,15 @@ export function assembleStreet(tile,plan) {
   const roadOff=paint.off;
   paint.level='walk';
   paint.off=null;
+  // Brick and pavers are laid, not poured: nobody cuts joints into them.
+  const laid=tile.regions?.laid?.length?createGrid(tile.bounds,1,Uint8Array):null,[west,north]=tile.bounds;
+  if (laid) for (const l of tile.regions.laid) fillRegion(laid,l.region,1);
   if (!roadLook('worn')) for (const {points,half,kind,crossing,path} of tile.walkPlan?.lines ?? []) {
     if (kind!=='walk' || crossing || path?.cls==='steps') continue;
     const l=lengthOf(points),along=walker(points),pitch=Math.max(1.5,Math.min(3,2*half));
     for (let s=pitch*.5;s<l;s+=pitch) {
       const p=along(s);
-      if (!paint.inside(p.x,p.z) || tile.surfaceAt(p.x,p.z)!=='sidewalk' || inLanding(p.x,p.z,half)) continue;
+      if (!paint.inside(p.x,p.z) || tile.surfaceAt(p.x,p.z)!=='sidewalk' || inLanding(p.x,p.z,half) || laid?.data[Math.floor(p.z-north)*laid.cols+Math.floor(p.x-west)]) continue;
       let a=half-.09,b=a;
       while (a>.25 && tile.surfaceAt(p.x+p.dz*a,p.z-p.dx*a)!=='sidewalk') a-=.2;
       while (b>.25 && tile.surfaceAt(p.x-p.dz*b,p.z+p.dx*b)!=='sidewalk') b-=.2;

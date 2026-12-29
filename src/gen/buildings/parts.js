@@ -242,6 +242,11 @@ function doorsOf(p,list,walls) {
     }).sort((m,n)=>n.score-m.score)[0];
     if (front?.score>2) {
       const n=front.w.edge.len>16 && p.parts.style==='classical'?3:1,len=front.w.edge.len;
+      // A long public hall can be left at the back as well.
+      if (p.campus?.age && p.f.len>38) {
+        const back=main.filter(w=>w.edge.len>9 && w.spans.some(q=>q.ground && q.s0<w.edge.len/2-2 && q.s1>w.edge.len/2+2) && list[w.solid].y0<.3 && w.edge.nx*front.w.edge.nx+w.edge.nz*front.w.edge.nz<-.8).sort((a,b)=>b.edge.len-a.edge.len)[0];
+        if (back) add(back,{s:back.edge.len/2,y:.04,w:2.2,h:2.4,main:false});
+      }
       for (let i=0;i<n;i++) add(front.w,{s:len/2+(i-(n-1)/2)*3.5,y:.04,w:p.parts.style==='church'?2.6:2.2,h:p.parts.style==='church'?3.4:3.1,main:i===(n>>1)});
     }
   }

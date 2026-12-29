@@ -44,7 +44,7 @@ export function createContext(tile) {
         if (/retail/.test(p.kind)) out.retail=true;
         else if (/industrial|works|depot|brownfield|railway/.test(p.kind)) out.industrial=true;
         else if (/commercial/.test(p.kind)) out.commercial=true;
-      } else if (p.subtype==='education') {out.education=true;if (/^(university|college)$/.test(p.kind)) out.campus=true;}
+      } else if (p.subtype==='education') {out.education=true;if (/^(university|college)$/.test(p.kind)) out.campus=p.name || p.id || true;}
       else if (p.subtype==='religious') out.religious=true;
       else if (p.subtype==='medical') out.medical=true;
       else if (p.subtype==='transportation') out.industrial=true;

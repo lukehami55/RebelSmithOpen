@@ -6,6 +6,7 @@ import {Paint} from '../roads/markings.js';
 import {readCrossing} from './read-crossing.js';
 import {crosswalk} from './paint.js';
 import {assembleStreet} from './assemble.js';
+import {polygonRegion} from '../ground/clip.js';
 
 test('walk joints follow the concrete on each side of road cuts and tile seams',()=>{
   const tile={
@@ -24,6 +25,11 @@ test('walk joints follow the concrete on each side of road cuts and tile seams',
     assert.ok(Math.abs(position[i+1]-.156)<1e-6);
   }
   assert.deepEqual([...cuts(0,14).position,...cuts(14,20).position],[...position]);
+  // Brick is laid, not poured: no joint is cut into it.
+  tile.regions={laid:[{finish:'brick',region:polygonRegion([{outer:[[-2,-3],[6,-3],[6,3],[-2,3]],holes:[]}])}]};
+  const poured=cuts(0,20);
+  assert.ok(poured.index.length>0 && poured.index.length<index.length);
+  for (let i=0;i<poured.position.length;i+=3) assert.ok(poured.position[i]>=10);
 });
 
 test('one exposure per crossing, with marks worn only along actual wheel paths',()=>{

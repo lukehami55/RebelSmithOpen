@@ -1,7 +1,7 @@
 // Meshes: the water surface with what its shader needs at every vertex, and the
 // bed beneath it. Fine along the shore, coarse in the open.
 import * as clip from '../ground/clip.js';
-import {meshRegion,skirtPacket,surfacePacket} from '../ground/mesh.js';
+import {meshRegion,rimPacket,surfacePacket} from '../ground/mesh.js';
 import {boundsOf} from '../recreation/builder.js';
 import {CODE,KINDS,SALT} from './kinds.js';
 import {waterField} from './field.js';
@@ -21,10 +21,9 @@ export function waterMeshes(tile,plan,field) {
   const inner=clip.offset(regions.all,-BAND),deep=clip.offset(regions.all,-DEEP),middle=clip.subtract(inner,deep);
   if (wet.length) {
     const bed=(x,z)=>plan.bed(x,z,field.height(x,z,true));
-    out.push(surfacePacket(meshRegion(within(clip.subtract(regions.all,inner)),bounds,4),'bed',field,{heightAt:bed}));
-    out.push(surfacePacket(meshRegion(within(middle),bounds,8),'bed',field,{heightAt:bed}));
+    const beds=[[clip.subtract(regions.all,inner),4],[middle,8]].map(([r,cell])=>surfacePacket(meshRegion(within(r),bounds,cell),'bed',field,{heightAt:bed})).filter(Boolean);
     // Closed from below along the tile's edge, as the ground is.
-    out.push(skirtPacket(within(clip.subtract(regions.all,deep)),bounds,4,'bed',{height:bed},{depth:.6,rim:true}));
+    out.push(...beds,rimPacket(beds,bounds,1.5));
     // Solid, never drawn: the water over it is opaque.
     out.push(surfacePacket(meshRegion(within(deep),bounds,16),'bedDeep',field,{roadway:true}));
   }

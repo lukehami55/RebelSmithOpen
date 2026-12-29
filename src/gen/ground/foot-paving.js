@@ -15,7 +15,7 @@ import {boxSum} from './hard-read.js';
 import {metres} from './pixels.js';
 import {createGrid,distanceTo,fillPolygon,fillRegion} from './raster.js';
 
-const STEP=2,CARS=22,HIDDEN=10,NEAR=60,STRETCH=40,WIDE=26,AROUND=26,SCRAP=30,EDGE=6,LOOK=34,ABOUT=50,AWAY=20,LONE=400,LEAD=90;
+const STEP=2,CARS=22,HIDDEN=10,NEAR=60,STRETCH=40,WIDE=26,AROUND=26,SCRAP=30,EDGE=6,LOOK=34,ABOUT=50,AWAY=20,LEAD=90,TAGGED=30,WALKS=4;
 const PUBLIC=/^(university|college|hospital|townhall|town_hall|city_hall|courthouse|library|museum|theatre|theater|arts_centre|civic|government|public|capitol)$/;
 const LAID=/brick|sett|paving_stones|pavers|cobble/,RED={red:.052,warm:.15},SURE={red:.075,warm:.17},TAN=2.7;
 
@@ -34,7 +34,7 @@ const mid=list=>list.sort((a,b)=>a-b)[list.length>>1];
 
 /**
  * What stones the paving mapped as laid is of, by place: true for red brick. A campus or a downtown has one; the picture shows it here and there
- * between the trees, so everything seen within 50 m speaks together.
+ * between the trees, so everything seen within 50 m speaks together. by: how many cells (4 m²) of it must lie that near for the answer to count.
  */
 function brickField(tile,read) {
   const lines=(tile.walkPlan?.lines ?? []).filter(l=>l.kind==='walk' && !l.crossing && LAID.test(l.path.surface ?? '') && overlaps(l.path.box,tile.padded)),plazas=(tile.vectors.paved ?? []).filter(p=>p.kind==='plaza' && LAID.test(p.surface ?? '') && overlaps(p.box,tile.padded));
@@ -45,9 +45,45 @@ function brickField(tile,read) {
   for (const l of lines) for (const p of samples(l.points,STEP)) for (const d of [-1,0,1]) mark(p.x-p.dz*d*l.half*.8,p.z+p.dx*d*l.half*.8);
   for (const p of plazas) fillPolygon(g,[p.outer,...(p.holes ?? [])],1);
   for (let o=0;o<g.data.length;o++) if (g.data[o]) {const q=read(w+(o%C+.5)*STEP,n+(Math.floor(o/C)+.5)*STEP);if (q) {lit[o]=1;if (q.red>RED.red && q.warm>RED.warm) red[o]=1;}}
-  const a=boxSum(red,C,R,25),b=boxSum(lit,C,R,25);
+  const a=boxSum(red,C,R,25),b=boxSum(lit,C,R,25),t=boxSum(Float32Array.from(g.data),C,R,25);
   // Where nothing is seen it is brick: most of what is mapped as paving stones in this country is.
-  return (x,z)=>{const o=Math.max(0,Math.min(R-1,Math.floor((z-n)/STEP)))*C+Math.max(0,Math.min(C-1,Math.floor((x-w)/STEP)));return b[o]<6 || a[o]>b[o]*.36;};
+  return (x,z,by=0)=>{const o=Math.max(0,Math.min(R-1,Math.floor((z-n)/STEP)))*C+Math.max(0,Math.min(C-1,Math.floor((x-w)/STEP)));return t[o]>=by && (b[o]<6 || a[o]>b[o]*.36);};
+}
+/** A walk in stretches that are read one by one. */
+function stretchesOf(l) {
+  const length=lengthOf(l.points),n=Math.max(1,Math.round(length/STRETCH));
+  return Array.from({length:n},(_,i)=>{const part=n>1?slice(l.points,length*i/n,length*(i+1)/n):l.points;return {part,at:pointAt(part,lengthOf(part)/2),long:length/n,box:boxOf(part)};});
+}
+/** The colours of a stretch, {red,warm}, or null where too little of it is seen. */
+function coloursOf(s,read) {
+  if (s.seen!==undefined) return s.seen;
+  const red=[],warm=[];let asked=0;
+  for (const p of samples(s.part,2)) for (const d of [-.4,.4]) {const q=read(p.x-p.dz*d,p.z+p.dx*d);asked++;if (q) {red.push(q.red);warm.push(q.warm);}}
+  return s.seen=red.length>=Math.max(10,asked*.25)?{red:mid(red),warm:mid(warm)}:null;
+}
+const told=s=>LAID.test(s ?? '') || /concrete|asphalt/.test(s ?? '');
+/**
+ * Whether red ground is brick, by place. Fallen leaves, a bed or sand are as red in one picture: it takes the map's word on laid paving within 50 m,
+ * or many separate walks that are red together. walks: [{l,parts}]
+ */
+function brickSure(read,bricked,walks) {
+  const known=new Map();let all;
+  return (x,z)=>{
+    if (bricked?.(x,z,TAGGED)) return true;
+    const u=Math.floor(x/8),v=Math.floor(z/8),k=u*1e6+v;
+    if (known.has(k)) return known.get(k);
+    all ??= walks.filter(w=>!told(w.l.path.surface)).flatMap(w=>w.parts.map(s=>({s,id:w.l.path.id})));
+    let seen=0,red=0;const ids=new Set();
+    for (const {s,id} of all) {
+      if (Math.abs(s.at.x-u*8-4)>ABOUT || Math.abs(s.at.z-v*8-4)>ABOUT) continue;
+      const c=coloursOf(s,read);
+      if (!c) continue;
+      seen+=s.long;
+      if (walkMake('',c)) {red+=s.long;ids.add(id);}
+    }
+    const yes=ids.size>=WALKS && red>LEAD && red>seen*.6;
+    known.set(k,yes);return yes;
+  };
 }
 /** 'brick', 'pavers' or null (poured) for a stretch of walk: surface as mapped; colours {red,warm} as seen or null; whether laid stones are brick here. */
 export function walkMake(surface,seen,brick=true) {
@@ -57,27 +93,24 @@ export function walkMake(surface,seen,brick=true) {
   return seen && seen.red>SURE.red && seen.warm>SURE.warm?'brick':null;
 }
 const mostly=(list,k)=>{let all=0,own=0;for (const s of list) {all+=s.long;if (s.make===k) own+=s.long;}return all>=LEAD && own>all*.6;};
-/** Regions of walk that are laid, not poured: {brick,pavers}. */
-function laidWalks(tile,read,bricked,webs) {
-  const out={brick:[],pavers:[]},lines={brick:[],pavers:[]},all=[],known=[],here=(tile.walkPlan?.lines ?? []).some(l=>l.kind==='walk' && !l.crossing && LAID.test(l.path.surface ?? '') && overlaps(l.path.box,tile.bounds,EDGE+ABOUT)),wide=here?EDGE+ABOUT:EDGE;
-  for (const l of tile.walkPlan?.lines ?? []) {
-    if (l.kind!=='walk' || l.crossing || !overlaps(l.path.box,tile.bounds,wide)) continue;
-    const length=lengthOf(l.points),n=Math.max(1,Math.round(length/STRETCH)),surface=l.path.surface ?? '',laid=LAID.test(surface),told=laid || /concrete|asphalt/.test(surface),parts=[];
-    for (let i=0;i<n;i++) {
-      const part=n>1?slice(l.points,length*i/n,length*(i+1)/n):l.points,box=boxOf(part);
-      const mine=overlaps(box,tile.bounds,EDGE);
+/** Regions of walk that are laid, not poured: {brick,pavers}. walks: [{l,parts}], every walk about in stretches. sure: is red ground brick here? */
+function laidWalks(tile,read,bricked,sure,walks,webs) {
+  const out={brick:[],pavers:[]},lines={brick:[],pavers:[]},all=[],known=[],here=walks.some(({l})=>LAID.test(l.path.surface ?? '')),wide=here?EDGE+ABOUT:EDGE;
+  for (const {l,parts:whole} of walks) {
+    if (!overlaps(l.path.box,tile.bounds,wide)) continue;
+    const surface=l.path.surface ?? '',tag=told(surface),parts=whole.map(p=>{
+      const mine=overlaps(p.box,tile.bounds,EDGE);
       // Only what the map says of a walk speaks for others: that is the same for the tile next door.
-      if (!mine && !(told && overlaps(box,tile.bounds,wide))) {parts.push(null);continue;}
-      const m=pointAt(part,lengthOf(part)/2),red=[],warm=[];
-      let asked=0;
-      if (!told) for (const p of samples(part,2)) for (const d of [-.4,.4]) {const q=read(p.x-p.dz*d,p.z+p.dx*d);asked++;if (q) {red.push(q.red);warm.push(q.warm);}}
-      const seen=red.length>=Math.max(10,asked*.25)?{red:mid(red),warm:mid(warm)}:null,make=walkMake(surface,seen,laid?bricked?.(m.x,m.z):true);
+      if (!mine && !(tag && overlaps(p.box,tile.bounds,wide))) return null;
+      const m=p.at,seen=tag?null:coloursOf(p,read);
+      let make=walkMake(surface,seen,LAID.test(surface)?bricked?.(m.x,m.z):true);
+      if (make && !tag && !sure(m.x,m.z)) make=null;
       // A walk whose make neither the map nor the picture tells is left open.
-      const s={part,at:m,long:length/n,make,open:!make && !told && !(seen && seen.red<RED.red*.75),mine};
-      parts.push(s);
-      if (told) known.push(s);
-    }
-    all.push({l,length,n,parts});
+      const s={part:p.part,at:m,long:p.long,make,open:!make && !tag && !(seen && seen.red<RED.red*.75),mine};
+      if (tag) known.push(s);
+      return s;
+    });
+    all.push({l,length:lengthOf(l.points),n:parts.length,parts});
   }
   for (const {l,length,n,parts} of all) {
     // Stretches of one make are one strip; what lies out in the halo is not laid.
@@ -112,7 +145,7 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
   const {vectors:v,padded,imagery}=tile;
   tile.courts=null;
   if (!imagery) return {walk,laid:[]};
-  const read=reader(tile),bricked=brickField(tile,read),walks=laidWalks(tile,read,bricked,webs),floors={brick:[],pavers:[]};
+  const read=reader(tile),bricked=brickField(tile,read),about=(tile.walkPlan?.lines ?? []).filter(l=>l.kind==='walk' && !l.crossing && overlaps(l.path.box,tile.bounds,EDGE+ABOUT)).map(l=>({l,parts:stretchesOf(l)})),sure=brickSure(read,bricked,about),walks=laidWalks(tile,read,bricked,sure,about,webs),floors={brick:[],pavers:[]};
   let whole=walk;
   const open=hard?clip.joined(hard.asphalt ?? [],hard.concrete ?? []):[],place=open.length || cars[0]?.length?placesOf(v,padded):null;
   if (place) {
@@ -148,7 +181,7 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
     const [i0,i1]=[bw-w-AWAY,be-w+AWAY].map(v=>v/STEP),[j0,j1]=[bn-n-AWAY,bs-n+AWAY].map(v=>v/STEP);
     for (let o=0;o<size;o++) {
       if (!area.data[o] || !place.data[o] || o%C<i0 || o%C>=i1 || o<j0*C || o>=j1*C) continue;
-      const kind=place.data[o],here=bricked && (kind===3 || kind===1)?bricked(w+(o%C+.5)*STEP,n+(Math.floor(o/C)+.5)*STEP):false,seen=n4[o]>3,light=l4[o]/n4[o],rose=d4[o]/n4[o],red=seen && rose>RED.red && w4[o]/n4[o]>RED.warm && w4[o]/n4[o]<rose*TAN;
+      const kind=place.data[o],x=w+(o%C+.5)*STEP,z=n+(Math.floor(o/C)+.5)*STEP,here=bricked && (kind===3 || kind===1)?bricked(x,z,kind===1?TAGGED:0):false,seen=n4[o]>3,light=l4[o]/n4[o],rose=d4[o]/n4[o],red=seen && rose>RED.red && w4[o]/n4[o]>RED.warm && w4[o]/n4[o]<rose*TAN && sure(x,z);
       // (Tan stone and sand are as warm, but yellow: far warmer than they are red.)
       const dark=RN[o]>30?RL[o]/RN[o]:.85,pale=WN[o]>30?WL[o]/WN[o]:dark*1.25,between=dark+Math.max(.05,pale-dark)*.42;
       if (kind===3) make[o]=here?1:2;
@@ -169,8 +202,8 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
     const beds=maskOf(5);
     if (beds.length) left=clip.dropSmall(clip.open(clip.subtract(left,beds),.8),12);
     const take=k=>{const m=maskOf(k),got=m.length?clip.dropSmall(clip.intersect(left,m),1):[];if (got.length) left=clip.subtract(left,got);return got;};
-    // Where no walk is of brick a square of it is large (as read, with the window about it); a small red patch is fallen leaves, a bed or sand in the picture.
-    const brick=take(1),patch=clip.dropSmall(clip.open(brick,1.5),bricked || walks.brick.length?40:LONE),stray=clip.subtract(brick,patch);
+    // A small red patch is fallen leaves, a bed or sand in the picture, on a brick campus as well.
+    const brick=take(1),patch=clip.dropSmall(clip.open(brick,1.5),40),stray=clip.subtract(brick,patch);
     floors.brick.push(patch);floors.pavers.push(take(2));
     let floor=clip.union(take(3),stray);
     const slab=take(4);
@@ -184,6 +217,8 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
       hard.concrete=clip.union(clip.intersect(hard.concrete ?? [],[...left,...rest]),slab);
       hard.asphalt=clip.subtract(clip.intersect(hard.asphalt ?? [],[...left,...rest]),slab);
       hard.all=clip.joined(hard.asphalt,hard.concrete,hard.gravel ?? [],hard.dirt ?? []);
+      // The seam and the cleaned outline reach a finger's breadth over what lies beside: two sheets, each with corners of its own.
+      if (feet.length) whole=clip.subtract(whole,hard.all,...cars,...streets);
     }
   }
   // Floors and strips of one make run a hand's breadth into one another, so that no line of concrete is left between them.

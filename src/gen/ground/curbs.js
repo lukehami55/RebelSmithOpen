@@ -42,6 +42,7 @@ function clipToBounds(a,b,[w,n,e,s]) {
 }
 
 // Cross sections that a straight sweep between their neighbours already gives are left out.
+const LEAST=.005; // a kerb begins as soon as the ground beside the paving stands so high over it: later, and a slit lay open there
 const FIT=.005,TURN=Math.cos(.14),REACH=6;
 function thin(list) {
   const out=[list[0]];
@@ -50,10 +51,10 @@ function thin(list) {
     let to=from+1;
     grow:for (let j=from+2;j<list.length && list[j].s-list[from].s<=REACH;j++) {
       const a=list[from],b=list[j],span=b.s-a.s || 1;
-      if (a.profile!==b.profile || a.nx*b.nx+a.nz*b.nz<TURN || (a.h>.012)!==(b.h>.012) || (a.low==null)!==(b.low==null)) break;
+      if (a.profile!==b.profile || a.nx*b.nx+a.nz*b.nz<TURN || (a.h>LEAST)!==(b.h>LEAST) || (a.low==null)!==(b.low==null)) break;
       for (let k=from+1;k<j;k++) {
         const q=list[k],t=(q.s-a.s)/span;
-        if (q.profile!==a.profile || (q.h>.012)!==(a.h>.012) || Math.abs(a.y+(b.y-a.y)*t-q.y)>FIT || Math.abs(a.h+(b.h-a.h)*t-q.h)>FIT ||
+        if (q.profile!==a.profile || (q.h>LEAST)!==(a.h>LEAST) || Math.abs(a.y+(b.y-a.y)*t-q.y)>FIT || Math.abs(a.h+(b.h-a.h)*t-q.h)>FIT ||
           Math.abs((a.x+(b.x-a.x)*t-q.x)*q.nx+(a.z+(b.z-a.z)*t-q.z)*q.nz)>FIT) break grow;
       }
       to=j;
@@ -95,11 +96,11 @@ export function curbPacket(region,bounds,field,material,skip=()=>false,surfaceAt
         const m=Math.hypot(nx,nz) || 1;
         nx/=m;nz/=m;
         // Where the curb comes down for a drive or a ramp it runs on flush (3 mm over the apron: what a wheel or a foot may meet), so that no joint opens between gutter and apron.
-        const on=skip(x+nx*.3,z+nz*.3)?0:field.kerbStep(x+nx*.06,z+nz*.06),step=on>.012?field.curbStep(x+nx*.06,z+nz*.06):0;
+        const on=skip(x+nx*.3,z+nz*.3)?0:field.kerbStep(x+nx*.06,z+nz*.06),step=on>LEAST?field.curbStep(x+nx*.06,z+nz*.06):0;
         const back=surfaceAt?.(x+nx*.55,z+nz*.55);
         const profile=back==='sidewalk' || back==='path'?UPRIGHT:
           surfaceAt?.(x-nx*.55,z-nz*.55)==='parking'?ROLLED:back==='ground'?VERGE:UPRIGHT;
-        return {x,z,nx,nz,profile,y:field.base(x,z),h:on>.012?Math.max(step,Math.min(on,LIP)):0,low:on>.012 && step<LIP?Math.max(0,step):null};
+        return {x,z,nx,nz,profile,y:field.base(x,z),h:on>LEAST?Math.max(step,Math.min(on,LIP)):0,low:on>LEAST && step<LIP?Math.max(0,step):null};
       };
       if (span[0]>0) flush();
       for (let k=chain.length?1:0;k<=steps;k++) {
@@ -118,7 +119,7 @@ export function curbPacket(region,bounds,field,material,skip=()=>false,surfaceAt
     let last=-1;
     for (let i=1;i<list.length;i++) {
       const prev=list[i-1],next=list[i];
-      if (prev.h<=.012 && next.h<=.012) {last=-1;continue;}
+      if (prev.h<=LEAST && next.h<=LEAST) {last=-1;continue;}
       const put=q=>{
         const o=position.length/3;
         q.profile.forEach(([out,f,extra],m)=>{

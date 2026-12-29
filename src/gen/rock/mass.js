@@ -142,7 +142,7 @@ export function massOf(rock,lay,height,bare,{lift=.3,sink=2.1,cell=.8}={}) {
 
 /**
  * The surface of the solid over a box of the plan, cells of `cell` metres on the world's lattice: {position, index, color, mark}.
- * wanted(x,z): is any rock near this corner. Quads belong to the box their edge starts in, one more row is made past it.
+ * wanted(x,z,cell): is any rock near this corner. Quads belong to the box their edge starts in, one more row is made past it.
  */
 export function contour(mass,[w,n,e,s],cell,wanted,out,paint,buried=()=>false) {
   const i0=Math.floor(w/cell+.001),j0=Math.floor(n/cell+.001),ni=Math.round((e-w)/cell)+3,nj=Math.round((s-n)/cell)+3,{depth,at,crack}=mass;
@@ -150,7 +150,7 @@ export function contour(mass,[w,n,e,s],cell,wanted,out,paint,buried=()=>false) {
   const lo=new Int32Array(ni*nj),hi=new Int32Array(ni*nj).fill(-1),from=new Int32Array(ni*nj+1);
   for (let j=0;j<nj;j++) for (let i=0;i<ni;i++) {
     const x=(i0+i-1)*cell,z=(j0+j-1)*cell;
-    if (!wanted(x,z)) continue;
+    if (!wanted(x,z,cell)) continue;
     depth(x,-1e5,z);
     const t=1/Math.max(.2,at.s);
     lo[j*ni+i]=Math.floor((at.y-(OUT+.2)*t)/cell);hi[j*ni+i]=Math.ceil((at.y+(OUT+.5)*t)/cell);

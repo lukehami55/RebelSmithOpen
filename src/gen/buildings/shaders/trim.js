@@ -4,7 +4,7 @@
 import {GLASS_OUTSIDE} from './opening.js';
 import {PANES} from '../../../render/panes.js';
 import {tone} from '../../../core/look.js';
-import {BRICK,surfaceMaterial,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
+import {BRICK,MOTTLE,surfaceMaterial,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
 
 const FADE=/* glsl */`
   {
@@ -90,7 +90,8 @@ ${PANES?`    if (flatTop) diffuseColor.rgb=vTone;
     tone*=1.+(bHash(floor(q)+3.)-.5)*.46*keep;
     diffuseColor.rgb=mix(vTone,vec3(.36,.34,.31),joint*.7);
     tone*=1.+((px<.03?bNoise(st*38.):.5)-.5)*.2;
-`}    gRough=.9;
+`}    if (!flatTop) tone*=brickMottle(st,px,.37);
+    gRough=.9;
   }
   else if (code>8.5) {gEmissive=vTone*uNight*.42;gRough=.4;}   // sign cabinet
   // Undersides are lit by the ground in front of them, which no probe here records.
@@ -98,7 +99,7 @@ ${PANES?`    if (flatTop) diffuseColor.rgb=vTone;
 }
 `;
 const make=(name,dithered)=>uniforms=>surfaceMaterial(name,{uniforms,options:{polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-5},
-  vertexPars:'attribute vec2 aTrim;\nvarying vec2 vTrim;\n',vertexMain:'vTrim=aTrim;\n',surface:surface(dithered),pars:'varying vec2 vTrim;\n'+(PANES?BRICK:'')+GLASS_OUTSIDE+WINDOW_LIGHT+SHOP_LIGHT});
+  vertexPars:'attribute vec2 aTrim;\nvarying vec2 vTrim;\n',vertexMain:'vTrim=aTrim;\n',surface:surface(dithered),pars:'varying vec2 vTrim;\n'+MOTTLE+(PANES?BRICK:'')+GLASS_OUTSIDE+WINDOW_LIGHT+SHOP_LIGHT});
 export const trimMaterial=make('trim',false);
 export const detailMaterial=make('detail',true);
 
