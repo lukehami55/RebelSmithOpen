@@ -9,7 +9,8 @@ const STRETCH=36,OVER=12,STEP=3,ACROSS=8,FINE=.5,LEAST=4,STEPS=30,SHADE=30,END=5
 // An edge is a ramp a metre and a half long in the picture; grass lies so much darker that half the brightness is a little outside the slab.
 const BLUR=.5;
 const USUAL={college:2.4,medical:2.4,park:2.4,school:1.8};
-const mid=list=>list.sort((a,b)=>a-b)[list.length>>1];
+// Where two walks run together the band of both is read: a little below the middle one is the walk's own.
+const slim=list=>list.sort((a,b)=>a-b)[Math.floor(list.length*.35)];
 const SPOTS=Math.round(ACROSS/FINE),SIDE=7,row=new Float64Array(2*SPOTS+1),few=new Float64Array(SIDE);
 /** The middle one of the first or last few of the row. */
 function lawn(from) {
@@ -50,7 +51,7 @@ export function layWidths(points,groundAt,imagery,plain) {
     }
     // Under trees only a part of the slab is lit: what the sunny sections say counts.
     const sunny=list.length?list.map(b=>b.dark).sort((a,b)=>a-b)[list.length>>2]+SHADE:0,lit=list.filter(b=>b.dark<=sunny).map(b=>b.width);
-    const w=lit.length>=LEAST?mid(lit)-BLUR:null,width=w===null?usual || 2*plain:WIDTHS.reduce((b,k)=>Math.abs(k-w)<Math.abs(b-w)?k:b),last=out.at(-1);
+    const w=lit.length>=LEAST?slim(lit)-BLUR:null,width=w===null?usual || 2*plain:WIDTHS.reduce((b,k)=>Math.abs(k-w)<Math.abs(b-w)?k:b),last=out.at(-1);
     if (last && last.half===width/2) last.points.push(...part.slice(1));else out.push({points:part.slice(),half:width/2,seen:w});
   }
   return out;
