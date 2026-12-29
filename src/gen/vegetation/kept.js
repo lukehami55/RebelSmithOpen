@@ -65,9 +65,13 @@ function read(tile,site,canopy) {
 function within(p,x,z) {
   if (p.box && (x<p.box[0] || x>p.box[2] || z<p.box[1] || z>p.box[3])) return false;
   let odd=false;
-  for (const ring of [p.outer,...(p.holes ?? [])]) for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
-    const [ax,az]=ring[j],[bx,bz]=ring[i];
-    if ((az>z)!==(bz>z) && x<ax+(z-az)/(bz-az)*(bx-ax)) odd=!odd;
+  for (let k=-1,n=p.holes?.length ?? 0;k<n;k++) {
+    // Indexed, not destructured: most corners lie on one side of the line and are passed over.
+    const ring=k<0?p.outer:p.holes[k];
+    for (let i=0,q=ring[ring.length-1];i<ring.length;i++) {
+      const a=q,b=q=ring[i],az=a[1],bz=b[1];
+      if ((az>z)!==(bz>z) && x<a[0]+(z-az)/(bz-az)*(b[0]-a[0])) odd=!odd;
+    }
   }
   return odd;
 }
