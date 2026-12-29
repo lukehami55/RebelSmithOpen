@@ -12,7 +12,7 @@ import {FarIndex} from './far-index.js';
 import {chipOf,crewSize} from './crew-size.js';
 import {Stages,STAGED} from './stages.js';
 import {Mender} from './mend.js';
-import {Reveal} from './reveal.js';
+import {Reveal,SOON} from './reveal.js';
 import {Borne} from './borne.js';
 import {foldedBytes} from '../core/fold.js';
 import {boxed,cell,refiled} from './collider-grid.js';
@@ -279,7 +279,7 @@ export class World {
     // During play keep installation and listeners on separate frames.
     const idle=!this.fresh && !this.queue.length;
     if (this.rushing(x,z)) this.rush(ahead);
-    else if (!idle) this.drain(player,this.quick?6:0);
+    else if (!idle && !this.putOff(x,z)) this.drain(player,this.quick?6:0);
     if (!s) this.mend.update();
     this.reveal.update(x,z,idle);
     this.stream.frame(start,performance.now(),this.renderer);
@@ -691,6 +691,9 @@ export class World {
     const s=this.summoned;
     return Boolean(s && !s.ready && Math.hypot(x-s.x,z-s.z)<80);
   }
+  /** On the way down into the car (hushed: main.js) a finished tile waits for its turn unless it lies close by: what is farther off would
+   *  not be drawn before the player had turned away from it all the same (reveal.js), and it takes a frame's time to put in. */
+  putOff(x,z) {return Boolean(this.hushed && !this.fresh && this.queue.every(q=>gapTo(x,z,q.tx,q.tz)>=SOON));}
   /** Behind the loading screen a burst of small packets can fit in one frame. */
   drain(player,budget) {
     const began=performance.now();

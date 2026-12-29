@@ -14,7 +14,7 @@ export function poseOf(start) {
 }
 
 export function createModel() {
-  let line=null,scene=null,canvas=null,seen=new Set(),patches=[],pose=null,there=false,listAt=0,base=null,streets=null,down=false;
+  let line=null,scene=null,canvas=null,seen=new Set(),patches=[],pose=null,there=false,listAt=0,base=null,streets=null,down=false,live=null;
   const send=(message,transfer=[])=>{
     if (line) line.postMessage(message,transfer);
     else if (scene) {
@@ -23,6 +23,12 @@ export function createModel() {
       else if (type==='pending') scene.pending(message.list);else if (type==='arrive') scene.arrive(message.pose);else if (type==='size') scene.resize(message.w,message.h,message.dpr);
       else if (type==='streets') scene.streets(message.lines);else if (type==='descend') scene.descend();
     }
+  };
+  // Where the model's camera is, frame by frame, and how fast it goes (metres a second): the world's camera goes on from there.
+  const heard=({there:t,down:d,eye},now=performance.now())=>{
+    there=t;
+    const was=live,s=was?(now-was.at)/1000:0,at=[eye[0]+X,eye[1],eye[2]+Z];
+    live={at:now,down:d,position:at,quaternion:eye.slice(3),speed:s>.004 && s<.2?at.map((v,i)=>(v-was.position[i])/s*.5+was.speed[i]*.5):was?.speed ?? [0,0,0]};
   };
   const size=()=>send({type:'size',w:innerWidth,h:innerHeight,dpr:devicePixelRatio || 1});
   /** A far patch as the horizon worker made it, before the page lets go of its arrays. */
@@ -63,24 +69,24 @@ export function createModel() {
   }
   return {
     /** A fresh canvas for a new arrival; the worker's, when the browser can hand one over. */
-    begin({fov=60,reduced=false}={}) {
+    begin({fov=60,reduced=false,flow=false}={}) {
       this.end();
       canvas=document.createElement('canvas');
       canvas.setAttribute('aria-hidden','true');
-      seen=new Set();patches=[];pose=null;there=false;base=null;streets=null;down=false;
+      seen=new Set();patches=[];pose=null;there=false;base=null;streets=null;down=false;live=null;
       const w=innerWidth,h=innerHeight,dpr=devicePixelRatio || 1;
       if (canvas.transferControlToOffscreen && typeof Worker!=='undefined') {
         try {
           const off=canvas.transferControlToOffscreen();
           line=new Worker(new URL('./model-worker.js',import.meta.url),{type:'module'});
-          line.onmessage=({data})=>{if (data.type==='frame') there=data.there;};
-          line.postMessage({type:'begin',canvas:off,w,h,dpr,fov,reduced},[off]);
+          line.onmessage=({data})=>{if (data.type==='frame') heard(data);};
+          line.postMessage({type:'begin',canvas:off,w,h,dpr,fov,reduced,flow},[off]);
         } catch (error) {console.warn('Arriving model:',error);line=null;}
       }
       if (!line) import('./model-scene.js').then(m=>{
-        scene=m.createModelScene(canvas,{reduced});scene.resize(w,h,dpr);scene.fov=fov;
+        scene=m.createModelScene(canvas,{reduced,flow});scene.resize(w,h,dpr);scene.fov=fov;
         let last=performance.now();
-        const loop=now=>{if (!scene) return;if (now-last>1000/30-4) {scene.draw(Math.min(.05,(now-last)/1000));last=now;there=scene.there;}requestAnimationFrame(loop);};
+        const loop=now=>{if (!scene) return;if (now-last>1000/30-4) {scene.draw(Math.min(.05,(now-last)/1000));last=now;heard(scene);}requestAnimationFrame(loop);};
         requestAnimationFrame(loop);
       });
       addEventListener('resize',size);
@@ -107,11 +113,13 @@ export function createModel() {
       if (descend && pose && !down) {down=true;send({type:'descend'});}
     },
     get pose() {return pose;},
+    /** The model's camera now: {position:[x,y,z], quaternion, speed:[x,y,z] m/s, at, down: how far it has come, 0..1}. */
+    get live() {return live;},
     /** Keep the fading model registered with a moving first view. */
     track(camera) {
       if (!canvas || !down) return;
       const {x,y,z}=camera.position,rotation=camera.rotation;
-      send({type:'arrive',pose:{x:x-X,y,z:z-Z,yaw:rotation.y-Math.PI,pitch:rotation.x,roll:rotation.z,fov:camera.fov}});
+      send({type:'arrive',pose:{x:x-X,y,z:z-Z,yaw:rotation.y-Math.PI,pitch:rotation.x,roll:rotation.z,fov:camera.fov,exact:true}});
     },
     /** The model's camera stands where the world's first view will be. */
     get there() {return there;},

@@ -24,7 +24,7 @@ export function addSpecks(scene,list) {
   return group;
 }
 
-const same=o=>[[o.material].flat().map(m=>m.uuid).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
+const same=(o,look)=>[[o.material].flat().map(look).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
 function standIn(o) {
   let m;
   if (o.isSkinnedMesh) {m=new THREE.SkinnedMesh(o.geometry,o.material);m.bind(o.skeleton,o.bindMatrix);}
@@ -42,12 +42,19 @@ function standIn(o) {
   return m;
 }
 
-/** Draws one of everything the scene holds, seen or not, along with whatever render() draws. Nobody may be looking. */
-export function drawOnce(scene,render) {
-  const seen=new Set(),group=new THREE.Group(),counts=[],list=[];
+/** Draws one of everything the scene holds, seen or not, along with whatever render() draws. Nobody may be looking.
+ *  met, most: only that many of the kinds that are not in met yet, and nothing else of the scene but its lights: all kinds in one frame kept
+ *  the card busy for one to three seconds, and the loading picture stood. Returns how many it drew; 0: every kind has been, nothing was drawn.
+ *  programOf(material): its program's number, if it has one: what the driver makes ready is a program and how it is set, whoever's material it is
+ *  (each tile has its own ground). */
+export function drawOnce(scene,render,met=null,most=Infinity,programOf=null) {
+  const look=m=>{const p=programOf?.(m);return p==null?m.uuid:[p,m.side,m.blending,m.transparent,m.depthWrite,m.depthTest,m.polygonOffset,m.shadowSide,m.alphaTest>0,m.alphaToCoverage,Boolean(m.map),Boolean(m.alphaMap)].join('/');};
+  const seen=met ?? new Set(),group=new THREE.Group(),counts=[],list=[],lit=new Set();
   scene.traverse(o=>{
+    if (met && o.isLight) {let top=o;while (top.parent && top.parent!==scene) top=top.parent;lit.add(top);}
+    if (list.length>=most) return;
     if (!o.material || !o.geometry?.attributes?.position) return;
-    const key=same(o);
+    const key=same(o,look);
     if (seen.has(key)) return;
     seen.add(key);
     const m=standIn(o);
@@ -55,16 +62,20 @@ export function drawOnce(scene,render) {
     const g=o.geometry;
     if (m && g.isInstancedBufferGeometry && g.instanceCount===0) {counts.push(g);g.instanceCount=1;}
   });
+  if (met && !list.length) return 0;
   // Shadows share one material, whose program is chosen anew only where an instanced caster follows a plain one or the
   // other way about: taken in turn, every kind gets its own.
   const many=list.filter(m=>m.isInstancedMesh),one=list.filter(m=>!m.isInstancedMesh),casts=l=>l.filter(m=>m.castShadow);
   for (let k=0,a=casts(many),b=casts(one);k<Math.max(a.length,b.length);k++) for (const l of [a,b]) if (l.length) group.add(k<l.length?l[k]:standIn(l[k%l.length]));
   for (const m of list) if (!m.parent) group.add(m);
+  const hidden=met?scene.children.filter(c=>c.visible && !lit.has(c)):[];
+  for (const c of hidden) c.visible=false;
   scene.add(group);
   try {render();} finally {
     scene.remove(group);
+    for (const c of hidden) c.visible=true;
     for (const g of counts) g.instanceCount=0;
     for (const m of group.children) if (m.isInstancedMesh) m.instanceMatrix=m.instanceColor=null;
   }
-  return seen.size;
+  return list.length;
 }

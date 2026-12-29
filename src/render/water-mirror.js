@@ -1,6 +1,6 @@
 // High tier only: the scene mirrored in the nearest water, at half resolution.
 // Other tiers reflect the sky and the far shore analytically (see water.js).
-//   const mirror=createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]});
+//   const mirror=createWaterMirror({renderer,scene,camera,world,like:view.format,skip:()=>[grass.object]});
 //   each frame, before the view renders: mirror.update();
 // Water materials pick it up through waterMirror (shared uniforms); strength 0 leaves them as they are.
 import * as THREE from 'three';
@@ -8,8 +8,11 @@ import {waterMirror} from './water.js';
 
 const CLIP=.003;
 
-export function createWaterMirror({renderer,scene,camera,world,skip=()=>[],scale=.5,reach=700}) {
-  const size=new THREE.Vector2(),target=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:2}),eye=new THREE.PerspectiveCamera();
+/** like: what the picture itself is drawn into ({samples, depth}, view.js). Some drivers (Metal) make every look anew for each number of samples
+ *  and each kind of depth it is drawn with: with others here, the first water in sight stopped the game for four seconds. */
+export function createWaterMirror({renderer,scene,camera,world,like=null,skip=()=>[],scale=.5,reach=700}) {
+  const depthTexture=like?.depth?new THREE.DepthTexture(4,4,like.depth):null; // (only for its kind: nobody reads it)
+  const size=new THREE.Vector2(),target=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType,samples:like?.samples ?? 2,depthTexture,resolveDepthBuffer:false}),eye=new THREE.PerspectiveCamera();
   const plane=new THREE.Plane(),normal=new THREE.Vector3(0,1,0),point=new THREE.Vector3(),q=new THREE.Vector4(),clip=new THREE.Vector4(),forward=new THREE.Vector3(),look=new THREE.Vector3(),bias=new THREE.Matrix4().set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1);
   let level=null,wait=0;
   waterMirror.mirror.value=target.texture;

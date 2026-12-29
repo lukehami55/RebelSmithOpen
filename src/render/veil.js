@@ -63,8 +63,10 @@ export function createVeil(ao,camera) {
     return render.call(ao,renderer,...rest);
   };
   return {
+    warmed:false,
     /** Links what a first cloud would need, before play. */
     warm(renderer) {
+      this.warmed=true;
       const was=renderer.getRenderTarget();
       fit(ao.width,ao.height);
       renderer.setRenderTarget(target);
