@@ -190,7 +190,8 @@ export function campusStoreys(use,age,height,levels,top=0) {
  * A walk that only passes by has no end there. Of several the side with the most of them is the front.
  */
 export function walkEnd(ring,paths) {
-  const found=new Map(),spot=(e,s)=>({i:e.i,s,x:e.b[0]+e.rx*s,z:e.b[1]+e.rz*s,nx:e.nx,nz:e.nz});
+  // late: what a bend, a dead end or a meeting place says. It names the main door only where no walk ends at a wall outright.
+  const found=new Map(),late=new Map(),spot=(e,s)=>({i:e.i,s,x:e.b[0]+e.rx*s,z:e.b[1]+e.rz*s,nx:e.nx,nz:e.nz});
   // No end further off than this can meet a wall by what follows: 24 m before it and 11.6 m past it.
   const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]),x0=Math.min(...xs)-27,z0=Math.min(...zs)-27,x1=Math.max(...xs)+27,z1=Math.max(...zs)+27;
   let sides=null;
@@ -223,9 +224,9 @@ export function walkEnd(ring,paths) {
         if (!best || Math.abs(o)<Math.abs(best.o)) best={i,s,o,len,nx,nz,rx,rz,b};
       }
       if (!best) {const n=meet.get(key(end));if (!bend && (n===1 || n>2 && n<100)) loose.push(end);continue;}
-      const q=found.get(best.i) ?? {...best,all:[],n:0},w=best.o>4 && !bend?.6:1;
+      const to=bend?late:found,q=to.get(best.i) ?? {...best,all:[],n:0},w=best.o>4 && !bend?.6:1;
       // One that meets the middle of a wall was laid out for the door there.
-      q.all.push([best.s,w]);q.n+=w+(Math.abs(best.s-best.len/2)<best.len*.12 && best.len>18?.8:0);found.set(best.i,q);
+      q.all.push([best.s,w]);q.n+=w+(Math.abs(best.s-best.len/2)<best.len*.12 && best.len>18?.8:0);to.set(best.i,q);
     }
   }
   // One that stops for good within six metres of a wall, and a place there where three end (none that only passes), lead to a door too, whichever way they come:
@@ -238,10 +239,10 @@ export function walkEnd(ring,paths) {
       if (q.len>4.1 && l<least && (end[0]-q.b[0])*q.nx+(end[1]-q.b[1])*q.nz>l*.5) {least=l;best={...q,s};}
     }
     if (!best) continue;
-    const q=found.get(best.i) ?? {...best,all:[],n:0};
-    if (!q.all.some(([s])=>Math.abs(s-best.s)<6)) {q.all.push([best.s,1]);q.n+=.6;found.set(best.i,q);}
+    const q=late.get(best.i) ?? {...best,all:[],n:0};
+    if (!q.all.some(([s])=>Math.abs(s-best.s)<6)) {q.all.push([best.s,1]);q.n+=.6;late.set(best.i,q);}
   }
-  const order=[...found.values()].sort((p,q)=>q.n+Math.min(1.6,q.len/25)-p.n-Math.min(1.6,p.len/25) || p.i-q.i),e=order[0];
+  const ranked=l=>[...l.values()].sort((p,q)=>q.n+Math.min(1.6,q.len/25)-p.n-Math.min(1.6,p.len/25) || p.i-q.i),order=[...ranked(found),...ranked(late)],e=order[0];
   if (!e) return null;
   // The walk nearest to the middle leads to the main door; the rest, where they reach the wall, to side doors.
   const hold=(q,s)=>Math.max(2,Math.min(q.len-2,s)),s=hold(e,e.all.reduce((p,q)=>Math.abs(q[0]-e.len/2)<Math.abs(p[0]-e.len/2)?q:p)[0]),main=spot(e,s),more=[];
