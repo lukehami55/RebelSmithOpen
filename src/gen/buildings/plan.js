@@ -1,6 +1,7 @@
 import {raisedEntry} from './town-fronts.js';
-import {chapters,campusAge,campusStoreys,campusUse,towerOver,unseenHeight,unseenRoof,openSides,streetDoor,vaultOf,walkEnd,walkSide} from './campus.js';
+import {chapters,campusAge,campusStoreys,campusUse,towerOver,unseenHeight,unseenRoof,openSides,streetDoor,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
+import {kindNear,kindSaid} from './wall-stock.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
 // Recipes are plain data; hydrate() adds the frame and random stream for assembly.
@@ -42,6 +43,7 @@ import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from '.
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts,oneMass} from './masses.js';
+import {pitchRefused} from './massroof.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -265,15 +267,19 @@ export function planBuildings(tile) {
   }
   planServiceCourts(records,tile,ctx);
   settleFaces(records);
+  // What halls are of that the map says nothing about, by those next to them that it does.
+  const told=records.filter(r=>r.campus?.on).map(r=>({x:r.f.x,z:r.f.z,kind:kindSaid(r.b)})).filter(t=>t.kind!==null);
   for (const r of records) if (r.campus?.age && owned.has(key(r.b))) {
+    r.campus.told=r.campus.on?kindNear(told,r.f.x,r.f.z):null;
     streetDoor(r);
+    walkDoors(r,tile.vectors.paths,records.filter(q=>q!==r && Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<r.f.len/2+q.f.len/2+8).map(q=>q.reg.ring));
     r.campus.open=openSides(r);
   }
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
-  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || !(r.obs?.good && !r.obs.flat)) && (r.campus.vault || r.obs?.good || !/gabled|hipped|gambrel|mansard/.test(r.b.roofShape ?? ''))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
+  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
