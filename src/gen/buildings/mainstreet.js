@@ -24,6 +24,7 @@ import {wharfWall} from './waterfront.js';
 import {touchesWall} from './public-wall.js';
 import {fireEscape,windowUnit} from './upstairs.js';
 import {cutFace,cornerPiece,openToCorner,cutTo,drawCorner,returnWall,onWalk,oldLook,shut} from './corner-shop.js';
+import {longCover,drawLongCover} from './long-cover.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
 /** Shared with the far shell. */
@@ -108,7 +109,8 @@ export function buildMainstreet(sink,p,tile,ctx) {
   flatRoof(sink,{ring,holes,y:roofY,parapet:PARAPET,code:roof.code,colour:roof.colour,coping:scale(side.colour,.6),seed,frame:p.reg.frame,inner:scale(side.colour,.8)});
   courtyards(sink,holes,{y0:base,top:roofY,code:side.code,colour:side.colour,seed});
   rooftopUnits(sink,p,ring,roofY,random,{per:190,max:8,avoid:raisedDecks(sink,p,{y0:roofY,code:side.code,colour:side.colour,roof})});
-  const main=mainFront(edges),rows=new Map(),cornerShop=new Map();
+  const main=mainFront(edges),rows=new Map(),cornerShop=new Map(),long=longCover(p,edges,{floor,top},tile);
+  if (long) drawLongCover(sink,long);
   // A front with a corner first: the shop on it is seen from the second street as well.
   for (const e of edges) if (e.role==='front' && e.len>2.6 && !p.auditorium) {
     const row=shopRow(p,e,edges,frontCount(p,e,e===main));
@@ -119,7 +121,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
   }
   for (const e of edges) {
     const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},open=e.len>1.4?neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5):0;
-    const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i]};
+    const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i],long:Boolean(long?.runs.some(q=>q.e.i===e.i))};
     const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top,{s0,s1,to});
     o.under=under;
     const slant=cutFace(p,e,edges),gallery=p.gallery?.find(q=>q.i===e.i),walk=open>2.5 && promenadeFront(tile,e);
@@ -305,10 +307,10 @@ function facade(sink,p,e,s0,s1,f,o) {
       const t=q.t ?? (e.role==='front' && o.primary && shops.length*n===1 && !p.biz?.tenants?.length && ownName(p)?{text:ownName(p)}:null),covered=coveredAt(p,e,(q.s0+q.s1)/2);
       const glass=shopGlass(sink,e.F,q.opening,{y0,low,head,old,seed,tenant:q.t,colour:shops.length>1?null:f.shop,wall:f.code===WALL.brick?scale(f.colour,.8):null});
       for (const c of e.role==='front'?q.pieces ?? []:[]) drawCorner(sink,e,c,{y0,low,head,wood:f.shop,frame:glass.frame,k:q.opening.k,tenant:q.t});
-      const canopy=!covered && f.cover==='canopy' && !recipeById(q.t?.brand)?.awning;
+      const canopy=o.long || !covered && f.cover==='canopy' && !recipeById(q.t?.brand)?.awning;
       const reach=covered || o.primary===false || tile.surfaceAt?.(...e.at((q.s0+q.s1)/2,1.3))==='building'?0:o.open?Math.min(1.25,o.open-.4):1.25;
       const s=shopSign(sink,e.F,{s0:q.s0+inset,s1:q.s1-inset,head,y1:signTop,y0,t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
-      if (canopy) canopyOver(sink,e,q.s0,q.s1,glass.bar!=null && glass.bar>y0+2.65?glass.bar+.04:Math.min(head-.02,y0+3.15),f,tile);
+      if (canopy && !o.long) canopyOver(sink,e,q.s0,q.s1,glass.bar!=null && glass.bar>y0+2.65?glass.bar+.04:Math.min(head-.02,y0+3.15),f,tile);
       if (q.t && !recipeById(q.t.brand) && !canopy && (seed+Math.round(q.s0))%3===0) {
         const {field,ink}=signColours(q.t,q.opening.k),as=c=>'#'+c.map(v=>Math.round(255*Math.min(1,v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)).toString(16).padStart(2,'0')).join('');
         hangingSign(sink,new Face(e),{s:q.s1-.3,y:Math.max(y0+2.75,s.y+.12),top:top-.6},{ink:as(ink),panel:as(field)},q.t.text);

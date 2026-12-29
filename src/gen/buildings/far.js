@@ -15,6 +15,7 @@ import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap,deckCap} from './flat.js';
 import {whole} from './fronts.js';
 import {groundAtFront,hallFloor,retailRoof} from './retail.js';
+import {longCover,farLongCover} from './long-cover.js';
 import {busySide,mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
 import {cutFace} from './corner-shop.js';
@@ -322,6 +323,8 @@ function farBlock(sink,p,tile,plan) {
           } else wall(sink,(s,y)=>e.F(s,y),[[s0,head],[s1,head],[s1,top+up],[s0,top+up]],c,PLAIN,0,0);
         }
       }
+      const long=longCover(p,walls,{floor,top},tile);
+      if (long) farLongCover(long,(pts,c)=>polygon(b,pts,c,()=>[0,0],PLAIN));
       cap(b,ring,p.b.holes ?? [],roofY,roof,ROOFED,true,reg.frame);
       courtWalls(b,p.b.holes,base,top,()=>farWall(side.code,side.colour));
       decks(sink,p,{y0:roofY,colour:farWall(side.code,side.colour),roof});

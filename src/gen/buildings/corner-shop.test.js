@@ -4,17 +4,20 @@ import {goesRound,openToCorner,cutTo} from './corner-shop.js';
 import {shopOpening} from './storefront.js';
 import {generateBuildings,generateFarBuildings} from './index.js';
 import {planBuildings} from './plan.js';
+import {longCover} from './long-cover.js';
+import {mainstreetMass} from './mainstreet.js';
+import {frame} from './poly.js';
 import {regionAt} from '../../core/region.js';
 
 const zero={};
 for (const k of ['paths','rails','water','streams','woods','land','zones','parking','pitches','pools','playgrounds','farmland','wetland','sand','golf','crossings','stops','signals','treeRows','landmarks','trees']) zero[k]=[];
 const road=(id,cls,a,b)=>({id,cls,service:'',points:[a,b],box:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])],bridge:false,level:0});
 /** Four attached shops along z=0; the last, id, stands on the corner of a cross street (east, x=0) and reaches back `deep` m. */
-function town(id,{height=8.4,levels=2,deep=30,cls='residential',ground='sidewalk',name='',shops=0}={}) {
+function town(id,{height=8.4,levels=2,deep=30,cls='residential',ground='sidewalk',name='',shops=0,wide=9,walk=()=>'sidewalk'}={}) {
   const box=(id,x,w,d,o={})=>({id,outer:[[x,-d],[x+w,-d],[x+w,0],[x,0]],holes:[],box:[x,-d,x+w,0],area:w*d,part:false,height,minHeight:0,levels,kind:'retail',...o});
-  const buildings=[box('a',-36,9,22),box('b',-27,9,24),box('c',-18,9,22),box(id,-9,9,deep,{name})],built=(x,z)=>buildings.some(b=>x>b.box[0] && x<b.box[2] && z>b.box[1] && z<b.box[3]);
+  const buildings=[box('a',-27-wide,9,22),box('b',-18-wide,9,24),box('c',-9-wide,9,22),box(id,-wide,wide,deep,{name})],built=(x,z)=>buildings.some(b=>x>b.box[0] && x<b.box[2] && z>b.box[1] && z<b.box[3]);
   const shop=(name,x)=>({id:name,name,brand:'',category:'clothing_store',kinds:['clothing_store'],confidence:.95,x,z:-3});
-  return {key:'0,0',tx:0,tz:0,bounds:[-128,-128,128,128],padded:[-192,-192,192,192],origin:{},seed:1,region:regionAt(41,-88),surfaceAt:(x,z)=>built(x,z)?'building':x>0 && z<0?ground:'sidewalk',imagery:null,lidar:null,rawHeight:()=>100,height:()=>100,
+  return {key:'0,0',tx:0,tz:0,bounds:[-128,-128,128,128],padded:[-192,-192,192,192],origin:{},seed:1,region:regionAt(41,-88),surfaceAt:(x,z)=>built(x,z)?'building':x>0 && z<0?ground:walk(x,z),imagery:null,lidar:null,rawHeight:()=>100,height:()=>100,
     vectors:{...zero,buildings,nearBuildings:buildings,addresses:[],roads:[road('r','secondary',[-160,9],[160,9]),road('s',cls,[9,-160],[9,160])],places:[shop('Ada Shoes',-31),shop('Blue Hats',-22),shop('Coats',-13),...['Dora Toys','Elm Gifts','Fine Yarn'].slice(0,shops).map((n,k)=>({...shop(n,-2),z:-4-k*9}))]}};
 }
 /** Doors, windows and shop glass on the wall x=0 at the ground: [z0,z1,y0,y1,style]. */
@@ -73,4 +76,30 @@ test('the corner takes its share of the opening and leaves the rest of the wall 
     assert.equal(Boolean(o.plain),kind==='cut');
     assert.equal(end?b===17:a===10,kind==='cut');
   }
+});
+
+test('one canopy along a wide front goes round its corner without a gap, near and far, and stays off a narrow front, a road and a short pavement',()=>{
+  const of=(id,o)=>{const t=town(id,{wide:20,levels:2,...o}),p=planBuildings(t).byId.get(id);p.reg.frame??=frame(p.reg.cx,p.reg.cz,p.reg.angle);const m=mainstreetMass(p,t);return {t,p,m,q:longCover(p,m.edges,m,t)};};
+  let seen=0;
+  const kinds=new Set();
+  for (let i=0;i<120;i++) {
+    const id=`long-${i*13}`,{t,p,m,q}=of(id);
+    if (!q) continue;
+    seen++;kinds.add(q.kind);
+    assert.deepEqual(q.runs.map(r=>r.e.role).sort(),['front','side'],id);
+    // Both outer edges end in the same point over the corner; the inner ones lie on the walls from end to end.
+    const [f,s]=['front','side'].map(k=>q.runs.find(r=>r.e.role===k)),ends=r=>[r.e.F(-r.a,q.y,q.d),r.e.F(r.e.len+r.b,q.y,q.d)];
+    assert.ok(ends(f).some(a=>ends(s).some(b=>Math.hypot(a[0]-b[0],a[2]-b[2])<.01)),id);
+    assert.ok(q.y-q.lip-100>2.15 && q.y+(q.kind==='flat'?q.lip:q.rise)<m.top-.9,id);
+    assert.equal(longCover(p,m.edges,m,{...t,surfaceAt:(x,z)=>z>.7?'road':t.surfaceAt(x,z)}),null,'over a road');
+    const short=longCover(p,m.edges,m,{...t,surfaceAt:(x,z)=>z>1.7?'road':t.surfaceAt(x,z)});
+    assert.ok(short && short.d<1.2,'shallower over a short pavement');
+    if (seen<4) for (const g of [generateBuildings(t),generateFarBuildings(t)]) {
+      assert.deepEqual(g.meta.errors,[]);
+      assert.ok(g.meshes.some(M=>{for (let j=0;j<M.position.length;j+=3) if (Math.hypot(M.position[j]-q.d,M.position[j+2]-q.d)<.02) return true;return false;}),`${id}: the corner of the canopy`);
+    }
+  }
+  assert.ok(seen>9 && seen<55,`${seen} of 120`);
+  assert.equal(kinds.size,2);
+  for (let i=0;i<30;i++) assert.equal(of(`long-${i*13}`,{wide:4.5}).q,null);
 });

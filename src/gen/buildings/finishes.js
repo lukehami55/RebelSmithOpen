@@ -5,10 +5,11 @@ import {isSchool} from './classrooms.js';
 import {townFinish} from './town-walls.js';
 import {paintOf} from './roofcolour.js';
 import {mainstreetFinish} from './mainstreet-style.js';
+import {wallOdds as stockOdds} from './wall-stock.js';
 import {wallOdds,wallShares} from './tract.js';
 import {flatLook} from './flats.js';
 import {rowOf,paintedRow} from './types.js';
-import {WALLS,ROOFS,ACCENT,rgb,nearest} from './palette.js';
+import {WALLS,FRONTS,ROOFS,ACCENT,rgb,nearest} from './palette.js';
 import {WALL,ROOF,fitRoof,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,adobeColour,commercialWall,accentColour,houseStyle} from './style.js';
 
 const BROWNSTONE=rgb('#6f5040');
@@ -47,14 +48,14 @@ function flatRoof(p,random) {
   return {colour,code:luminance(colour)>.3?ROOF.membrane:ROOF.gravel};
 }
 
-export function retailPalette(group,random,adobe=false) {
+export function retailPalette(group,random,adobe=false,{lat=41,lon=-90}={}) {
   if (adobe && random()<.8) {
     const wall=adobeColour(random);
     return {code:WALL.stucco,wall,base:null,accent:mix(wall,[.2,.12,.07],.3),coping:mix(wall,rgb('#5d4a38'),.5),frame:rgb('#4a3626'),upper:mix(wall,[1,1,1],.1)};
   }
-  const brick=random()<(['florida','desert','california'].includes(group)?.08:.45);
+  const odds=stockOdds(lat,lon),brick=random()<(['florida','desert','california'].includes(group)?.08:.2+.36*(odds[0]+odds[1]));
   const code=brick?WALL.brick:random()<.72?WALL.eifs:WALL.block;
-  const wall=brick?brickColour(random):code===WALL.eifs?(group==='desert' || group==='florida'?stuccoColour(random):commercialWall(random)):commercialWall(random);
+  const wall=brick?pick(random,FRONTS[weighted(random,[[0,odds[0]+.1],[1,.08],[2,.25+odds[1]+odds[2]*.5],[3,.1]])]):random()<.09?pick(random,FRONTS[random()<.4?5:6]):code===WALL.eifs?(group==='desert' || group==='florida'?stuccoColour(random):commercialWall(random)):commercialWall(random);
   const kind=random(),base=group==='desert' && kind<.6?
     {code:WALL.block,colour:nearest(WALLS.adobe,mix(wall,[.27,.135,.085],.54))}:kind<.6?{code:kind<.3?WALL.stone:WALL.brick,colour:kind<.3?stoneColour(random):brickColour(random)}:null;
   return {code,wall,base,accent:accentColour(random),coping:random()<.5?rgb('#4a4742'):mix(wall,rgb('#5d574e'),.6),
@@ -189,7 +190,10 @@ export function towerFinish(p) {
   // A glass curtain drawn over an explicitly mapped masonry finish hides
   // the mapped material entirely. Retain broad windows between solid piers.
   if (style===3 && mat && !/glass/.test(mat) && mappedWall(b)?.clad) style=4;
-  const entries=adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?home?.age==='old'?WALLS.brick:[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:sunny && !b.facadeColor?WALLS.stuccoLight:WALLS.commercial;
+  // A block of the town's own height: red and buff brick as the place has them, buff and white cast stone, panels dark and white rather than grey.
+  const odds=stockOdds(p.f?.region?.lat ?? 41,p.f?.region?.lon ?? -90),blend=height<32 && !ward && !adobe && style!==3 && home?.age!=='old' &&
+    [null,[[0,odds[0]+.15],[1,.1],[2,.3+odds[1]+odds[2]*.6],[3,.07]],[[5,3],[3,3],[4,1.5],[6,1]],[[2,4],[3,2],[4,1]]][clad];
+  const entries=blend?FRONTS[weighted(random,blend)]:adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?home?.age==='old'?WALLS.brick:[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:sunny && !b.facadeColor?WALLS.stuccoLight:WALLS.commercial;
   const mapped=/^#[\da-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null;
   const colour=mapped?nearest(entries,mapped):pick(random,ward && clad===1?WALLS.brick:entries);
   return {use,form,residential,age:home?.age ?? null,every:home?.every ?? 3,style,clad,colour,bay:form==='brutalist'?3.1:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:ward?3.3:residential?3.3+random()*.5:2.8+random()*.9,
@@ -222,9 +226,11 @@ function mappedFinishes(p,style,finish,wall) {
   const mat=b.facadeMaterial ?? '';
   const code=/metal|steel|alumini?um/.test(mat)?WALL.metal:/concrete/.test(mat)?WALL.concrete:WALL[wall?.clad];
   if (code==null && !wall?.colour) return;
-  const target=wall?.colour ?? finish.pal?.wall ?? finish.colour ?? finish.pal?.lower?.colour;
+  // The map's 'beige' is a name for buff walls, not the pale yellow it is drawn in.
+  const target=/^#f5f5dc$/i.test(b.facadeColor)?FRONTS[2][2]:wall?.colour ?? finish.pal?.wall ?? finish.colour ?? finish.pal?.lower?.colour;
+  const shops=/^(pad|mainstreet|strip|retail|bigbox|apartment)$/.test(p.kind) && FRONTS.flat();
   const entries=code===WALL.metal?WALLS.metal:code===WALL.concrete?WALLS.concrete:
-    code===WALL.stone?WALLS.stone:code===WALL.brick?[...WALLS.brick,...WALLS.brickTan]:
+    code===WALL.stone?WALLS.stone:shops && (code==null || code===WALL.brick)?[...WALLS.brick,...shops]:code===WALL.brick?[...WALLS.brick,...WALLS.brickTan]:
     code===WALL.stucco?WALLS.stucco:[...WALLS.commercial,...WALLS.sidingDeep];
   const colour=nearest(entries,target);
   const apply=f=>{f.code=code ?? f.code;f.colour=colour;};
@@ -251,7 +257,7 @@ export function finishOf(p) {
   let finish={};
   switch (kind) {
     case 'strip': case 'retail': case 'bigbox': case 'pad': case 'mainstreet': {
-      const pal=retailPalette(g,random,p.district.adobe);
+      const pal=retailPalette(g,random,p.district.adobe,p.f.region);
       finish={pal,roof:flatRoof(p,random),tall:random()<.5};
       if (p.wharf==='tickets') {
         pal.code=stated?.clad?WALL[stated.clad] ?? pal.code:WALL.lap;
@@ -271,7 +277,7 @@ export function finishOf(p) {
       const metal=p.f.area<2600?random()<.65:random()<.25,barnMetal=random()<.6;
       const code=kind==='barn'?(barnMetal?WALL.metal:WALL.batten):metal?WALL.metal:random()<.6?WALL.tilt:WALL.block;
       const colour=code===WALL.metal?pick(random,WALLS.metal):code===WALL.batten?pick(random,WALLS.barn):commercialWall(random);
-      finish={code,colour,metal:code===WALL.metal,pal:{...retailPalette(g,random),code,wall:colour,base:null},roof:flatRoof(p,random),
+      finish={code,colour,metal:code===WALL.metal,pal:{...retailPalette(g,random,false,p.f.region),code,wall:colour,base:null},roof:flatRoof(p,random),
         seam:p.tint?.share>.35?paintOf(p.tint):p.seen?nearest(ROOFS.seam,p.seen):pick(random,ROOFS.seam),band:random()<.4};
       break;
     }

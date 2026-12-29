@@ -29,6 +29,9 @@ export const WALLS={
   concrete:list('#b3ada2 #a7a39b #b8b2a6'),
   foundation:list('#8d8a84 #9a968e #7f7d79'),
 };
+/** Walls of shop fronts by family: red brick, brown, buff and yellow, white, grey, dark, painted. */
+export const FRONTS=['#8c4536 #9c5a3f #a8705a #93503d #7f4538 #a5614a','#6b5243 #5f4a3c #7a6150 #70563f','#c2a27a #b8966b #cbb18c #a98d68 #c9a873 #b59f80 #d1bd98','#e6e2d8 #dedad0 #ece7db #d8d6cf','#9a9b98 #85888a #a9a8a3 #73777a','#4a4d50 #545250 #43474c #5a5652',
+  '#8a9a80 #6f8a9c #5f8583 #6b7f5c #7d93a8 #a9b59a'].map(list);
 export const ROOFS={
   shingle:list('#3a393a #454140 #4a4744 #4d4640 #54504c #575049 #5e564d #66594c #6a6158 #54585c #5f5a58 #4f4238 #746d64 #7f7870 #6d5f50 #424b54 #3f4a43 #633f37 '+
     // Light shingles: greys, tans, then the near white of hot places.

@@ -101,8 +101,8 @@ function windowIn(sink,p,e,s,y,w,h,kind,ink,trim,k) {
  * The wall round the corner of a town front whose shops do not go on along it. level(s0,s1): the floor and the head of the shops there; shell(cut): draws
  * the wall. shop: the one on the corner ({t,k,piece}), or null where the corner is no shop's.
  */
-export function returnWall(sink,p,e,f,{floor,top,seed,grade,open,storeys},{shop,level,shell,walk}) {
-  const end=toFront(p,e),old=oldLook(f),rear=e.role==='rear',glazed=walk && !rear && !counter(p),reach=Math.min(1.1,open-.5);
+export function returnWall(sink,p,e,f,{floor,top,seed,grade,open,storeys,long},{shop,level,shell,walk}) {
+  const end=toFront(p,e),old=oldLook(f),rear=e.role==='rear',glazed=walk && !rear && !counter(p),reach=long?0:Math.min(1.1,open-.5);
   // The first bay belongs to the shop on the corner: its glass, its colours, its name again.
   const w1=Math.min(e.len,Math.max(3.4,Math.min(5.8,e.len*.34))),s0=end?e.len-w1:0,s1=s0+w1,at=level(s0,s1),piece={kind:shop?.piece?.kind ?? 'pier',end,doorless:true};
   const q=glazed && at.head-at.y0>=2.4 && !touchesWall(p,e,s0,s1) && openToCorner(shopOpening({s0,s1,s:(s0+s1)/2,width:1},{seed,old}),s0,s1,piece);

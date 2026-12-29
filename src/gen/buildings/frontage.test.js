@@ -14,6 +14,8 @@ import {buildApartment} from './apartment.js';
 import {OPEN,pane,shopPane} from './openings.js';
 import {towerFinish,towerUse} from './finishes.js';
 import {rng} from '../../core/rng.js';
+import {regionAt} from '../../core/region.js';
+import {FRONTS} from './palette.js';
 import {planWalks} from '../ground/drives/plan.js';
 import {Sink} from './mesh.js';
 
@@ -302,4 +304,30 @@ test('a Walgreens corner vestibule still follows an explicit approach',()=>{
   const d=shopDoor(p,[]);
   assert.ok(Math.min(d.s,e.len-d.s)<=5);
   assert.equal(shopDoor(p,[{points:[e.at(15,5),e.at(15,.25)]}]).s,15);
+});
+
+test('shop walls are as mixed as real main streets: by the place, one colour to a building, and no grey sameness',()=>{
+  const place=(lat,lon,storeys=2)=>{
+    const seen=Array(7).fill(0),region=regionAt(lat,lon);
+    let same=0,pairs=0,leases=0,before=null,next=0;
+    for (let i=0;i<900;i++) {
+      const seed=Math.imul(i+1,0x9E3779B1)>>>0,main=mainstreetFinish({f:{seed,area:700,region,cornice:i%2===0},massing:{storeys},seed:seed&255},rng(seed),26),[a,b]=main.fronts;
+      const of=c=>FRONTS.findIndex(l=>l.some(q=>q.every((v,k)=>Math.abs(v-c[k])<1e-9))),f=of(a.colour);
+      if (f>=0) seen[f]++;
+      pairs++;same+=a.colour.join()===b.colour.join();leases+=a.shop.join()===b.shop.join() && a.awning.join()===b.awning.join();
+      if (before!==null) next+=before===a.colour.join();
+      before=a.colour.join();
+    }
+    return {seen:seen.map(v=>v/900),same:same/pairs,leases:leases/pairs,next:next/900};
+  };
+  const east=place(35.7,-80.5),west=place(38.96,-95.24),coast=place(38.2,-122.6);
+  for (const q of [east,west,coast]) {
+    assert.ok(q.same>.8 && q.same<.99,`${q.same} of the buildings are of one colour`);
+    assert.ok(q.leases<.1,'its shops differ');
+    assert.ok(q.next<.15,'the building next door differs');
+    assert.ok(q.seen[4]<.12,`${q.seen[4]} grey`);
+    assert.ok(Math.max(...q.seen)<.6 && q.seen[3]>.04 && q.seen[5]+q.seen[6]>.02,q.seen.map(v=>v.toFixed(2)).join(' '));
+  }
+  assert.ok(east.seen[0]>.35 && east.seen[0]>west.seen[0]*1.2 && west.seen[0]>coast.seen[0],'red brick in the east');
+  assert.ok(place(38.96,-95.24,4).seen[0]>place(38.96,-95.24,1).seen[0],'tall blocks are red more often');
 });
