@@ -162,7 +162,7 @@ function pressed(list,v,n,front,ends) {
   if (!best) return list;
   // In a ballpark it fills what the outline has behind the seats.
   const d=Math.min(...best.l.map(q=>q.d1)),top=pick(best.l.map(q=>q.y1))+6;
-  return [...list,{kind:'mass',under:false,from:best.k,loop:false,list:best.D.map(e=>({d0:d-4,y0:top,ym:top,d1:park?Math.max(d+4,Math.min(e,d+16)):d+4,y1:top}))}];
+  return [...list,{kind:'mass',house:park,under:false,from:best.k,loop:false,list:best.D.map(e=>({d0:d-4,y0:top,ym:top,d1:park?Math.max(d+4,Math.min(e,d+16)):d+4,y1:top}))}];
 }
 
 /** Pieces of neighbouring sections joined where they carry on into one another. */
