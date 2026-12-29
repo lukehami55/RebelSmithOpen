@@ -118,7 +118,9 @@ export function buildHouse(sink,p,tile,ctx) {
       entries.push({di,D,f,F,s,y,w,porch:entry({porch:di===0,sink,p,place,tile,face:f,F,s,y,w,site,room,floor,style,grade,faces,reveal})});
       if (di===0 && d.porch?.deck && topOf(f,s)>4.9) {
         // The way out to the balcony.
+        sink.claims.storey=1;
         pane(sink,F,s,d.porch.deck+.14,.86,2.02,OPEN.doorLite,style.door,seed,.1);
+        sink.claims.storey=0;
         casing(sink,F,s,d.porch.deck+.14,.86,2.02,{kind:trimKind==='sill'?'none':'board',colour:style.trim,width:.11,door:true});
         anchors.at(-1).top=4.9;
       }

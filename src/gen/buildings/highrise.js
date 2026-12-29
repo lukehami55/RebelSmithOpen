@@ -291,6 +291,7 @@ function towerBalconies(sink,e,y0,fh,levels,s,random) {
     for (let k=0;k<levels;k++) {
       const y=y0+k*fh;
       box(b,e.F,l,r,y-.16,y+.02,0,reach,[.45,.44,.42],[FINISH.concrete,0],'b');
+      sink.claims?.stand(e.F,l,r,reach,y+.02);
       // Set the glass into the slab. Trade the buried edges for a continuous
       // folded metal rail with a highlight across the top and both returns.
       let bottom=F(l,y+.02,0),head=F(l,y+1.04,0),top=F(l,y+1.1,0),inside=F(l+.07,y+1.1,0);
