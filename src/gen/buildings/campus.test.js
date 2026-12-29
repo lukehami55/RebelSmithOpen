@@ -11,6 +11,9 @@ import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
 import {campusLook,campusRows,campusWall,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
+import {WALLS} from './palette.js';
+import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
+import {regionAt} from '../../core/region.js';
 
 const f=(o={})=>({area:1500,len:50,wid:20,fill:.95,height:0,levels:3,zone:{campus:true},...o});
 
@@ -301,20 +304,33 @@ test('a street is on the sides it runs along, a service road is none',()=>{
   assert.deepEqual(openSides({reg,roads:[road('tertiary',[38,0],[38,90]),road('residential',[-90,-70],[90,-70])]}),[true,false,false,false]);
 });
 
-test('no campus is given stone or tan brick as a whole by a throw where red brick leads',()=>{
-  const names=Array.from({length:60},(_,i)=>`Some University ${i}`),kinds=biome=>new Set(names.map(campus=>stockOf({f:{region:{biome},zone:{campus},fix:[0,0]}}).kind));
-  assert.deepEqual([...kinds('')],[0]);
-  // Shades still differ from campus to campus.
-  assert.ok(new Set(names.map(campus=>stockOf({f:{zone:{campus},fix:[0,0]}}).shade)).size>50);
+const at=(lat,lon,campus='Some University')=>({b:{name:''},f:{seed:1,area:900,region:regionAt(lat,lon),zone:{campus},fix:[0,0]}});
+const halls=(lat,lon,told,campus)=>{
+  const n=[0,0,0,0];
+  for (let i=0;i<200;i++) {const p=at(lat,lon,campus);p.f.seed=i*7919+3;const {wall}=campusLook(p,{use:'class',age:'mid',on:true,n:3,h:13,told});n[wall.code===WALL.stone?2:wall.code!==WALL.brick?3:WALLS.brickTan.includes(wall.colour)?1:0]++;}
+  return n.map(v=>v/200);
+};
+test('a campus is of what is built round about, as the register of old buildings and the map have it',()=>{
+  const lead=(lat,lon)=>stockOf(at(lat,lon)).kind;
+  // Brick in the Carolinas, stone in the Flint Hills, plaster on the Rio Grande and in southern Florida: the country's own ground and trade.
+  assert.equal(lead(35.8,-79.6),0);assert.equal(lead(38.7,-96.4),2);assert.equal(lead(35,-106.8),3);assert.equal(lead(26.2,-80.2),3);
+  for (const [lat,lon] of [[35.8,-79.6],[47,-68.5],[49.4,-124.9],[24.5,-81],[31,-85]]) assert.ok(Math.abs(wallOdds(lat,lon).reduce((t,v)=>t+v,0)-1)<.07,`${lat},${lon}`);
 });
-
-test('where no stock leads in a region the halls of a campus differ, where one leads they agree',()=>{
-  const share=(biome,campus)=>{
-    const seen={};
-    for (let i=0;i<120;i++) {const {wall}=campusLook({b:{name:''},f:{seed:i*7919+3,area:900,region:{biome},zone:{campus},fix:[0,0]}},{use:'class',age:'mid',on:true,n:3,h:13});seen[wall.code]=(seen[wall.code] ?? 0)+1;}
-    return Math.max(...Object.values(seen))/120;
-  };
-  const mean=biome=>[0,1,2,3,4,5,6,7].reduce((t,i)=>t+share(biome,`Some University ${i}`),0)/8;
-  assert.ok(mean('')>.9,String(mean('')));
-  assert.ok(mean('desert')<.86,String(mean('desert')));
+test('all campuses of a place are of one stock, in shades of their own',()=>{
+  const S=Array.from({length:60},(_,i)=>stockOf(at(40.8,-81.5,`Some University ${i}`)));
+  assert.equal(new Set(S.map(s=>s.kind)).size,1);assert.ok(new Set(S.map(s=>s.shade)).size>50);
+});
+test('where one stock leads most halls agree and some do not, where none leads they differ more',()=>{
+  const clear=halls(35.8,-79.6),mixed=halls(38.7,-96.4);
+  assert.ok(clear[0]>.8 && clear[0]<.99,String(clear));assert.ok(stockOf(at(38.7,-96.4)).leads || Math.max(...mixed)<.88,String(mixed));
+});
+test('halls take after the mapped ones next to them, not after the region',()=>{
+  const told=[{x:0,z:0,kind:2},{x:30,z:0,kind:2},{x:200,z:0,kind:0}];
+  assert.equal(kindNear(told,10,20),2);assert.equal(kindNear(told,230,0),0);assert.equal(kindNear(told,600,0),null);assert.equal(kindNear([],0,0),null);
+  assert.ok(halls(35.8,-79.6,2)[2]>.8);
+});
+test('mapped materials and colours are read as the four kinds',()=>{
+  const kind=(facadeMaterial,facadeColor)=>kindSaid({facadeMaterial,facadeColor});
+  assert.equal(kind('brick'),0);assert.equal(kind('brick','#d2b48c'),1);assert.equal(kind('brick','#8b3a2a'),0);assert.equal(kind('sandstone'),2);assert.equal(kind('plaster'),3);assert.equal(kind('concrete'),3);
+  assert.equal(kind('','#a0342a'),0);assert.equal(kind('','#d2b48c'),1);assert.equal(kind('','#f0f0ea'),3);assert.equal(kind('','#4060a0'),null);assert.equal(kind('glass'),null);assert.equal(kind(),null);
 });

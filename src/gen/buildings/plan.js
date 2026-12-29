@@ -1,6 +1,7 @@
 import {raisedEntry} from './town-fronts.js';
 import {campusAge,campusStoreys,campusUse,towerOver,unseenHeight,unseenRoof,openSides,streetDoor,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
+import {kindNear,kindSaid} from './wall-stock.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
 // Recipes are plain data; hydrate() adds the frame and random stream for assembly.
@@ -264,7 +265,10 @@ export function planBuildings(tile) {
   }
   planServiceCourts(records,tile,ctx);
   settleFaces(records);
+  // What halls are of that the map says nothing about, by those next to them that it does.
+  const told=records.filter(r=>r.campus?.on).map(r=>({x:r.f.x,z:r.f.z,kind:kindSaid(r.b)})).filter(t=>t.kind!==null);
   for (const r of records) if (r.campus?.age && owned.has(key(r.b))) {
+    r.campus.told=r.campus.on?kindNear(told,r.f.x,r.f.z):null;
     streetDoor(r);
     walkDoors(r,tile.vectors.paths,records.filter(q=>q!==r && Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<r.f.len/2+q.f.len/2+8).map(q=>q.reg.ring));
     r.campus.open=openSides(r);
