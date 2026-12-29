@@ -143,9 +143,20 @@ export class Paint {
     const c=PAINT[color] ?? color,mx=points.reduce((s,p)=>s+p[0],0)/points.length,mz=points.reduce((s,p)=>s+p[1],0)/points.length;
     if (!this.inside(mx,mz)) return;
     const v=points.map(([x,z])=>this.vertex(x,z,c,wear)),tri=earcut(points.flat());
-    for (let k=0;k<tri.length;k+=3) {
-      const [a,b,d]=[points[tri[k]],points[tri[k+1]],points[tri[k+2]]],cross=(b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]);
-      if (cross<0) this.i.push(v[tri[k]],v[tri[k+1]],v[tri[k+2]]);else this.i.push(v[tri[k]],v[tri[k+2]],v[tri[k+1]]);
+    // Wide ones are cut up to lie on their ground, where a plain triangle would dive under a crowned field.
+    const mids=new Map(),list=Array.from({length:tri.length/3},(_,k)=>[0,1,2].map(j=>tri[k*3+j]));
+    points=points.slice();
+    for (let k=0;k<list.length;) {
+      const t=list[k],d=t.map((a,j)=>{const p=points[a],q=points[t[(j+1)%3]];return Math.hypot(p[0]-q[0],p[1]-q[1]);}),j=d.indexOf(Math.max(...d));
+      if (d[j]<5 || list.length>4000) {k++;continue;}
+      const a=t[j],b=t[(j+1)%3],e=t[(j+2)%3],key=a<b?`${a},${b}`:`${b},${a}`;
+      let m=mids.get(key);
+      if (m===undefined) {const p=[(points[a][0]+points[b][0])/2,(points[a][1]+points[b][1])/2];m=points.push(p)-1;v.push(this.vertex(...p,c,wear));mids.set(key,m);}
+      list[k]=[a,m,e];list.push([m,b,e]);
+    }
+    for (const [i,j,k] of list) {
+      const a=points[i],b=points[j],d=points[k],cross=(b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]);
+      if (cross<0) this.i.push(v[i],v[j],v[k]);else this.i.push(v[i],v[k],v[j]);
     }
   }
   /** A soft-edged patch of trodden ground. */

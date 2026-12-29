@@ -64,7 +64,13 @@ function fountain() {
   for (let k=0;k<5;k++) {const a=k*Math.PI*.4,c=Math.cos(a),s=Math.sin(a);parts.push(tube([[0,1.5,0],[.05*c,2.05,.05*s],[.16*c,2.12,.16*s],[.3*c,1.55,.3*s]],.013,spray,6,3));}
   return parts;
 }
+/** Two cloths on arms, hung from a lamp post: white, the place dyes them. */
+function bannerPair() {
+  const out=[];
+  for (const s of [-1,1]) out.push(box(.5,1.15,.012,'#ffffff',s*.34,2.72,0),box(.6,.026,.026,BRONZE,s*.32,3.32,0),box(.6,.026,.026,BRONZE,s*.32,2.12,0),box(.5,.2,.014,'#dcdcdc',s*.34,2.24,0));
+  return out;
+}
 export function campusKinds(make) {
-  return {'lamp.walk':make(discLamp(),300),'lamp.acorn':make(acornLamp(),300),'rack.row':make(hoops(),130),'help.point':make(helpPoint(),220),
+  return {'banner.pair':make(bannerPair(),190),'lamp.walk':make(discLamp(),300),'lamp.acorn':make(acornLamp(),300),'rack.row':make(hoops(),130),'help.point':make(helpPoint(),220),
     'art.figure':make(figure(),260),'art.plates':make(plates(),260),'art.stone':make(stone(),200),'fountain.round':make(fountain(),300)};
 }

@@ -22,6 +22,7 @@ import {contactLines} from './contact.js';
 import {warningSigns} from './warnings.js';
 import {flatsYard} from './flats-yard.js';
 import {campusFurniture,walkLamp} from './campus.js';
+import {campusGrounds} from './campus-grounds.js';
 import {groundsOf} from '../ground/tended.js';
 
 // A mast stands on a kerbed street island as on a walk: a slip lane's refuge is often the only corner a far-side mast has (Bass
@@ -460,6 +461,7 @@ export function generateProps(tile) {
   for (const m of countryMouths(tile,edges)) if (!boxed.some(q=>Math.hypot(q.x-m.x,q.z-m.z)<9)) {boxed.push(m);letterBox(m,m.edge,true);}
   sidewalkGroups(put);
   flatsYard(put);
+  campusGrounds(put,names);
   campusFurniture(put,names);
   // An aisle mapped through a lot takes the lamp that stood in it.
   for (const lamp of tile.parking.lamps) if (own(lamp.x,lamp.z) && tile.surfaceAt(lamp.x,lamp.z)!=='road') {

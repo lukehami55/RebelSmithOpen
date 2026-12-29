@@ -5,7 +5,7 @@
 //   recreationPads(tile)      [{outline, plane, ease}] for grade.applyPads, so built surfaces are level
 //   generateRecreation(tile)  {meshes, instances, colliders, meta}, after the ground stage
 import {overlaps} from '../../data/geography.js';
-import {boundsOf,circleRing} from './geometry.js';
+import {boundsOf,circleRing,insideRing} from './geometry.js';
 import {readRecreation,readSteps} from './read.js';
 import {planFurniture,planRecreation} from './plan.js';
 import {marketRecipes} from './markets.js';
@@ -33,6 +33,12 @@ export function* recreationSteps(tile) {
 
 export function recreationRegions(tile) {
   return recreationPlan(tile).recipes.flatMap(r=>r.regions).filter(g=>overlaps(boundsOf(g.outer),tile.padded));
+}
+
+/** (x,z) => inside a ballpark whose soil is all drawn by the kit; null without one. */
+export function ballparks(tile) {
+  const list=recreationPlan(tile).recipes.filter(r=>r.lawn && overlaps(r.lawn.box,tile.padded)).map(r=>r.lawn);
+  return list.length?(x,z)=>list.some(({outer,box})=>x>box[0] && x<box[2] && z>box[1] && z<box[3] && insideRing(x,z,outer)):null;
 }
 
 export function recreationPads(tile) {
