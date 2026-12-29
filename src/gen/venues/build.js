@@ -13,6 +13,7 @@ import {along} from './curve.js';
 import {venuesOf} from './find.js';
 import {atRay,readVenue} from './read.js';
 import {seatColours} from './colour.js';
+import {homeCorners,readDiamond} from '../recreation/read-diamond.js';
 
 const ROW=.8,CONCRETE=[.44,.43,.405],STEEL=[.56,.57,.575],GLASS=[.05,.065,.08],LIFT=.22,SHEET=[.3,.31,.32];
 const C=[FINISH.concrete,0],M=[FINISH.metal,0],G=[FINISH.glass,0],P=[FINISH.paint,0];
@@ -34,9 +35,15 @@ export function buildVenues(sink,tile) {
 }
 
 /** A bank that goes all the way round ends as high as it began. */
+/** Home plate of a ballpark: as the photo shows it, else the square corner of the field. */
+function plateOf(v,tile) {
+  if (!/base|soft/.test(v.sport)) return null;
+  const d=tile.imagery && readDiamond(tile,(tile.vectors.pitches ?? []).find(p=>p.id===v.id) ?? {id:v.id,sport:v.sport,outer:v.field});
+  return d?.home?{x:d.home[0],z:d.home[1],bx:d.bx,bz:d.bz}:homeCorners(v.field)[0] ?? null;
+}
 const seam=(s,rays)=>{if (s.loop) rays.get(0).p.forEach((p,o)=>{const q=rays.get(s.list.length).p[o];p.y=q.y=Math.max(p.y,q.y);});};
 function venue(sink,v,tile) {
-  const read=readVenue(v,tile.lidar?.venues?.[v.id]),c=read.curve,n=c.n,seed=hashString(v.id),height=groundOf(tile),level=field(v,height);
+  const cells=tile.lidar?.venues?.[v.id],read=readVenue(v,cells,cells?null:plateOf(v,tile)),c=read.curve,n=c.n,seed=hashString(v.id),height=groundOf(tile),level=field(v,height);
   if (!read.strips.length) return null;
   const ground=(x,z)=>{const y=height(x,z);return y===y && y!==undefined?y:level;};
   const at=(k,d)=>along(c,k,d),spot=(k,t,d)=>{const a=at(k,d),b=at(k+1,d);return [lerp(a[0],b[0],t),lerp(a[1],b[1],t)];};

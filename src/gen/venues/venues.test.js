@@ -217,3 +217,12 @@ test('where nobody surveyed, a house behind the seats does not make a stand of t
   assert.ok(Math.abs(top(r,'seat')-top(plain,'seat'))<1.5,`${top(r,'seat')} ${top(plain,'seat')}`);
   assert.ok(top(r,'mass')<top(plain,'mass')+1.5);
 });
+
+test('in a ballpark nobody surveyed the press house stands behind home, not where the outline is deepest',()=>{
+  // Deepest in the east; home in the south-west corner of the field.
+  const w=world([stand('b',[[20,30],[290,30],[290,220],[20,220]],{stand:false,kind:'',plain:true})]);for (const p of w.vectors.pitches) p.sport='baseball';
+  const v=venuesOf(w)[0],[x0,,,z1]=v.field.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[1e9,1e9,-1e9,-1e9]),h=Math.SQRT1_2;
+  const middle=plate=>{const r=readVenue(v,null,plate),s=r.strips.find(q=>q.kind==='mass'),q=s && r.curve.rays[(s.from+(s.list.length>>1))%r.curve.n];return q && [q.x,q.z];};
+  const p=middle({x:x0+4,z:z1-4,bx:h,bz:-h});
+  assert.ok(p && Math.hypot(p[0]-x0,p[1]-z1)<42,`${p} ${[x0,z1]}`);
+});
