@@ -11,6 +11,7 @@ export function fireEscape(sink,F,{s,width,floors,sill,foot,seed}) {
   for (let j=0;j<floors;j++) {
     const f=sill(j)-.2;
     box(T,F,a,b,f-.05,f,.06,d,c,x,'');
+    sink.claims?.stand(F,a,b,d,f);
     for (const h of [.5,.95]) {
       box(T,F,a,b,f+h-.02,f+h+.02,d-.04,d,c,x,'b');
       for (const e of [a,b-.04]) box(T,F,e,e+.04,f+h-.02,f+h+.02,0,d,c,x,'b');
