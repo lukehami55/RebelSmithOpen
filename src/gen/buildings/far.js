@@ -27,7 +27,7 @@ import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highris
 import {mansard} from '../brands/pieces.js';
 import {area,cleanRing,inside,offset,segmentDistance} from './poly.js';
 import {farParts,farPortal,farStore} from './parts.js';
-import {buildBellTower,buildGlasshouse,farCampusWall,pitchedCampus,roofTower} from './campus-build.js';
+import {buildBellTower,buildGlasshouse,farCampusWall,farFront,pitchedCampus,roofTower} from './campus-build.js';
 import {blockAt,doorLevel,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
 import {garden,gardenEnd} from './garden.js';
 import {arrival} from './arrival.js';
@@ -244,6 +244,7 @@ function farBlock(sink,p,tile,plan) {
     for (const e of hall.edges) {
       wall(sink,(s,y)=>e.F(s,y),[[0,base],[e.len,base],[e.len,hall.floor],[0,hall.floor]],c,PLAIN,0,0);
       farCampusWall(sink,hall.face(e,.1),0,hall.floor,hall.span(e),farWall);
+      if (e===hall.front && e.len>4) farFront(sink,hall.face(e,.1),{s:hall.at,main:true},{look:hall.look,top:hall.top(e),floor:hall.floor,tile},farWall);
     }
     courtWalls(sink.buf('bldgFar','far',false),p.b.holes,base,hall.floor+hall.pitch.eave,()=>c);
     pitched(sink,p,hall.floor,hall.pitch,style,c);
