@@ -135,7 +135,10 @@ void main(){
 }
 /** The pass that reads the frame, and the effect (before the film curve) that opens or closes the picture by it. */
 export function meter() {
-  const pass=new MeterPass();
-  return {pass,effect:new Effect('Metered','varying float metered;void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){outputColor=vec4(inputColor.rgb*metered,inputColor.a);}',
-    {blendFunction:BlendFunction.SRC,uniforms:new Map([['meterReading',pass.reading]]),vertexShader:'uniform sampler2D meterReading;varying float metered;void mainSupport(const in vec2 uv){metered=texture2D(meterReading,vec2(.5)).r;}'})};
+  const pass=new MeterPass(),lift=new Uniform(1);
+  // In falling snow by day a meter alone makes everything a middle grey; whoever takes the picture opens up for it.
+  const effect=new Effect('Metered','varying float metered;uniform float snowLift;void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){outputColor=vec4(inputColor.rgb*metered*snowLift,inputColor.a);}',
+    {blendFunction:BlendFunction.SRC,uniforms:new Map([['meterReading',pass.reading],['snowLift',lift]]),vertexShader:'uniform sampler2D meterReading;varying float metered;void mainSupport(const in vec2 uv){metered=texture2D(meterReading,vec2(.5)).r;}'});
+  effect.update=()=>{const w=env.weather;lift.value=1+.34*w.snow*Math.min(1,w.fall*1.7)*(1-env.uNight.value);};
+  return {pass,effect};
 }

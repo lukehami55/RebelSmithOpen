@@ -97,12 +97,13 @@ export function shopGlass(sink,F,q,{y0,low=y0,head,old,seed,tenant=null,colour=n
   if (trans) {
     sheet(T,F,in0,in1,gh,head+.01,0,wood,PAINT);
     box(T,F,in0,in1,gh-.03,gh+.05,0,.07,wood,PAINT,'b');
-    const n=Math.max(1,Math.round(iw/(old?1.15:2.4))),w=iw/n;
-    for (let i=0;i<n;i++) display(in0+w*(i+.5),gh+.08,w-.1,trans-.1,OPEN.small,frame,(k+i)&255,.07);
+    // Between the corner posts.
+    const post=old?.13:0,n=Math.max(1,Math.round(iw/(old?1.15:2.4))),w=(iw-post*2)/n;
+    for (let i=0;i<n;i++) display(in0+post+w*(i+.5),gh+.08,w-.1,trans-.1,OPEN.small,frame,(k+i)&255,.07);
   } else sheet(T,F,in0,in1,gh,head+.01,0,wood,PAINT);
   if (old) for (const s of [in0+.05,in1-.05]) box(T,F,s-.09,s+.09,low,head,0,.1,wood,PAINT,'bud');
   stickers(sink,F,q,{y0:y0+bulk,gh,tenant,k,old});
-  return {frame,wood};
+  return {frame,wood,bar:trans?gh:null};
 }
 
 /** Words lettered on the glass itself: what the shop does, its name in gold leaf in an old front, or that it is to let. */

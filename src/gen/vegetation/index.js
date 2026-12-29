@@ -10,6 +10,7 @@ import {tintOf} from './finishes.js';
 import {clearCrown,decksBy,fitToDecks} from './headroom.js';
 import {spaceOf} from '../../world/clearance.js';
 import {markFoot,markGround,ringOf} from './ground-marks.js';
+import {waysOf} from './ways.js';
 import {markTurf} from './turf.js';
 import {mownOf} from '../ground/mown.js';
 import {markLawns,markLots} from './lawn-marks.js';
@@ -91,8 +92,23 @@ export function limbOver(t,surfaceAt) {
   return need?Math.min(need,t.height*.42):0;
 }
 
+/**
+ * What we planted ourselves gives way before doors and about lamps and signs (ways.js). What was surveyed there stays: such a tree is limbed up.
+ * A blot in the photo that was made a young tree (`ours`) is our reading, not a survey. Low flowers may stand about a sign, and wild brush where it will.
+ */
+export function keepWays(recipe,ways) {
+  recipe.trees=recipe.trees.filter(t=>{
+    if (!SURVEYED.test(t.source) || t.ours) return !ways.door(t.x,t.z,.3) && !ways.shown(t.x,t.z,.2);
+    if (!PALMS.has(t.form) && ways.door(t.x,t.z,t.radius*.85)) t.limb=Math.max(t.limb ?? 0,Math.min(HEADROOM.path,t.height*.42));
+    return true;
+  });
+  recipe.planting=recipe.planting.filter(p=>p.wild || !ways.door(p.x,p.z,.3,false) && !((FORM_SIZE[p.piece]?.[0] ?? 0)*p.sy>.5 && ways.shown(p.x,p.z)));
+}
+const SURVEYED=/^(lidar|mapped|photo)$/;
+
 export function generateVegetation(tile) {
   const observations=readVegetation(tile),recipe=planVegetation(tile,observations);
+  if (tile.surfaceAt && tile.buildingPlan) keepWays(recipe,waysOf(tile,spaceOf(tile)));
   if (tile.surfaceAt) for (const t of recipe.trees) if (!PALMS.has(t.form) && t.form!=='saguaro') t.limb=Math.max(t.limb ?? 0,limbOver(drawn(t),(x,z)=>tile.surfaceAt(x,z)));
   const decks=decksBy(tile),{rock}=tile;
   let ground=drawnGround(tile);
@@ -106,6 +122,9 @@ export function generateVegetation(tile) {
   // Everything placed asks first: a crown does not swallow a walk, a sign, a fence or a car's headroom.
   if (tile.surfaceAt) {
     const space=spaceOf(tile),{site}=observations;
+    // Nobody lets a tree grow into a statue or a fountain.
+    const art=(tile.vectors?.landmarks ?? []).filter(f=>f.point && /^(artwork|fountain)$/.test(f.kind)).map(f=>f.point);
+    if (art.length) recipe.trees=recipe.trees.filter(t=>!art.some(([x,z])=>(x-t.x)**2+(z-t.z)**2<9));
     recipe.trees=recipe.trees.filter(t=>PALMS.has(t.form) || t.form==='saguaro' || (t.radius=Math.max(t.radius,drawn(t).radius),clearCrown(t,space,CONIFERS.has(t.form) && !PINES.has(t.form),(x,z)=>site.free(x,z,.5,.85,'tree'))));
   }
   const out=assembleVegetation(recipe,ground,tile.origin);

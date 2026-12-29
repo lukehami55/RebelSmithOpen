@@ -24,6 +24,7 @@ import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
 import {farPavement} from './roads/pavement.js';
 import {concrete} from './ground/lots/finish.js';
+import {farWalks} from './ground/foot-far.js';
 import {homesIn,housingFor} from '../data/housing.js';
 import {bridgeBox,bridgeLattice,farBridges} from './roads/far-bridges.js';
 import {farTrees} from './vegetation/index.js';
@@ -319,6 +320,16 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
       if (!inside((a.x+b.x)/2,(a.z+b.z)/2)) continue;
       const o=position.length/3;
       for (const p of [a,b]) {const c=own ?? street(p.x,p.z);for (const t of [-half,half]) {const x=p.x-p.dz*t,z=p.z+p.dx*t;put(x,deck?deck(p):heightAt(x,z)+.5,z,c);}}
+      index.push(o,o+1,o+2,o+1,o+3,o+2);
+    }
+  }
+  // The walks and squares of a campus, a hospital or a park are there from afar as well.
+  for (const {points:list,half,ring,tone} of evidence?farWalks(v,[w,n,e,s]):[]) {
+    if (ring) {fan(ring,tone,.47);continue;}
+    for (let i=1;i<list.length;i++) {
+      const a=list[i-1],b=list[i],o=position.length/3;
+      if (!inside((a.x+b.x)/2,(a.z+b.z)/2)) continue;
+      for (const p of [a,b]) for (const t of [-half,half]) {const x=p.x-p.dz*t,z=p.z+p.dx*t;put(x,heightAt(x,z)+.48,z,tone);}
       index.push(o,o+1,o+2,o+1,o+3,o+2);
     }
   }

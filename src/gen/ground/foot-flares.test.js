@@ -7,7 +7,7 @@ const line=(points,half=1.5)=>({points,half,whole:points});
 const added=lines=>{const f=flares(lines);return f.length?clip.areaOf(clip.subtract(clip.union(...f),...lines.map(l=>clip.corridor(l.points,l.half,{cap:'round'})))):0;};
 
 test('corners of walks that meet are poured round',()=>{
-  const cross=[line([[-20,0],[20,0]]),line([[0,-20],[0,20]])],r=2.6;
+  const cross=[line([[-20,0],[0,0],[20,0]]),line([[0,-20],[0,0],[0,20]])],r=2.6;
   // Four corners, and the finger's breadth they are laid over by.
   assert.ok(added(cross)>4*r*r*(1-Math.PI/4) && added(cross)<4*r*r*(1-Math.PI/4)+1.3,`${added(cross)}`);
   // A path no picture or ground speaks for keeps its corners.
