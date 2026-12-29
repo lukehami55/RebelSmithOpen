@@ -125,7 +125,7 @@ vegLight=vegKind(vSeason.z);
 vegAo=vegN.a;
 // A leaf has the sun or it has not. A texel is the mean of a few, of like depth in the crown: they go over from one to the other faster than
 // they would were they spread through all of it. This is what sets one bough off from the next.
-vegFine_=.2;
+vegFine_=.3;
 // Its picture is of leaves lit from the front, and lets less through than they do.
 vegGlow=6.;
 {
@@ -441,7 +441,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-50-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-51-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
