@@ -3,6 +3,7 @@
 import {distanceInside,extentOf,fillPolygon,makeGrid,strokeLine} from './raster.js';
 import {spaceOf} from '../../world/clearance.js';
 import {slice} from '../../core/line.js';
+import {courtOf,venuesOf} from '../venues/find.js';
 
 const HALF_WIDTH={motorway:8,trunk:7,primary:6.5,secondary:6,tertiary:5.2,residential:4.3,unclassified:4,living_street:4,service:3,
   unknown:3.5,track:2};
@@ -38,6 +39,7 @@ export function buildSite(tile,{masksOnly=false}={}) {
   lines(v.roads?.filter(r=>!r.bridge && !r.tunnel),r=>(r.width?r.width/2:HALF_WIDTH[r.cls] ?? 4)+.6,PAVED);
   polygons(v.parking,PAVED);
   polygons(v.pitches,PLAY);
+  polygons(venuesOf(tile).map(courtOf),PLAY);
   polygons(v.playgrounds,PLAY);
   polygons((v.golf ?? []).filter(g=>/green|tee|fairway|bunker/.test(g.kind)),PLAY);
   polygons(v.sand,PLAY);

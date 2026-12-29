@@ -12,7 +12,7 @@ import path from 'node:path';
 import {build} from 'esbuild';
 
 export const ENTRIES=['src/world/worker.js','src/data/net-worker.js','src/world/tile-writer.js'],ASSETS='public/assets';
-const TOOLS=['vite.config.js','tools/tile-version.mjs','node_modules/vite/package.json','node_modules/rollup/package.json','node_modules/esbuild/package.json'];
+const TOOLS=['vite.config.js','tools/tile-version.mjs','tools/our-projections.mjs','node_modules/vite/package.json','node_modules/rollup/package.json','node_modules/esbuild/package.json'];
 
 /** The files under a folder, in one order on every machine. */
 function tree(dir,out=[]) {

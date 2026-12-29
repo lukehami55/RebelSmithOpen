@@ -33,10 +33,12 @@ export function buildVenues(sink,tile) {
   return out;
 }
 
+/** A bank that goes all the way round ends as high as it began. */
+const seam=(s,rays)=>{if (s.loop) rays.get(0).p.forEach((p,o)=>{const q=rays.get(s.list.length).p[o];p.y=q.y=Math.max(p.y,q.y);});};
 function venue(sink,v,tile) {
-  const read=readVenue(v,tile.lidar?.venues?.[v.id]),c=read.curve,n=c.n,seed=hashString(v.id),level=field(v,tile);
+  const read=readVenue(v,tile.lidar?.venues?.[v.id]),c=read.curve,n=c.n,seed=hashString(v.id),height=groundOf(tile),level=field(v,height);
   if (!read.strips.length) return null;
-  const ground=(x,z)=>{const y=tile.height(x,z);return y===y && y!==undefined?y:level;};
+  const ground=(x,z)=>{const y=height(x,z);return y===y && y!==undefined?y:level;};
   const at=(k,d)=>along(c,k,d),spot=(k,t,d)=>{const a=at(k,d),b=at(k+1,d);return [lerp(a[0],b[0],t),lerp(a[1],b[1],t)];};
   // Every bank at every ray: five points from its front row to its back row, never under the ground.
   const seats=read.strips.filter(s=>s.kind==='seat').map((s,i)=>{
@@ -45,21 +47,34 @@ function venue(sink,v,tile) {
       const k=(s.from+i)%n,q=atRay(s,s.from+i,n),L=q.d1-q.d0;
       rays.set(i,{k,L,d0:q.d0,p:[0,.25,.5,.75,1].map(u=>{const y=level+(u<.5?lerp(q.y0,q.ym,u*2):lerp(q.ym,q.y1,u*2-1));return {s:L*u,y:Math.max(y,ground(...at(k,q.d0+L*u))+LIFT)};})});
     }
-    // Between those points and rays too: what rises there out of a bowl dug into a hill would grow through the seats.
+    // Between those points and rays too: what rises there out of a bowl dug into a hill would grow through the seats. A tread lies up to
+    // one row's rise under the slope, so the ground stays that far below it.
     for (let i=0;i<s.list.length;i++) {
-      const a=rays.get(i),b=rays.get(i+1),m=Math.max(1,Math.ceil(Math.max(a.L,b.L)/2.4)),need=[[0,0,0,0,0],[0,0,0,0,0]];
-      for (let j=0;j<=m;j++) for (const t of [0,.33,.67]) {
-        const u=j/m,q=Math.min(3,Math.floor(u*4)),f=u*4-q,y=lerp(lerp(a.p[q].y,a.p[q+1].y,f),lerp(b.p[q].y,b.p[q+1].y,f),t),low=Math.min(1.6,ground(...spot(a.k,t,lerp(a.d0+a.L*u,b.d0+b.L*u,t)))+LIFT*.6-y);
+      const a=rays.get(i),b=rays.get(i+1),m=Math.max(1,Math.ceil(Math.max(a.L,b.L)/1.5)),need=[[0,0,0,0,0],[0,0,0,0,0]];
+      for (let j=0;j<=m;j++) for (const t of [0,.2,.4,.6,.8]) {
+        const u=j/m,q=Math.min(3,Math.floor(u*4)),f=u*4-q,y=lerp(lerp(a.p[q].y,a.p[q+1].y,f),lerp(b.p[q].y,b.p[q+1].y,f),t),up=r=>Math.max(0,r.p[q+1].y-r.p[q].y)*4/(r.L || 1),low=ground(...spot(a.k,t,lerp(a.d0+a.L*u,b.d0+b.L*u,t)))+LIFT*.6+(j?Math.max(up(a),up(b))*ROW:0)-y;
         if (low>0) for (const [r,w] of [[0,1-t],[1,t]]) if (w) for (const [o,h] of [[q,1-f],[q+1,f]]) if (h>.05) need[r][o]=Math.max(need[r][o],low);
       }
       [a,b].forEach((r,j)=>r.p.forEach((p,o)=>{p.y+=need[j][o];}));
     }
-    if (s.loop) rays.get(0).p.forEach((p,o)=>{const q=rays.get(s.list.length).p[o];p.y=q.y=Math.max(p.y,q.y);});
+    seam(s,rays);
     return {...s,i,rays};
   });
   const by=Array.from({length:n},()=>[]);
   for (const s of seats) for (let i=0;i<s.list.length;i++) by[(s.from+i)%n].push({s,i,a:s.rays.get(i),b:s.rays.get(i+1)});
   for (const l of by) l.sort((p,q)=>p.a.d0+p.b.d0-q.a.d0-q.b.d0);
+  // Nor does it rise in the passage between two decks.
+  for (const l of by) for (let i=1;i<l.length;i++) {
+    const {a,b}=l[i-1],F=behindOf(l[i-1],l[i].a,l[i].b),need=[0,0];
+    if (F[0]-a.d0-a.L<9) for (const t of [0,.25,.5,.75]) {
+      const d=lerp(a.d0+a.L,b.d0+b.L,t),e=lerp(...F,t)+.4;
+      let low=0;
+      for (let m=0;m<4;m++) low=Math.max(low,ground(...spot(a.k,t,lerp(d,e,m/3)))+LIFT*.6-lerp(a.p[4].y,b.p[4].y,t));
+      need[0]=Math.max(need[0],low);if (t) need[1]=Math.max(need[1],low);
+    }
+    [a,b].forEach((r,j)=>{r.p[4].y+=need[j];r.p[3].y+=need[j]*.6;});
+  }
+  for (const s of seats) seam(s,s.rays);
   const rest=read.strips.filter(s=>s.kind!=='seat'),most=Math.max(...seats.flatMap(s=>s.list.map(q=>q.y1)),4),big=by.reduce((t,l)=>t+l.reduce((u,q)=>u+(q.a.L+q.b.L)*6,0),0);
   const w={sink,v,tile,c,n,seed,level,ground,at,spot,read,seats,by,rest,most,big,small:most<9.5 && big<5200,skin:SKIN[seed%SKIN.length],look:seatColours(tile,v,c,by,seed,rest),...ways(by,n,at,ground)};
   w.flights=flights(w);
@@ -74,10 +89,12 @@ function venue(sink,v,tile) {
   return {ring:area(rim)>0?rim:rim.reverse(),top:most,skin:w.skin.colour};
 }
 const SKIN=[['#b8b2a6',WALL.concrete],['#a9a49a',WALL.concrete],['#c6c0b4',WALL.concrete],['#8a4f3c',WALL.brick],['#7c4636',WALL.brick]].map(([c,code])=>({colour:rgb(c),code}));
+/** The ground at any place of a venue. A tile's own samplers know it to their margin and repeat their edge beyond: past it the wider survey counts. */
+const groundOf=tile=>{const p=tile.padded;return (x,z)=>p && tile.far && !(x>p[0] && x<p[2] && z>p[1] && z<p[3])?tile.far(x,z) ?? NaN:tile.height(x,z);};
 /** The field lies level: its height is what most of the ground there has. */
-function field(v,tile) {
+function field(v,height) {
   const l=[];
-  for (let j=1;j<8;j++) for (let i=1;i<8;i++) {const [w,n,e,s]=v.field.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity]),y=tile.height(w+(e-w)*i/8,n+(s-n)*j/8);if (y===y && y!==undefined) l.push(y);}
+  for (let j=1;j<8;j++) for (let i=1;i<8;i++) {const [w,n,e,s]=v.field.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity]),y=height(w+(e-w)*i/8,n+(s-n)*j/8);if (y===y && y!==undefined) l.push(y);}
   return l.sort((a,b)=>a-b)[l.length>>1] ?? 0;
 }
 /** Which sections a way in goes through: under the seats where they stand above the ground, over the rim where they are dug into it. */
@@ -191,7 +208,7 @@ function flight(w,k,q,{beside,g}) {
   const tread=(f,y0,y1,o,e)=>sink.colliders.push({type:'prism',ring:up([f(l,0,o),f(r,0,o),f(r,0,e),f(l,0,e)]),y0,y1,kind:'step'});
   const high=e=>Math.max(...sides.map(s=>yOf(s,e))),first=high(deep),rise=first-g,m=Math.max(1,Math.ceil(rise/.36)-1);
   for (let i=0;i<m;i++) {
-    const y=g+rise*(i+1)/(m+1),o=(m-i)*.32;
+    const o=(m-i)*.32,y=Math.max(g+rise*(i+1)/(m+1),Math.min(first-.1,Math.max(...[l,r].map(t=>{const p=F(t,0,o);return w.ground(p[0],p[2]);}))+.03));
     box(sink.buf('bldgTrim'),F,l,r,g-.4,y,0,o,CONCRETE,C,'bd');
     tread(F,g-.5,y,o,0);
   }
@@ -385,7 +402,8 @@ function screen(w,s) {
 function mass(w,s) {
   const {sink,level}=w,y=s.list[0].y0,T=sink.buf('bldgTrim'),R=sink.buf('bldgRoof'),n=s.list.length,deep=s.list.reduce((t,q)=>t+q.d1-q.d0,0)/n,top=level+y;
   if (s.list.reduce((t,q)=>t+(q.d1-q.d0)*12,0)<26) return;
-  const rest=(k,d)=>under(w,k,d);
+  // What stands before it: rows of seats, or another block.
+  const rest=(k,d)=>Math.max(under(w,k,d),...w.rest.map(o=>{const r=o!==s && o.kind==='mass' && ((k-o.from)%w.n+w.n)%w.n<o.list.length?o.list[((k-o.from)%w.n+w.n)%w.n]:null;return r && d>r.d0-.7 && d<r.d1+.7?level+r.y0:-1e4;}));
   const mid=(s.from+(n>>1))%w.n,m=s.list[n>>1],last=w.by[mid].at(-1),as=screen(w,s);
   // Boards stand about as high as the highest of them; what is lower is a stair or a lift.
   w.high??=Math.max(...w.rest.map(o=>o.kind==='mass' && screen(w,o)?o.list[0].y0:0));
@@ -398,13 +416,13 @@ function mass(w,s) {
     polygon(R,[A,B,D,E].map(([x,z])=>[x,top,z]),deck,o=>[o[0],o[2]],[ROOF.membrane*256+(w.seed&255)]);
     const ring=up([A,B,D,E]);
     if (area(ring)<1) continue;
-    const front=rest(k,p.d0-.6),g=Math.min(w.ground(...D),w.ground(...E))-.4,f=span(A,B,true),b=span(E,D,false);
+    const front=Math.min(top,rest(k,p.d0-.6)),g=Math.min(w.ground(...D),w.ground(...E))-.4,f=span(A,B,true),b=span(E,D,false);
     sink.colliders.push({type:'prism',ring,y0:g,y1:top,kind:'building'});
-    // Toward the field, glass over glass; toward the street, bays of windows.
-    const y0=Math.min(front,w.ground(...A))-.4,H=top-front,m=Math.max(1,Math.round(H/3.7));
+    // Toward the field two or three rows of glass under the roof, a plain wall below them; toward the street, bays of windows.
+    const y0=Math.min(front,w.ground(...A))-.4,m=Math.max(1,Math.min(3,Math.round((top-front)/3.7))),H=Math.min(top-front,m*4),foot=top-H;
     polygon(T,[f.F(0,y0),f.F(f.len,y0),f.F(f.len,top+.5),f.F(0,top+.5)],mix(CONCRETE,[.62,.61,.58],.5),null,C);
     if (H>3 && y>5.5) for (let j=0;j<m;j++) {
-      const a=front+H*j/m,h=H/m;
+      const a=foot+H*j/m,h=H/m;
       polygon(T,[f.F(.25,a+.8,.05),f.F(f.len-.25,a+.8,.05),f.F(f.len-.25,a+h-.35,.05),f.F(.25,a+h-.35,.05)],GLASS,null,G);
       box(T,f.F,0,f.len,a-.15,a+.35,0,.7,[.64,.63,.6],C,'blr');
       for (let s=f.len/4;s<f.len-.4;s+=f.len/4) box(sink.near('bldgTrim',170),f.F,s-.06,s+.06,a+.8,a+h-.35,.03,.12,STEEL,[FINISH.metal,170],'bud');
@@ -412,7 +430,7 @@ function mass(w,s) {
     outside(w,b,g,top+.5,top+.5);
     // Where a neighbour is shallower or missing, the side shows.
     for (const [K,r,other,out] of [[k,p,s.list[i-1] ?? (s.loop?s.list[n-1]:null),false],[k+1,q,s.list[i+1] ?? (s.loop?s.list[0]:null),true]]) if (!other) {
-      const u=w.at(K,r.d0),v=w.at(K,r.d1),e=span(...(out?[u,v]:[v,u]),false);
+      const u=w.at(K,r.d0),v=w.at(K,r.d1),e=span(...(out?[u,v]:[v,u]),true);
       panel(sink,e,0,e.len,g,g,top+.5,top+.5,{colour:w.skin.colour,code:w.skin.code},{floor:g,seed:w.seed&255});
     }
   }

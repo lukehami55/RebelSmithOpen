@@ -1,9 +1,11 @@
 // Venues: a playing field with stands about it. Map data only, so that every tile that sees a stand says the same of it: which field it
 // looks at, which outlines are its stands, and which tile builds the whole. What the stands look like, the survey says (read.js).
 import {area,centroid,edgeDistance,inside} from '../buildings/poly.js';
+import {along,curveOf} from './curve.js';
 
 const FIELD=/^(american_football|soccer|baseball|softball|rugby|lacrosse|track|athletics|field_hockey|football|multi|rodeo|equestrian|)$/;
 const HOUSE=/^(house|detached|residential|apartments|garage|garages|shed|roof|hotel|parking|retail|commercial|church|hospital|industrial|warehouse)$/;
+const DWELL=/^(house|detached|residential|apartments|garages?|shed|roof|parking|hotel|church|hospital)$/;
 const REACH=46,OUT=152,ROOM=42;
 const size=r=>Math.abs(area(r));
 /** Nearest the two outlines come to each other, 0 where they overlap. */
@@ -16,6 +18,12 @@ const share=(a,b)=>{
   let all=0,on=0;
   for (let j=0;j<14;j++) for (let i=0;i<14;i++) {const x=w+(e-w)*(i+.5)/14,z=n+(s-n)*(j+.5)/14;if (inside(x,z,a)) {all++;if (inside(x,z,b)) on++;}}
   return all?on/all:0;
+};
+/** Which of 72 directions from a point an outline takes up. */
+const arcs=(mid,rings)=>{
+  const out=new Set();
+  for (const r of rings) {const a=r.map(([x,z])=>Math.atan2(z-mid[1],x-mid[0])/Math.PI*36);a.forEach((p,i)=>{let d=a[(i+1)%a.length]-p;d-=72*Math.round(d/72);for (let j=Math.ceil(Math.min(p,p+d));j<=Math.max(p,p+d);j++) out.add((j%72+72)%72);});}
+  return out;
 };
 const cache=new WeakMap();
 
@@ -53,7 +61,9 @@ function find(tile) {
   // A ground that is one small open arena (rodeo, bull ring) with nothing mapped in it is its own field.
   // One that bears the name of a park with its field on the map is a part of that park.
   const twin=g=>g.name && grounds.some(o=>o!==g && o.name===g.name && pitches.some(f=>inside(...f.mid,o.outer)));
-  for (const g of grounds) if (!twin(g) && size(g.outer)>2600 && size(g.outer)<16000 && !fields.some(f=>inside(...f.mid,g.outer) || inside(...centroid(g.outer),f.p.outer) && size(f.p.outer)<30000) && !built.some(b=>inside(...centroid(b.outer),g.outer))) {
+  // Nor is a slice of the plot about a hall of the same name.
+  const plot=g=>g.name && (grounds.some(o=>o!==g && o.name===g.name) || all.some(b=>b.name===g.name && !b.holes?.length && !inside(...centroid(g.outer),b.outer)));
+  for (const g of grounds) if (!twin(g) && !plot(g) && size(g.outer)>2600 && size(g.outer)<16000 && !fields.some(f=>inside(...f.mid,g.outer) || inside(...centroid(g.outer),f.p.outer) && size(f.p.outer)<30000) && !built.some(b=>inside(...centroid(b.outer),g.outer))) {
     const p={id:g.id ?? `g${Math.round(size(g.outer))}`,outer:g.outer,box:boxOf(g.outer),sport:'rodeo',name:g.name};
     fields.push({p,mid:centroid(g.outer),size:size(g.outer),arena:true});
   }
@@ -79,6 +89,14 @@ function find(tile) {
     // Stands along a race track: they look across it, at the stand over there or at what the map calls the track.
     else if (b.stand && !house && s>600) {const f=before(b,mid,built,v);if (f) of.set(f,[b]);}
   }
+  // A horseshoe whose open end a large block fills, one the map gives no height: that block is the last of its stands.
+  for (const [f,l] of of) {
+    const bowl=l.filter(b=>b.stand && size(b.outer)>200);
+    if (bowl.reduce((t,b)=>t+size(b.outer),0)<6000) continue;
+    const have=arcs(f.mid,bowl.map(b=>b.outer));
+    if (have.size<44 || have.size>66) continue;
+    for (const b of all) if (!l.includes(b) && !DWELL.test(b.kind) && !(b.height>0) && size(b.outer)>2500 && size(b.outer)<9000 && !inside(...f.mid,b.outer) && gap(b.outer,f.p.outer)<24 && new Set([...have,...arcs(f.mid,[b.outer])]).size>67) {l.push({...b,stand:true});break;}
+  }
   const [w,n,e,s]=tile.bounds;
   for (const [f,stands] of of) {
     if (!stands.some(b=>b.stand && size(b.outer)>200)) continue;
@@ -96,3 +114,5 @@ function find(tile) {
 }
 /** Where the laser survey is to be read whole, however far past the tile (data/lidar/venue.js). */
 export const venueAsks=tile=>venuesOf(tile).filter(v=>v.own).map(v=>({id:v.id,box:v.box}));
+/** The field and all between it and its stands: nothing is planted there, whatever green the picture shows. */
+export const courtOf=v=>{const c=curveOf(v.field);return {outer:c.rays.map((_,k)=>{let d=0;while (d<REACH && !v.stands.some(b=>inside(...along(c,k,d),b.outer) && !(b.holes ?? []).some(h=>inside(...along(c,k,d),h)))) d+=2;return along(c,k,d<REACH?d+1:2);}),holes:[],box:v.box};};

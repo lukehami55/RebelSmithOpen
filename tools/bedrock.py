@@ -3,7 +3,6 @@ raster of ten kinds. Rebuild with pyogrio and rasterio (numpy with them); no run
 
     python tools/bedrock.py <path to USGS_StateGeologicMapCompilation_ver1.1.gdb>
 """
-import base64
 import json
 import re
 import sys
@@ -58,6 +57,7 @@ def unit_kind(first, second, general):
 kinds = [unit_kind(*row) for row in zip(fields['MAJOR1'], fields['MAJOR2'], fields['GENERALIZED_LITH'])]
 # Burnt in the map's own equal-area metres at 500 m, then read at the middles of the finer samples.
 import shapely  # noqa: E402
+from packed import pack  # noqa: E402
 geometry = shapely.from_wkb(shapes)
 x0, y0, x1, y1 = info['total_bounds']
 step = 500
@@ -94,5 +94,5 @@ for s, n in zip(starts, lengths):
     runs.append(n)
 out = Path(__file__).resolve().parents[1] / 'public/assets/bedrock.json'
 out.write_text(json.dumps({'kinds': KINDS, 'west': WEST, 'north': NORTH, 'width': WIDTH, 'height': HEIGHT, 'scale': SCALE,
-                           'runs': base64.b64encode(bytes(runs)).decode()}, separators=(',', ':')) + '\n')
+                           'runs': pack(runs)}, separators=(',', ':')) + '\n')
 print(out.name, out.stat().st_size, 'bytes', {k: int((cells == i).sum()) for i, k in enumerate(KINDS)})
