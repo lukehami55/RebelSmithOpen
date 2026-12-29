@@ -23,7 +23,7 @@ import {buildGallery} from './gallery.js';
 import {wharfWall} from './waterfront.js';
 import {touchesWall} from './public-wall.js';
 import {fireEscape,windowUnit} from './upstairs.js';
-import {cutFace,cornerPiece,openToCorner,cutTo,drawCorner,returnWall,onWalk,oldLook,shut} from './corner-shop.js';
+import {cutFace,cornerPiece,roundCorner,openToCorner,cutTo,drawCorner,returnWall,onWalk,oldLook,shut} from './corner-shop.js';
 import {longCover,drawLongCover} from './long-cover.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
@@ -77,8 +77,10 @@ function shopRow(p,e,edges,n) {
   // all of its exposed faces before assigning any one business pin.
   const walls=edges.map(q=>p.gallery?.some(g=>g.i===q.i) || busySide(p,q)?{...q,role:'front'}:q);
   const tenants=tenantsOn(p,walls[e.i] ?? e,walls,n*per),cuts=frontCuts(p,e,n);
+  // A bay round the corner that holds the pin of a shop is that shop's.
+  const other=end=>{const q=e.role==='front' && roundCorner(p,e,edges,end);return Boolean(q && busySide(p,q) && shopRow(p,q,edges,frontCount(p,q)).at(end?0:-1).shops.at(end?0:-1).t);};
   return Array.from({length:n},(_,i)=>shopsOf(p,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i),
-    [i===0 && cornerPiece(p,e,edges,0,cuts[1]),i===n-1 && cornerPiece(p,e,edges,1,cuts[n]-cuts[n-1])]));
+    [i===0 && cornerPiece(p,e,edges,0,cuts[1],other(0)),i===n-1 && cornerPiece(p,e,edges,1,cuts[n]-cuts[n-1],other(1))]));
 }
 // ends: how the corners of the block at either end of this front are made (corner-shop.js). A cut corner holds the door of its shop.
 function shopsOf(p,i,start,end,per,mine,ends=[]) {
@@ -111,21 +113,18 @@ export function buildMainstreet(sink,p,tile,ctx) {
   rooftopUnits(sink,p,ring,roofY,random,{per:190,max:8,avoid:raisedDecks(sink,p,{y0:roofY,code:side.code,colour:side.colour,roof})});
   const main=mainFront(edges),rows=new Map(),cornerShop=new Map(),long=longCover(p,edges,{floor,top},tile);
   if (long) drawLongCover(sink,long);
-  // A front with a corner first: the shop on it is seen from the second street as well.
-  for (const e of edges) if (e.role==='front' && e.len>2.6 && !p.auditorium) {
-    const row=shopRow(p,e,edges,frontCount(p,e,e===main));
-    if (!row.some(r=>r.shops.some(q=>q.pieces)) && !edges.some(q=>cutFace(p,q,edges)===e)) continue;
-    nameShops(p,e,row);
-    rows.set(e.i,row);
-    for (const q of row.flatMap(r=>r.shops)) for (const piece of q.pieces ?? []) cornerShop.set(piece.edge.i,{...q,piece,from:e});
-  }
+  const sites=edges.map(e=>{
+    const open=e.len>1.4?neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5):0,slant=cutFace(p,e,edges),gallery=p.gallery?.find(q=>q.i===e.i),walk=open>2.5 && promenadeFront(tile,e);
+    const stands=!p.auditorium && p.frontUses?.[e.i]!=='closed' && !(gallery && open>2.5) && !walk && (e.role==='front' || busySide(p,e) && open>2.5 || slant) && e.len>2.6 && (open>1.2 || p.contacts?.[e.i]);
+    if (!p.auditorium && (stands || walk || gallery && open>2.5)) rows.set(e.i,shopRow(p,e,edges,frontCount(p,e,e===main)));
+    return {open,slant,gallery,walk,stands};
+  });
+  nameWalls(p,edges.filter(e=>rows.has(e.i)).map(e=>({e,row:rows.get(e.i),fill:sites[e.i].stands && !sites[e.i].gallery,slant:sites[e.i].slant})),cornerShop,edges.length);
   for (const e of edges) {
-    const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},open=e.len>1.4?neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5):0;
+    const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},{open,slant,gallery,walk,stands}=sites[e.i];
     const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i],long:Boolean(long?.runs.some(q=>q.e.i===e.i))};
     const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top,{s0,s1,to});
     o.under=under;
-    const slant=cutFace(p,e,edges),gallery=p.gallery?.find(q=>q.i===e.i),walk=open>2.5 && promenadeFront(tile,e);
-    const stands=!p.auditorium && use!=='closed' && !(gallery && open>2.5) && !walk && (e.role==='front' || busySide(p,e) && open>2.5 || slant) && e.len>2.6 && (open>1.2 || p.contacts?.[e.i]);
     const second=!stands && !walk && !gallery && !p.auditorium && !shut(p,e) && (street || use==='public' || e.role==='rear' && p.corner?.includes(e.side)) && e.len>3 && open>2.5;
     if (!stands && !second) under(0,e.len,floor);
     if (p.auditorium) {hallWall(sink,p,e,fronts[0],o);continue;}
@@ -135,14 +134,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
       o.gallery=gallery;
     }
     if (o.gallery || walk || stands) {
-      const n=frontCount(p,e,e===main),row=rows.get(e.i) ?? shopRow(p,e,edges,n),shop=cornerShop.get(e.i);
-      if (stands && !o.gallery && !rows.has(e.i)) nameShops(p,e,row);
-      if (slant) row[0].shops[0].t=rows.get(slant.i)?.flatMap(r=>r.shops).at(slant.i===(e.i+1)%edges.length?-1:0).t;
-      // The shop on the corner is the same one on both streets.
-      if (shop) {
-        const end=shop.piece.end?0:1,q=row.at(-end).shops.at(-end);
-        Object.assign(q,{t:shop.t,pieces:[{...shop.piece,end,doorless:true}]});
-      }
+      const n=frontCount(p,e,e===main),row=rows.get(e.i);
       for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,fronts[o.gallery || e.role!=='front'?0:i%fronts.length],{...o,n,i,unit:row[i],walk,primary:e===main || walk || busySide(p,e) || slant,edges});
     } else if (second) round(sink,p,e,fronts[0],o,cornerShop.get(e.i));
     else if (open>2.5 && wharfWall(sink,p,e,tile,{floor,top,seed,colour:side.colour,code:side.code})) continue;
@@ -151,12 +143,56 @@ export function buildMainstreet(sink,p,tile,ctx) {
   sink.colliders.push({type:'prism',ring:ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
 }
 
-/** Shops no record names carry their trade; a building with a name of its own and one shop keeps that name, and a hall stays a hall. */
-function nameShops(p,e,row) {
-  const shops=row.flatMap(q=>q.shops);
-  if (!p.biz?.tenants?.length && (shops.length===1 && ownName(p) || e.len>=22 && p.b.kind==='commercial')) return;
-  const held=fillShops(p,e,shops,new Map(shops.flatMap((q,i)=>q.t?[[i,q.t]]:[])));
-  shops.forEach((q,i)=>{q.t=held.get(i) ?? null;});
+/**
+ * Whose shop stands in which bay of a building's street walls: [{e, row, fill (whether bays without a name take a trade), slant}]. A bay with the pin of a
+ * mapped shop is that shop's; other mapped shops take the nearest free one, on one wall only. The shop on a corner has the bay round it as well, but
+ * never one that a mapped shop has and could not leave for a bay beside it. cornerShop: edge -> that shop, for the walls round corners.
+ */
+export function nameWalls(p,walls,cornerShop,n) {
+  const bays=w=>w.row.flatMap(q=>q.shops),on=new Map(),from=new Map(),main=Math.max(...walls.filter(w=>w.e.role==='front').map(w=>w.e.len));
+  for (const w of walls) for (const q of bays(w)) if (q.t && !on.has(q.t.text)) on.set(q.t.text,w.e.i);
+  const plain=walls.filter(w=>!w.slant),order=[...plain.filter(w=>w.e.role==='front').sort((a,b)=>(b.e.len===main)-(a.e.len===main) || a.e.i-b.e.i),...plain.filter(w=>w.e.role!=='front')];
+  // A mapped shop with its pin at a side street stands there, also where the pin is at the stair or at the line between two bays.
+  for (const t of p.biz?.tenants ?? []) if (t.text && !on.has(t.text) && t.place?.confidence>=.65) {
+    const at=w=>({w,s:(t.x-w.e.b[0])*w.e.rx+(t.z-w.e.b[1])*w.e.rz,d:Math.abs((t.x-w.e.b[0])*w.e.nx+(t.z-w.e.b[1])*w.e.nz)});
+    const near=plain.map(at).filter(q=>q.s>=0 && q.s<=q.w.e.len).sort((a,b)=>a.d-b.d),q=near[0];
+    if (!q || q.w.e.role!=='side' || !q.w.fill || q.d>=4 || near[1]?.d-q.d<.75) continue;
+    const off=v=>Math.max(0,v.s0-q.s,q.s-v.s1),to=bays(q.w).filter(v=>!v.t && off(v)<7).sort((a,b)=>off(a)-off(b))[0];
+    if (to) {to.t=t;on.set(t.text,q.w.e.i);}
+  }
+  for (const w of order) {
+    const {e,row}=w,shops=bays(w);
+    if (w.fill && (p.biz?.tenants?.length || !(shops.length===1 && ownName(p) || e.len>=22 && p.b.kind==='commercial'))) {
+      const pins=new Set(shops.filter(q=>q.t)),held=fillShops(p,e,shops,new Map(shops.flatMap((q,i)=>q.t?[[i,q.t]]:[])),new Set([...on].filter(([,i])=>i!==e.i).map(([t])=>t)));
+      shops.forEach((q,i)=>{q.t=held.get(i) ?? null;q.pin=pins.has(q);});
+    }
+    const c=w.fill && from.get(e.i);
+    if (c) {
+      const end=c.piece.end?0:1,q=shops.at(-end),mapped=t=>t && !t.trade && t.text!==c.t?.text;
+      // Somebody else's: to the nearest bay beside it that nobody mapped has.
+      if (mapped(q.t) && !q.pin) {
+        const s=(q.t.x-e.b[0])*e.rx+(q.t.z-e.b[1])*e.rz,mid=v=>Math.abs((v.s0+v.s1)/2-s),to=shops.filter(v=>v!==q && !mapped(v.t) && mid(v)<11).sort((a,b)=>mid(a)-mid(b))[0];
+        if (to) {const t=to.t;to.t=q.t;q.t=t;}
+      }
+      const own=mapped(q.t);
+      if (!own) {
+        // One sign to a business on a side: what it had farther along is the next one's.
+        for (const v of shops) if (v!==q && c.t && v.t?.text===c.t.text) v.t=q.t?.trade?q.t:null;
+        q.t=c.t;
+      } else if (c.piece.kind==='cut') q.s=end?(q.s0+q.s1-1.5)/2:(q.s0+1.5+q.s1)/2;
+      q.pieces=[{...c.piece,end,doorless:!own}];
+    }
+    for (const q of shops) {
+      if (q.t && !on.has(q.t.text)) on.set(q.t.text,e.i);
+      if (e.role==='front') for (const piece of q.pieces ?? []) {from.set(piece.edge.i,{...q,piece,from:e});cornerShop.set(piece.edge.i,from.get(piece.edge.i));}
+    }
+  }
+  // A corner cut off by the outline is the door of the shop beside it, whose name stands on both sides of it already.
+  for (const w of walls) if (w.slant) {
+    const q=w.row[0].shops[0],v=walls.find(o=>o.e===w.slant);
+    q.t=v?.row.flatMap(r=>r.shops).at(v.e.i===(w.e.i+1)%n?-1:0).t ?? null;
+    q.quiet=Boolean(q.t);
+  }
 }
 
 // A single lobby and marquee serve the volume of the auditorium. Keep
@@ -262,7 +298,9 @@ function shopLevel(e,s0,s1,{floor,top,grade}) {
 /** One front of the street wall. */
 function facade(sink,p,e,s0,s1,f,o) {
   const {floor,top,seed,random,grade,tile,i,n,storeys}=o,w=s1-s0,adobe=f.look==='adobe',H=top-floor;
-  const {y0,head}=shopLevel(e,s0,s1,o);
+  const level=shopLevel(e,s0,s1,o),{y0}=level;
+  // Under the deep cornice of a low front the shop stands lower: there is a hand's height of wall for its name.
+  const head=storeys<2 && f.look==='bracket'?Math.min(level.head,Math.max(y0+2.45,top-1.67)):level.head;
   // Modillions hang down 90 cm. Leave a margin over the band even
   // when a low single-storey shop has very little parapet to spare.
   const band=Math.min(.72,(top-head)*.42,f.look==='bracket'?top-head-1:Infinity),up=f.rise+(f.crest?.5+.06*w:0);
@@ -309,9 +347,9 @@ function facade(sink,p,e,s0,s1,f,o) {
       for (const c of e.role==='front'?q.pieces ?? []:[]) drawCorner(sink,e,c,{y0,low,head,wood:f.shop,frame:glass.frame,k:q.opening.k,tenant:q.t});
       const canopy=o.long || !covered && f.cover==='canopy' && !recipeById(q.t?.brand)?.awning;
       const reach=covered || o.primary===false || tile.surfaceAt?.(...e.at((q.s0+q.s1)/2,1.3))==='building'?0:o.open?Math.min(1.25,o.open-.4):1.25;
-      const s=shopSign(sink,e.F,{s0:q.s0+inset,s1:q.s1-inset,head,y1:signTop,y0,t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
+      const s=shopSign(sink,e.F,{s0:q.s0+inset,s1:q.s1-inset,head,y1:signTop,y0,t:q.quiet?null:t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
       if (canopy && !o.long) canopyOver(sink,e,q.s0,q.s1,glass.bar!=null && glass.bar>y0+2.65?glass.bar+.04:Math.min(head-.02,y0+3.15),f,tile);
-      if (q.t && !recipeById(q.t.brand) && !canopy && (seed+Math.round(q.s0))%3===0) {
+      if (q.t && !q.quiet && !recipeById(q.t.brand) && !canopy && (seed+Math.round(q.s0))%3===0) {
         const {field,ink}=signColours(q.t,q.opening.k),as=c=>'#'+c.map(v=>Math.round(255*Math.min(1,v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)).toString(16).padStart(2,'0')).join('');
         hangingSign(sink,new Face(e),{s:q.s1-.3,y:Math.max(y0+2.75,s.y+.12),top:top-.6},{ink:as(ink),panel:as(field)},q.t.text);
       }

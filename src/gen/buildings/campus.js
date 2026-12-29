@@ -13,15 +13,19 @@ const TAGGED=/^(house|detached|garage|garages|shed|church|chapel|cathedral|parki
 const ABOUT=/^(the|house|fraternity|sorority|chapter|frat|of|at|society|foundation|lodge|hall)$/;
 const greek=name=>{const w=name.split(' '),n=w.filter(isLetter).length;return n>1 && n<5 && (w.every(q=>isLetter(q) || ABOUT.test(q)) || /\b(fraternity|sorority|chapter|of|at)\b/.test(name));};
 const WORKS=/^(retail|commercial|office|parking|garage|shed)$/;
+/** The Greek letters in the name of a house, or null. */
+export const lettersOf=name=>{const w=fold(name);return greek(w)?w.split(' ').filter(isLetter):null;};
+/** A house of brothers or sisters that is no larger than a home, by its outline and what the map or the survey says of its floors. It keeps the look of one. */
+export const homeSized=({b,f,obs,parts})=>!b.parts?.length && !(parts?.solids?.length>1 && b.passages?.length) && (f.area<=260 || f.area<=600 && (Number(b.levels)>0?Number(b.levels)<3:obs?.good?obs.eave<7.4:b.height>0 && b.height<10));
 /** The houses a directory gives to a fraternity or sorority: Map record -> name. The pin lies in the outline or, on the address, up to 14 m before it;
- *  the nearest house large enough has it. off(r, x, z): how far a point is from the outline of r, 0 inside. */
+ *  the nearest house large enough has it, never one in a row of shops. off(r, x, z): how far a point is from the outline of r, 0 inside. */
 export function chapters(records,places,off) {
   const out=new Map();
   for (const q of places ?? []) if (q.confidence>=.7 && greek(fold(q.name))) {
     let best=null,least=14;
     for (const r of records) {
       const {b,f}=r;
-      if (Math.hypot(f.x-q.x,f.z-q.z)>60 || b.part || b.name || f.area<200 || f.area>2600 || WORKS.test(b.kind) || TAGGED.test(b.kind) && !/^(house|detached)/.test(b.kind)) continue;
+      if (Math.hypot(f.x-q.x,f.z-q.z)>60 || b.part || b.name || f.downtown || f.near?.touching>1 || f.zone?.commercial || f.zone?.retail || f.area<200 || f.area>2600 || WORKS.test(b.kind) || TAGGED.test(b.kind) && !/^(house|detached)/.test(b.kind)) continue;
       const d=off(r,q.x,q.z);
       if (d<least) {least=d;best=r;}
     }
@@ -170,10 +174,12 @@ export function mirrored(local) {
  * guess from a picture. Against the laser on two campuses they are a third too low for halls of residence and a fifth for the rest, the more
  * so the taller the building; a mapped count of floors is better, and a hall of any size has three.
  */
-export function unseenHeight(use,{height=0,levels=0,area=0}) {
+export function unseenHeight(use,{height=0,levels=0,area=0,greek=false}) {
   if (!height) return 0;
   if (Math.abs(height*10-Math.round(height*10))<1e-6) return levels>1 && (height>levels*6.4 || Math.abs(height/levels-3)<.03) && !/^(rec|arts|plant|museum)$/.test(use)?0:height;
   if (levels>1) return 0;
+  // The houses of fraternities stand as high as a map of heights has them (15 of them, their eaves at .7 to 1.6 of it, half under 1.13).
+  if (greek) return Math.max(height,6.2);
   return use==='hall'?Math.max(height*1.35,area>1000?10.1:6.2):height*(/^(rec|arts|plant|museum)$/.test(use)?1.1:1.22);
 }
 

@@ -21,9 +21,9 @@ function town(id,{height=8.4,levels=2,deep=30,cls='residential',ground='sidewalk
     vectors:{...zero,buildings,nearBuildings:buildings,addresses:[],roads:[road('r','secondary',[-160,9],[160,9]),road('s',cls,[9,-160],[9,160])],places:[shop('Ada Shoes',-31),shop('Blue Hats',-22),shop('Coats',-13),...['Dora Toys','Elm Gifts','Fine Yarn'].slice(0,shops).map((n,k)=>({...shop(n,-2),z:-4-k*9}))]}};
 }
 /** Doors, windows and shop glass on the wall x=0 at the ground: [z0,z1,y0,y1,style]. */
-const east=o=>o.meshes.filter(m=>m.material==='bldgOpening').flatMap(m=>{
+const east=(o,back=.1)=>o.meshes.filter(m=>m.material==='bldgOpening').flatMap(m=>{
   const p=m.position,out=[];
-  for (let i=0;i+11<p.length;i+=12) {const v=[0,1,2,3].map(k=>[p[i+k*3],p[i+k*3+1],p[i+k*3+2]]);if (v.every(q=>Math.abs(q[0])<.1) && Math.min(...v.map(q=>q[1]))<102.2) out.push([Math.min(...v.map(q=>q[2])),Math.max(...v.map(q=>q[2])),Math.min(...v.map(q=>q[1])),Math.max(...v.map(q=>q[1]))]);}
+  for (let i=0;i+11<p.length;i+=12) {const v=[0,1,2,3].map(k=>[p[i+k*3],p[i+k*3+1],p[i+k*3+2]]);if (v.every(q=>Math.abs(q[0])<back && Math.abs(q[0]-v[0][0])<.05) && Math.min(...v.map(q=>q[1]))<102.2) out.push([Math.min(...v.map(q=>q[2])),Math.max(...v.map(q=>q[2])),Math.min(...v.map(q=>q[1])),Math.max(...v.map(q=>q[1]))]);}
   return out;
 });
 const IDS=Array.from({length:24},(_,i)=>`corner-${i*37}`);
@@ -48,6 +48,41 @@ test('a shop on a corner has glass on its second street too, and nothing there l
     kinds.add(d.busy.length?'row':'turn');
   }
   assert.deepEqual([...kinds].sort(),['row','turn']);
+});
+
+/** The signs on the walls of a building: [{text, wall ('front' or 'side'), at (m from the corner)}], hanging ones aside. */
+const signsOf=(g,id)=>g.meta.signs.filter(s=>s.id===`b:${id}` && s.kind!=='blade').map(({text,c})=>{const [x,z]=[0,2].map(k=>(c[0][k]+c[2][k])/2);return {text,wall:Math.abs(c[0][0]-c[1][0])>Math.abs(c[0][2]-c[1][2])?'front':'side',at:Math.abs(c[0][0]-c[1][0])>Math.abs(c[0][2]-c[1][2])?-x:-z};});
+
+test('a mapped shop beside a corner keeps its bay, its door and its sign, and no name stands twice on a side',()=>{
+  let kept=0,turned=0;
+  for (const [i,id] of IDS.entries()) for (const wide of [9,16]) {
+    // A shop with its pin on the front, others with theirs at the second street, the first right at the corner; all of it a narrow lot or a wide block.
+    const t=town(id,{cls:'secondary',levels:1+i%3,height:4.6+3.4*(i%3),wide}),pin=(name,x,z)=>({id:name,name,brand:'',category:'clothing_store',kinds:['clothing_store'],confidence:.95,x,z});
+    const side=[pin('Gold Bank',-1,-4),pin('Hat Hall',-1,-14),pin('Ink Shop',-1,-24)].slice(i%2);
+    t.vectors.places=[pin('Fern Cafe',-wide+1.5,-1),...side];
+    const g=generateBuildings(t),S=signsOf(g,id),where=`${id} ${wide} ${JSON.stringify(S.map(s=>[s.text,s.wall,+s.at.toFixed(1)]))}`;
+    assert.deepEqual(g.meta.errors,[]);
+    for (const q of [...side,{name:'Fern Cafe'}]) assert.ok(S.some(s=>s.text===q.name),`${q.name} has no sign: ${where}`);
+    for (const q of side) {
+      const own=S.find(s=>s.text===q.name && s.wall==='side');
+      assert.ok(own && Math.abs(own.at+q.z)<6.5,`${q.name} is not at its place: ${where}`);
+      kept++;
+    }
+    for (const w of ['front','side']) {const names=S.filter(s=>s.wall===w).map(s=>s.text);assert.equal(new Set(names).size,names.length,where);}
+    // Every shop on the side has a door of its own there.
+    const doors=east(g,2).filter(q=>q[1]-q[0]>.8 && q[1]-q[0]<1.7 && q[3]-q[2]>1.9 && q[2]<100.7);
+    for (const q of side) {const at=S.find(s=>s.text===q.name && s.wall==='side').at;assert.ok(doors.some(d=>Math.abs((d[0]+d[1])/2+at)<4.4),`${q.name} has no door: ${where} ${JSON.stringify(doors)}`);}
+    if (i%2 && S.some(s=>s.text===S.find(q=>q.wall==='front' && q.at<8)?.text && s.wall==='side')) turned++;
+  }
+  assert.ok(kept>100 && turned>3,`${kept} ${turned}`);
+});
+
+test('a low shop under a deep cornice still has room for its name',()=>{
+  for (const id of IDS) for (const height of [4,4.3,4.8,5.6]) {
+    const t=town(id,{levels:1,height,deep:20,name:''});
+    t.vectors.places.push({id:'q',name:'Plum Pantry',brand:'',category:'clothing_store',kinds:['clothing_store'],confidence:.95,x:-4,z:-2});
+    assert.ok(signsOf(generateBuildings(t),id).some(s=>s.text==='Plum Pantry'),`${id} ${height}`);
+  }
 });
 
 test('behind a lawn, and for a bank, the second street has windows and no display',()=>{

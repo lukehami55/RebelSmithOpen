@@ -58,8 +58,8 @@ export function kindWall(sink,v,o) {
     const arch=v.q?.arched && v.q.caps?archEnd(p.campus,v.q.caps,y1-floor):null;
     if (arch) drawCampusWall(sink,e,0,floor,arch,seed);
     const named=(arch && campusLetters(sink,e,0,floor,arch.letters,p))+campusLetters(sink,e,s0,floor,layout.letters,p)>0;
-    if (d) campusDoor(sink,e,d,{p,named,arch:f?.arch,floor,tile:o.tile,look:p.campus,top:H,o:out(d.s),steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
-    for (const m of v.doors ?? []) if (!m.main && m.s>s0+1.8 && m.s<s1-1.8 && v.ground && !(d && Math.abs(m.s-d.s)<8)) (m.grand && (s1-s0>10 || out(m.s))?campusDoor:campusSideDoor)(sink,e,m.grand && (s1-s0>10 || out(m.s))?{s:m.s}:m.s,{p,floor,tile:o.tile,look:p.campus,top:H,o:out(m.s),steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
+    if (d) campusDoor(sink,e,d,{p,named,span:[s0,s1],arch:f?.arch,floor,tile:o.tile,look:p.campus,top:H,o:out(d.s),steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
+    for (const m of v.doors ?? []) if (!m.main && m.s>s0+1.8 && m.s<s1-1.8 && v.ground && !(d && Math.abs(m.s-d.s)<8)) (m.grand && (s1-s0>10 || out(m.s))?campusDoor:campusSideDoor)(sink,e,m.grand && (s1-s0>10 || out(m.s))?{s:m.s}:m.s,{p,span:[s0,s1],floor,tile:o.tile,look:p.campus,top:H,o:out(m.s),steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
     return;
   }
   if (use==='shed') {

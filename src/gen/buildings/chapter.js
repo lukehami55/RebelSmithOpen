@@ -1,5 +1,5 @@
 // The houses of fraternities and sororities: a large house of brick or white boards near a university, white trim, shutters, a porch of columns
-// and the letters over the door. Four kinds of porch, by the roof and the ground: a temple front, thin posts under a flat roof (the fifties and
+// and the letters over the door; one no larger than a home stays the home it was, with the letters on it (house.js). Four kinds of porch, by the roof and the ground: a temple front, thin posts under a flat roof (the fifties and
 // sixties), a gallery over the whole front (the south), a small one at the door. campus-kit.js lays out the walls and the doors with it.
 import {box,polygon} from './mesh.js';
 import {pane,OPEN} from './openings.js';
@@ -10,7 +10,8 @@ import {FINISH,WALL,biomeGroup,rgb,scale} from './style.js';
 import {WALLS} from './palette.js';
 import {pick} from '../../core/rng.js';
 
-const WHITE=[.80,.79,.75],SHUTTERS=['#16181a','#1d3328','#1f2b45','#4a1f1f'].map(rgb),X=[FINISH.concrete,0],PAINT=[FINISH.paint,0];
+// How far the roof of a porch goes past its outer posts, m.
+const REACH=.55,WHITE=[.80,.79,.75],SHUTTERS=['#16181a','#1d3328','#1f2b45','#4a1f1f'].map(rgb),X=[FINISH.concrete,0],PAINT=[FINISH.paint,0];
 // Strokes on a grid of five by five: x and y of each corner in turn, + between the strokes.
 const LETTERS=Object.fromEntries(('alpha002440+1232 beta0004343202+32424000 gamma000444 delta00244000 epsilon40000444+0232 zeta04440040 eta0004+4044+0242 '+
   'theta100103143443413010+1232 iota2024 kappa0004+440240 lambda002440 mu0004224440 nu00044044 xi0444+1232+0040 '+
@@ -70,12 +71,19 @@ function rail(sink,F,a,b,y,o) {
   for (let i=0,n=Math.round((b-a)/.32);i<=n;i++) {const s=a+(b-a)*i/n;put(s-.03,s+.03,y,y+.88);}
 }
 
-/** The way in: door, porch, letters. f: the face of the wall; s: the door; H: height of the wall over the floor; clear(hw, deep): open ground; up(face, half):
+/** The highest a porch of posts or a gallery stands, m: two floors. */
+export const TWO=6.6;
+/** The porch such a house has on a wall H high: over two floors real columns or none at the great height. */
+export const porchOf=(c,H,seed)=>c.porch==='posts' && H>TWO+.8?seed%2?'temple':'entry':c.porch;
+/** Half as thick as a post is that carries a roof `high` over its foot. */
+const postHalf=high=>Math.max(.15,high*.027),columnHalf=high=>Math.max(.28,high/21);
+/** The way in: door, porch, letters. f: the face of the wall; s: the door; lo, hi: the stretch of it that is seen; main: the one front door, the others have a gable and no
+ *  letters; fh: the height of a storey; H: height of the wall over the floor; clear(hw, deep): open ground; up(face, half):
  *  the sill, after steps to it where the ground lies lower. */
-export function chapterDoor(sink,f,s,{look,floor,H,room,clear,tile,shifted,up,seed}) {
-  const c=look.chapter,T=sink.buf('bldgTrim'),ink=SHUTTERS[0],h=2.55,paint=[WHITE,ink,SHUTTERS[3]][c.white?1:seed%3],wide=Math.min(s,room-s)-.35,tall=H>5;
+export function chapterDoor(sink,f,s,{look,floor,H,lo=0,hi,main=true,fh=2.95,clear,tile,shifted,up,seed}) {
+  const c=look.chapter,T=sink.buf('bldgTrim'),ink=SHUTTERS[0],h=2.55,paint=[WHITE,ink,SHUTTERS[3]][c.white?1:seed%3],wide=Math.min(s-lo,hi-s)-REACH-.05,tall=H>5,want=porchOf(c,H,seed);
   const spots=k=>(k==='entry'?[[1.9,1.9],[1.75,1.5]]:[[k==='gallery'?wide:4.5,2.8],[3.4,2.3],[2.7,1.8]]).map(([w,deep])=>({kind:k,hw:Math.min(w,wide),deep}));
-  const porch=[...tall && wide>2.6?spots(c.porch):[],...spots('entry')].find(q=>q.hw>=1.7 && clear(q.hw+.35,q.deep+.5)),y=up(porch?shifted(f,porch.deep-.75):f,porch?Math.min(1.6,porch.hw):1.2);
+  const porch=main && [...tall && wide>2.6?spots(want):[],...spots('entry')].find(q=>q.hw>=1.7 && clear(q.hw+REACH,q.deep+REACH)),y=up(porch?shifted(f,porch.deep-.75):f,porch?Math.min(1.6,porch.hw):1.2);
   const slab=(a,b,lo,hi,o1,colour=WHITE)=>box(T,f.F,a,b,lo,hi,0,o1,colour,X,'b'),write=(at,size,w,o,colour=ink)=>greekLetters(sink,f.F,s,at,size,c.letters,colour,w,o);
   // The door in a white frame.
   pane(sink,f.F,s,y,1.9,h,OPEN.entrance,paint,seed,.18);
@@ -84,17 +92,17 @@ export function chapterDoor(sink,f,s,{look,floor,H,room,clear,tile,shifted,up,se
   if (!porch) {
     // No room before it: a small gable, and the letters on the wall.
     pediment(T,f.F,s,y+h+.34,1.5,.2,WHITE,.7);
-    if (tall) write(Math.min(floor+H-1.5,y+h+1.2),.6,3,.05,c.white?ink:WHITE);
+    if (tall && main) write(Math.min(floor+H-1.5,y+h+1.2),.6,3,.05,c.white?ink:WHITE);
   } else {
     const {kind,hw,deep}=porch,low=Math.min(...[-1,0,1].map(k=>tile.height(...f.at(s+k*hw,deep))))-.2;
     slab(s-hw-.45,s+hw+.45,low,y-.02,deep+.42,[.4,.4,.4]);
     // Posts, the beam on them with the letters, and over it a gable or, on a small porch, sometimes a railed balcony.
-    const small=kind==='entry',temple=kind==='temple',gallery=kind==='gallery',ent=small?.52:temple?.72:.6,ex=small?.3:.53,n=small?2:gallery?Math.max(4,Math.round(hw/1.55)+1):temple || hw>3?4:3;
-    const cap=small?y+h+.42:floor+Math.min(H-(look.pitched?.5:c.late?.36:.98)-ent+(temple?0:.3),9.4);
+    const small=kind==='entry',temple=kind==='temple',gallery=kind==='gallery',ent=small?.52:temple?.72:.6,ex=small?.3:.53,high=Math.min(H-(look.pitched?.5:c.late?.36:.98)-(small?.52:temple?.72:.6)+(temple?0:.3),temple?9.4:gallery?Math.min(TWO,fh*2+.1):TWO),n=small?2:gallery?Math.max(4,Math.round(hw/1.55)+1):temple || hw>3?4:3;
+    const cap=small?y+h+.42:floor+high;
     for (let i=0;i<n;i++) {
       const at=-hw+2*hw*i/(n-1);
       if (Math.abs(at)<.95) continue;
-      const [x,z]=f.at(s+at,deep),r=small?.13:temple?.32:.15;
+      const [x,z]=f.at(s+at,deep),r=small?.13:temple?columnHalf(cap-y):postHalf(cap-y);
       if (small || temple) column(sink,x,z,y,cap,r,WHITE,10);else box(T,f.F,s+at-r,s+at+r,y,cap,deep-r,deep+r,WHITE,PAINT,'ud');
       sink.colliders.push({type:'cylinder',x,z,r:r+.03,y0:y-.3,y1:cap,kind:'post'});
     }

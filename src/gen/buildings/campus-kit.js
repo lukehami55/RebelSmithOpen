@@ -636,7 +636,7 @@ export function drawFront(sink,f,s,q,{y,floor,low=y},far=null) {
   for (const k of [-1,1]) for (let o=.4;o<e-.4;o+=.42) B(k*(w-.22)-.06,k*(w-.22)+.06,top,top+.82,o,o+.12,'ud');
 }
 /** Doors, steps, porch and name. d: {s} on the wall e; top: height of that wall over the floor; o: how far the wall stands forward there. */
-export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=false,arch=null}) {
+export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=false,arch=null,span=[0,e.len]}) {
   const {use,age,stone}=look,f=shifted(e,o),s=d.s,clear=(hw,deep)=>clearAt(tile,f,s,hw,deep);
   let y=grade(f,s,floor,tile);
   // A flight up to the floor of the hall; without room for one the doors stand at the ground.
@@ -645,7 +645,7 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
   const T=sink.buf('bldgTrim'),X=[FINISH.concrete,0],metal=[FINISH.metal,0],name=plain(p.b.name ?? ''),room=e.len;
   const front=campusFront(look,f,d,top,tile);
   const write=(at,h,w,out)=>name?lettering(sink,f.F,s,at,h,name.toUpperCase(),scale(stone,.3),w,out,.13):0;
-  if (look.chapter) return chapterDoor(sink,f,s,{look,floor,H:top,room,clear,tile,shifted,up:(q,half)=>{rise(q,half);return y;},seed:seedOf(s)});
+  if (look.chapter) return chapterDoor(sink,f,s,{look,floor,H:top,lo:span[0],hi:span[1],main:Boolean(d.main),fh:campusRows(look,top,look.pitched).fh,clear,tile,shifted,up:(q,half)=>{rise(q,half);return y;},seed:seedOf(s)});
   if (arch) {
     rise(f,1.35);
     pane(sink,shifted(e,arch.set).F,s,y,arch.r*2,floor-y+arch.spring+arch.r,OPEN.entrance,[.16,.11,.08],seedOf(s),.1);

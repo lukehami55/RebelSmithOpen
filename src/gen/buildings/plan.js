@@ -1,5 +1,5 @@
 import {raisedEntry} from './town-fronts.js';
-import {chapters,campusAge,campusStoreys,campusUse,towerOver,unseenHeight,unseenRoof,openSides,streetDoor,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
+import {chapters,homeSized,lettersOf,campusAge,campusStoreys,campusUse,towerOver,unseenHeight,unseenRoof,openSides,streetDoor,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
 import {kindNear,kindSaid} from './wall-stock.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
@@ -247,7 +247,12 @@ export function planBuildings(tile) {
     if (group) r.f.newEngland=NEW_ENGLAND.has(group.state) && group.year<1955;
     r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
-    else {if (letters.has(r)) r.b={...r.b,name:letters.get(r)};readCampus(r,tile,owned.has(key(r.b)));}
+    else {
+      if (letters.has(r)) r.b={...r.b,name:letters.get(r)};
+      // What is no larger than a home stays one, with the letters on it.
+      r.letters=r.kind==='house' && homeSized(r)?lettersOf(r.b.name):null;
+      if (!r.letters) readCampus(r,tile,owned.has(key(r.b)));
+    }
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
@@ -653,10 +658,11 @@ function readCampus(r,tile,mine) {
     if (said>2 && top<said*1.95 || box) {r.obs=null;f.seen=undefined;f.height=box && top/said>2.7 && top/said<6?Math.round(top*10)/10:0;f.levels=said;}
   }
   // One floor under a great roof is no chapter house: the laser met the trees over it.
-  if (c.greek && r.obs?.eave<5.2 && r.obs.ridge>8.5) {r.obs=null;f.height=0;}
+  // The house is about two thirds as high as what they met, or as the map has it.
+  if (c.greek && r.obs?.eave<5.2 && r.obs.ridge>8.5) {f.height=r.b.height>0?r.b.height:r.obs.ridge*.67+.01;r.obs=null;}
   const {obs}=r;
   if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
-  const guess=obs?.good?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area});
+  const guess=obs?.good?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area,greek:c.greek});
   if (guess) f.height=guess;
   // One pitched roof wider than any classroom block needs: a hall to play in.
   if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
@@ -707,6 +713,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   if (r.zero && own?.street && !['house','mobilehome','garage','shed','barn','tank','canopy'].includes(kind) && (!tile.region.arid || r.face.run>1 || own.street.d<13)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && s.street.d<22 && s.green<.4 && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];
   if (r.storage) p.storage=true;
   if (r.clinic) p.clinic=true;
+  if (r.letters) p.letters=r.letters;
   if (r.premises==='library') p.branch='library';
   if (r.premises==='storage' || r.salesOffice) p.premises=r.premises;
   if (r.slips) p.slips=true;
@@ -723,7 +730,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
     p.biz={anchor:t,tenants:[t],fuel:Boolean(recipe.fuel)};
   }
   // On some corners the shops go on round it.
-  p.busy=kind==='mainstreet' && !r.wharf?p.corner.filter(i=>goesRound(p,r.face.sides[i],own)):[];
+  p.busy=kind==='mainstreet' && !r.wharf?p.corner.filter(i=>goesRound(p,{...r.face.sides[i],side:i},own)):[];
   const brand=recipeById(p.biz?.anchor?.brand);
   // A station's shop stands by its pumps; a counter with a drive-through is no long box.
   const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<(brand.maxLength ?? 38));

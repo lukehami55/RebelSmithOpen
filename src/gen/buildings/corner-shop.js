@@ -19,11 +19,21 @@ const counter=p=>COUNTER.test(`${p.biz?.anchor?.place?.category} ${p.b.kind} ${p
 /** A wall another building stands against, or one without an opening. */
 export const shut=(p,e)=>p.contacts?.[e.i]?.length || p.frontUses?.[e.i]==='closed';
 
+/** Whether a mapped shop stands at that side of a building and not at its front: its pin lies nearer to it, close to the wall. */
+function shopAt(p,i) {
+  return (p.biz?.tenants ?? []).some(t=>{
+    if (!t.text || !(t.place?.confidence>=.65)) return false;
+    const [u0,v0,u1,v1]=p.reg.box,[u,v]=p.reg.frame.local(t.x,t.z),off=k=>[u1-u,v1-v,u-u0,v-v0][k],d=off(i);
+    return Math.abs(d)<4 && d<off(p.front)-.75 && [0,1,2,3].every(k=>k===i || off(k)>-1);
+  });
+}
 /** The sides whose shops go on round the corner. s: a side of the block face; own: the front's. The narrow
- *  old lot showed the second street a long brick wall; a low shop, a block of two lots or
+ *  old lot showed the second street a long brick wall unless a mapped shop stands there; a low shop, a block of two lots or
  *  more and one with three shops or more on the map are glazed on both. */
 export function goesRound(p,s,own) {
-  if (s.party>=s.len*.12 || s.lot || counter(p)) return false;
+  if (s.party>=s.len*.12 || s.lot) return false;
+  if (s.street.weight>=1.1 && shopAt(p,s.side)) return true;
+  if (counter(p)) return false;
   const low=p.massing.storeys<2;
   return s.street.weight>=1.1?low || own.width>14 || p.biz?.tenants?.length>2:low && s.street.weight>=.9 && s.width<24 && p.seed%10<6;
 }
@@ -51,13 +61,13 @@ export function cutFace(p,e,edges) {
   const [a,b]=[edges.at(e.i-1),edges[(e.i+1)%edges.length]],f=a.role==='front'?a:b,q=f===a?b:a;
   return f.role==='front' && q.role==='side' && p.corner?.includes(q.side) && f.nx*e.nx+f.nz*e.nz>.3 && q.nx*e.nx+q.nz*e.nz>.3?f:null;
 }
-/** How that corner is made: 'cut', 'glass' or 'pier'. w: the width of the shop on it. */
-export function cornerPiece(p,e,edges,end,w) {
+/** How that corner is made: 'cut', 'glass' or 'pier'. w: the width of the shop on it; other: round it stands another shop, and a wall between the two. */
+export function cornerPiece(p,e,edges,end,w,other=false) {
   const q=e.role==='front' && roundCorner(p,e,edges,end),f=p.finish.main?.fronts[0];
   if (!q || f?.look==='adobe') return null;
   const u=(p.seed*13+5)%100;
   // One door to a building stands on a corner.
-  const kind=u>57 || counter(p)?'pier':oldLook(f) && p.massing.storeys>1 && w>=5 && u<38 && !(end && roundCorner(p,e,edges,0))?'cut':'glass';
+  const kind=other || u>57 || counter(p)?'pier':oldLook(f) && p.massing.storeys>1 && w>=5 && u<38 && !(end && roundCorner(p,e,edges,0))?'cut':'glass';
   return {kind,end,edge:q};
 }
 /** An opening of a shop as the corner leaves it: glass up to the post, or up to the cut, where the door has gone. */

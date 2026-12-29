@@ -32,7 +32,9 @@ export function supportedBays(tenants,e,n,bays=null) {
     const i=bays?bays.findIndex(b=>s>=b.s0 && s<b.s1):Math.floor(s/width);
     if (!(i>=0 && i<n && depth>=-10 && depth<=3.5) || !item.text || item.place?.confidence<.65) continue;
     if (Math.min(s-(bays?.[i].s0 ?? i*width),(bays?.[i].s1 ?? (i+1)*width)-s)<margin) continue;
-    const was=held.get(i),q={item,i,s};
+    const was=held.get(i),q={item,i,s},twin=[...held.values()].find(h=>h.item.text===item.text);
+    // Two records of one business: one bay.
+    if (twin) {if (surer(twin.item,item)<=0) continue;held.delete(twin.i);}
     if (was && surer(was.item,item)<=0) {rest.push(q);continue;}
     if (was) rest.push(was);
     held.set(i,q);

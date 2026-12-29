@@ -134,14 +134,14 @@ function orderShops(p,e,bays,out) {
 
 /**
  * Fills the openings of a shop front that no record names. held: Map of opening -> tenant, as tenantsOn gives it. A business the
- * records put inside this building but on no wall comes first; the rest carry their trade.
+ * records put inside this building but on no wall comes first; the rest carry their trade. away: names that stand on another wall of it.
  */
-export function fillShops(p,e,bays,held) {
+export function fillShops(p,e,bays,held,away=null) {
   if (!UNNAMED.test(p.kind) || p.wharf || p.clinic || p.brand && p.kind!=='mainstreet') return held;
   if (bays[0]?.tenant) return new Map(bays.map((b,i)=>[i,b.tenant]));
   const out=new Map(held),shown=new Set([...held.values()].filter(Boolean).map(t=>t.text)),free=i=>!out.get(i);
   for (const t of p.biz?.tenants ?? []) {
-    if (!t.text || shown.has(t.text) || !(t.place?.confidence>=.65)) continue;
+    if (!t.text || shown.has(t.text) || away?.has(t.text) || !(t.place?.confidence>=.65)) continue;
     const s=(t.x-e.b[0])*e.rx+(t.z-e.b[1])*e.rz,d=(t.x-e.b[0])*e.nx+(t.z-e.b[1])*e.nz;
     if (d>3.5 || d<-60 || s<0 || s>e.len) continue;
     let to=-1,near=11;
@@ -152,7 +152,7 @@ export function fillShops(p,e,bays,held) {
   // put a corroborated name in the closest vacancy on this wall before
   // ordering the occupied slots and filling the rest with trades.
   for (const t of p.confirmed ?? []) {
-    if (t.edge!==e.i || shown.has(t.text)) continue;
+    if (t.edge!==e.i || shown.has(t.text) || away?.has(t.text)) continue;
     const s=along(p,e,t);
     let to=-1,near=Infinity;
     bays.forEach(({s0,s1},i)=>{

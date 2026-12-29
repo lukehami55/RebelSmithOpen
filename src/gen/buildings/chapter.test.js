@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chapterDoor,chapterLook,greekLetters,isLetter} from './chapter.js';
-import {campusStoreys,campusUse,chapters} from './campus.js';
+import {chapterDoor,chapterLook,greekLetters,isLetter,porchOf,TWO} from './chapter.js';
+import {campusStoreys,campusUse,chapters,homeSized,unseenHeight} from './campus.js';
+import {generateBuildings} from './index.js';
+import {planBuildings} from './plan.js';
 import {campusLook,campusRows,campusWall} from './campus-kit.js';
 import {Sink} from './mesh.js';
 import {regionAt} from '../../core/region.js';
@@ -52,7 +54,7 @@ test('a porch keeps the door free and stands on clear ground; without room the l
   for (let i=0;i<60;i++) for (const pitched of [false,true]) for (const deep of [0,2.2,9]) {
     const l=look(i*7919,{pitched}),sink=new Sink();
     sink.colliders=[];
-    chapterDoor(sink,f,12,{look:{...l,pitched},floor:.3,H:8,room:24,clear:(w,d)=>d<=deep,tile,up:()=>.32,shifted:q=>q,seed:i});
+    chapterDoor(sink,f,12,{look:{...l,pitched},floor:.3,H:8,hi:24,clear:(w,d)=>d<=deep,tile,up:()=>.32,shifted:q=>q,seed:i});
     const posts=sink.colliders.filter(q=>q.kind==='post');
     assert.ok(posts.every(q=>Math.abs(q.x-12)-q.r>.8),'a post before the door');
     assert.ok(posts.every(q=>q.z<deep),'a post off the clear ground');
@@ -70,4 +72,55 @@ test('a chapter house may have low wall storeys, down to 2.3 m where its lowest 
     assert.ok(R.n===1 || R.fh>=(least<2.5?2.2:2.69),`${where}: rows of ${R.fh}`);
   }
   assert.ok(low>50);
+});
+
+test('nothing of a porch or a gallery stands outside the wall that is seen, only the front door has one, and posts are as thick as they are high',()=>{
+  const F=(s,y,o=0)=>[s,y,o],f={F,at:(s,o=0)=>[s,o]},tile={height:()=>0,surfaceAt:()=>'ground'};
+  const seen=new Set();
+  for (let i=0;i<120;i++) for (const pitched of [false,true]) for (const H of [5.8,8,10.7,13]) for (const [lo,hi] of [[0,24],[6,17],[9,15]]) for (const main of [true,false]) {
+    const l=look(i*7919,{pitched,...i%2?{lat:33.9,lon:-83.4}:{}}),sink=new Sink(),s=(lo+hi)/2+(i%3-1)*(hi-lo)*.12,where=`${l.chapter.porch} ${H} ${lo}-${hi}`;
+    sink.colliders=[];
+    chapterDoor(sink,f,s,{look:{...l,pitched},floor:.3,H,lo,hi,main,clear:()=>true,tile,up:()=>.32,shifted:q=>q,seed:i});
+    const P=sink.output().meshes.flatMap(m=>[...m.position]),x=P.filter((_,k)=>k%3===0),posts=sink.colliders.filter(q=>q.kind==='post');
+    assert.ok(Math.min(...x)>=lo && Math.max(...x)<=hi,`${where}: ${Math.min(...x)} to ${Math.max(...x)}`);
+    if (!main) {assert.equal(posts.length,0,'a second porch');continue;}
+    const kind=porchOf(l.chapter,H,i);
+    for (const q of posts) {
+      const high=q.y1-.32,half=q.r-.03;
+      assert.ok(half>=high*.027-1e-6 && half>=.12,`${where}: ${high} m high, ${half}`);
+      // Over two floors columns of stone or wood, a tenth of their height thick, never posts.
+      if (high>TWO+.2) {assert.equal(kind,'temple',where);assert.ok(half>high/22,where);seen.add('tall');}
+    }
+    seen.add(kind);
+  }
+  assert.deepEqual([...seen].sort(),['entry','gallery','posts','tall','temple']);
+});
+
+test('a chapter in the size of a home keeps the home, its floors and its mapped wall, and gets its letters; one in a row of shops is no house',()=>{
+  const at=(area,o={},b={})=>homeSized({b,f:{area,...o}});
+  assert.ok(at(200) && at(336,{},{levels:2}) && at(555,{},{height:9}) && homeSized({b:{},f:{area:420},obs:{good:true,eave:6.1}}));
+  assert.ok(!at(400) && !at(336,{},{levels:3}) && !at(900,{},{levels:2}) && !homeSized({b:{},f:{area:420},obs:{good:true,eave:9.4}}));
+  assert.equal(unseenHeight('hall',{height:8.234,area:460,greek:true}),8.234);
+  const r=(o)=>({f:{x:0,z:0,area:420,...o},b:{name:'',kind:''}}),pin=[{name:'Sigma Nu',confidence:.9,x:0,z:0}];
+  for (const o of [{downtown:true},{near:{touching:2}},{zone:{retail:true}}]) assert.equal(chapters([r(o)],pin,()=>0).size,0);
+  assert.equal(chapters([r({near:{touching:1},zone:{}})],pin,()=>0).size,1);
+  const zero={};
+  for (const k of ['paths','rails','water','streams','woods','land','zones','parking','pitches','pools','playgrounds','farmland','wetland','sand','golf','crossings','stops','signals','treeRows','landmarks','trees']) zero[k]=[];
+  const town=(id,name,o={})=>{
+    const building={id,outer:[[-10,-20],[9,-20],[9,-4],[-10,-4]],holes:[],box:[-10,-20,9,-4],area:304,part:false,height:6.8,minHeight:0,levels:2,kind:'detached',name,...o};
+    return {key:'0,0',tx:0,tz:0,bounds:[-128,-128,128,128],padded:[-192,-192,192,192],origin:{},seed:1,region:regionAt(36,-79),surfaceAt:(x,z)=>x>-10 && x<9 && z>-20 && z<-4?'building':'ground',imagery:null,lidar:null,rawHeight:()=>100,height:()=>100,
+      vectors:{...zero,buildings:[building],nearBuildings:[building],addresses:[],places:[],roads:[{id:'r',cls:'residential',service:'',points:[[-160,9],[160,9]],box:[-160,9,160,9],bridge:false,level:0}]}};
+  };
+  let lettered=0;
+  for (let i=0;i<30;i++) {
+    const o=i%2?{facadeMaterial:'wood'}:{},a=town(`h${i*31}`,'Delta Upsilon',o),b=town(`h${i*31}`,'',o),p=planBuildings(a).byId.get(`h${i*31}`),q=planBuildings(b).byId.get(`h${i*31}`),g=generateBuildings(a),h=generateBuildings(b),size=v=>v.meshes.reduce((n,m)=>n+m.index.length,0);
+    assert.deepEqual(g.meta.errors,[]);
+    assert.equal(p.kind,'house');assert.ok(!p.campus);
+    assert.equal(p.massing.storeys,2);
+    assert.deepEqual([p.style.code,p.style.wall],[q.style.code,q.style.wall]);
+    if (size(g)>size(h)) lettered++;
+  }
+  assert.ok(lettered>25,`${lettered} of 30 with letters`);
+  const big=planBuildings(town('big','Delta Upsilon',{levels:3})).byId.get('big');
+  assert.ok(big.campus?.greek);
 });

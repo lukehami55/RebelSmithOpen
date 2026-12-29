@@ -18,6 +18,7 @@ import {trailerDeck} from './special.js';
 import {unitCuts} from './types.js';
 import {dressFront} from '../homefront/dress.js';
 import {hang} from './claims.js';
+import {greekLetters} from './chapter.js';
 import {driven} from './underfoot.js';
 import {stretch} from './faces.js';
 import {bareBrick,planter,stoopLook,stormDoor,wearOf} from './walkpast.js';
@@ -261,6 +262,7 @@ export function buildHouse(sink,p,tile,ctx) {
       if (gap && w.s-w.w/2>.6) shutters(sink,F,w,style.shutters,seed);
     }
   }
+  if (p.letters && entries.length) houseLetters(sink,entries[0],p.letters,{wall:brickFront?style.wainscot.colour:style.wall,topOf,from:d.porch?.roofed && roof?roof.eave+roof.slope*(d.porch.gable?d.porch.w/2:d.porch.depth)+.3:0});
   for (const [f,spots] of lamps) {
     const at=hang(sink,'lamp',place.face(f.line),spots,s=>f.spans.some(q=>q.ground && s>q.s0 && s<q.s1));
     if (at) lamp(sink,place,f,...at);
@@ -309,6 +311,17 @@ export function buildHouse(sink,p,tile,ctx) {
   function topOf(f,s) {
     const q=f.spans.find(v=>v.ground && s>=v.s0-.01 && s<=v.s1+.01) ?? f.spans[0];
     return q.t0+(q.t1-q.t0)*(s-q.s0)/Math.max(.01,q.s1-q.s0);
+  }
+}
+
+/** Greek letters on the wall over the door of a home, or beside it: where the windows leave room for them, above the roof of the porch (from). */
+function houseLetters(sink,{f,F,s,y},letters,{wall,topOf,from}) {
+  for (const h of [.62,.48,.36]) for (let at=Math.max(from,y+2.62);at<9;at+=.2) {
+    const w=letters.length*1.05*h,room=stretch(f,s,at,at+h),t=room && sink.claims.free('letters',F,s,at,w,h,room[0]+.15,room[1]-.15);
+    if (t==null || Math.abs(t-s)>3.2 || Math.min(topOf(f,t-w/2),topOf(f,t+w/2))<at+h+.3) continue;
+    sink.claims.take('letters',F,t,at,w,h);
+    greekLetters(sink,F,t,at,h,letters,against(wall,[.05,.05,.055]),w,.05);
+    return;
   }
 }
 
