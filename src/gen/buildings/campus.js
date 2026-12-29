@@ -312,11 +312,14 @@ export function walkDoors(r,paths,near=[]) {
     }
   }
   if (eyes.length<4) return;
+  if (eyes.length>160) {const n=eyes.length;for (let i=0;i<160;i++) eyes[i]=eyes[Math.floor(i*n/160)];eyes.length=160;}
   let around=0;
   const edges=ring.map((a,i)=>{const b=ring[(i+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1e-6;around+=len;return {a,b,i,len,nx:(b[1]-a[1])/len,nz:-(b[0]-a[0])/len};});
   const hides=(x,z,e,own)=>edges.some(q=>{
-    if (q.i===own) return false;
-    const ux=q.b[0]-q.a[0],uz=q.b[1]-q.a[1],vx=e[0]-x,vz=e[1]-z,d=vx*uz-vz*ux,t=((q.a[0]-x)*uz-(q.a[1]-z)*ux)/d,s=((q.a[0]-x)*vz-(q.a[1]-z)*vx)/d;
+    // Into the outline again: only through a wall that faces the point.
+    const vx=e[0]-x,vz=e[1]-z;
+    if (q.i===own || vx*q.nx+vz*q.nz>=0) return false;
+    const ux=q.b[0]-q.a[0],uz=q.b[1]-q.a[1],d=vx*uz-vz*ux,t=((q.a[0]-x)*uz-(q.a[1]-z)*ux)/d,s=((q.a[0]-x)*vz-(q.a[1]-z)*vx)/d;
     return t>0 && t<1 && s>=0 && s<=1;
   });
   const sees=d=>eyes.map(e=>{const dx=e[0]-d.x,dz=e[1]-d.z,l=Math.hypot(dx,dz);return l<70 && dx*d.nx+dz*d.nz>l*.3 && !hides(d.x+d.nx*.3,d.z+d.nz*.3,e,d.i);});
