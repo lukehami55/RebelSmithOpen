@@ -6,7 +6,6 @@ species (imagery.geoplatform.gov) and LANDFIRE 2025 vegetation height (lfps.usgs
 Nothing is read while playing. Run python tools/woods.py [cache folder] (numpy, pillow, pyproj); it asks the servers
 one picture at a time and keeps what it has.
 """
-import base64
 import io
 import json
 from pathlib import Path
@@ -18,6 +17,8 @@ from urllib.request import Request, urlopen
 import numpy as np
 from PIL import Image
 from pyproj import Transformer
+
+from packed import pack
 
 AGENT = {'User-Agent': 'open-map-build/1.0'}
 BIGMAP = 'https://imagery.geoplatform.gov/iipp/rest/services/Vegetation/USFS_FIA_BIGMAP_AboveGroundBiomass/ImageServer/'
@@ -128,7 +129,7 @@ def encode(grid):
             n = min(int(length), 255)
             out.extend([int(flat[at]), n])
             length -= n
-    return base64.b64encode(out).decode()
+    return pack(out)
 
 
 def cluster(points, weight, rounds=60):

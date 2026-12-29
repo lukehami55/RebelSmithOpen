@@ -41,15 +41,44 @@ export function shopPane(sink,F,floor,unit,food=false,tenant=null) {
   return (s,y,w,h,type,frame,seed,depth)=>pane(sink,F,s,y,w,h,reception && type===OPEN.store?OPEN.lobby:type,frame,seed,depth,.014,suite);
 }
 
+/** How far the ground stands over the foot of an opening, m; 0 where it does not. sink.soil: the ground and its highest about the building (index.js). */
+function buried(sink,F,s,y,w) {
+  const {soil}=sink,[,base]=F(s,y,.3);
+  if (!soil || base>soil.top) return 0;
+  let over=0;
+  for (const k of [-.4,.4]) {const [x,,z]=F(s+w*k,y,.3);over=Math.max(over,soil.at(x,z)-base);}
+  return over;
+}
 export function pane(sink,F,s,y,w,h,style,colour,seed,depth=.06,o=.014,suite=null) {
-  const type=style%32;
-  sink.claims?.take(CLAIM[type] ?? 'window',F,s,y,w,h);
-  if ((type===OPEN.entrance || type===OPEN.service) && w>.75 && h>1.85) {
+  const type=style%32,entry=(type===OPEN.entrance || type===OPEN.service) && w>.75 && h>1.85;
+  sink.moved=null;
+  if (entry) {
     // Follow modest grade changes at street doors without moving the lintel
     // or pulling raised landings down to the street.
     ({y,h}=streetSill(sink,F,s,y,w,h,type===OPEN.service));
+    // The way out of a back door that lies under the bank is not there.
+    if (type===OPEN.service && sink.grade && buried(sink,F,s,y,w)>.35) return;
     apron(sink,F,s,y+.01,w,'walk',suite);
     portal(sink,F,s,y,w,h,type===OPEN.entrance,colour,suite);
+  } else if (!CLAIM[type]) {
+    // A window stands clear of the soil: its sill goes up with the bank, and where too little is left of it there is wall.
+    const up=buried(sink,F,s,y,w)+.1;
+    if (up>(type===OPEN.store || type===OPEN.lobby?.35:.1)) {
+      const from=y,left=h-up;
+      if (left<Math.max(.45,h*.4)) {sink.moved={s,y:from,h:0};return;}
+      y+=up;h=left;sink.moved={s,y:from,to:y,h};
+    }
+  }
+  if (sink.claims) {
+    // One door stands in a place; a window beside one keeps to what wall is left.
+    const kind=CLAIM[type] ?? 'window',over=sink.claims.doors(F,s,y,w,h);
+    if (kind==='door' && over>w*.5) return;
+    if (kind==='window' && over>.04) {
+      const fits=sink.claims.fit(F,s,y,w,h);
+      if (fits<Math.min(.5,w*.8)) {sink.moved={s,y,h:0};return;}
+      w=fits;
+    }
+    sink.claims.take(kind,F,s,y,w,h);
   }
   if (type===OPEN.dock && w>2 && sink.grade) {
     const [x,base,z]=F(s,0,.25);
@@ -138,6 +167,8 @@ function cornice(b,F,l,r,y,kind,colour,x) {
 
 /** Casing around an opening. kind: 'board' (siding), 'sill' (masonry), 'none'. */
 export function casing(sink,F,s,y,w,h,{kind='board',colour,width=.095,proud=.034,door=false,head=null}) {
+  // The pane went up with the soil, or is not there at all.
+  if (sink.moved?.s===s && sink.moved.y===y) {if (!sink.moved.h) return;({to:y,h}=sink.moved);}
   const rowlock=kind==='rowlock',pane=sink.lastPane;   // rowlock: a masonry sill laid of bricks on edge
   if (rowlock) kind='sill';
   const address=sink.numberDoor;

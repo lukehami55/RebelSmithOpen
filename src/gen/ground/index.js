@@ -9,7 +9,7 @@ import {planner} from '../streets2/block.js';
 import {planControls} from '../roads/control.js';
 import {planPassing} from '../roads/passing.js';
 import {fitToBuildings} from '../roads/indoors.js';
-import {finishMasks,finishPacket} from '../roads/finish.js';
+import {finishMasks,finishParts,partsPacket} from '../roads/finish.js';
 import {isLoose} from '../roads/surface.js';
 import {choosePavement} from '../roads/pavement.js';
 import {edgeReader} from '../roads/edge.js';
@@ -37,14 +37,14 @@ import {regionSteps} from './regions.js';
 import {openWalks} from '../roads/walks.js';
 import {crossingRamps,warningPads,rampOpenings,rampsOf} from '../roads/ramps.js';
 import {markDeckWalks} from '../roads/deck-walks.js';
-import {curbAccess,curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars} from './parking.js';
+import {curbAccess,curbStalls,drivewayStalls,kerbsideClass,packStalls,planParking,paintStalls,parkCars,walkLines} from './parking.js';
 import {homesOf} from './drives/plan.js';
 import {buildDecks,deckRegions} from './decks.js';
 import {curbPacket,fromKerb,gutterRegion} from './curbs.js';
 import {buildBase,createField,splineSampler} from './field.js';
 import {levelWalks} from './level-walks.js';
 import {drapeSheet} from '../roads/sheet-drape.js';
-import {meshRegion,mergePackets,skirtPacket,stepped,surfacePacket} from './mesh.js';
+import {meshRegion,mergePackets,rimPacket,shareCorners,skirtPacket,stepped,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
@@ -61,7 +61,7 @@ import {workApron} from './work-apron.js';
 import {packCover} from '../horizon.js';
 import {rockCountry,bareAmong} from '../rock/country.js';
 import {fitKerbs,kerbKept,kerbStalls,paintKerbs} from '../streets/kerbs.js';
-import {recreationPads,recreationRegions,recreationSteps} from '../recreation/index.js';
+import {ballparks,recreationPads,recreationRegions,recreationSteps} from '../recreation/index.js';
 import {offTurf} from '../ranges/read.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
@@ -71,6 +71,7 @@ import {buildYardWalls} from '../walls/build.js';
 import {planRock,standUp,buildRock} from '../rock/index.js';
 import {talusOf} from '../rock/talus.js';
 import {endAtRim} from './cliff-walks.js';
+import {insideRing} from '../../world/clearance.js';
 
 const RASTER=.5,RIM=24,COVER_PAD=4,COVER_SIZE=264;
 // How far a tile's outer edge is closed from below, metres. Beyond it may lie the far ground, read from coarser heights: on a slope the two
@@ -289,6 +290,8 @@ export function* groundSteps(tile) {
   const field=withYardWalls(withWalls(createField(base,{curb:signed,open:opening,kerb,joint}),walls),yardWalls,base);
   if (yardWalls.length) {
     const feet=wallFootprints(yardWalls),stood=clip.polygonRegion(feet.wall),steps=clip.polygonRegion(feet.stairs);
+    // Earth between the two levels a wall parts: within it, and in the open where its line runs on beyond the last bay.
+    regions.core=clip.intersect(clip.subtract(clip.polygonRegion(feet.line),clip.polygonRegion(feet.flights)),clip.union(regions.ground,regions.walk,regions.trail));
     regions.ground=clip.subtract(regions.ground,stood);
     // (Nor does a walk run through one: its two sides are on two levels.)
     regions.walk=clip.subtract(regions.walk,stood);regions.trail=clip.subtract(regions.trail,stood);
@@ -347,39 +350,56 @@ export function* groundSteps(tile) {
     [lotFinish.asphalt,'lot',4,true],[lotFinish.concrete,'driveConcrete',4,true],[regions.drives.asphalt,'driveAsphalt',2,false],[regions.drives.concrete,'driveConcrete',2,false],[regions.laid?.length?clip.subtract(regions.walk,...regions.laid.map(l=>l.region)):regions.walk,'sidewalk',2,false],[regions.trail,'trail',2,false],
     ...(hard?[[hard.asphalt,'lot',4,true],[hard.concrete,'apron',4,true],[hard.gravel,'gravelYard',4,true],[hard.dirt,'dirtYard',4,true]]:[]),
     [regions.drives.gravel,'gravelYard',2,false],
-    ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],
-    [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false]];
+    ...railLayers(regions.ballast,rails),[regions.ground,'ground',4,false],[regions.core ?? [],'ground',4,false],
+    [regions.islandRock ?? [],'gravelYard',2,false],[regions.islandConcrete ?? [],'concrete',2,false],
+    // Courts, play surfaces, pool decks, patios and laid walks: one mesh, a finish per region.
+    ...[...regions.flats.filter(g=>g.kind==='flat'),...(regions.laid ?? []).map(l=>({...l,region:clip.intersect(l.region,regions.walk)}))].map(g=>[g.region,'recSurface',4,false,g.finish])];
   const finishes=finishMasks(network.edges,bounds),triangles={},stony=network.edges.filter(e=>isLoose(e) && !e.bridge && overlaps(e.box,bounds,e.half+1));
-  for (const [region,material,cell,level] of layers) {
+  // Every piece of ground is cut out before the first is meshed, so that each edge gets the corners of whatever meets it there.
+  const pieces=[];
+  for (const [region,material,cell,level,finish] of layers) {
     const local=slits.length && (material==='street' || material==='gutter')?clip.subtract(within(region),slits):within(region);
     if (!local.length) continue;
     // Cut along the outline of decks, where the ground bends: flush outside it, falling away beneath.
-    for (const [k,part] of (spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).entries()) {
+    const parts=(spanned.length?[clip.subtract(local,spanned),clip.intersect(local,spanned)]:[local]).map(part=>finishParts(part,region===hard?.asphalt?null:finishes[material],region===regions.road));
+    pieces.push({region,material,cell,level,finish,rim:{region:local},parts});
+  }
+  const all=pieces.flatMap(q=>[q.rim,...q.parts.flat()]),shared=shareCorners(all.map(q=>q.region));
+  all.forEach((q,k)=>{q.region=shared[k];});
+  yield;
+  const outlines=spanned.map(clip.fromRing),drop={over:(x,z)=>outlines.reduce((v,ring)=>insideRing(ring,x,z)?!v:v,false),to:(x,z,y)=>structures.below(x,z,y)-.03};
+  // The faces that close the ground from below: one packet for each material.
+  const hems=new Map(),hem=packet=>{if (packet) hems.set(packet.material,[...(hems.get(packet.material) ?? []),packet]);};
+  const flats=[],trackBeds=rails?.reserved?.length?[]:null;
+  for (const {region,material,cell,level,finish,rim:{region:local},parts} of pieces) {
+    const laid=[],face=finish?'ground':material;
+    for (const [k,part] of parts.entries()) {
       if (!part.length) continue;
-      const packet=finishPacket(part,region===hard?.asphalt?null:finishes[material],piece=>{
+      const packet=partsPacket(part,piece=>{
         const sheet=meshRegion(piece,bounds,cell,{bent:field.bent});
         if (k || !rock || material!=='ground') return surfacePacket(sheet,material,field,{roadway:level,heightAt:k?(x,z)=>structures.below(x,z,field.height(x,z,level)):null});
         const under=(x,z)=>field.height(x,z,level)-rock.drop(x,z),fine=stepped(sheet,(x,z)=>rock.drop(x,z)>.05,under);
         return surfacePacket(fine,material,field,{heightAt:(x,z,v)=>fine.y.get(v) ?? under(x,z)});
-      },{open:region===regions.road,edges:stony});
+      },stony);
       if (packet && material==='gutter') packet.uv=fromKerb(packet.position,signed);
       if (packet && region===hard?.asphalt) packet.hard=true; // paved ground that is no lot
-      push(packet);
+      if (packet) laid.push(packet);
+      if (!finish) push(packet);
+      else if (packet) {
+        if (trackBeds && (finish==='concrete' || finish==='turf-green')) trackBeds.push(packet);
+        flats.push(Object.assign(packet,surfaceAttributes(finish,packet.position.length/3,.4,packet.position)));
+        continue;
+      }
       triangles[material]=(triangles[material] ?? 0)+(packet?packet.index.length/3:0);
     }
-    if (material==='ground') push(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4,edge:EDGE,step:rock?1:cell})); // it hangs from the ground as let down beneath rock
+    // Beside and before a deck the ground falls away beneath it: that step has a face of its own.
+    if (parts.length>1) for (const {region:piece} of parts[0]) hem(skirtPacket(piece,bounds,cell,face,field,{roadway:level,fall:drop}));
+    if (material==='ground' && region!==regions.core) hem(skirtPacket(local,bounds,cell,'ground',rock?{height:(x,z)=>field.height(x,z,level)-rock.drop(x,z),bent:field.bent}:field,{depth:.4})); // it hangs from the ground as let down beneath rock
     // Two tiles can read slightly different surveys: their shared edge is closed from below.
-    else push(skirtPacket(local,bounds,cell,material,field,{depth:EDGE,roadway:level,rim:true}));
+    hem(rimPacket(laid,bounds,EDGE,face));
   }
   yield;
-  // Courts, play surfaces, pool decks and patios: one mesh, a finish per region.
-  const flats=[],trackBeds=rails?.reserved?.length?[]:null;
-  for (const g of [...regions.flats,...(regions.laid ?? []).map(l=>({...l,kind:'flat',region:clip.intersect(l.region,regions.walk)}))]) {
-    if (g.kind!=='flat') continue;
-    const packet=surfacePacket(meshRegion(within(g.region),bounds,4,{bent:field.bent}),'recSurface',field);
-    if (packet && trackBeds && (g.finish==='concrete' || g.finish==='turf-green')) trackBeds.push(packet);
-    if (packet) flats.push(Object.assign(packet,surfaceAttributes(g.finish,packet.position.length/3,.4,packet.position)));
-  }
+  for (const list of hems.values()) push(mergePackets(list));
   const panel=warningPads(meshes,ramps,vectors.paths,bounds,regions,signed,surfaceAt,vectors.crossings,tile.origin);
   if (panel) flats.push(panel);
   if (flats.length) push(mergePackets(flats));
@@ -398,7 +418,8 @@ export function* groundSteps(tile) {
   // One reading of the photograph: the doubtful cars in it say how full the kerbs stand, the sure ones are set down where they are.
   const legal=tile.readCars?[...bays,...curbStalls(local,padded,atKerb,homes,tile.origin,{all:true})]:null,calls=legal && tile.readCars(tile,legal,DOUBTFUL);
   const stood=calls && kerbFill(tile,legal,calls);
-  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin),
+  const onWalk=walkLines(tile.walkPlan?.lines);
+  const extra=[...drivewayStalls(tile.drivePlan?.drives,onDrive,tile.origin,(x,z)=>!/^(building|path|sidewalk)$/.test(surfaceAt(x,z)) && !onWalk(x,z)),
     ...bays,...curbStalls(local,bounds,atKerb,homes,tile.origin,{fill:stood})];
   const stalls=[...parking.stalls,...kerbsideClass(extra,tile).filter(kerbKept)];
   // A photograph can occupy a legal bay even when the demand draw left it empty.
@@ -440,7 +461,7 @@ export function* groundSteps(tile) {
   // The plant kit's crown reading, which the cover reads first, in pieces of its own.
   // Delegated, so a step can hand a promise to the worker and get its answer back (the scout's crown reading).
   if (tile.imagery) yield* evidenceSteps(tile);
-  const read=readCover(tile,area,1,{taken:(x,z)=>{const c=code(x,z);return c>0 && c!==CODE.rock || built(x,z)>0;},isRoad:(x,z)=>code(x,z)===CODE.road});
+  const read=readCover(tile,area,1,{taken:(x,z)=>{const c=code(x,z);return c>0 && c!==CODE.rock || built(x,z)>0;},isRoad:(x,z)=>code(x,z)===CODE.road,lawn:ballparks(tile)});
   // The crowns are known now: which line each slab lies along, and what hangs over it.
   const laid=laidLines(tile,tile.frontLines),crowned=crownOver(tile);
   for (const [i,m] of meshes.entries()) if (LAID_ON[m.material]) meshes[i]=layOut(m,laid.filter(l=>(l.kind===LAID.drive)===(LAID_ON[m.material]==='drive')),tile.origin,crowned);

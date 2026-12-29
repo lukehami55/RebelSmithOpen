@@ -4,7 +4,7 @@
 import {GLASS_OUTSIDE} from './opening.js';
 import {PANES} from '../../../render/panes.js';
 import {tone} from '../../../core/look.js';
-import {BRICK,surfaceMaterial,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
+import {BRICK,MOTTLE,surfaceMaterial,WINDOW_LIGHT,SHOP_LIGHT} from './common.js';
 
 const FADE=/* glsl */`
   {
@@ -69,6 +69,11 @@ const surface=dithered=>/* glsl */`
     tone=0.;gF0=0.;gRough=.82;
   }
   else if (code<7.5) {gEmissive=vTone*uNight*1.5;gRough=.4;}
+  else if (code>11.5) {                            // a line of chairs, half a metre each
+    float x=st.x/.5,w=fwidth(x),k=1.-smoothstep(.25,.6,w);
+    diffuseColor.rgb=vTone*(1.-bLine(x,.13,w)*.75*k)*(1.+(bHash(vec2(floor(x),floor(vWPos.y*2.3)))-.5)*.13*k);
+    gNm.x=(fract(x)-.5)*.3*k;gRough=.52;
+  }
   else if (code>9.5) {                             // brickwork: flat courses, or one course on end (heads and sills)
     bool flatTop=abs(gN.y)>.9,onEnd=code>10.5;
     vec2 size=onEnd?vec2(.0762,.24):vec2(.213,.0762),q=vec2(st.x+(onEnd?0.:size.x*.5*mod(floor(st.y/size.y),2.)),st.y)/size,fw=fwidth(st)/size;
@@ -85,7 +90,8 @@ ${PANES?`    if (flatTop) diffuseColor.rgb=vTone;
     tone*=1.+(bHash(floor(q)+3.)-.5)*.46*keep;
     diffuseColor.rgb=mix(vTone,vec3(.36,.34,.31),joint*.7);
     tone*=1.+((px<.03?bNoise(st*38.):.5)-.5)*.2;
-`}    gRough=.9;
+`}    if (!flatTop) tone*=brickMottle(st,px,.37);
+    gRough=.9;
   }
   else if (code>8.5) {gEmissive=vTone*uNight*.42;gRough=.4;}   // sign cabinet
   // Undersides are lit by the ground in front of them, which no probe here records.
@@ -93,7 +99,7 @@ ${PANES?`    if (flatTop) diffuseColor.rgb=vTone;
 }
 `;
 const make=(name,dithered)=>uniforms=>surfaceMaterial(name,{uniforms,options:{polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:-5},
-  vertexPars:'attribute vec2 aTrim;\nvarying vec2 vTrim;\n',vertexMain:'vTrim=aTrim;\n',surface:surface(dithered),pars:'varying vec2 vTrim;\n'+(PANES?BRICK:'')+GLASS_OUTSIDE+WINDOW_LIGHT+SHOP_LIGHT});
+  vertexPars:'attribute vec2 aTrim;\nvarying vec2 vTrim;\n',vertexMain:'vTrim=aTrim;\n',surface:surface(dithered),pars:'varying vec2 vTrim;\n'+MOTTLE+(PANES?BRICK:'')+GLASS_OUTSIDE+WINDOW_LIGHT+SHOP_LIGHT});
 export const trimMaterial=make('trim',false);
 export const detailMaterial=make('detail',true);
 

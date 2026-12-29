@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {AMBIENT,INSTANCE,LEAF_COLOUR,LIGHT,SEASON,TREE_REFERENCE,TURN,TWIG} from './glsl.js';
 import {AZIMUTHS,ELEVATIONS,FRAME} from './atlas.js';
 import {COVERAGE,patch} from './materials.js';
+import {neverWet} from '../../render/add-light.js';
 import {HAZE_FRAGMENT_PARS,HAZE_VERTEX,HAZE_VERTEX_PARS} from '../../render/chunks.js';
 import {HANG} from '../../render/sun.js';
 import {leanable} from '../../render/season-variants.js';
@@ -177,6 +178,7 @@ vegThrough=vec3(0.);`;
 export function createImpostorMaterial({atlas,uniforms,range,far=false,twigs=false}) {
   const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...(twigs?{transparent:true,forceSinglePass:true,depthWrite:false}:COVERAGE)}),count=atlas.forms.length;
   material.name=twigs?'vegetation-twigs-far':'vegetation-impostor';
+  if (material.alphaToCoverage) neverWet(material);
   const own={uAtlas:{value:atlas.albedo},uAtlasNormal:{value:atlas.normal},uAtlasBare:{value:atlas.bare},uRange:{value:range},uForm:{value:atlas.forms},uGain:{value:atlas.gain},uIn:{value:atlas.fades}};
   // Every tile counts as shown until told which are (lod.setShown).
   if (far) Object.assign(own,{uShown:{value:allShown()},uShownAt:{value:new THREE.Vector2()},uShownSpan:{value:1}});
@@ -380,8 +382,8 @@ if (rectAreaLights[6].color.x>=.5) {
   // The derivative before the branch: with one inside it every pixel pays for the snow.
   float vegPx=max(length(dFdx(vegAt.xz)),length(dFdy(vegAt.xz)))*.7+1e-4,vegLie=snowOpen(vegAt);
   if (vegLie>0.) {
-    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegObject.y,.18);
-    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegObject.y);
+    float vegSnow=snowCover(vegLie*vegSnowHold(vSeason.z,vegLeaf,snowFresh()),snowField(vegAt.xz+vegAt.y*.37,vegPx),vegObject.y,.18);
+    vegSnow*=vegSnowRetention(vSeason.z,vegAo,vegObject.y,snowFresh());
     diffuseColor.rgb=mix(diffuseColor.rgb,snowTone(vegAt.xz,.04),vegSnow);
     vegThrough*=1.-vegSnow;
   }
@@ -392,7 +394,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-42-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-43-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }

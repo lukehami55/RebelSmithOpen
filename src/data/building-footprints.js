@@ -107,6 +107,20 @@ export function bindWaterTowerFootprints(landmarks,buildings,bounds) {
   }
 }
 
+/** Outlines that are towers by a point the map holds for a bell tower, or by a name that says water tower: the building becomes the tower. */
+export function bindTowers(landmarks,bells,lists) {
+  for (const list of lists) for (const b of list) {
+    if (b.part || b.hasParts || b.towerReplacement || b.area>700) continue;
+    const bell=b.area<=220 && bells.find(q=>insidePolygon(...q.point,b));
+    if (bell) {b.bell=true;b.height||=bell.height;b.name||=bell.name;}
+    if (b.area<12 || b.levels>2 || !/\bwater ?tower\b/i.test(b.name ?? '') || /\b(lofts?|apartments?|condo\w*|place|plaza|inn|grill|cafe|restaurant)\b/i.test(b.name)) continue;
+    b.towerReplacement=true;
+    const [x,z]=centerOf(b.box);
+    if (landmarks.some(f=>f.kind==='water_tower' && Math.hypot((f.box[0]+f.box[2])/2-x,(f.box[1]+f.box[3])/2-z)<30)) continue;
+    landmarks.push({id:b.id,kind:'water_tower',profile:'upright',type:3,outer:b.outer,holes:[],box:b.box,name:b.name,color:'',tags:{},height:b.height>=8 && b.height<=130?b.height:undefined,replacesBuilding:b.id});
+  }
+}
+
 const PART_REACH=260;
 // Winner-first buckets keep overlap checks local even in a dense neighborhood.
 function footprintIndex() {
@@ -160,10 +174,11 @@ function tileFootprints(tiles,layer,source,bounds,origin,read) {
       footprints.push({
         outer,holes:q.holes,box,area,source,part,
         sourceYear:q.sourceYear,
+        ...(/Microsoft|Google/.test(t['@geometry_source'] ?? '')?{machine:true}:{}),
         id:t.id ?? f.id,
         parentId:part ? t.building_id : undefined,
         hasParts:flag(t.has_parts),
-        height:metres(t.height ?? t.render_height),
+        height:heightOf(metres(t.height ?? t.render_height),t.num_floors),
         minHeight:metres(t.min_height ?? t.render_min_height),
         levels:metres(t.num_floors),
         kind:t.class || t.subtype || '',
@@ -215,6 +230,8 @@ export function joinPieces(list) {
 }
 
 const SHAPED=/dome|onion|gabled|hipped|pyramid|skillion|round|mansard|gambrel|cone|saltbox|spher/;
+// Whole towns were mapped at ten metres a floor. No house is built so: the floors alone say how high it is.
+export const heightOf=(height,floors)=>floors>1 && height===floors*10?0:height;
 /** Drawn as a volume of the building. A part with no height and no shape is a room on an indoor plan. */
 export const isVolume=p=>p.height>0 || p.levels>0 || p.minHeight>0 || SHAPED.test(p.roofShape ?? '');
 export const LEVEL=3.5;

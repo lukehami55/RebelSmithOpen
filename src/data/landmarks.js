@@ -192,7 +192,7 @@ export function spansOf([x,z],towers,lines) {
 
 export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
   const features=[], dedup=new Set(), primaryByKind=new Map(), unmodeled=new Map(), trees=[], seenTrees=new Set();
-  const utilityAlignments=[],towers=[],lines=[];
+  const utilityAlignments=[],towers=[],lines=[],bells=[];
   let duplicateDockLines=0;
   const near=[bounds[0]-40,bounds[1]-40,bounds[2]+40,bounds[3]+40];
   const pads=[bounds[0]-9,bounds[1]-9,bounds[2]+9,bounds[3]+9];
@@ -239,6 +239,7 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
         dedup.add(identity);
         if (!profile) {
           unmodeled.set(kind,(unmodeled.get(kind) ?? 0)+1);
+          if (point && kind==='bell_tower') bells.push({point,name:t['@name'] ?? raw.name ?? '',height:metres(t.height ?? raw.height,8,130)});
           if (points && (kind==='power_line' || raw.power==='line' || raw.power==='minor_line')) utilityAlignments.push(points);
           continue;
         }
@@ -297,7 +298,7 @@ export function discoverLandmarks(baseTiles, openTiles, bounds, origin) {
   // Preserve a mapped tower footprint when a provider also has a nearby label point.
   return {features:features.filter(f=>f.kind!=='water_tower' || f.type!==1 ||
     !features.some(g=>g.kind===f.kind && g.outer && contains(g.box,...f.point))),
-    unmodeled:Object.fromEntries(unmodeled),trees,duplicateDockLines,
+    unmodeled:Object.fromEntries(unmodeled),trees,duplicateDockLines,bells,
     // Distribution lines the map draws (minor lines, and lines under 70 kV): where a road's pole line runs (gen/props).
     utilityLines:[...utilityAlignments,...lines.filter(l=>l.voltage>0 && l.voltage<70000).map(l=>l.points)]};
 }

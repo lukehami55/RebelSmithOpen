@@ -14,6 +14,7 @@ import {runs} from './faces.js';
 import {decompose} from './wings.js';
 import {gradeAlong} from './site.js';
 import {sillAt} from './threshold.js';
+import {driven} from './underfoot.js';
 import {flight,layFlight,MAX_RISE} from './stairs.js';
 import {box,polygon,post} from './mesh.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
@@ -112,7 +113,7 @@ export function schoolGym(p,random) {
 
 // Finish a short rise beyond the portico. Stop before a curb, another
 // building or a parking space. The landing and treads belong to the shell.
-function entranceSteps(sink,e,s,half,y,tile) {
+export function entranceSteps(sink,e,s,half,y,tile) {
   const start=1.18,from=y-.025,to=d=>tile.height(...e.at(s,d));
   if (from-to(start)<.23) return;
   const layout=layFlight(from,to,start);
@@ -127,6 +128,7 @@ function entranceSteps(sink,e,s,half,y,tile) {
   box(sink.buf('bldgTrim'),e.F,s-half,s+half,low,from,.01,start,colour,[FINISH.concrete,0],'b');
   sink.colliders.push({kind:'stairs',type:'prism',y0:low,y1:from,ring:[e.at(s-half),e.at(s+half),e.at(s+half,start),e.at(s-half,start)]});
   flight(sink,{F:e.F,s,half,from,to,start,layout,colour,rail:layout.n>=2});
+  return true;
 }
 
 /** Schools and civic blocks: brick, ribbon or punched windows, a taller gym or hall, marked entry. */
@@ -653,7 +655,9 @@ export function buildOutbuilding(sink,p,tile) {
   const {reg,random,seed,style,kind}=p;
   const dec=reg.orthogonal?decompose(reg.local):null,g=gradeAlong(tile,reg.ring),A=p.f.area;
   if (!dec) return false;
-  const floor=g.hi+.04,place=placement(reg.frame,floor),shed=kind==='shed',h=shed?(A<14?1.95:2.25):2.6;
+  // The floor of a garage is the drive's, as far as the bank behind it allows.
+  const G=kind==='garage' && p.garage,drive=G?tile.height(G.x+G.dirX*.4,G.z+G.dirZ*.4)+.05:Infinity;
+  const floor=Math.min(g.hi+.04,Math.max(drive,g.hi-1)),place=placement(reg.frame,floor),shed=kind==='shed',h=shed?(A<14?1.95:2.25):2.6;
   const r=dec.wings[0].rect,W=r[2]-r[0],D=r[3]-r[1],short=Math.min(W,D),row=kind==='strip-garage';
   const front=p.front,frontU=front%2===1,axis=row?(W>=D?'u':'v'):random()<.75?(frontU?'v':'u'):(W>=D?'u':'v');
   const type=p.district.hip>.6?'hip':'gable',over=shed?.15:.3;
@@ -671,12 +675,21 @@ export function buildOutbuilding(sink,p,tile) {
     }
     if (f.side===front) {
       const y=Math.max(at(mid),-.5)+.02;
-      if (row) {const n=Math.max(1,Math.floor(len/3.1));for (let i=0;i<n;i++) pane(sink,F,s0+len*(i+.5)/n,y,2.45,2.1,OPEN.garage,style.garage,seed,.1);}
-      else if (p.garage) {
+      if (row) {
+        // Each on the ground before it: a row down a slope steps with the slope.
+        const n=Math.max(1,Math.floor(len/3.1));
+        for (let i=0;i<n;i++) {const s=s0+len*(i+.5)/n,sill=Math.max(at(s-1),at(s),at(s+1))+.02;if (sill<h-2.2) pane(sink,F,s,sill,2.45,2.1,OPEN.garage,style.garage,seed,.1);}
+      }
+      else if (p.garage && !driven(tile,p)) {
+        // No way in for a car: a workshop, with double doors to the garden and a window beside them.
+        const w=Math.min(1.7,len-.5),side=len>4.2?len*.2:0,sill=Math.max(at(mid-side),0)+.02;
+        pane(sink,F,mid-side,sill,w,2.05,OPEN.service,style.door,seed,.06);casing(sink,F,mid-side,sill,w,2.05,{kind:'board',colour:style.trim,door:true});
+        if (side) {pane(sink,F,mid+len*.24,1.05,.95,.95,OPEN.hung,style.frame,seed,.05);casing(sink,F,mid+len*.24,1.05,.95,.95,{kind:'board',colour:style.trim});}
+      } else if (p.garage) {
         pane(sink,F,mid,y,p.garage.width,2.14,random()<.3?OPEN.garageLite:OPEN.garage,style.garage,seed,.12);
         casing(sink,F,mid,y,p.garage.width,2.14,{kind:'board',colour:style.trim,door:true,width:.12});
       }
-    } else if (f.side===(front+1)%4 && len>3) {
+    } else if (f.side===(front+1)%4 && len>3 && at(mid-len*.2)<.12) {
       pane(sink,F,mid-len*.2,.03,.9,2.03,OPEN.door,style.door,seed,.07);casing(sink,F,mid-len*.2,.03,.9,2.03,{kind:'board',colour:style.trim,door:true});
       if (len>4.5) {pane(sink,F,mid+len*.2,1.05,.85,.95,OPEN.hung,style.frame,seed,.05);casing(sink,F,mid+len*.2,1.05,.85,.95,{kind:'board',colour:style.trim});}
     } else if (len>4) {pane(sink,F,mid,1.05,.85,.95,OPEN.hung,style.frame,seed,.05);casing(sink,F,mid,1.05,.85,.95,{kind:'board',colour:style.trim});}

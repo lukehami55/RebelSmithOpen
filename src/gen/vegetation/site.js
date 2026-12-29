@@ -3,6 +3,7 @@
 import {distanceInside,extentOf,fillPolygon,makeGrid,strokeLine} from './raster.js';
 import {spaceOf} from '../../world/clearance.js';
 import {slice} from '../../core/line.js';
+import {courtOf,venuesOf} from '../venues/find.js';
 
 const HALF_WIDTH={motorway:8,trunk:7,primary:6.5,secondary:6,tertiary:5.2,residential:4.3,unclassified:4,living_street:4,service:3,
   unknown:3.5,track:2};
@@ -38,6 +39,7 @@ export function buildSite(tile,{masksOnly=false}={}) {
   lines(v.roads?.filter(r=>!r.bridge && !r.tunnel),r=>(r.width?r.width/2:HALF_WIDTH[r.cls] ?? 4)+.6,PAVED);
   polygons(v.parking,PAVED);
   polygons(v.pitches,PLAY);
+  polygons(venuesOf(tile).map(courtOf),PLAY);
   polygons(v.playgrounds,PLAY);
   polygons((v.golf ?? []).filter(g=>/green|tee|fairway|bunker/.test(g.kind)),PLAY);
   polygons(v.sand,PLAY);
@@ -136,8 +138,10 @@ export function buildSite(tile,{masksOnly=false}={}) {
         const q=grid.index(x+Math.cos(a*Math.PI/4)*margin,z+Math.sin(a*Math.PI/4)*margin);
         if (q>=0 && (surface?kind[q]>=PLAY && kind[q]!==ROOF:kind[q]!==FREE && kind[q]!==ROOF)) return false;
       }
-      return !space || !space.standing(what,{x,z,r:what==='tree'?.3:.28},{gap:what==='tree'?.45:.12,y1:what==='tree'?4:1});
+      return !space || !space.standing(what,{x,z,r:what==='tree'?.3:.28},{gap:what==='tree'?.45:.12,y1:what==='tree'?4:1,ignore:what==='tree'?null:['view']});
     },
+    /** How high a shrub of radius r may stand here: to the sill of the window behind it (clearance.js). */
+    sill:(x,z,r)=>space?.sill(x,z,r) ?? Infinity,
     /** Share of a disc that is open ground: small on traffic islands and planting strips. */
     openness(x,z,r) {
       let yes=0,all=0;

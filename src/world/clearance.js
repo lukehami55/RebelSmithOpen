@@ -6,6 +6,7 @@
 //   space.blocker(kind,shape,{gap,y0,y1,ignore})    null when the shape may stand there, else {kind,id,x,z}
 //   space.claim(kind,shape,{id,y0,y1,owner})        records it; returns the claim
 //   space.place(kind,shapes,options)                first of the shapes that fits, claimed; or null
+//   space.sill(x,z,r)                              how high a plant may grow there before it hides a window ('view' claims, from the sill up)
 //   space.runs(kind,points,{half,...})              free stretches [[s0,s1]] of a line, for fences, walls and rails
 // Shapes: {x,z,r} | {x,z,ux,uz,hu,hv} (hu along ux,uz) | {ring:[[x,z]...]}. Heights are metres above the ground there.
 import {samples} from '../core/line.js';
@@ -13,7 +14,7 @@ import {baseClaims} from './clearance-base.js';
 
 /** Precedence: higher stays, lower yields. Equal ranks: the first to claim stays. */
 export const RANK={deck:96,track:95,building:90,door:88,queue:86,field:84,court:84,pool:84,island:83,median:82,stall:80,stand:79,panel:79,dock:78,gate:77,tower:76,wall:74,aircraft:73,
-  equipment:71,fence:70,play:68,barrier:66,signal:64,pole:62,lamp:60,sign:58,cabinet:56,hydrant:55,siteSign:54,shelter:52,furniture:50,mailbox:48,lotFixture:46,boat:44,car:42,grave:40,way:38,tree:36,hedge:30,plant:20,crop:12,bed:10};
+  equipment:71,fence:70,play:68,barrier:66,signal:64,pole:62,lamp:60,sign:58,cabinet:56,hydrant:55,siteSign:54,shelter:52,furniture:50,mailbox:48,lotFixture:46,boat:44,car:42,grave:40,way:38,view:37,tree:36,hedge:30,plant:20,crop:12,bed:10};
 
 const YARD=['hard','gravel','dirt'],OPEN=['ground'],WALKS=['ground','sidewalk','path',...YARD],FIRM=['ground',...YARD];
 /** on: surfaces it may stand on. road, soft: metres kept from travelled pavement and from walks. tall: metres above the ground it reaches. */
@@ -46,10 +47,12 @@ export function insideRing(ring,x,z) {
   return odd;
 }
 function ringGap(ring,x,z) {
-  let best=Infinity;
+  let best=Infinity,most=Infinity;
   for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
-    const p=ring[j],ax=p[0],az=p[1],dx=ring[i][0]-ax,dz=ring[i][1]-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
-    best=Math.min(best,Math.hypot(x-ax-dx*t,z-az-dz*t));
+    const p=ring[j],q=ring[i],ax=p[0],az=p[1],dx=q[0]-ax,dz=q[1]-az,k=((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1),t=k<0?0:k>1?1:k,u=x-ax-dx*t,v=z-az-dz*t;
+    // The root is taken only where the side may be the nearest yet; the hair over is for its rounding.
+    if (u*u+v*v>most) continue;
+    best=Math.min(best,Math.hypot(u,v));most=best*best*(1+1e-9);
   }
   return best;
 }
@@ -98,7 +101,7 @@ function probe(s,gap,visit) {
   return false;
 }
 
-const SOLID={building:'building',porch:'building',post:'building',unit:'building',fence:'fence',wall:'wall',pier:'wall',dock:'dock',pump:'lotFixture'};
+const SOLID={building:'building',porch:'building',stairs:'building',post:'building',unit:'building',fence:'fence',wall:'wall',pier:'wall',dock:'dock',pump:'lotFixture'};
 
 export class Space {
   constructor(tile) {
@@ -141,6 +144,12 @@ export class Space {
     if (road && probe(shape,road,(x,z)=>{const s=tile.surfaceAt(x,z);if (!TRAVEL.test(s) || on.includes(s)) return false;hit={kind:`surface:${s}`,x,z};return true;})) return hit;
     return null;
   }
+  /** How high a plant of radius r may grow here before it stands in front of a window: metres above the ground, Infinity where there is none. */
+  sill(x,z,r=.3) {
+    let low=Infinity;
+    this.near([x-r,z-r,x+r,z+r],c=>{if (c.kind==='view' && gapTo(c.shape,x,z)<r) low=Math.min(low,c.y0);return false;});
+    return low;
+  }
   blocker(kind,shape,options={}) {
     return this.surface(kind,shape,options) ?? this.standing(kind,shape,options);
   }
@@ -151,7 +160,7 @@ export class Space {
   /** Colliders another kit made, recorded as what they are. */
   solids(colliders) {
     for (const c of colliders ?? []) {
-      const kind=SOLID[c.kind] ?? (/^(tree|car|deck|boat|rubble)/.test(c.kind)?null:/^sign|^lamp|^pole/.test(c.kind)?'sign':/^(play|sport)\./.test(c.kind)?'play':'furniture');
+      const kind=SOLID[c.kind] ?? (c.kind==='deck' && String(c.id).startsWith('b:') && c.y0-(this.tile.height?.(c.ring[0][0],c.ring[0][1]) ?? 0)<1.2?'building':/^(tree|car|deck|boat|rubble)/.test(c.kind)?null:/^sign|^lamp|^pole/.test(c.kind)?'sign':/^(play|sport)\./.test(c.kind)?'play':'furniture');
       if (!kind || !(c.r>0 || c.ring?.length>2)) continue;
       const shape=c.r!==undefined?{x:c.x,z:c.z,r:c.r}:{ring:c.ring},[x,z]=c.ring?[c.ring.reduce((n,p)=>n+p[0],0)/c.ring.length,c.ring.reduce((n,p)=>n+p[1],0)/c.ring.length]:[c.x,c.z];
       if (!this.known(x,z)) continue;

@@ -5,7 +5,7 @@ import {layoutWindows,pane,casing,shutters,OPEN,MUNTIN,HEAD} from './openings.js
 import {houseFloor,neighbourClearance,roomBefore} from './site.js';
 import {WALL,FINISH,ROOF,scale,mix,rgb} from './style.js';
 import {polygon,box} from './mesh.js';
-import {heightAt,ridgeOf,solid,topAt} from './roof.js';
+import {heightAt,ridgeOf,solid,topAt,within} from './roof.js';
 import {bar,frontPorch,porchBeam,rearDeck,steps} from './porch.js';
 import {isSlab} from './plan.js';
 import {against,lettering} from './signs.js';
@@ -18,12 +18,15 @@ import {trailerDeck} from './special.js';
 import {unitCuts} from './types.js';
 import {dressFront} from '../homefront/dress.js';
 import {hang} from './claims.js';
+import {driven} from './underfoot.js';
+import {stretch} from './faces.js';
 import {bareBrick,planter,stoopLook,stormDoor,wearOf} from './walkpast.js';
 
 
 export function buildHouse(sink,p,tile,ctx) {
   const {style,random,reg,seed}=p,slab=isSlab(tile.region),site=houseFloor(tile,reg.ring,p.door,slab,p.raise);
-  const {floor,design:d}=settle(p,site);
+  // A garage that no car can come to is a room like the others.
+  const {floor,design}=settle(p,site),d=design.garage && !design.garages?.length && !driven(tile,p)?{...design,garage:null}:design;
   const place=placement(reg.frame,floor),base=site.lo-floor-.5;
   const masonry=style.code===WALL.brick || style.code===WALL.stone,stucco=style.code===WALL.stucco;
   const bricks=style.code===WALL.brick,laid=bareBrick(p);
@@ -115,7 +118,9 @@ export function buildHouse(sink,p,tile,ctx) {
       entries.push({di,D,f,F,s,y,w,porch:entry({porch:di===0,sink,p,place,tile,face:f,F,s,y,w,site,room,floor,style,grade,faces,reveal})});
       if (di===0 && d.porch?.deck && topOf(f,s)>4.9) {
         // The way out to the balcony.
+        sink.claims.storey=1;
         pane(sink,F,s,d.porch.deck+.14,.86,2.02,OPEN.doorLite,style.door,seed,.1);
+        sink.claims.storey=0;
         casing(sink,F,s,d.porch.deck+.14,.86,2.02,{kind:trimKind==='sill'?'none':'board',colour:style.trim,width:.11,door:true});
         anchors.at(-1).top=4.9;
       }
@@ -132,11 +137,13 @@ export function buildHouse(sink,p,tile,ctx) {
     if (s===null) s=sink.claims.free('patio',F,want,py,w=1.8,2.04,q.s0+.08,q.s1-.08);
     const g=s===null?9:grade(rearFace,s,1);
     if (Math.min(q.t0,q.t1)>head+.15 && g<py+.25) {
-      pane(sink,F,s,py+.02,w,2.04,OPEN.patio,style.frame,seed,reveal);
-      casing(sink,F,s,py+.02,w,2.04,{kind:trimKind,colour:trimColour,door:true});
-      anchors.push({side:rear,u:l.u+l.ru*s,v:l.v+l.rv*s,w:w+.3,top:head});
-      deck={face:rearFace,s,y:py,g,w};
-      rearDeck(sink,{place,tile,face:rearFace,s,y:py,floor,grade,style,random,region:tile.region,q,id:p.id,ctx});
+      // A door that can have neither deck, slab nor stair is a window like the others (layoutWindows).
+      if (rearDeck(sink,{place,tile,face:rearFace,s,y:py,floor,grade,style,random,region:tile.region,q,id:p.id,ctx})) {
+        pane(sink,F,s,py+.02,w,2.04,OPEN.patio,style.frame,seed,reveal);
+        casing(sink,F,s,py+.02,w,2.04,{kind:trimKind,colour:trimColour,door:true});
+        anchors.push({side:rear,u:l.u+l.ru*s,v:l.v+l.rv*s,w:w+.3,top:head});
+        deck={face:rearFace,s,y:py,g,w};
+      }
     }
   }
   const attic=d.form==='cape',floors=floorsFor(d.storeys,attic),low=floorsFor(1,attic);
@@ -223,7 +230,14 @@ export function buildHouse(sink,p,tile,ctx) {
   }
   for (let i=0;i<windows.length;i++) {
     const w=windows[i];
-    if (w.style!==OPEN.louver) {
+    if (w.style!==OPEN.louver && !d.solids[w.face.solid].dormer) {
+      // Its head below the eave that hangs before it: down a little, then lower.
+      const over=w.y+w.h-eaveBefore(w,d.solids);
+      if (over>0) {const down=Math.min(over,.3);w.y-=down;w.h-=over-down;if (w.h<.5) {windows.splice(i--,1);continue;}}
+      // Within its wall, a jamb's breadth from the corner: moved in, narrowed, or left out.
+      const wall=stretch(w.face,w.s,w.y,w.y+w.h-.02),jamb=.12;
+      if (!wall || wall[1]-wall[0]<w.w+jamb*2) {if (!wall || wall[1]-wall[0]<.55+jamb*2) {windows.splice(i--,1);continue;}w.w=wall[1]-wall[0]-jamb*2;if (w.w<1.1 && w.style!==OPEN.small) w.style=OPEN.hung;}
+      w.s=Math.max(wall[0]+w.w/2+jamb,Math.min(wall[1]-w.w/2-jamb,w.s));
       // Laid out wall by wall: where two walls lie in one plane, or a window moved, the later one takes what is left.
       const fits=sink.claims.fit(frontOf(w.face)(w,w.floor),w.s,w.y,w.w,w.h);
       if (fits<w.w) {
@@ -255,9 +269,10 @@ export function buildHouse(sink,p,tile,ctx) {
   if (p.kind!=='mobilehome') walkout(sink,{sites,faces,place,grade,tile,style,seed,reveal,trimKind,trimColour,anchors,garage:d.garage || d.garages?.length});
   if (!masonry && !stucco) cornerBoards(sink,place,faces,d.solids,style,{base:slab?-.05:-.12});
   if (style.wainscot) wainscotCap(sink,place,faces,d,style,[...anchors,...windows.filter(w=>w.y<style.wainscot.height+.06 && w.floor===0).map(w=>({side:w.face.side,u:w.face.line.u+w.face.line.ru*w.s,v:w.face.line.v+w.face.line.rv*w.s,w:w.w+.22}))]);
+  const onRoof=flue?[[flue.u,flue.v,flue.hu,flue.hv]]:[];
   if (flue) chimney(sink,{flue,place,d,style,base,seed,year:p.built?.year ?? 1975});
-  else if ((p.built?.year ?? 1975)>1945) furnaceVent(sink,{place,d,seed});
-  roofVents(sink,{place,d,random,seed});
+  else if ((p.built?.year ?? 1975)>1945) furnaceVent(sink,{place,d,seed,roof:onRoof});
+  roofVents(sink,{place,d,random,roof:onRoof});
   downspouts(sink,{place,faces,d,style,grade,random,anchors,windows});
   yardUnits(sink,{p,place,faces,d,grade,random,anchors:[...anchors,...sites],windows,tile});
   for (const {di,D,f,F,s,y,w,porch} of entries) {
@@ -476,6 +491,15 @@ function roomRhythm(windows,{random,rear,old,view=false}) {
 
 // Nothing of the house's own roof passes in front of a window: a lower wing, pent, porch or brow that reaches over its
 // sill raises the sill or leaves the window out, and a gable vent stays under its own rake. Windows are in place.
+/** The underside of the lowest roof edge that hangs before the upper part of a window; Infinity where none does. */
+function eaveBefore({face:{line:l},s,w,y},solids) {
+  let low=Infinity;
+  for (const t of [s-w/2+.05,s,s+w/2-.05]) for (const q of solids) {
+    const u=l.u+l.ru*t+l.nu*.2,v=l.v+l.rv*t+l.nv*.2,h=within(q,u,v,.22)?heightAt(q,u,v)-.23:0;
+    if (h>y+.4) low=Math.min(low,h);
+  }
+  return low;
+}
 function clearOfRoofs(windows,solids) {
   const keep=windows.filter(w=>{
     const l=w.face.line;

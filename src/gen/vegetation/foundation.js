@@ -42,9 +42,12 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
   let left=hand==='layered' || hand==='cottage'?46:26;
   const set=([form,r,h,vary,tint],x,z,k=1,more={})=>{
     if (left<=0 || !site.free(x,z,Math.min(.5,r*k*.7),.3)) return false;
+    // Before a window it is kept to the sill; what cannot be kept so low gives way to something that grows low.
+    const sill=site.sill?.(x,z,r*k*.8) ?? Infinity;
+    if (sill<h*.55) {if (form!==low[0] && h>.6 && sill>.25) return set(low,x,z,Math.min(1,sill/low[2]),more);if (sill<h*.4) return false;}
     left--;
     const [H,R]=FORM_SIZE[form],a=k*(1+vary*(random()*2-1)),c=k*(1+vary*(random()*2-1))*(h>.6?lush*(1+loose*(random()-.42)):1),wide=h>.6?Math.sqrt(lush):1,most=hand==='clipped'?.95:hand==='layered'?1.15:9; // shorn under the sill
-    put(form,x,z,{yaw:random()*6.28,sx:r*a*wide/R,sz:r*a*wide/R,sy:Math.min(h*c,Math.max(most,h))/H,shade:.92+.16*random(),...(tint?{tint}:null),...more});
+    put(form,x,z,{yaw:random()*6.28,sx:r*a*wide/R,sz:r*a*wide/R,sy:Math.min(h*c,Math.max(most,h),Math.max(.25,sill))/H,shade:.92+.16*random(),...(tint?{tint}:null),...more});
     return true;
   };
   // Planting often turns the corner: a shrub or three along the side wall, from its street end.
@@ -115,7 +118,7 @@ export function planHomeFront(tile,site,b,put,beds,frontage,seen) {
       const n=Math.max(1,Math.round(long/1.12));
       for (let j=0;j<n;j++) {
         const outerEnd=(j===0 && d0<.5) || (j===n-1 && d1>l-.5),[x,z]=at(d0+long*(j+.5)/n+(random()-.5)*.2,base+.72+.14*random());
-        if (tall && outerEnd && long>2 && l>3.5 && book.corner==='arborvitae') {const k=.27+.1*random();if (left>0 && site.free(x,z,.5,.35)) {left--;put('arborvitae',x,z,{yaw:random()*6.28,sx:k*3.77,sy:k*4.1,sz:k*3.77,shade:1});}continue;}
+        if (tall && outerEnd && long>2 && l>3.5 && book.corner==='arborvitae') {const k=.27+.1*random();if (left>0 && site.free(x,z,.5,.35) && !((site.sill?.(x,z,k*1.6) ?? 9)<2)) {left--;put('arborvitae',x,z,{yaw:random()*6.28,sx:k*3.77,sy:k*4.1,sz:k*3.77,shade:1});}continue;}
         set(Math.floor(j/2)%2?second:backKind,x,z,.9+.2*random());
       }
       edging(low,.66);

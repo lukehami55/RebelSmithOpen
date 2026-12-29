@@ -28,7 +28,15 @@ export function stadiumParts(solids,p,tile) {
   }
   const hole=solids.flatMap(s=>s.holes).concat(p.b.holes ?? []).sort((a,b)=>Math.abs(area(b))-Math.abs(area(a)))[0];
   const mid=[(box[0]+box[2])/2,(box[1]+box[3])/2],roofed=roofedOver(list,p,pitch?centroid(pitch.outer):mid);
-  if (roofed || roofed===null && !pitch && !hole && !/grandstand/.test(p.b.kind)) {domed(list,p,mid);return;}
+  // A hall standing in the ring of its own lower base is closed: its roof lies over the middle, and the base holds rooms, not seats.
+  const core=roofed!==false && !pitch && solids.filter(s=>!s.holes.length && s.area>2000 && inside(...mid,s.ring)).sort((a,b)=>b.area-a.area)[0];
+  if (core && solids.length>1) {
+    // Unseen by the survey the hall has the height of the building, and never stands lower than halls so wide do.
+    if (!p.obs?.cells) core.y1=Math.max(core.y1,p.b.height || 0,Math.min(24,core.span*.2));
+    domed(list.filter(s=>!s.holes.length),p,mid,tile);
+    return;
+  }
+  if (roofed || roofed===null && !pitch && !hole && !/grandstand/.test(p.b.kind)) {domed(list,p,mid,tile);return;}
   const field=pitch?.outer ?? (hole && Math.abs(area(hole))>1500?hole:null) ?? [[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[mid[0]+a,mid[1]+c]);
   // An outline drawn round the whole ground leaves the field open.
   if (pitch) for (const s of list) {
@@ -259,12 +267,16 @@ function vault(s,p) {
   run[0][0]=0;
   return run;
 }
-function domed(list,p,[cx,cz]) {
+/** The sky lies blue on a dark roof: the darker it is, the less its tint is its own. */
+const plain=c=>{if (!c) return c;const y=(c[0]+c[1]+c[2])/3,k=Math.max(.2,Math.min(1,y*4));return c.map(v=>y+(v-y)*k);};
+function domed(list,p,[cx,cz],tile) {
   for (const s of list) {
     if (s.area<900) continue;
     const run=vault(s,p);
     s.shape='flat';s.rh=0;s.steps=false;
-    s.seating={field:[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[cx+a,cz+c]),d0:0,d1:s.span/2,low:run[0][1],wings:p.wings ?? null,colour:HALL[hashString(String(p.b.id))%HALL.length],roofed:run};
+    // The picture tells how dark the roof is; the middle of many is covered unlike the slopes about it.
+    const part=(lo,hi)=>plain(roofSample(tile,s.ring,(x,z)=>{if (!inside(x,z,s.ring)) return false;const d=edgeDistance(x,z,s.ring);return d>lo && d<hi;},s.box)),reach=s.span/2,whole=part(1.5,1e3),a=part(1.5,reach*.4),c=part(reach*.62,1e3),far=a && c && Math.abs(Math.max(...a)-Math.max(...c))>.3*Math.max(...a,...c),rim=far?a:null,crown=far?c:null;
+    s.seating={field:[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[cx+a,cz+c]),d0:0,d1:s.span/2,low:run[0][1],wings:p.wings ?? null,colour:whole ?? HALL[hashString(String(p.b.id))%HALL.length],rim,crown,roofed:run};
   }
 }
 /** Surface of a stand: {kind,eave,at}. */
@@ -346,6 +358,7 @@ function surface(sink,s,floor,seed,far,tile) {
     return roofed || !seen?.sides?d1-d0:own===null?Math.max(...seen.sides.map(of)):of(seen.sides[own]);
   };
   const lay=(region,d0,d1)=>{
+    if (roofed && s.seating.rim && !s.seating.wings) tint=(d0+Math.min(d1,s.seating.d1))/2<s.seating.d1*.52?s.seating.rim:s.seating.crown;
     const points=new Map(),vertex=q=>{let v=points.get(q);if (!v) {const [x,z]=q,y=floor+(own===null?at(x,z):cover?height(cover,x,z,own):Math.max(.4,height(seen,x,z,own)));points.set(q,v=[x,roofed || !tile?y:Math.max(groundAt(tile,x,z)+.25,y),z,roofed?0:Math.hypot(...depths(f,x,z))]);}return v;};
     const deep=depth(d0,d1),emit=t=>{
       const v=(area(t)>0?t.reverse():t).map(vertex),[a,c,e]=v,ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],wx=e[0]-a[0],wy=e[1]-a[1],wz=e[2]-a[2];

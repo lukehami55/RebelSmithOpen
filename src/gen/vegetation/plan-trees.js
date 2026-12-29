@@ -11,6 +11,8 @@ import {SHRUB} from './shrub-size.js';
 import {localRegion} from '../../core/region.js';
 import {atWoodEdge,brushSeen,closedOn,overgrown,rimAt} from './wood-edge.js';
 import {mownOf} from '../ground/mown.js';
+import {clearTrunk,keptOf} from './kept.js';
+import {coneOf} from './kind.js';
 import {RESIDENTIAL} from '../buildings/plan.js';
 import {alpineSpecies,treeHabitat,allowedTree,chooseSpecies,inStand,paletteFor,sizeOf,speciesOfTaxon,CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES} from './species.js';
 
@@ -55,9 +57,9 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
   const palette=paletteFor(tile.region),{bounds}=tile,trees=[],index=new Near(),orphans=[];
   // Thorn woods are brush grown tall: leaves from the ground up, no clean stems.
   const thorny=palette.stand?.thorn>.4;
-  const ends=measured && rowEnds(tile),kept=mownOf(tile.vectors,bounds),wild=canopy && overgrown(tile,canopy),seen=brushSeen(tile.lidar?.vehicles);
+  const ends=measured && rowEnds(tile),kept=mownOf(tile.vectors,bounds),wild=canopy && overgrown(tile,canopy),lawns=keptOf(tile,{site,canopy}),seen=brushSeen(tile.lidar?.vehicles);
   const stands=tile.vectors.woods?.filter(p=>p.leafType==='broadleaved' || p.leafType==='needleleaved');
-  const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,most=Infinity,unmet=false,aspect=1,yaw=0,openEdge=false,measured:span},pit=null)=>{
+  const push=(x,z,{radius,height=null,conifer=null,needles=null,species=null,finish='mid',wooded=false,source,reach=1.5,young=false,ours=false,ratio=1,slim=0,named=false,leafType,confidence=null,crownBase=null,hang=null,most=Infinity,unmet=false,aspect=1,yaw=0,openEdge=false,measured:span,habit=null},pit=null)=>{
     const random=rng(hashPoint(...fixedOf(x,z,tile.origin),11));
     if (source!=='mapped' && source!=='lidar' && site.cutAt?.(x,z)) return;
     // The picture shows the crown, not the trunk: it stands on the nearest open ground beneath that crown.
@@ -86,12 +88,12 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const roof=site.roofAt(at[0],at[1]),open=site.openness(at[0],at[1],3);
     // Planting strips and islands hold young street trees, whatever shadow widened the crown in the photo.
     // Closed canopy well away from any house is a wood, however its crowns were cut.
-    const lawn=site.lawnAt?.(at[0],at[1]);
-    if (lawn || bed) wooded=false;
+    const lawn=site.lawnAt?.(at[0],at[1]),tended=lawns.at(at[0],at[1]),grounds=tended && lawns.grounds(at[0],at[1]);
+    if (lawn || bed || tended) wooded=false;
     else if (roof>=15 && canopy?.wood?.[canopy.grid.index(at[0],at[1])]) wooded=true;
     const cramped=!!bed || pit!=null || open<.45 && !wooded;
     // Someone planted and keeps this one: a street, a lot, or the ground about a house. Anything else grew by itself.
-    const managed=lawn || !!bed || built && !wooded && (cramped || roof<15 || /row|street|yard/.test(source));
+    const managed=lawn || tended || !!bed || built && !wooded && (cramped || roof<15 || /row|street|yard/.test(source));
     // On natural banks favour the region's water-loving broadleaves.
     const wet=!named && !cramped && (marsh.some(p=>within(p,x,z)) || site.bankAt?.(x,z));
     if (wet && conifer!=null) conifer*=.35;
@@ -109,7 +111,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     }
     // In the open too, what grew by itself is of the wild kinds of the place: no crape myrtle on a road bank, and in thorn country mesquite.
     const sown=!native && !managed && !cramped && !surveyed && !/row|street|yard/.test(source) && remote(at[0],at[1]);
-    species??=chooseSpecies(local,{grown:sown,conifer,needles,stand:share,wooded:native,wet,radius,slim,height,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
+    species??=chooseSpecies(local,{cone:coneOf({habit,height,crownBase}),grown:sown,conifer,needles,stand:share,wooded:native,wet,radius,slim,height,street:cramped || /row|street/.test(source),noPalm:named,town:built,leafType,random});
     // Much wider than its kind grows, the survey says: it stood in the open for a hundred years, and is of a kind that spreads there.
     if (!named && source==='lidar' && height>=8 && !cramped && !CONIFERS.has(SPECIES[species][0]) && !PALMS.has(SPECIES[species][0]) && radius/height>(VASE.has(SPECIES[species][0])?.95:1.18)*spread(species)) {
       const wide=local.broad.filter(([s])=>spread(s)>Math.max(.39,spread(species)) && SPECIES[s][4]>=height*.8).map(([s,w])=>[s,VASE.has(SPECIES[s][0])?w*.25:w]);
@@ -151,6 +153,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     const cover=canopy?.cover ?? canopy,rim=canopy && rimAt(cover,x,z,{within:size.radius+1.5,reach:size.radius+6}),outer=canopy && (wooded && atWoodEdge(cover,x,z,size.radius+1.5,size.radius+6) ||
       !managed && !cramped && !(kept?.home(x,z)>0) && rim && closedOn(cover,x,z,size.radius+9)) && wild(x,z,rim || {ox:0,oz:0});
     const tree={piece:'tree',x:at[0],z:at[1],yaw:random()*Math.PI*2,seed:random(),species,finish,...size,source,wooded,cramped,managed,crownX:x,crownZ:z};
+    if (ours) tree.ours=true;
     // Where the survey saw boughs lower than such a tree is usually pruned to, they hang there; that it saw none lower says less (few
     // beams come through a closed crown). In competition the lower limbs die back in shade.
     if (size.form==='fir' || size.form==='spruce') {
@@ -161,9 +164,10 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     } else if (!CONIFERS.has(size.form) && !PALMS.has(size.form) && size.form!=='saguaro') {
       // (Where the survey looked beneath such a crown and met nothing lower than a man's reach, its limbs hang above that; so do those over a verge.)
       const side=outer && tile.verge?.at(...at),above=outer && (side && side.d-size.radius*.7<side.clear || seen(at[0]+(rim?.ox ?? 0)*size.radius*.6,at[1]+(rim?.oz ?? 0)*size.radius*.6)===0);
-      const usual=outer?Math.max(above?1.8+1.5*tree.seed:0,size.height*(.01+.08*tree.seed)):lawn || hang!=null && !wooded && !cramped && !managed?Math.min(1.9+1.2*tree.seed,size.height*.3):cramped || managed?Math.min(2.2+.8*tree.seed,size.height*.3):
-        thorny && (native || sown) && size.height<9?size.height*(.02+.08*tree.seed):wooded && !wet?size.height*(.16+.16*tree.seed):0,
-        base=hang!=null?Math.min(Math.max(1.4,hang-.3),Math.max(usual,outer?0:size.height*.19)):outer?Math.min(crownBase ?? Infinity,usual):crownBase ?? usual;
+      const mast=(lawn || tended) && !outer?clearTrunk({form:size.form,height:size.height,seed:tree.seed,hang,base:source==='photo'?null:crownBase,yard:!grounds && !lawn}):null;
+      const usual=mast ?? (outer?Math.max(above?1.8+1.5*tree.seed:0,size.height*(.01+.08*tree.seed)):lawn || hang!=null && !wooded && !cramped && !managed?Math.min(1.9+1.2*tree.seed,size.height*.3):cramped || managed?Math.min(2.2+.8*tree.seed,size.height*.3):
+        thorny && (native || sown) && size.height<9?size.height*(.02+.08*tree.seed):wooded && !wet?size.height*(.16+.16*tree.seed):0),
+        base=mast ?? (hang!=null?Math.min(Math.max(1.4,hang-.3),Math.max(usual,outer?0:size.height*.19)):outer?Math.min(crownBase ?? Infinity,usual):crownBase ?? usual);
       tree.limb=Math.min(size.height*.43,base);
       // Preserve a measured outline. Otherwise the more exposed banks
       // allow a broader spread than a narrow street planting.
@@ -215,7 +219,8 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
     (stems??=new Near()).add({x:tree[0],z:tree[1],tree});
   }
   const planted=new Set();
-  if (measured) for (const c of crowns) if (!c.low && inside(bounds,c.x,c.z) && !(c.source==='photo' && c.radius<SHRUB)) {
+  if (measured) for (const c of crowns) if (inside(bounds,c.x,c.z) && lawns.young(c)) push(c.x,c.z,{...c,low:false,radius:Math.max(1,c.radius),wooded:false,young:true,ours:true,most:5.2,reach:1.2});
+  else if (!c.low && inside(bounds,c.x,c.z) && !(c.source==='photo' && c.radius<SHRUB)) {
     // Grass running between two surveyed crowns can bridge their masks.
     // On maintained turf keep the opening recorded by the height survey.
     const radius=c.measured && site.lawnAt?.(c.x,c.z)?Math.min(c.radius,c.measured*1.18+.2):c.radius;

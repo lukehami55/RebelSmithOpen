@@ -11,13 +11,15 @@ import {blockAt} from './mall.js';
 import {stripFront} from './stripfront.js';
 import {loadingBank,trailerDoors} from '../industry/loading.js';
 import {ownName} from './signs.js';
-import {nameBoard} from './civic.js';
+import {entranceSteps,nameBoard} from './civic.js';
 import {wharfWall} from './waterfront.js';
 import {shedScheme,shedWall} from './shedwall.js';
+import {campusDoor,campusLetters,campusSideDoor,campusWall,drawCampusWall,glassEnd,streetWall} from './campus-kit.js';
 
 const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 /** Which dress a building cut into masses wears, or '' for the office towers' own. */
 export function useOf(p) {
+  if (p.campus?.age) return 'campus';
   if (/transport|terminal|station/.test(p.b.kind) || /\b(airport|terminal|concourse)\b/i.test(p.b.name ?? '')) return 'terminal';
   if (p.kind==='school') return 'school';
   if (p.kind==='civic') return /hospital|clinic|medical/.test(p.b.kind)?'':'school';
@@ -40,10 +42,23 @@ export function shopRow(p,e,role,len,H) {
   return p.kind==='strip' || len>12 && (p.biz?.tenants?.length ?? 0)>2;
 }
 
+/** The layout of a stretch of a campus building's wall, the same near and far. */
+export function campusSpan(p,{e,s0,s1,y0,y1,floor,ground,crown,doors},{role,body,main}) {
+  const d=doors?.find(d=>d.main && d.s>s0 && d.s<s1);
+  return campusWall(p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,door:d?d.s-s0:null,long:p.f.len,open:streetWall(p,e),glassAt:glassEnd(p.campus,e,s0,s1)});
+}
 /** One span. v as the walls of parts.js; o: {p,s,use,skin,role,sub,body,main,floor,tile} */
 export function kindWall(sink,v,o) {
   const {e,s0,s1,y0,y1,seed,floor}=v,{p,s,use,skin,role,sub,body}=o,len=s1-s0,H=y1-y0,wall={code:skin.code,colour:skin.colour},plain=(a,b,w=wall)=>panel(sink,e,s0,s1,a,a,b,b,w,{floor,seed});
   const coping=()=>{if (v.crown) trim(sink,e,s0-.02,s1+.02,y1-.28,y1+.03,0,.06,scale(skin.trim,.8),{skip:'bd',finish:FINISH.metal});};
+  if (use==='campus') {
+    const layout=campusSpan(p,v,o),d=v.doors?.find(d=>d.main && d.s>s0 && d.s<s1),f=layout.forward;
+    drawCampusWall(sink,e,s0,floor,layout,seed);
+    const named=campusLetters(sink,e,s0,floor,layout.letters,p)>0;
+    if (d) campusDoor(sink,e,d,{p,named,arch:f?.arch,floor,tile:o.tile,look:p.campus,top:H,o:f && d.s-s0>f.a && d.s-s0<f.b?f.o:0,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
+    for (const m of v.doors ?? []) if (!m.main && m.s>s0+1.8 && m.s<s1-1.8 && v.ground && !(d && Math.abs(m.s-d.s)<8)) campusSideDoor(sink,e,m.s,{p,floor,tile:o.tile,look:p.campus,top:H,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
+    return;
+  }
   if (use==='shed') {
     if (!v.ground || p.wharf || p.storage || H<4 || len<3) plain(y0,y1);
     else shedWall(sink,e,s0,s1,{y0,y1,code:skin.code,seed,scheme:shedScheme(p,skin),high:!o.main && !/water/.test(o.tile.surfaceAt?.(...e.at((s0+s1)/2,2)) ?? '')});

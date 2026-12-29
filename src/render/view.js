@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {BloomEffect,BlendFunction,EffectComposer,EffectPass,RenderPass,SMAAEffect,SMAAPreset,ToneMappingEffect,ToneMappingMode} from 'postprocessing';
 import {N8AOPostPass} from 'n8ao';
 import {lens,meter} from './camera-look.js';
+import {litAir} from './lit-air.js';
 import {env} from './environment.js';
 import {guardBloom} from './bloom-guard.js';
 import {streetMirror} from './street-mirror.js';
@@ -69,7 +70,9 @@ export function createView(canvas,settings,tier) {
     env.uMirror.value=1;
     light=meter();
     composer.addPass(light.pass);
-    composer.addPass(new EffectPass(camera,streetMirror(camera,glow),sunScatter(camera,()=>skyState),glow,light.effect,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
+    const street=streetMirror(camera,glow);
+    composer.addPass(street.soft);
+    composer.addPass(new EffectPass(camera,street.effect,litAir(camera),sunScatter(camera,()=>skyState),glow,light.effect,new ToneMappingEffect({mode:ToneMappingMode.ACES_FILMIC}),new SMAAEffect({preset:SMAAPreset.MEDIUM})));
     composer.addPass(new EffectPass(camera,lens()));
   }
   function resize() {

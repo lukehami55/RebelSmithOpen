@@ -268,7 +268,11 @@ function stackedPorch({sink,e,floor,storeys,storey,style,grade,blocked,random,se
     railing(sink,e.F,a+.08,d-.1,k?b-.08:(flip?s-.65:a+.08),d-.1,y,{colour:trim});
     if (!k) railing(sink,e.F,flip?s+.65:s+.65,d-.1,b-.08,d-.1,y,{colour:trim});
     railing(sink,e.F,a+.08,.05,a+.08,d-.1,y,{colour:trim,posts:false});railing(sink,e.F,b-.08,d-.1,b-.08,.05,y,{colour:trim,posts:false});
-    if (k) pane(sink,e.F,s,floor+k*storey,.9,2.05,OPEN.doorLite,style.door,seed+k,.1);
+    if (k) {
+      sink.claims.stand(e.F,a,b,d,y);sink.claims.storey=k;
+      pane(sink,e.F,s,floor+k*storey,.9,2.05,OPEN.doorLite,style.door,seed+k,.1);
+      sink.claims.storey=0;
+    }
     blocked.push({s0:s-.75,s1:s+.75,k0:k,k1:k});
   }
   const top=floor+storeys*storey-.1;

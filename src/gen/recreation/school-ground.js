@@ -37,6 +37,11 @@ export function endZones(tile,f) {
   return {deep:k,colour:c.map(v=>linear(Math.max(6,Math.min(245,l+(v-l)*1.45)))*.8)};
 }
 
+export function paintZones(field,tile,f) {
+  const zone=endZones(tile,f);
+  if (zone) field.paint.unshift(...[-1,1].map(s=>({shape:f.rect(...(s<0?[-f.hu,-f.hv,-f.hu+zone.deep,f.hv]:[f.hu-zone.deep,-f.hv,f.hu,f.hv])),color:zone.colour,wear:0})));
+}
+
 /**
  * The ground round a planned football field, as a recipe of its own, or null; the field gives up its small stands and masts for it.
  * o: {obs, track (or null), clear(x,z): nothing may stand there}. It is built by the tile that holds the middle of the field, which
@@ -98,8 +103,7 @@ export function schoolGround(field,tile,{obs,track=null,clear=()=>false}) {
     recipe.pieces.push({kind:'sport.gridBoard',x,z,yaw:yawZ(-s*f.ux,-s*f.uz),variant:recipe.scheme ?? 5,box:[4.6,.35],h:8,loose:true,id:'board'});
     break;
   }
-  const zone=obs.turf && endZones(tile,f);
-  if (zone) field.paint.unshift(...[-1,1].map(s=>({shape:f.rect(...(s<0?[-f.hu,-f.hv,-f.hu+zone.deep,f.hv]:[f.hu-zone.deep,-f.hv,f.hu,f.hv])),color:zone.colour,wear:0})));
+  if (obs.turf) paintZones(field,tile,f);
   if (!recipe.pieces.length) return null;
   field.pieces=field.pieces.filter(p=>!/^sport\.(bleacher|lightPole)$/.test(p.kind));
   return recipe;

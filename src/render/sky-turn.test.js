@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {createSky} from './sky.js';
+import {createSky,goneAt} from './sky.js';
 import {env} from './environment.js';
 import {placeSeason,setSeason} from './season.js';
 
@@ -46,4 +46,18 @@ test('a sky turns into another without a step, mirrors it only when told, and en
     assert.equal(sky.name,'fair');
   });
   env.weather.damp=0;
+});
+
+test('clouds travel without a seam: what is seen never leaps, not even when a round ends',()=>{
+  // The place a cloud is seen at, as the two rounds are mixed.
+  let last=goneAt(0),most=0;
+  assert.deepEqual(last.slice(0,1),[0],'a picture that has just come stands where it was taken');
+  for (let t=1/60;t<700;t+=1/60) {
+    const now=goneAt(t),wraps=now[0]<last[0];
+    // At the end of a round only the second is seen, and it is where the first goes on.
+    if (wraps) assert.ok(last[2]>.999 && Math.abs(last[1]-now[0])<1e-3 && now[2]===0);
+    else most=Math.max(most,Math.abs(now[0]-last[0]),Math.abs(now[2]-last[2]));
+    last=now;
+  }
+  assert.ok(most<.002);
 });

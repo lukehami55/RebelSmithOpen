@@ -2,6 +2,7 @@ import {areaOf,insideShape,rectFrame} from '../recreation/geometry.js';
 import {colourClass} from '../recreation/palette.js';
 import {schemeSlot} from '../recreation/read-play-pieces.js';
 import {overlaps} from '../../data/geography.js';
+import {venueClaims} from '../venues/find.js';
 
 const colour=(tile,b,x,z,slot,fallback)=>{
   const hex=b.roofColor,c=/^#[0-9a-f]{6}$/i.test(hex)?hex.slice(1).match(/../g).map(v=>parseInt(v,16)):tile.imagery?.color(x,z);
@@ -11,11 +12,11 @@ const colour=(tile,b,x,z,slot,fallback)=>{
 // A type-specific mapped building can be rendered with the corresponding open frame.
 // Buildings with parts keep their existing building assembly.
 export function mappedFrames(tile) {
-  const shade=[],stands=[];
+  const shade=[],stands=[],venue=venueClaims(tile);
   const parks=[...(tile.vectors.grounds ?? []),...(tile.vectors.land ?? [])].filter(p=>/park|school|recreation|stadium/.test(p.kind));
   for (const b of tile.vectors.nearBuildings ?? []) {
     const name=b.kind ?? b.class;
-    if (b.part || b.hasParts || !/^(roof|canopy|shelter|umbrella|pavilion|gazebo|pergola|bandshell|grandstand|bleachers)$/.test(name) || !overlaps(b.box,tile.bounds,42)) continue;
+    if (b.part || b.hasParts || !/^(roof|canopy|shelter|umbrella|pavilion|gazebo|pergola|bandshell|grandstand|bleachers)$/.test(name) || !overlaps(b.box,tile.bounds,42) || venue.has(b.id)) continue;
     const f=rectFrame(b.outer),w=f.hu*2,d=f.hv*2;
     if (d<2 || w<3 || b.holes?.length) continue;
     const common={x:f.x,z:f.z,width:w,depth:d,ux:f.ux,uz:f.uz,buildingId:b.id,confidence:1};

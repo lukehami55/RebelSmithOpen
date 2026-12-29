@@ -71,3 +71,12 @@ test('the end wall of a stand follows its decks',()=>{
   r.forEach((a,i)=>{const b=r[(i+1)%r.length];for (const t of [.25,.5,.75]) worst=Math.max(worst,Math.abs(at(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)-at(...a)*(1-t)-at(...b)*t));});
   assert.ok(worst<.4,`the wall leaves the seats by ${worst} m`);
 });
+
+test('a hall in the ring of its own lower base is closed: no seats, no masts, no board, and it stands above the base',()=>{
+  const base=solid(rect(0,0,150,120),7.8,[rect(0,0,110,84)]),drum=solid(rect(0,0,110,84),7.8),p={id:'a',b:{id:'a',kind:'university',name:'Example Arena',area:18000,height:13,holes:[]},obs:null};
+  base.area=18000;stadiumParts([base,drum],p,{...tile,vectors:{pitches:[]}});
+  assert.ok(!base.seating && drum.seating.roofed,'rooms round a roof');
+  assert.ok(drum.y1>12 && drum.y1>base.y1+4,`${drum.y1}`);
+  const sink=new Sink();seats.fittings(sink,p,[base,drum],0,false,null);
+  assert.equal(sink.output().meshes.length,0);
+});
