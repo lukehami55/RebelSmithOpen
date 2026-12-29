@@ -165,8 +165,9 @@ function outer(sprays,shade,hidden=.18) {
 export function leaves(out,sprays,kind,shade,random,R) {
   const own=kind.make==='whorl'?.14:.42;
   const layer=LAYER['twig_'+kind.leaf],n=sprays.length,order=Array.from({length:n},(_,i)=>i);
-  // The order in which they leave is spread evenly over the crown.
-  for (let i=n-1;i>0;i--) {const j=Math.floor(random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+  // The order in which they leave is spread evenly over the crown (a bush has its own: bushes.js gather).
+  if (n && sprays[0].order!==undefined) sprays.forEach((s,i)=>{order[i]=s.order;});
+  else for (let i=n-1;i>0;i--) {const j=Math.floor(random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
   // The few that make the leader of a conifer go last, or its top would come apart far off.
   const top=kind.make==='whorl'?Math.max(...sprays.map(s=>s.p[1]))*.8:Infinity;
   sprays.forEach((s,i)=>{

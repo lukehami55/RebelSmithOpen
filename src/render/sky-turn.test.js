@@ -61,3 +61,11 @@ test('clouds travel without a seam: what is seen never leaps, not even when a ro
   }
   assert.ok(most<.002);
 });
+
+test('a sky that has just been made has no lightning and no fog in it (the fourth number of a new Vector4 is one)',async t=>{
+  t.mock.method(THREE.PMREMGenerator.prototype,'fromScene',()=>new THREE.WebGLRenderTarget(1,1));
+  const scene=new THREE.Scene();
+  await createSky({},scene,{hour:13,lat:40});
+  let dome=null;scene.traverse(o=>{if (o.material?.uniforms?.flash) dome=o;});
+  assert.deepEqual([dome.material.uniforms.flash.value.toArray(),dome.material.uniforms.mist.value.toArray()],[[0,0,0,0],[0,0,0,0]]);
+});
