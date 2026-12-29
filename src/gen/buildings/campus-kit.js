@@ -22,9 +22,9 @@ export function stockOf(p) {
   const g=biomeGroup(p.f.region?.biome),ground=p.f.zone?.campus,random=rng(typeof ground==='string'?hashString(ground):hashPoint(Math.floor(p.f.fix[0]/2400),Math.floor(p.f.fix[1]/2400),61));
   const odds={california:[3,2,1,4],desert:[3.4,3,.6,3],florida:[5,1.6,.6,2.6],texas:[2.4,4.6,2.6,.4],south:[7.6,1.2,1,.2],northwest:[7,2,1,0]}[g] ?? [7,1.7,1.3,0];
   // Nothing seen or mapped says what a whole campus is built of. Where one stock leads by far in a region every campus takes it, and only single halls
-  // are of another; a throw for all halls together would be wrong for all of them at once. It is thrown where none leads.
+  // are of another; a throw for all halls together would be wrong for all of them at once. Where none leads it is thrown, and half the halls throw their own.
   const thrown=weighted(random,odds.map((w,i)=>[i,w])),most=odds.indexOf(Math.max(...odds)),leads=odds[most]>=odds.reduce((t,w)=>t+w,0)*.6;
-  return {odds,kind:leads?most:thrown,shade:random(),stone:pick(random,PRECAST)};
+  return {odds,leads,kind:leads?most:thrown,shade:random(),stone:pick(random,PRECAST)};
 }
 export const wallFrom=(i,k)=>i===0?{code:WALL.brick,colour:WALLS.brick[Math.floor(k*WALLS.brick.length)]}:i===1?{code:WALL.brick,colour:WALLS.brickTan[Math.floor(k*WALLS.brickTan.length)]}:
   i===2?{code:WALL.stone,colour:WALLS.ashlar[Math.floor(k*WALLS.ashlar.length)]}:{code:WALL.stucco,colour:WALLS.stuccoLight[Math.floor(k*WALLS.stuccoLight.length)]};
@@ -33,7 +33,7 @@ const SHEETS=['#b9bcb8','#a7a9a6','#cfccc2','#8f979c','#d8d7d1'].map(rgb),floors
 /** The dress of one building, settled once in the plan. c: {use, age, on, n (storeys), h}. */
 export function campusLook(p,c) {
   const random=rng((p.f.seed^0x6ca9)>>>0),stock=stockOf(p),said=mappedWall(p.b),{use,age}=c;
-  const same=c.on && random()<(age==='old'?.97:.92),k=random();
+  const same=c.on && random()<(!stock.leads?.5:age==='old'?.97:.92),k=random();
   // Where the lecture halls are of stone the students still sleep behind brick.
   let wall=wallFrom(same?use==='hall' && stock.kind===2?0:stock.kind:weighted(random,stock.odds.map((w,i)=>[i,w])),same?Math.min(.999,Math.max(0,stock.shade+(k-.5)*.3)):k);
   // Before the war the grand ones were of stone; city halls and courthouses more often than not.

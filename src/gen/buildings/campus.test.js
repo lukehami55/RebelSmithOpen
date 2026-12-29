@@ -9,7 +9,7 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {campusRows,campusWall,stockOf} from './campus-kit.js';
+import {campusLook,campusRows,campusWall,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
 
 const f=(o={})=>({area:1500,len:50,wid:20,fill:.95,height:0,levels:3,zone:{campus:true},...o});
@@ -278,4 +278,15 @@ test('no campus is given stone or tan brick as a whole by a throw where red bric
   assert.deepEqual([...kinds('')],[0]);
   // Shades still differ from campus to campus.
   assert.ok(new Set(names.map(campus=>stockOf({f:{zone:{campus},fix:[0,0]}}).shade)).size>50);
+});
+
+test('where no stock leads in a region the halls of a campus differ, where one leads they agree',()=>{
+  const share=(biome,campus)=>{
+    const seen={};
+    for (let i=0;i<120;i++) {const {wall}=campusLook({b:{name:''},f:{seed:i*7919+3,area:900,region:{biome},zone:{campus},fix:[0,0]}},{use:'class',age:'mid',on:true,n:3,h:13});seen[wall.code]=(seen[wall.code] ?? 0)+1;}
+    return Math.max(...Object.values(seen))/120;
+  };
+  const mean=biome=>[0,1,2,3,4,5,6,7].reduce((t,i)=>t+share(biome,`Some University ${i}`),0)/8;
+  assert.ok(mean('')>.9,String(mean('')));
+  assert.ok(mean('desert')<.86,String(mean('desert')));
 });
