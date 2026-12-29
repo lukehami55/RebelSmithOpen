@@ -58,6 +58,8 @@ test('storeys are ones people could stand in',()=>{
   assert.equal(campusStoreys('hall','mid',0,8).n,8);
   assert.equal(campusStoreys('class','mid',12.9,9).n,3);
   assert.equal(campusStoreys('rec','new',12,1).n,1);
+  // A count on the map wins, over a low wing's roof and with a floor in the attic too.
+  assert.equal(campusStoreys('lab','new',5.5,5,19.7).n,5);assert.equal(campusStoreys('hall','old',11.8,5).n,4);assert.ok(Math.abs(campusStoreys('class','mid',25.9,5).fh-5)<.01);
 });
 
 const looks=[];
@@ -179,8 +181,8 @@ test('people come from the side the walks are on',()=>{
 
 test('the fields of a wall cover it once, whatever its age and use',()=>{
   const brick={code:WALL.brick,colour:[.4,.2,.15]};
-  for (const age of ['old','mid','new']) for (const use of ['class','hall','main','library','union','lab']) for (const scheme of [.1,.5,.9]) for (const len of [6,18,44,80]) for (const n of [2,4,8]) {
-    const fh=use==='hall'?3.1:4.1,H=n*fh+1,look={use,age,scheme,seed:3,floors:n,fh,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:12,bay:3.2}},w=campusWall(look,{len,y0:0,y1:H,body:H,role:'front',ground:true,crown:true,main:true,door:len/2,long:len,glassAt:null});
+  for (const age of ['old','mid','new']) for (const use of ['class','hall','main','library','union','lab']) for (const scheme of [.1,.5,.9]) for (const len of [6,18,44,80]) for (const n of [2,4,8]) for (const [glazed,style] of [[true,12],[false,2],[false,12]]) {
+    const fh=use==='hall'?3.1:4.1,H=n*fh+1,look={use,age,scheme,seed:3,floors:n,fh,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],glazed,win:{style,bay:3.2}},w=campusWall(look,{len,y0:0,y1:H,body:H,role:'front',ground:true,crown:true,main:true,door:len/2,long:len,glassAt:null});
     const area=w.fields.filter(f=>f.o===0).reduce((s,f)=>s+(f.b-f.a)*(f.hi-f.lo),0);
     assert.ok(Math.abs(area-len*H)<len*H*.002+.05,`${age} ${use} ${scheme} ${len} ${n}: ${area.toFixed(1)} of ${(len*H).toFixed(1)}`);
     for (const f of w.fields) assert.ok(f.a>=-.01 && f.b<=len+.01 && f.hi>f.lo,'inside');

@@ -639,7 +639,11 @@ function readCampus(r,tile,mine) {
   if (c.use==='bell' || !mine) return;
   const {f}=r,said=Number(r.b.levels) || 0;
   // Floors somebody counted win over a roof the survey saw too low to hold them: it flew before the building stood, or met glass.
-  if (said>2 && said<40 && r.obs && !r.b.parts?.length && Math.max(f.height,r.obs.ridge)<said*1.95) {r.obs=null;f.seen=undefined;f.height=0;f.levels=said;}
+  if (said>1 && said<40 && r.obs && !r.b.parts?.length && !/^(rec|arts|plant|museum)$/.test(c.use)) {
+    const top=Math.max(f.height,r.obs.ridge),box=r.obs.good && !r.obs.flat && (r.obs.eave-.4)/said<2.3 && (r.obs.eave-.4)/Math.max(1,said-1)<2.6;
+    // Nor do they sit under eaves that leave more than one of them in the roof: what looked like a slope there is a flat roof with things on it.
+    if (said>2 && top<said*1.95 || box) {r.obs=null;f.seen=undefined;f.height=box && top/said>2.7 && top/said<6?Math.round(top*10)/10:0;f.levels=said;}
+  }
   const {obs}=r;
   if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
   const guess=obs?.good?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area});
@@ -648,7 +652,7 @@ function readCampus(r,tile,mine) {
   if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
   const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
   const height=obs?.good?obs.flat?f.height:obs.eave:guess;
-  Object.assign(c,{age,sure},campusStoreys(c.use,age,height,f.levels));
+  Object.assign(c,{age,sure},campusStoreys(c.use,age,height,said>1 && said<40?said:f.levels,obs?.flat?obs.ridge:0));
   if (!obs?.good) {
     f.height=c.h;
     const form=!obs && !r.b.parts?.length && !r.b.roofShape && r.reg.orthogonal && unseenRoof(c.use,age,{wid:f.wid,courts:Boolean(r.b.holes?.length || f.courts),roll:f.seed>>>4},c.n);

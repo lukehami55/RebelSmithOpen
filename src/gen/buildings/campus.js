@@ -168,15 +168,16 @@ export function unseenRoof(use,age,{wid=0,courts=false,roll=0},n) {
   return roll%7<4?'gabled':'hipped';
 }
 
-export function campusStoreys(use,age,height,levels) {
+export function campusStoreys(use,age,height,levels,top=0) {
   const fh=use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
   const open=/^(rec|arts|plant)$/.test(use) || use==='museum' && age!=='old';
   const h=height || (levels || (open?2:use==='hall'?3:2))*fh+.9;
   if (open) return {n:Math.max(1,Math.min(levels || 9,Math.round((h-.9)/5.2))),h};
   let n=Math.max(1,Math.round((h-.9)/fh));
   // A mapped count is kept where it makes rooms people could stand in.
-  if (levels>0 && (h-.9)/levels>=2.7 && (h-.9)/levels<=5.6) n=levels;
-  return {n,h};
+  // Under the main roof, or under the highest where that is a low wing's; else with one of them in the attic.
+  const own=levels>1 && [[levels,h],[levels,top],[levels-1,h]].map(([k,y])=>({n:k,fh:(y-.9)/k})).find(q=>q.n && q.fh>=2.3 && q.fh<=6.6);
+  return {n,h,...own};
 }
 
 /**

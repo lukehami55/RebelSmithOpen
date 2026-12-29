@@ -15,7 +15,7 @@ const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 // Facade grids by name (shaders/facade.js).
 const PAIR=1,RIBBON=2,CURTAIN=3,PIERS=4,LOFT=5,PANELLED=11,SASH=12,STRIP=13,TWIN=14,SLOTS=15;
 const PRECAST=['#d6cfc0','#c9c1b0','#bdb5a6','#cdc8bd'].map(rgb),METALS=['#8e9294','#5a5f64','#a9aca9','#6b5d50','#777b7c'].map(rgb),DARK=rgb('#3a3d40'),PALE=rgb('#d9d5ca');
-const OPENHALL=/^(rec|arts|plant|museum)$/;
+const OPENHALL=/^(rec|arts|plant|museum)$/,CLAY=['#7a4437','#86503f','#6d4036','#925c48','#7f4e42','#9a6a55'].map(rgb),SILVER=['#7f8b91','#96a0a1','#6b767b','#a9b0ae','#59646a'].map(rgb);
 
 /** One university buys one brick for a hundred years: the family of its walls, by its region and its ground, 2.4 km at a time. */
 export function stockOf(p) {
@@ -42,30 +42,37 @@ export function campusLook(p,c) {
     wall={code,colour:said.colour?nearest(list,said.colour):code===wall.code?wall.colour:pick(random,list)};
   }
   // Halls to play a whole field under one roof are sheds: ribbed metal over a wall of masonry as high as a ball is thrown.
+  // Half the laboratories of this century, and a few of its other halls, are of glass and metal among whatever brick or stone the rest are of.
+  const glazed=age==='new' && !said?.clad && random()<(use==='lab'?.55:/^(class|library|union|main)$/.test(use) && p.f.area>1500?.16:0);
+  if (glazed) wall={code:WALL.panel,colour:pick(random,SILVER)};
   const span=use==='rec' && age!=='old' && p.f.area>4200 && floors1(c) && !said?.clad,foot=span?wall:null;
   if (span) wall={code:WALL.panel,colour:pick(random,SHEETS)};
   const stone=wall.code===WALL.stone?mix(wall.colour,[.72,.69,.62],.3):mix(stock.stone,PRECAST[Math.floor(random()*4)],.4);
   const metal=pick(random,METALS),scheme=random(),floors=c.n;
-  const fh=OPENHALL.test(use)?5.2:use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
+  const fh=c.fh ?? (OPENHALL.test(use)?5.2:use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05);
   let win;
   if (c.greek) win={style:SASH,bay:2.35};
   else if (use==='plant') win={style:LOFT,bay:5};
   else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.6?2.3:3.4}:age==='mid'?{style:scheme<.72?SLOTS:PAIR,bay:scheme<.72?3.3:3.6}:scheme<.74?{style:TWIN,bay:3.7}:{style:SASH,bay:3.1};
-  else if (use==='library' && age==='mid') win={style:PIERS,bay:2.4};
+  // Libraries of those years kept the sun off their books: low and dark behind bands of concrete, slits in a wall of stone; tall bays of glass for few.
+  else if (use==='library' && age==='mid') {
+    win=scheme<(c.n<4?.5:.2)?{style:RIBBON,bay:3.2}:scheme<.84?{style:SLOTS,bay:2.6}:{style:PIERS,bay:2.4};
+    if (win.style===SLOTS && !said?.clad && random()<.6) wall={code:WALL.stone,colour:mix(stone,PALE,.3)};
+  }
   else if (use==='union' && age==='mid') win={style:RIBBON,bay:3.2};
   else if (age==='old') win={style:SASH,bay:scheme<.7?2.15:4.25};
   else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.16?{style:RIBBON,bay:3.2}:scheme<.8?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
   // Free columns under a gable: the fashion of the forties of the century before, and of the east and south since; elsewhere they are few.
   const portico=age==='old' && /^(main|library|class|museum)$/.test(use) && random()<({south:.45,northeast:.25,florida:.2,texas:.2}[biomeGroup(p.f.region?.biome)] ?? (/\bold (main|capitol)\b/i.test(p.b.name ?? '')?.3:0))*(use==='main'?1:.4);
-  return {...c,fh,floors,win,wall,foot,stone,metal,portico,glass:pick(random,WALLS.glass),scheme,seed:p.f.seed&255,corner:age==='new' && !OPENHALL.test(use)?cornerOf(p):null};
+  return {...c,fh,floors,win,wall,glazed,foot,stone,metal,portico,glass:pick(random,WALLS.glass),scheme,seed:p.f.seed&255,corner:age==='new' && !OPENHALL.test(use)?cornerOf(p):null};
 }
 /** What the aerial says of a steep roof: red ones are of clay tile, green and blue ones of painted or weathered metal. Null: as the region has them. */
 export function campusRoofing(tint) {
-  // Half of a tiled roof lies in its own shade, and no other roof is that red; a dark one with a cast of blue is only dark.
+  // Clay on halls of brick is a dull red, not the peach and orange of tracts in the sun. Half of a tiled roof lies in its own shade, and no other roof is that red; a dark one with a cast of blue is only dark.
   const c=tint?.colour,red=c && (tint.hue===0?c[0]>c[1]*1.4:tint.hue===1 && c[0]>c[1]*1.6 && c[1]>c[2]);
   if (!c || !(tint.share>(red?.2:.34)) || tint.cool && !tint.sure && Math.max(...c)<.24) return null;
-  return red?{code:ROOF.tile,colour:nearest(ROOFS.tile,tileTone(tint.colour))}:tint.cool?{code:ROOF.seam,colour:nearest(ROOFS.seam,tint.colour)}:null;
+  return red?{code:ROOF.tile,colour:nearest(CLAY,scale(tileTone(tint.colour),.6))}:tint.cool?{code:ROOF.seam,colour:nearest(ROOFS.seam,tint.colour)}:null;
 }
 /** The corner of the front that a new building opens up in glass. */
 function cornerOf(p) {
@@ -111,11 +118,10 @@ export function campusWall(look,w) {
   };
   const cap=w.crown?Math.min(R.cap,H*.4):0,top=y1-cap;
   let k0=Math.max(0,Math.ceil((y0-.15)/R.fh)),k1=Math.floor((top+.2)/R.fh);
-  // A wing a little lower than the main walls has as many floors, each a little lower.
-  if (w.ground && k0===0 && k1>0 && top/(k1+1)>R.fh*.86 && top-k1*R.fh>R.fh*.5) {k1++;R.fh=top/k1;}
-  const own=w.ground && k1-k0<1 && top-y0>=2.7;
-  if (own) {R.fh=top-y0;k0=0;k1=1;}
-  const lo=own?y0:Math.min(top,Math.max(y0,k0*R.fh)),hi=own?top:Math.min(top,k1*R.fh),rows=k1-k0,out={fields,trims,lobby:null};
+  // The floors of one hall run on from mass to mass. Where that would leave a blank strip under a roof, or over the roof of a lower wing, that wall has rows of its own.
+  const free=top-y0-(w.ground?0:.3),want=free>=2.6?Math.max(1,Math.floor(free/R.fh+.4)):0,own=want>0 && (k1-k0<want || w.crown && top-k1*R.fh>R.fh*.3);
+  if (own) {R.fh=free/want;k0=0;k1=want;}
+  const lo=own?top-free:Math.min(top,Math.max(y0,k0*R.fh)),hi=own?top:Math.min(top,k1*R.fh),rows=k1-k0,out={fields,trims,lobby:null};
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
   if (w.crown && len>.6) {
     if (age==='old' && !w.pitched) {
@@ -264,6 +270,11 @@ export function campusWall(look,w) {
     }
     run(x,len);
     if (street) band(y0,y0+.35,.05,scale(stone,.82));
+    if (use==='library' && look.win.style===RIBBON) {
+      // Slabs of concrete between the floors, a dark hood of metal under the roof.
+      for (let k=1;k<rows;k++) band(floorY(k)-.3,floorY(k)+.5,.35);
+      if (w.crown && len>5) band(y1-1.15,y1+.05,.5,DARK,0,len,true);
+    }
     if (look.win.style===PIERS) {const n=Math.max(1,Math.round(len/look.win.bay));if (len<70) for (let i=0;i<=n;i++) trims.push({a:len*i/n-.16,b:len*i/n+.16,lo:street?floorY(1):lo,hi:hi+.25,o:.42,colour:stone});}
     return out;
   }
@@ -272,6 +283,13 @@ export function campusWall(look,w) {
   const upper=top0 && rows>2 && look.scheme>(use==='hall'?.78:.25),one=street && rows>1,a1=one?floorY(1):lo,b1=upper?floorY(rows-1):hi;
   const body=(a,b)=>{
     if (b-a<.02) return;
+    if (look.glazed) {
+      // Glass from floor to floor, a strip of blind panels every nine metres, clear glass at the ground.
+      const n=Math.max(1,Math.round((b-a)/9)),d=(b-a)/n,q=n>1 || d>6?Math.min(2.2,d*.24):0;
+      if (one) glass(a,b,lo,a1);
+      for (let i=0;i<n;i++) {const s=a+d*i,t=s+((look.seed+i)%3)*(d-q)*.4;if (q) {glass(s,t,a1,hi);flat(t,t+q,a1,hi);}glass(t+q,s+d,a1,hi);}
+      return;
+    }
     if (one) win(a,b,lo,a1,use==='hall'?look.win:{style:PAIR,bay:look.win.bay},base);
     win(a,b,a1,b1);
     if (upper) win(a,b,b1,hi,use==='hall'?look.win:{style:RIBBON,bay:3},alt);
