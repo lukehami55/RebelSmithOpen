@@ -1,5 +1,5 @@
 import {raisedEntry} from './town-fronts.js';
-import {campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,vaultOf,walkEnd} from './campus.js';
+import {chapters,campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,vaultOf,walkEnd} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
@@ -52,6 +52,7 @@ import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoo
 import {ringEdges} from './flat.js';
 import {churchEnd,naveEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
+import {goesRound} from './corner-shop.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
 import {confirmedGone} from './absence.js';
@@ -235,6 +236,7 @@ export function planBuildings(tile) {
   const scale=small.length>5 && typical>(dense?10.4:7.6)?expect/typical:1;
   if (scale<1) for (const r of records) if (homely(r) && r.f.height<30) r.f.height*=scale;
   readFaces(records,ctx,tile);
+  const letters=chapters(records,tile.vectors.places,(r,x,z)=>inside(x,z,r.reg.ring)?0:edgeDistance(x,z,r.reg.ring));
   typicalHeights(records);
   for (const r of records) {
     r.f.rowStoreys=rng(hashPoint(Math.floor(r.f.fix[0]/60),Math.floor(r.f.fix[1]/60),5))()<.3?3:2;
@@ -243,7 +245,7 @@ export function planBuildings(tile) {
     if (group) r.f.newEngland=NEW_ENGLAND.has(group.state) && group.year<1955;
     r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
-    else readCampus(r,tile);
+    else {if (letters.has(r)) r.b={...r.b,name:letters.get(r)};readCampus(r,tile);}
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
@@ -639,7 +641,7 @@ function readCampus(r,tile) {
   if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
   const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
   const height=obs?.good?obs.flat?f.height:obs.eave:guess;
-  Object.assign(c,{age,sure},campusStoreys(c.use,age,height,f.levels));
+  Object.assign(c,{age,sure},campusStoreys(c.use,age,height,f.levels,c.greek?2.1:2.7));
   if (!obs?.good) {
     f.height=c.h;
     const form=!obs && !r.b.parts?.length && !r.b.roofShape && r.reg.orthogonal && unseenRoof(c.use,age,{wid:f.wid,courts:Boolean(r.b.holes?.length || f.courts),roll:f.seed>>>4},c.n);
@@ -661,7 +663,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const kind=r.kind==='midrise' && !r.parts && !b.part && FLATS.test(b.kind) && f.wid<34 && (f.levels || Math.round(f.height/3.1))<=7?'apartment':r.kind;
   // A low clinic opens across its long side onto the patient lot.
   const frontageKind=r.clinic && kind==='civic'?'pad':kind;
-  const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(frontageKind));
+  const lots=RESIDENTIAL.has(kind) && kind!=='apartment' || r.campus?.greek?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(frontageKind));
   const seenSide=kind==='house' && r.seenSide || streetSide(frontageKind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):kind==='mobilehome'?longFront(reg,f,seenSide.side):seenSide.side);
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
@@ -687,8 +689,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   if (r.slips) p.slips=true;
   if (r.wharf) p.wharf=r.wharf;
   p.corner=r.face?.sides.flatMap((s,i)=>s.street?.weight>.5 && s.street.d<24 && s.party<s.len*.4 && i!==side?[i]:[]) ?? [];
-  // On a corner of two through streets the shops go on round it.
-  p.busy=kind==='mainstreet' && !r.wharf?p.corner.filter(i=>{const s=r.face.sides[i];return s.street.weight>=1.1 && s.party<s.len*.12 && !s.lot;}):[];
+  p.through=p.corner.filter(i=>r.face.sides[i].street.weight>=1.1);
   p.biz=r.parts && PUBLIC.test(b.kind) && b.name?null:r.biz ?? null;
   // A mapped shop or amenity can supply the kit even without a named POI.
   const mapped=f.mappedTrade && recipeById(f.business);
@@ -698,6 +699,8 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
     const t={text:recipe.text || signText(place) || recipe.label,brand:recipe.id,place,x:f.x,z:f.z,food:recipe.food};
     p.biz={anchor:t,tenants:[t],fuel:Boolean(recipe.fuel)};
   }
+  // On some corners the shops go on round it.
+  p.busy=kind==='mainstreet' && !r.wharf?p.corner.filter(i=>goesRound(p,r.face.sides[i],own)):[];
   const brand=recipeById(p.biz?.anchor?.brand);
   // A station's shop stands by its pumps; a counter with a drive-through is no long box.
   const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<(brand.maxLength ?? 38));

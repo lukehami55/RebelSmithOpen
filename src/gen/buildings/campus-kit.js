@@ -7,6 +7,7 @@ import {polygon,box,post} from './mesh.js';
 import {pane,OPEN} from './openings.js';
 import {column,grid,panel,trim} from './parts-emit.js';
 import {pediment} from './sanctuary.js';
+import {chapterDoor,chapterLook,chapterTrim,drawShutters} from './chapter.js';
 import {lettering,against} from './signs.js';
 import {plain} from '../brands/names.js';
 import {inside,edgeDistance,orientedBox} from './poly.js';
@@ -47,8 +48,11 @@ export function campusLook(p,c) {
   const metal=pick(random,METALS),scheme=random(),floors=c.n;
   const fh=OPENHALL.test(use)?5.2:use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
   let win;
-  if (c.greek) win={style:SASH,bay:2.9};
-  else if (use==='plant') win={style:LOFT,bay:5};
+  if (c.greek) {
+    const chapter=chapterLook(p,{letters:c.letters ?? [],pitched:Boolean(p.obs?.good?!p.obs.flat:p.b.roofShape)},random);
+    return {...c,fh:2.95,floors,win:{style:0,bay:2.9},wall:said?.clad || said?.colour?wall:chapter.wall,foot:null,stone:[.62,.6,.56],metal,glass:WALLS.glass[0],scheme,seed:p.f.seed&255,corner:null,chapter};
+  }
+  if (use==='plant') win={style:LOFT,bay:5};
   else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.5?2.5:3.7}:age==='mid'?{style:scheme<.62?STRIP:PAIR,bay:scheme<.62?3.4:3.6}:scheme<.55?{style:SASH,bay:3}:{style:PAIR,bay:3};
   else if (use==='library' && age==='mid') win={style:PIERS,bay:2.4};
   else if (use==='union' && age==='mid') win={style:RIBBON,bay:3.2};
@@ -77,7 +81,7 @@ function cornerOf(p) {
 
 /** Rows of a building whose main walls are H high: {n, fh, cap}. */
 export function campusRows(look,H,pitched=false) {
-  const cap=pitched?.35:Math.min(H*.2,look.age==='old'?1.15:look.age==='mid'?.8:.95),n=Math.max(1,Math.abs((H-cap)/look.floors-look.fh)<1.05?look.floors:Math.round((H-cap)/look.fh));
+  const cap=pitched || look.chapter?.late?.35:Math.min(H*.2,look.age==='old'?1.15:look.age==='mid'?.8:.95),n=Math.max(1,Math.abs((H-cap)/look.floors-look.fh)<1.05?look.floors:Math.round((H-cap)/look.fh));
   return {n,fh:(H-cap)/n,cap};
 }
 /** The window grid that goes on down a slope below the floor. */
@@ -102,7 +106,7 @@ export function campusWall(look,w) {
   if (own) {R.fh=top-y0;k0=0;k1=1;}
   const lo=own?y0:Math.min(top,Math.max(y0,k0*R.fh)),hi=own?top:Math.min(top,k1*R.fh),rows=k1-k0,out={fields,trims,lobby:null};
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
-  if (w.crown && len>.6) {
+  if (w.crown && len>.6 && !look.chapter) {
     if (age==='old' && !w.pitched) {
       if (y1-y0>4) {band(y1-1.22,y1-.98,.12);band(y1-.98,y1-.74,.36);}
       band(y1-.16,y1+.02,.07);
@@ -110,7 +114,7 @@ export function campusWall(look,w) {
       band(y1-(age==='mid'?.42:.3),y1+.03,.07,age==='mid' && look.scheme<.6?PALE:scale(metal,.8),0,len,true);
     }
   }
-  if (H<2.4 || len<2.2 || rows<1) {flat(0,len,y0,y1);return out;}
+  if (H<2.4 || len<2.2 || rows<1) {flat(0,len,y0,y1);if (look.chapter) chapterTrim(look,w,null,out);return out;}
   flat(0,len,y0,lo);flat(0,len,hi,y1);
   const top0=k1===Math.floor((w.body-R.cap+.2)/R.fh),street=w.ground && k0===0,floorY=k=>Math.min(hi,lo+k*R.fh),front=role==='front' || w.main,D=w.door;
   const L=D!=null && street?Math.min(len*.62,use==='union' || use==='arts' || use==='library'?15:age==='new'?12:9):0,la=L?Math.max(0,Math.min(len-L,D-L/2)):0,lb=la+L;
@@ -157,6 +161,13 @@ export function campusWall(look,w) {
     return out;
   }
 
+  if (look.chapter) {
+    const m=len>7?.6:0;
+    flat(0,m,lo,hi);flat(len-m,len,lo,hi);win(m,len-m,lo,hi);
+    if (street) band(y0,y0+.3,.05,scale(wall.colour,.7));
+    chapterTrim(look,w,len-2*m>1.1?{a:m,b:len-m,lo,hi,bay:look.win.bay,fh:R.fh}:null,out);
+    return out;
+  }
   if (age==='old') {
     const m=len>7?Math.min(1.1,len*.07):0;
     flat(0,m,lo,hi);flat(len-m,len,lo,hi);
@@ -293,6 +304,7 @@ export function campusWall(look,w) {
 const shifted=(e,o)=>o?{...e,F:(s,y,q=0)=>e.F(s,y,q+o),at:(s,q=0)=>e.at(s,q+o)}:e;
 /** Draw a layout on a wall. e: its face frame, s0: where the stretch starts. */
 export function drawCampusWall(sink,e,s0,floor,layout,seed) {
+  if (layout.shutters) drawShutters(sink,e,s0,floor,layout.shutters);
   for (const f of layout.fields) {
     const q=shifted(e,f.o),a=s0+f.a,b=s0+f.b,lo=floor+f.lo,hi=floor+f.hi,skin={code:f.code,colour:f.colour};
     if (f.style!=null) grid(sink,q,a,b,lo,hi,{floorH:f.fh,bay:f.bay,style:f.style+(f.style===CURTAIN?0:CLAD[f.code] ?? 0),colour:f.colour,seed});
@@ -325,7 +337,7 @@ function riser(sink,e,s0,floor,r,side,lid) {
   side((t,y)=>e.F(b-t,y,-r.deep),b-a,lo,hi);
   lid(r.colour?scale(r.colour,.75):[.35,.34,.32]);
 }
-const LOOKS={[PAIR]:[.72,.5,.2,1],[RIBBON]:[.94,.47,.23,4],[CURTAIN]:[.92,.8,.1,4],[PIERS]:[.82,.72,.2,1],[LOFT]:[.8,.72,.16,1],[PANELLED]:[.88,.66,.06,4],[SASH]:[.6,.58,.2,1],[STRIP]:[.48,.6,.2,1]};
+const LOOKS={0:[.43,.5,.27,1],[PAIR]:[.72,.5,.2,1],[RIBBON]:[.94,.47,.23,4],[CURTAIN]:[.92,.8,.1,4],[PIERS]:[.82,.72,.2,1],[LOFT]:[.8,.72,.16,1],[PANELLED]:[.88,.66,.06,4],[SASH]:[.6,.58,.2,1],[STRIP]:[.48,.6,.2,1]};
 const byte=v=>Math.max(0,Math.min(255,Math.round(v*255)));
 /** The same layout from afar. */
 export function farCampusWall(sink,e,s0,floor,layout,farWall) {
@@ -367,8 +379,9 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null}) {
   const T=sink.buf('bldgTrim'),X=[FINISH.concrete,0],metal=[FINISH.metal,0],name=plain(p.b.name ?? ''),room=e.len;
   const clear=(hw,deep)=>[0,.25,.5,.75,1].every(k=>[1.2,deep].every(q=>!blocked.test(tile.surfaceAt?.(...f.at(s+(k-.5)*2*hw,q)) ?? '')));
   const write=(at,h,w,colour,ink,out)=>name?lettering(sink,f.F,s,at,h,name,against(colour,ink),w,out,.13):0;
+  if (look.chapter) return chapterDoor(sink,f,s,{look,floor,y,H:top,room,clear,tile,steps,shifted,seed:seedOf(s)});
   if (age==='old') {
-    const h=3.05,H=top,grand=look.greek?H>5 && room>8 && look.scheme<.85:/^(main|library|class|museum|arts|lab)$/.test(use) && H>8.6 && room>15 && (use==='main' || look.scheme<.62),n=use==='main'?6:4,hw=Math.min(room*.32,use==='main'?7:4.6),deep=3;
+    const h=3.05,H=top,grand=/^(main|library|class|museum|arts|lab)$/.test(use) && H>8.6 && room>15 && (use==='main' || look.scheme<.62),n=use==='main'?6:4,hw=Math.min(room*.32,use==='main'?7:4.6),deep=3;
     pane(sink,f.F,s,y,2.3,h,OPEN.entrance,[.16,.11,.08],seedOf(s),.4);
     if (grand && clear(hw+.4,deep+.6)) {
       // Columns two floors high carry the name and a gable.
