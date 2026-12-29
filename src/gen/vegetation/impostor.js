@@ -399,7 +399,8 @@ vec4 vegOff=vec4(0.);
 #ifndef VEG_TWIGS
 // Where a texel is larger than a pixel (a tall tree, a fine screen) the picture is all soft strokes. Each read is moved by up to a texel then, by a
 // noise as fine as leaves: strokes, gaps and outline fall apart into leaves, in the same light and as many. The bole is let be.
-if (vegTexels<2.2) vegOff.xy=vegGrain((vQuad*2.-1.)*vTurn.zw*9.+vTintSeed.w*97.)*((1.-smoothstep(1.,2.2,vegTexels))
+// (Right before the eye, where a tile is late, the noise itself would show, as marble: none of it there.)
+if (vegTexels<2.2) vegOff.xy=vegGrain((vQuad*2.-1.)*vTurn.zw*9.+vTintSeed.w*97.)*(smoothstep(.12,.3,vegTexels)*(1.-smoothstep(1.,2.2,vegTexels))
   *max(smoothstep(vPrune.z,vPrune.z*2.,abs(vQuad.x*2.-1.)),smoothstep(.22,.36,vQuad.y))*${(3.2/FRAME).toFixed(5)});
 #endif
 vec4 ta=vegRead(vA+vegOff,vFrames.x,vFrames.z,vegDx,vegDy,vw.x),tb=vegRead(vB+vegOff,vFrames.x+1.,vFrames.z,vegDx,vegDy,vw.y);
@@ -429,7 +430,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-45-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-46-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
