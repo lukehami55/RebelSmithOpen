@@ -263,6 +263,8 @@ float vegGlint=1.;
 float vegGloss=1.;
 // How far the sun gets down to this place of a bark.
 float vegSunny=1.;
+// Of a far picture: how much of the sun this leaf has, against the leaves about it.
+float vegShine=1.;
 // The share of the pixel that is bare twigs: round sticks lying every way, lit alike on every side of the crown.
 float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
@@ -293,7 +295,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // it gives back what falls on the side one sees, and lets through what falls on the other. Seen far off, leaves lie every way: the mean of
   // that over all of them, a third more than were they to lie quite evenly, for they turn to the light (a: from the way the light goes on to
   // the way back to the eye).
-  float open=saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.2,1.,vegFine_)+.5);
+  float open=saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.2,1.,vegFine_)+.5)*vegShine;
   float held=dot(vegFace,directLight.direction),ca=clamp(-dot(geometryViewDir,directLight.direction),-1.,1.),sa=sqrt(1.-ca*ca),b=abs(ca),a=sqrt(1.-b)*(1.5707-b*(.2121-.0743*b));if (ca<0.) a=PI-a; // (acos, to a hundredth)
   float same=mix(saturate(held),.2865*(sa-a*ca),vegMany),through=mix(saturate(-held),.2865*(sa+(PI-a)*ca),vegMany);
   lit=mix(lit,found*same,vegLeaf);

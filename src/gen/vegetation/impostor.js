@@ -92,10 +92,9 @@ vegKept=vegRetained(vQuad,vSeason.z,vSeason.x);
 #endif
 float vegTwigs=vegBare*(1.-vegKept);
 float vegAlpha=vegLeafCover*vegKept*vCover;
-// The outline is coverage: cut at the same level at every distance, so that a crown hides as much sky far off as it does close by, and the
-// cut a little wider where a texel is smaller than a pixel. The mean of the texels itself is not that share: the kinds whose frames hold
-// little (pines, cottonwoods), and a crown half shed, stood as a pale veil with the sky showing through them.
-diffuseColor.a=clamp((vegAlpha-.46)/mix(max(fwidth(vegAlpha),.18),.42,smoothstep(.35,2.,vegTexels))+.5,0.,1.);
+// The outline is coverage, and so is every gap in the crown: cut softly, about the same level at every distance, a texel half full stays half
+// full. A hard cut closes the small gaps, and the mean of the texels itself leaves a pale veil where the frames do not agree.
+diffuseColor.a=clamp((vegAlpha-.36)/mix(.35,.7,smoothstep(.4,1.,vegTexels))+.5,0.,1.);
 #if !defined( SEASON_LEAN ) && defined( VEG_FAR )
 // The twigs of a bare crown count by the share of the sky they hide.
 diffuseColor.a=max(diffuseColor.a,vegTwigs);
@@ -105,8 +104,7 @@ if (diffuseColor.a<=.12) discard;
 // Normalise by the samples before shedding. Dividing by the remaining
 // coverage would brighten a thinning crown and rotate its snow normals.
 vw/=max(vegLeafCover,1e-4);
-// Which leaves are in the sun and which behind differs from frame to frame, and a mean of three frames would be an even green: the nearest
-// frame has most of the say.
+// Which leaves are in the sun and which behind differs from frame to frame: the nearest frame has nearly all of the say.
 vec4 vegSay=vw*vec4(ta.a,tb.a,tc.a,td.a);vegSay*=vegSay*vegSay;vegSay/=max(dot(vegSay,vec4(1.)),1e-9);
 vec3 vegTexel=ta.rgb*ta.rgb*vegSay.x+tb.rgb*tb.rgb*vegSay.y+tc.rgb*tc.rgb*vegSay.z+td.rgb*td.rgb*vegSay.w;
 vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
@@ -115,6 +113,18 @@ float vegGreen=smoothstep(-.02,.1,(vegTexel.g-vegTexel.r)/max(vegTexel.g,.002));
 vegLeaf=vegGreen;
 vegLight=vegKind(vSeason.z);
 vegAo=vegN.a;
+// A leaf has the sun or it has not. A texel is the mean of a few, of like depth in the crown: they go over from one to the other faster than
+// they would were they spread through all of it. This is what sets one bough off from the next.
+vegFine_=.2;
+{
+  // The baked light and dark of the leaves (atlas.js) is the sun's more than the sky's: what a leaf has over those about it (the nearest frame,
+  // eight texels wide) is taken in part out of its colour and given to the sun on it. Under a cloud the crown is then as even as the model.
+  bool vegR=vw.y+vw.w>.5,vegU=vw.z+vw.w>.5;
+  vec4 vegAt3=vegR?(vegU?vD:vB):(vegU?vC:vA),vegWide=textureLod(uAtlas,vegCellAt(vegAt3.xy,vFrames.x+(vegR?1.:0.),vFrames.z+(vegU?1.:0.)),3.);
+  vegWide.rgb/=max(vegWide.a,.01);
+  float vegOver=clamp(dot(vegTexel,vec3(.3,.6,.1))/max(dot(vegWide.rgb*vegWide.rgb,vec3(.3,.6,.1)),1e-4),.15,3.);
+  vegTexel*=pow(vegOver,-.27);vegShine=mix(1.,.85*sqrt(vegOver),vegGreen);
+}
 diffuseColor.rgb=vegColour(vegTexel,vTintSeed.rgb,vegGreen,vegAo,0.)*mix(vec3(1.),uGain[int(vLayer+.5)],vegGreen);
 // In full leaf, not turning and nothing in flower (summer) every step below gives the colour back as it is: passed by, its noise not worked;
 // the summer build (SEASON_LEAN, season-variants.js 'leaf') leaves it out.
@@ -298,16 +308,18 @@ varying vec4 vD;
 varying float vCover;
 varying vec3 vSeason;
 ${AMBIENT}${BLOTS}${LEAF_COLOUR}${SEASON}${TURN}${TWIG}
+float vegBrim=.004;
 vec3 vegCellAt(vec2 uv,float az,float row) {
   vec2 cell=vec2(mod(floor(az+.5),${AZ}),min(floor(row+.5),${TOP}));
-  return vec3((cell+clamp(uv,.004,.996))/vec2(${AZ},${EL}),floor(vLayer+.5));
+  return vec3((cell+clamp(uv,vegBrim,1.-vegBrim))/vec2(${AZ},${EL}),floor(vLayer+.5));
 }
 vec4 vegNormal;
 float vegBare;
 // One frame: its depth where the ray crosses its middle, then its colour where the ray meets that depth. Off the frame it is empty.
 vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
   if (w<=0.) return vec4(0.);
-  vec4 n=textureGrad(uAtlasNormal,vegCellAt(f.xy,az,row),dx,dy);
+  // (Coarser than the colour: the lie and the depth of a bough, not of each leaf, which would tear the colour into streaks.)
+  vec4 n=textureGrad(uAtlasNormal,vegCellAt(f.xy,az,row),dx*4.,dy*4.);
   vec2 uv=f.xy+f.zw*(n.z*2.-1.);
 #ifdef VEG_TWIGS
   // Where the ray crosses the middle: the depth is that of the leaves, and would tear every limb to shreds.
@@ -332,8 +344,11 @@ ${LIGHT}`,
       '#include <map_fragment>':`
 vec2 vegDx=dFdx(vA.xy),vegDy=dFdy(vA.xy);
 float vegTexels=sqrt(dot(vegDx,vegDx)+dot(vegDy,vegDy))*${FRAME.toFixed(1)};
-vegDx/=vec2(${AZ},${EL});
-vegDy/=vec2(${AZ},${EL});
+// Read finer than a pixel asks for: what two filters in a row take from the leaves was put on them beforehand (atlas.js CRISP). No nearer to the
+// rim of a frame than half a texel of the mip read, or the next one shows as a thread over the crown.
+vegDx*=.7/vec2(${AZ},${EL});
+vegDy*=.7/vec2(${AZ},${EL});
+vegBrim=min(.004+vegTexels*${(.5/FRAME).toFixed(6)},.03);
 // Over a walk the low leaves are pruned (glsl.js); the trunk stands. With the fade, known before any texel is read: what neither keeps costs nothing more.
 float vegKeep=1.;
 if (vPrune.y>0. && abs(vQuad.x*2.-1.)>vPrune.z) vegKeep=smoothstep(-.25,.3,vPrune.x-vPrune.y+(vegBlots(vQuad,vTintSeed.w)-.5)*.8);
@@ -365,6 +380,12 @@ if (vegSmall>0.) {
 }
 vw=max(vw-mix(vegFourth,vegThird,vegSmall),0.);
 vw/=max(vw.x+vw.y+vw.z+vw.w,1e-4);
+// A mean of frames is an even green without a gap: a gap of one is leaves in the next. So the nearest has most of the say and passes it on over
+// a short turn, and one with next to none is not read at all.
+#ifndef VEG_TWIGS
+vw=max(vw*vw*vw-.02,0.);
+vw/=max(vw.x+vw.y+vw.z+vw.w,1e-4);
+#endif
 vegNormal=vec4(0.);
 vegBare=0.;
 vec4 ta=vegRead(vA,vFrames.x,vFrames.z,vegDx,vegDy,vw.x),tb=vegRead(vB,vFrames.x+1.,vFrames.z,vegDx,vegDy,vw.y);
@@ -394,7 +415,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-43-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-44-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
