@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 const TIME=2.8;
 export function createGlide({colliders,ground}) {
-  const from=new THREE.Vector3(),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ');
+  const from=new THREE.Vector3(),speed=new THREE.Vector3(),at=new THREE.Vector3(),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ');
   let t=1,fov=60;
   const inside=(c,x,z)=>{
     if (c.type!=='prism') return Math.hypot(c.x-x,c.z-z)<c.r+1;
@@ -32,10 +32,18 @@ export function createGlide({colliders,ground}) {
       }
       return {back:4,up:16};
     },
-    begin(pose,f) {
+    /** live: the loading model's camera (ui/model.js) as it moves now: its place, turn and speed are gone on with, so that the way from the
+     *  sky into the car is one movement. */
+    begin(pose,f,live=null) {
       if (!pose || matchMedia('(prefers-reduced-motion: reduce)').matches) {t=1;return;}
-      from.set(pose.x,pose.y,pose.z);
+      from.set(pose.x,pose.y,pose.z);speed.set(0,0,0);
       q.setFromEuler(e.set(pose.pitch,pose.yaw+Math.PI,0,'YXZ'));
+      if (live) {
+        const [x,y,z]=live.position,off=Math.hypot(x-pose.x,y-pose.y,z-pose.z);
+        let clear=off<40 && y>(ground(x,z) ?? -1e9)+2;
+        if (clear) for (const c of colliders(x,z,2)) if (c.kind!=='car' && y<c.y1+1.5 && y>c.y0-1 && inside(c,x,z)) {clear=false;break;}
+        if (clear) {from.set(x,y,z);speed.fromArray(live.speed).clampLength(0,14);q.fromArray(live.quaternion);}
+      }
       fov=f;t=0;
     },
     stop() {t=1;},
@@ -46,7 +54,9 @@ export function createGlide({colliders,ground}) {
       if (t>=1) return;
       t=Math.min(1,t+Math.min(dt,.05)/TIME);
       const k=t*t*t*(t*(t*6-15)+10);
-      camera.position.lerpVectors(from,camera.position,k);
+      // The speed it came with dies away over the first half: nought at the end, with its own changes.
+      at.copy(from).addScaledVector(speed,TIME*t*(1-t)**3);
+      camera.position.lerpVectors(at,camera.position,k);
       camera.quaternion.slerpQuaternions(q,camera.quaternion,k);
       camera.fov=fov+(camera.fov-fov)*k;
       camera.updateProjectionMatrix();camera.updateMatrixWorld();

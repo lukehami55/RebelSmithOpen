@@ -5,8 +5,14 @@ import './arrival.css';
 import {el,btn,brand,reduced} from './dom.js';
 import {isBare} from './finder.js';
 import {createModel} from './model.js';
+import {createMeter} from './meter.js';
 
 const STAGES=[['ground','Ground and streets','Building'],['distance','Horizon','Drawing'],['models','Vehicles','Loading']];
+
+// How much of the bar each stage of the way in has: about its share of the time on a laptop (r15 p1-start).
+const SHARES=[['ground',.6],['distance',.1],['models',.02],['shaders',.1],['send',.08],['view',.1]];
+// The first time after a release, when the driver has none of the shaders yet and makes them as each is first drawn.
+const COLD=[['ground',.42],['distance',.07],['models',.02],['shaders',.08],['send',.34],['view',.07]];
 
 export function createArrival({onCancel,onRetry,onAnyway}) {
   const kicker=el('p',{className:'kicker'}),title=el('h1'),lead=el('p',{className:'lead'}),note=el('p',{className:'status',role:'status'});
@@ -26,30 +32,38 @@ export function createArrival({onCancel,onRetry,onAnyway}) {
   const root=el('section',{className:'arrival',hidden:true,'aria-label':'Arriving'},stage,brand(),el('div',{className:'arrival-words'},kicker,title,lead),
     el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,retry,anyway,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
   const model=createModel();
-  let shown=0,timer=0,at=null,horizon=null,beatAt=0,beat='',sweepAt=0,sweep='';
+  const meter=createMeter(SHARES);
+  let shown=0,down=false,told='',timer=0,at=null,horizon=null,beatAt=0,beat='',sweepAt=0,sweep='';
   const set=(e,t)=>{if (e.textContent!==t) e.textContent=t;};
+  const show=v=>{
+    const text=v.toFixed(4);
+    if (text===told) return;
+    told=text;shown=v;
+    fill.style.transform=`scaleX(${text})`;shine.style.setProperty('--fill',text);
+    const whole=v>=.9995?100:Math.floor(v*100);
+    bar.setAttribute('aria-valuenow',String(whole));set(count,`${whole}%`);
+  };
   return {
     root,
-    begin(place,{fov=60}={}) {
+    begin(place,{fov=60,flow=false,cold=false}={}) {
       clearTimeout(timer);
       at=place;
       const [a,...rest]=isBare(place.name)?[place.name]:place.name.split(', ');
-      shown=0;
+      shown=0;down=false;told='';meter.reset(cold?COLD:SHARES);
       retry.hidden=anyway.hidden=true;list.hidden=true;bar.setAttribute('aria-valuenow','0');
       set(kicker,'Arriving at');set(title,a);set(lead,rest.join(', '));set(note,'');set(count,'0%');
       for (const s of Object.values(stages)) {s.row.className='';set(s.value,'');}
       fill.style.transform='scaleX(0)';shine.style.setProperty('--fill','0');
       root.className='arrival';root.hidden=false;
-      stage.replaceChildren(model.begin({fov,reduced:reduced()}));
+      stage.replaceChildren(model.begin({fov,reduced:reduced(),flow}));
       void root.offsetWidth;
       root.classList.add('in');
     },
-    /** p: {fraction, ground, distance, models: {text,done,busy}, note, waiting, anyway}. The bar only ever moves forward. */
+    /** p: {parts: {stage: 0..1} (SHARES), or fraction of all that comes before the first view, ground, distance, models: {text,done,busy},
+     *  nearly: the place stands, note, waiting, anyway}. */
     progress(p) {
-      shown=Math.max(shown,Math.min(1,p.fraction));
-      fill.style.transform=`scaleX(${shown.toFixed(4)})`;shine.style.setProperty('--fill',shown.toFixed(4));
-      bar.setAttribute('aria-valuenow',String(Math.round(shown*100)));
-      set(count,`${Math.floor(shown*100)}%`);
+      meter.tell(p.parts ?? {ground:p.fraction,distance:p.fraction,models:p.fraction});
+      down=p.nearly ?? (down || p.fraction>.94);
       retry.hidden=!onRetry || !p.note || p.waiting;
       anyway.hidden=retry.hidden || !p.anyway;
       list.hidden=!p.ground || !retry.hidden;
@@ -78,18 +92,26 @@ export function createArrival({onCancel,onRetry,onAnyway}) {
         if (v!==sweep) {sweep=v;shine.style.setProperty('--sweep',v);}
       }
       if (sources.horizon!==horizon) {horizon=sources.horizon;horizon.onPatch=data=>model.patch(data);}
-      model.feed({...sources,descend:sources.settling || shown>.94});
-      // The world stands and is being shown: the bar is full.
+      model.feed({...sources,descend:sources.settling || down});
+      if (sources.settling) meter.tell({ground:1,distance:1,models:1,shaders:1,send:1,view:Math.min(sources.even ?? 1,reduced()?1:model.live?.down ?? 0)});
+      show(meter.step(dt));
       if (sources.settling) {
         list.hidden=retry.hidden=anyway.hidden=true;set(note,'Preparing your first view…');
-        if (shown<1) {shown=1;fill.style.transform='scaleX(1)';shine.style.setProperty('--fill','1');bar.setAttribute('aria-valuenow','100');set(count,'100%');}
+        // The world is drawn behind the picture: from now on it is painted there, and the instruments with it.
+        if (!root.classList.contains('thin')) {root.classList.add('thin');document.body.classList.add('behind');}
       }
     },
     get place() {return at;},
     get pose() {return model.pose;},
+    /** The model's camera as it moves now (ui/model.js). */
+    get live() {return model.live;},
     track:model.track,
-    /** The model has come down to the first view, so the world can be shown in its place. */
-    get ready() {return model.there || reduced();},
+    /** Asked once the world itself can be shown. When the model has come down to the first view too, the bar runs full; it is full in the
+     *  frame that says true, and in that frame the picture opens. */
+    get ready() {
+      if (model.there || reduced()) meter.end();
+      return meter.full;
+    },
     /** Clears like mist; the world stands behind. */
     leave(done) {
       root.classList.add('out');

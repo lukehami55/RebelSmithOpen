@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {archAt,archOver,hallFittings,hallIn,planHall,shut} from './arena.js';
+import {rakeOf,stadiumParts} from './parts-stadium.js';
+import {area,inside} from './poly.js';
+import {Sink} from './mesh.js';
+
+const rect=(cx,cz,w,d)=>[[cx-w/2,cz-d/2],[cx+w/2,cz-d/2],[cx+w/2,cz+d/2],[cx-w/2,cz+d/2]];
+const solid=(ring,y1)=>{const xs=ring.map(q=>q[0]),zs=ring.map(q=>q[1]),w=Math.max(...xs)-Math.min(...xs),d=Math.max(...zs)-Math.min(...zs);
+  return {id:'s0',ring,holes:[],y0:0,y1,rh:0,shape:'flat',area:Math.abs(area(ring)),span:Math.min(w,d),length:Math.max(w,d),box:[Math.min(...xs),Math.min(...zs),Math.max(...xs),Math.max(...zs)]};};
+const survey=height=>{const cols=74,rows=60,y=new Float32Array(cols*rows);for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) y[j*cols+i]=100+height(-111+(i+.5)*3,-90+(j+.5)*3);return {ground:100,cells:{x0:-111,z0:-90,step:3,cols,rows,y}};};
+const OUT=rect(0,0,130,110),within=(x,z,w,d)=>Math.abs(x)<w/2 && Math.abs(z)<d/2;
+const tiled=(more={})=>({vectors:{pitches:[],paths:[],roads:[],nearBuildings:[],...more},imagery:null,height:()=>0});
+const place=(obs,year=0)=>({id:'a',b:{id:'a',kind:'stadium',name:'Example Arena',outer:OUT,area:14300,holes:[]},f:{seed:4,year},obs});
+const steps=survey((x,z)=>within(x,z,90,72)?22:within(x,z,130,110)?9:NaN);
+
+test('a high hall is read out of the lower rooms about it, as a plain plan',()=>{
+  const h=hallIn(solid(OUT,20),steps);
+  assert.ok(h && Math.abs(h.low-9)<.5 && Math.abs(h.high-22)<.5);
+  assert.ok(h.ring.length<=28 && Math.abs(Math.abs(area(h.ring))-90*72)<900,`${area(h.ring)}`);
+  assert.equal(hallIn(solid(OUT,20),survey((x,z)=>within(x,z,130,110)?18:NaN)),null,'one level is one hall');
+  assert.equal(hallIn(solid(OUT,20),survey((x,z)=>{const d=Math.max(Math.abs(x)/65,Math.abs(z)/55);return d<.4?0:d<1?(d-.4)*40:NaN;})),null,'a bowl is no hall');
+});
+test('built over from wall to wall is closed; a field in the middle is not',()=>{
+  assert.ok(shut(solid(OUT,20),survey(()=>18)));
+  assert.ok(!shut(solid(OUT,20),survey((x,z)=>within(x,z,60,40)?0:18)));
+});
+test('the entrance stands where a walk arrives, before the wall; the dock on another side',()=>{
+  const s=solid(OUT,20),tile=tiled({paths:[{id:'w',kind:'footway',cls:'footway',width:3,points:[[0,140],[0,90],[0,56]]}],roads:[{id:'r',cls:'residential',points:[[-200,-75],[200,-75]]}]}),p=place(steps,1995),hall=stadiumParts([s],p,tile);
+  assert.ok(hall?.front && hall.why==='walk',hall?.why);
+  assert.ok(hall.front.nz>.95 && Math.abs(hall.front.x)<8,'on the side of the walk');
+  assert.ok(!inside(hall.front.x+hall.front.nx*hall.front.out,hall.front.z+hall.front.nz*hall.front.out,OUT));
+  assert.ok(hall.dock && hall.dock.nz<0,'goods at the back');
+  const street=stadiumParts([solid(OUT,20)],p,tiled({roads:[{id:'r',cls:'residential',points:[[-200,-75],[200,-75]]}]}));
+  assert.ok(street.why==='street' && street.front.nz<-.95,'no walk: it looks at the street');
+});
+test('its time chooses the cladding',()=>{
+  const look=(year,seed=8)=>planHall({...place(null,year),f:{seed,year}},[solid(OUT,20)],tiled()).look;
+  assert.equal(look(1950),'brick');assert.equal(look(1972),'concrete');assert.equal(look(2011),'glass');
+});
+test('an arched roof falls to its long sides and its walls follow it; a dome is no arch',()=>{
+  const ring=rect(0,0,130,70),arch=survey((x,z)=>within(x,z,130,70)?20-(z/35)**2*9:NaN),s=solid(ring,20),a=archOver(s,arch,1);
+  assert.ok(a && Math.abs(a.high-20)<1 && Math.abs(a.low-11)<2,JSON.stringify(a));
+  assert.ok(archAt(a,40,0)>archAt(a,40,34)+6 && Math.abs(archAt(a,-60,5)-archAt(a,60,5))<.01);
+  assert.equal(archOver(solid(ring,20),survey((x,z)=>within(x,z,130,70)?20-((z/35)**2+(x/65)**2)*6:NaN),1),null);
+  const p={...place(arch),b:{...place().b,outer:ring}};stadiumParts([s],p,tiled());
+  assert.ok(s.seating.arch && s.ring.length>8);
+  const at=rakeOf(s).at;let worst=0;
+  s.ring.forEach((q,i)=>{const n=s.ring[(i+1)%s.ring.length];worst=Math.max(worst,Math.abs(at((q[0]+n[0])/2,(q[1]+n[1])/2)-(at(...q)+at(...n))/2));});
+  assert.ok(worst<.3,`the wall leaves the roof by ${worst} m`);
+});
+test('a hall nobody surveyed stands as high as halls so wide do',()=>{
+  const s=solid(OUT,7);stadiumParts([s],place(null),tiled());
+  assert.ok(s.y1>18 && s.y1<28,`${s.y1}`);
+});
+test('entrance and dock hold together near and far, on level ground and on a slope',()=>{
+  for (const year of [1950,1972,2011]) for (const slope of [0,.03]) {
+    const tile={...tiled(),height:(x,z)=>z*slope},p=place(steps,year),s=solid(OUT,20),hall=stadiumParts([s],p,tile),top=[];
+    for (const far of [false,true]) {
+      const sink=new Sink();let y=-Infinity;
+      for (const [n,k,f] of [['bldgFar','far',false],['bldgTrim']]) {const b=sink.buf(n,k,f);if (!b) continue;const v=b.vertex.bind(b);b.vertex=(x,h,z,...r)=>{assert.ok([x,h,z].every(Number.isFinite));y=Math.max(y,h);return v(x,h,z,...r);};if (b.trimFace) {const t=b.trimFace.bind(b);b.trimFace=(q,...r)=>{for (const c of q) {assert.ok(c.every(Number.isFinite));y=Math.max(y,c[1]);}return t(q,...r);};}}
+      hallFittings(sink,p,hall,1,far,tile);top.push(y);
+      assert.equal(sink.colliders.length>0,!far);
+      assert.ok(sink.colliders.every(c=>c.y1>c.y0 && c.ring.flat().every(Number.isFinite)));
+    }
+    assert.ok(!Number.isFinite(top[0]) || Math.abs(top[0]-top[1])<1,`${year} ${top}`);
+  }
+});

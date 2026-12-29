@@ -33,7 +33,39 @@ test('while loading, no more programs are linked at a time than asked for, each 
   // What comes later is found, and at the end everything that is left goes at once.
   for (let i=0;i<5;i++) scene.add(new THREE.Mesh(geometry,new THREE.MeshLambertMaterial()));
   assert.equal(prepareLoading(1e9,1e9,7000),5);
+  for (const p of programs) p.linked=true;
+  assert.equal(prepareLoading(1e9,1e9,7010),0);
   geometry.dispose();
+});
+
+test('the passes of the frame are linked first, no more at a time than asked for, and loading is not done before they are',()=>{
+  const programs=[],asked=[],scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();
+  let left=5,drawn=0;
+  const make=()=>programs.push({program:{},linked:false,isReady() {return this.linked;},getUniforms() {},getAttributes() {}});
+  const renderer={info:{programs},getContext:()=>({}),getRenderTarget:()=>null,setRenderTarget() {},compile() {}};
+  const view={renderer,compileOnly:root=>root.traverse(()=>{drawn++;}),passes(most) {asked.push(most);const n=Math.min(left,most);left-=n;for (let k=0;k<n;k++) make();return n;}};
+  prepareWith(view,scene,camera);
+  assert.equal(prepareLoading(2,1e9,90000),2);
+  assert.equal(drawn,0);
+  prepareLoading(2,1e9,90001);
+  assert.deepEqual(asked,[2],'the driver is at work on two');
+  let k=0;
+  for (;k<20;k++) {for (const p of programs) p.linked=true;if (!prepareLoading(2,1e9,90002+k)) break;}
+  assert.equal(left,0);assert.equal(programs.length,5);assert.ok(k<6);
+  prepareLoading(2,1e9,90050);
+  assert.equal(asked.at(-1)>0,true);
+  assert.ok(asked.length<=5,'and never looked for again');
+});
+
+test('a program made with the page is asked its first question behind the loading screen too, once',()=>{
+  const program=linked=>({program:{},linked,asked:0,isReady() {return this.linked;},getUniforms() {this.asked++;},getAttributes() {}}),programs=[program(false),program(true)];
+  const renderer={info:{programs},getContext:()=>({}),getRenderTarget:()=>null,setRenderTarget() {},compile() {}};
+  prepareWith({renderer,compileOnly() {}},new THREE.Scene(),new THREE.PerspectiveCamera());
+  for (let k=0;k<4;k++) assert.ok(prepareLoading(3,1e9,95000+k)>0,'one is not linked yet');
+  assert.deepEqual(programs.map(p=>p.asked),[0,1]);
+  programs[0].linked=true;
+  for (let k=0;k<4;k++) prepareLoading(3,1e9,95010+k);
+  assert.deepEqual(programs.map(p=>p.asked),[1,1]);assert.equal(prepareLoading(3,1e9,95020),0);
 });
 
 test('what is about to be shown is ready when its programs are linked and answered and its materials have what they fetch',()=>{

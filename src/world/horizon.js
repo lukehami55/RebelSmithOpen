@@ -306,7 +306,8 @@ export class Horizon {
       } else if (p.rest && gap<=RINGS[p.level]) {p.rest=false;p.group.visible=true;this.dirty=true;}
     }
     // Behind the loading screen as much as a frame allows, else one a frame.
-    if (this.queue.length) do this.install(this.queue.shift()); while (quick && this.queue.length && performance.now()-now<6);
+    // (hushed: the player comes down into the car; what the first view shows of the far country stands already.)
+    if (this.queue.length && !this.world.hushed) do this.install(this.queue.shift()); while (quick && this.queue.length && performance.now()-now<6);
     if (this.arriving?.length) this.come();
     const ox=Math.floor(x/TILE)-CELLS/2,oz=Math.floor(z/TILE)-CELLS/2;
     if (this.dirty || ox!==this.origin[0] || oz!==this.origin[1]) this.paintCover(ox,oz);
