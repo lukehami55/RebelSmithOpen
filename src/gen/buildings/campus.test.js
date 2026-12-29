@@ -9,7 +9,7 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {campusLook,campusRows,campusWall,stockOf} from './campus-kit.js';
+import {archEnd,campusLook,campusRows,campusWall,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
@@ -333,4 +333,24 @@ test('mapped materials and colours are read as the four kinds',()=>{
   const kind=(facadeMaterial,facadeColor)=>kindSaid({facadeMaterial,facadeColor});
   assert.equal(kind('brick'),0);assert.equal(kind('brick','#d2b48c'),1);assert.equal(kind('brick','#8b3a2a'),0);assert.equal(kind('sandstone'),2);assert.equal(kind('plaster'),3);assert.equal(kind('concrete'),3);
   assert.equal(kind('','#a0342a'),0);assert.equal(kind('','#d2b48c'),1);assert.equal(kind('','#f0f0ea'),3);assert.equal(kind('','#4060a0'),null);assert.equal(kind('glass'),null);assert.equal(kind(),null);
+});
+test('the end of an arched hall has a coping along the arch, tall lights in a high one and the name in a lower one, all inside it',()=>{
+  const look={stone:[.6,.6,.5],glass:[.1,.1,.1],wall:{colour:[.3,.1,.1]}},arch=(W,rise,eave=7)=>{
+    const h=s=>eave+rise*(1-(2*s/W-1)**2);
+    return Array.from({length:8},(_,i)=>({s0:W*i/8,s1:W*(i+1)/8,t0:h(W*i/8),t1:h(W*(i+1)/8)}));
+  };
+  for (const [W,rise] of [[14,3.6],[24,5],[30,8],[22,2.4],[36,2],[12,1.6],[8,3]]) {
+    const caps=arch(W,rise),e=archEnd(look,caps,7),at=s=>{const c=caps.find(c=>s<=c.s1+1e-6);return c.t0+(c.t1-c.t0)*(s-c.s0)/(c.s1-c.s0);};
+    assert.equal(e.coping.length,8);
+    for (const f of [...e.fields,...e.trims]) {assert.ok(f.lo>=7 && f.a>=0 && f.b<=W,`${W} ${rise}`);for (const s of [f.a,f.b]) assert.ok(f.hi<at(s)+.02,`${W} ${rise} ${f.hi} ${at(s)}`);}
+    if (e.letters) for (const s of [e.letters.s-e.letters.w/2,e.letters.s+e.letters.w/2]) assert.ok(e.letters.y+e.letters.h<at(s)-.5,`${W} ${rise}`);
+    assert.equal(e.fields.length>0,rise>3.3 && W>9,`${W} ${rise}`);assert.equal(Boolean(e.letters),rise>=2 && rise<=3.3 && W>9,`${W} ${rise}`);
+  }
+});
+test('pale piers of an arched hall stand at its corners and clear of its door',()=>{
+  const look={use:'class',age:'old',win:{style:12,bay:2.15},wall:{code:WALL.brick,colour:[.3,.1,.1]},stone:[.6,.6,.5],metal:[.1,.1,.1],glass:[.1,.1,.1],scheme:.2,fh:4.3,floors:2,seed:1};
+  const w={len:32,y0:0,y1:8.4,body:8.4,role:'front',ground:true,crown:true,arched:true,door:16,long:40},{trims,fields}=campusWall(look,w),piers=trims.filter(t=>t.o===.34);
+  assert.ok(piers.length>4 && piers[0].a<.1 && piers.at(-1).b>31.9);assert.ok(piers.every(t=>Math.abs((t.a+t.b)/2-16)>2.9));
+  assert.ok(Math.abs(fields.filter(f=>!f.o).reduce((t,f)=>t+(f.b-f.a)*(f.hi-f.lo),0)-32*8.4)<.01);
+  assert.equal(campusWall(look,{...w,arched:false}).trims.filter(t=>t.o===.34).length,0);
 });

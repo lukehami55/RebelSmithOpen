@@ -28,7 +28,7 @@ import {roofSample,deckTone,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
 import {schoolHall,schoolRows,isSchool} from './classrooms.js';
-import {campusBelow,campusRoof,farCampusWall} from './campus-kit.js';
+import {archEnd,campusBelow,campusRoof,farCampusWall} from './campus-kit.js';
 import {campusSpan,kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
 import {shedFields,shedScheme} from './shedwall.js';
 import {storeysBelow} from './ground-storeys.js';
@@ -320,6 +320,7 @@ export function campusSides(list,walls) {
       }
       w.spans=out;
     }
+    if (s.shape==='round') for (const q of w.spans) q.arched=true;
     const key=[w.solid,w.hole,Math.round(nx*12),Math.round(nz*12)].join();
     let side=sides.get(key);
     if (!side) sides.set(key,side={y0:Infinity,y1:0,ground:false,len:0});
@@ -700,6 +701,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
         if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
         const crown=s.shape!=='skillion' && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12;
         farCampusWall(sink,e,q.s0,floor,campusSpan(p,{e,s0:q.s0,s1:q.s1,y0,y1:crown?Math.min(y1,floor+s.top.eave):y1,floor,ground:q.ground,crown,q,doors:campus.doors.get(w)},{role:facing(p,e).role,body:parts.body,main:q===campus.main}),farWall);
+        if (q.arched && q.caps) farCampusWall(sink,e,0,floor,archEnd(p.campus,q.caps,s.top.eave),farWall);
         for (const c of q.caps ?? [q]) if (Math.max(c.t0,c.t1)+floor>y1+.06) polygon(b,[e.F(c.s0,y1),e.F(c.s1,y1),e.F(c.s1,floor+c.t1),e.F(c.s0,floor+c.t0)],colour,null,PLAIN);
         continue;
       }

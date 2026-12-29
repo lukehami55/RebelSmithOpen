@@ -99,6 +99,33 @@ export function campusRows(look,H,pitched=false) {
   const n=Math.max(1,Math.abs(own-look.fh)<1.05 && own>=LOWEST?look.floors:Math.min(Math.round(free/look.fh),Math.floor(free/LOWEST)));
   return {n,fh:(H-cap)/n,cap};
 }
+/**
+ * What stands in the end wall over the eave of an arched roof. caps: the wall there, cut where the roof bends, [{s0, s1, t0, t1}]; eave and heights over the
+ * floor. A coping of stone runs along the arch; a high one is lit by a row of tall windows that rise to its middle, in a lower one stands the name.
+ * -> {fields, trims, coping:[{a,b,y0,y1}], letters|null}, as campusWall.
+ */
+export function archEnd(look,caps,eave) {
+  const a=caps[0].s0,b=caps[caps.length-1].s1,mid=(a+b)/2,at=s=>{const c=caps.find(c=>s<=c.s1) ?? caps[caps.length-1];return c.t0+(c.t1-c.t0)*(s-c.s0)/Math.max(.01,c.s1-c.s0);};
+  const rise=at(mid)-eave,out={fields:[],trims:[],coping:caps.map(c=>({a:c.s0,b:c.s1,y0:c.t0,y1:c.t1,colour:look.stone})),letters:null};
+  if (b-a<9 || rise<1.5) return out;
+  if (rise>3.3) {
+    const n=b-a>21?5:3,w=1.5,d=2.35,lo=eave+.75;
+    for (let i=0;i<n;i++) {
+      const s=mid+(i-(n-1)/2)*d,hi=Math.min(at(s-w/2),at(s+w/2))-1;
+      if (hi-lo>1.5) {
+        out.fields.push({a:s-w/2,b:s+w/2,lo,hi,o:.04,code:WALL.panel,colour:look.glass,style:CURTAIN,bay:w/2,fh:(hi-lo)/Math.max(1,Math.round((hi-lo)/1.5))});
+        out.trims.push({a:s-w/2-.2,b:s+w/2+.2,lo:hi,hi:hi+.3,o:.12,colour:look.stone});
+      }
+    }
+    if (out.fields.length) out.trims.push({a:out.fields[0].a-.3,b:out.fields[out.fields.length-1].b+.3,lo:lo-.28,hi:lo,o:.16,colour:look.stone});
+  } else {
+    const h=Math.min(.75,rise*.3),y=eave+rise*.3;
+    let w=(b-a)*.7;
+    while (w>3 && at(mid-w/2)-.75<y+h) w-=.5;
+    if (w>3) out.letters={s:mid,y,h,w,o:.05,on:look.wall.colour};
+  }
+  return out;
+}
 /** The window grid that goes on down a slope below the floor. */
 export const campusBelow=(look,H)=>({floorH:campusRows(look,H).fh,bay:look.win.bay,style:look.win.style+(CLAD[look.wall.code] ?? 0),colour:look.wall.colour});
 
@@ -145,6 +172,15 @@ export function campusWall(look,w) {
   // A thin roof far out over the walls, round the corners too.
   if (w.crown && !w.pitched && look.brim && len>3 && H>2.4) band(y1-.02,y1+.3,look.brim,scale(metal,.62),-look.brim,len+look.brim,true);
   if (H<2.4 || len<2.2 || rows<1) {flat(0,len,y0,y1);return out;}
+  // Halls under one arched roof of the years before the war were cast in frames: a pale pier at every corner and between each pair of windows.
+  const framed=w.arched && age==='old' && H>4;
+  if (framed && len>5) {
+    const m=len>7?Math.min(1.1,len*.07):0,d=use==='rec'?6:look.win.bay,n=Math.max(1,Math.round((len-2*m)/d)),k=Math.max(1,Math.round(5/d));
+    for (let i=0;i<=n;i+=k) {
+      const s=i===0?.45:i+k>n?len-.45:m+(len-2*m)*i/n;
+      if (w.door==null || !w.ground || Math.abs(s-w.door)>2.9) trims.push({a:s-.42,b:s+.42,lo:y0,hi:y1+.2,o:.34,colour:stone});
+    }
+  }
   flat(0,len,y0,lo);flat(0,len,hi,y1);
   const top0=k1===Math.floor((w.body-R.cap+.2)/R.fh),street=w.ground && k0===0,floorY=k=>Math.min(hi,lo+k*R.fh),front=role==='front' || w.main,D=w.door;
   const L=D!=null && street?Math.min(len*.62,use==='union' || use==='arts' || use==='library'?15:age==='new'?12:9):0,la=L?Math.max(0,Math.min(len-L,D-L/2)):0,lb=la+L;
@@ -166,7 +202,8 @@ export function campusWall(look,w) {
         const n=Math.round(len/7.5);
         for (let i=1;i<n;i++) trims.push({a:len*i/n-.14,b:len*i/n+.14,lo:up,hi:y1-.3,o:.12,colour:scale(wall.colour,.86),metal:true});
         if (street) band(up-.1,up+.12,.08);
-      } else if (age==='old' && len>9) {
+      } else if (framed && len>9) win(0,len,lo,hi,{style:SASH,bay:len/Math.max(1,Math.round(len/6))});
+      else if (age==='old' && len>9) {
         // A drill hall: bays between brick piers, one great window in each.
         win(0,len,lo,hi,{style:SASH,bay:6});
         const n=Math.max(1,Math.round(len/6));
@@ -382,6 +419,7 @@ export function drawCampusWall(sink,e,s0,floor,layout,seed) {
     panel(sink,{F:(t,y)=>e.F(b,y,f.o-t)},0,f.o,lo,lo,hi,hi,skin,{floor,seed});
     trim(sink,e,a,b,hi-.02,hi,0,f.o,scale(f.colour,.8),{skip:'bdflr'});
   }
+  for (const c of layout.coping ?? []) copingOf(sink.buf('bldgTrim'),e,s0,floor,c,c.colour,[FINISH.concrete,0]);
   for (const t of layout.trims) box(sink.buf('bldgTrim','all',t.o>.3),e.F,s0+t.a,s0+t.b,floor+t.lo,floor+t.hi,0,t.o,t.colour,[t.metal?FINISH.metal:t.brick?FINISH.brick:FINISH.concrete,0],'b');
   for (const r of layout.risers ?? []) riser(sink,e,s0,floor,r,(F,w,lo,hi)=>panel(sink,{F},0,w,lo,lo,hi,hi,r,{floor,seed}),c=>trim(sink,e,s0+r.a,s0+r.b,floor+r.hi-.05,floor+r.hi,-r.deep,r.o,c,{skip:'bdflr'}));
   const v=layout.forward;
@@ -396,6 +434,13 @@ export function drawCampusWall(sink,e,s0,floor,layout,seed) {
       polygon(sink.buf('bldgTrim'),[e.F(a,y+p-.22,v.o+.3),e.F(b,y+q-.22,v.o+.3),e.F(b,y+q+.06,v.o+.3),e.F(a,y+p+.06,v.o+.3)],DARK,null,[FINISH.metal,0]);
     }
   }
+}
+// The stone on the edge of an arched end, one straight piece of it.
+function copingOf(b,e,s0,floor,c,colour,X) {
+  const P=(k,h,o)=>e.F(s0+(k?c.b:c.a),floor+(k?c.y1:c.y0)+h,o);
+  polygon(b,[P(0,-.5,.14),P(1,-.5,.14),P(1,.14,.14),P(0,.14,.14)],colour,null,X);
+  polygon(b,[P(0,.14,.14),P(1,.14,.14),P(1,.14,-.3),P(0,.14,-.3)],colour,null,X);
+  polygon(b,[P(1,-.5,.14),P(0,-.5,.14),P(0,-.5,0),P(1,-.5,0)],colour,null,X);
 }
 // A round arch in a wall that stands forward: the brick over it, a ring of stone, the depth of the opening.
 function archway(sink,e,s0,floor,v,seed) {
@@ -438,6 +483,7 @@ export function farCampusWall(sink,e,s0,floor,layout,farWall) {
   }
   // Only the bands wide enough to be seen from there.
   for (const t of layout.trims) if (t.o>.25 && t.b-t.a>1.2) box(b,e.F,s0+t.a,s0+t.b,floor+t.lo,floor+t.hi,0,t.o,farWall(WALL.concrete,t.colour),X,'blr');
+  for (const c of layout.coping ?? []) copingOf(b,e,s0,floor,c,farWall(WALL.concrete,c.colour),X);
   const v=layout.forward;
   if (v?.gable) {
     const m=s0+(v.a+v.b)/2,y=floor+v.hi,c=farWall(v.skin.code,v.skin.colour),back=v.back ?? 2.5;
