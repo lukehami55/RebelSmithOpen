@@ -47,10 +47,12 @@ export function insideRing(ring,x,z) {
   return odd;
 }
 function ringGap(ring,x,z) {
-  let best=Infinity;
+  let best=Infinity,most=Infinity;
   for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
-    const p=ring[j],ax=p[0],az=p[1],dx=ring[i][0]-ax,dz=ring[i][1]-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
-    best=Math.min(best,Math.hypot(x-ax-dx*t,z-az-dz*t));
+    const p=ring[j],q=ring[i],ax=p[0],az=p[1],dx=q[0]-ax,dz=q[1]-az,k=((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1),t=k<0?0:k>1?1:k,u=x-ax-dx*t,v=z-az-dz*t;
+    // The root is taken only where the side may be the nearest yet; the hair over is for its rounding.
+    if (u*u+v*v>most) continue;
+    best=Math.min(best,Math.hypot(u,v));most=best*best*(1+1e-9);
   }
   return best;
 }

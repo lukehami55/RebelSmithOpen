@@ -32,6 +32,7 @@ export class Claims {
   /** Takes a rectangle of wall: s its middle, y its foot, in the frame F(s,y,out) of that wall. */
   take(kind,F,s,y,w,h) {
     const c=spot(kind,F,s,y,w,h),{before}=rule(kind);
+    was.F=null;
     c.storey=this.storey;
     this.wall.push(c);
     if (before) this.ground.push({...c,of:c,out:before,y1:c.y0+.1});
@@ -118,9 +119,14 @@ export function groundClaims(space,claims,id,height) {
     space.claim(door?'door':'view',{x:c.x+ox*reach/2,z:c.z+oz*reach/2,ux:ox,uz:oz,hu:reach/2,hv},{id,owner:door?id:'',y0:door?-1:Math.max(.3,y0),y1:door?2.4:y1});
   }
 }
+// One opening is asked about several times over before it is taken (openings.js: pane): where its frame lies is worked out once.
+const was={F:null,s:0,y:0,x:0,y0:0,z:0,rx:0,rz:0};
 function spot(kind,F,s,y,w,h) {
-  const [x,y0,z]=F(s,y,0),[a,,b]=F(s+1,y,0);
-  return {kind,x,z,y0,y1:y0+h,half:w/2,rx:a-x,rz:b-z};
+  if (was.F!==F || was.s!==s || was.y!==y) {
+    const [x,y0,z]=F(s,y,0),[a,,b]=F(s+1,y,0);
+    was.F=F;was.s=s;was.y=y;was.x=x;was.y0=y0;was.z=z;was.rx=a-x;was.rz=b-z;
+  }
+  return {kind,x:was.x,z:was.z,y0:was.y0,y1:was.y0+h,half:w/2,rx:was.rx,rz:was.rz};
 }
 /** Where along the wall of c the claim o stands, from the middle of c; null on another wall. */
 function on(c,o) {
