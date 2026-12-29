@@ -35,7 +35,7 @@ const openings=Object.entries(OPEN).map(([key,code])=>{
     (s,o)=>pane(s,F,0,0,o.width,o.height,code+(o.bars?MUNTIN:0),rgb(o.colour),o.seed));
 });
 const style={wall:rgb('#b9b4a6'),roof:rgb('#4a4744'),trim:TRIM[0],frame:TRIM[0],foundation:rgb('#8d8a84'),metalGutter:TRIM[1],roofCode:0,code:0};
-const roofOpts=[choice('finish','Roof finish',Object.keys(ROOF),'region'),range('pitch','Rise per metre',.25,1,.025,.5,'m','observed')];
+const roofOpts=[choice('finish','Roof finish',Object.keys(ROOF).filter(k=>roofColours[k]),'region'),range('pitch','Rise per metre',.25,1,.025,.5,'m','observed')];
 const roof=(sink,solids,o)=>emitRoof(sink,{place,solids,style:{...style,roofCode:ROOF[o.finish],roof:rgb(roofColours[o.finish][0])},seed:17});
 const roofBase={rect:[-5,-3,5,3],eave:2.74,axis:'u',over:[.3,.3,.3,.3]};
 const brands=CATALOGUE.filter(b=>b.text);

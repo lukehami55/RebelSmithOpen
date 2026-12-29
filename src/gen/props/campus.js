@@ -16,7 +16,7 @@ import {plain} from '../brands/names.js';
 const GAP=31,APART=23,LIT=24;                      // metres: lamp to lamp along a walk, lamp to lamp of any walk, no lamp of ours this near a mapped one
 const OFF={on:['ground','hard','gravel']};           // beside the walk, never on it
 const RUN=/\b(administration|old main|main building|student (union|center)|memorial union|city hall|town hall|village hall|court ?house|capitol|county (building|government center)|medical center|hospital)\b/i;
-const BOARDS=[[.018,.03,.06],[.02,.045,.03],[.075,.012,.02],[.022,.022,.024]],PAINT=[FINISH.metal,0];
+export const BOARDS=[[.018,.03,.06],[.02,.045,.03],[.075,.012,.02],[.022,.022,.024]],PAINT=[FINISH.metal,0];
 
 /** Stations along a walk, evenly spaced and the same from either end. */
 export function stations(length,gap=GAP) {
@@ -103,6 +103,7 @@ export function campusFurniture(put,sink) {
       const [x,z,ox,oz]=beside(q.p,side,q.half+.75),s=put.settle(kind,x,z,ox,oz,{max:1.6,...OFF});
       if (!s || !put.clear(...s,3)) continue;
       put.place(kind,s,Math.atan2(-ox,-oz),{},.08,3.6);
+      if (q.ground.kind==='college' && q.half>1.3 && dice(q.x,q.z,47)<.55) banners(put,s,Math.atan2(q.p.dx,q.p.dz),q.ground,kind);
       break;
     }
   }
@@ -119,6 +120,12 @@ export function campusFurniture(put,sink) {
     const [x,z,ox,oz]=beside(q.p,-q.side,q.half+.7),s=put.settle('help.point',x,z,ox,oz,{max:1.6,...OFF});
     if (s) put.place('help.point',s,Math.atan2(-ox,-oz),{},.2,2.7);
   }
+}
+/** A pair of cloths in the colours of the place, either side of the post, square to the walk. */
+function banners(put,at,yaw,ground,kind) {
+  if (!put.own(...at)) return;
+  const c=BOARDS[hashString(ground.id)%BOARDS.length],k=Math.max(...c);
+  put.rows.add('banner.pair',at[0],put.tile.height(...at)-(kind==='lamp.acorn'?.55:0),at[1],yaw,{tint:c.map(v=>k<.03?.25:Math.min(1,.16+v/k*.84))});
 }
 // The walk's half width there: it is laid in stretches (streetscape/walk-widths.js).
 function halfAt(parts,p) {
@@ -146,7 +153,7 @@ function board(put,sink,spot,yaw,name,seed) {
   let rows=[name];
   if (name.length>15 && words.length>1) {let i=1;while (i<words.length-1 && words.slice(0,i).join(' ').length<half) i++;rows=[words.slice(0,i).join(' '),words.slice(i).join(' ')];}
   if (rows.some(r=>r.length>24)) return;
-  if (!put.reserve('sign.hall',spot)) return;
+  if (!put.reserve('sign.hall',spot,yaw)) return;
   const {tile}=put,[x,z]=spot,g=tile.height(x,z),fx=Math.sin(yaw),fz=Math.cos(yaw),F=(s,y,o=0)=>[x+fz*s+fx*o,g+y,z-fx*s+fz*o],colour=BOARDS[seed%BOARDS.length];
   sink.own(`b:hall-${Math.round(x*4)},${Math.round(z*4)}`,'metal');
   const b=sink.buf('bldgTrim'),tall=rows.length>1?.72:.5;

@@ -148,6 +148,7 @@ export function buildApartment(sink,p,tile,ctx) {
       for (let k=0;k<b.floors;k++) {
         const y=k*ST+.02,F=relief && k>0?relief.F:r.F,wall=relief && k>0?relief.finish:wallAt(y+1),[trim,tone]=trimOf(wall),unit=(seed+i*29+k*67)&255,deep=wall.code===WALL.brick?.11:.07;
         if (low>y+.35) continue;
+        sink.claims.storey=k;
         if (k===0 && look.shops && r.role==='front') {
           pane(sink,F,b.s,Math.max(.06,low+.05),b.w-.5,2.5,OPEN.store,frame,unit,.16);
           continue;
@@ -171,6 +172,7 @@ export function buildApartment(sink,p,tile,ctx) {
         // The sleeve of the air conditioner under the window, in the walls of the fifties to the seventies.
         if (big && look.type==='block' && look.pattern===0 && low<y-.1) pane(sink,F,b.s,y+.24,.95,.42,OPEN.louver,[.42,.41,.38],unit,.03);
       }
+      sink.claims.storey=0;
     }
     if (look.type==='walkup') old(r);
   }
@@ -241,11 +243,13 @@ export function buildApartment(sink,p,tile,ctx) {
     const land=w.stairs?1.25:d;
     for (let k=0;k<b.floors;k++) {
       const y=k*ST;
-      if (k) box(T,F,s0,s1,y-.2,y,-d,land-d,SLAB,CONC,'blr');
+      sink.claims.storey=k;
+      if (k) {box(T,F,s0,s1,y-.2,y,-d,land-d,SLAB,CONC,'blr');sink.claims.stand((s,h,o=0)=>F(s,h,o-d),s0,s1,land,y);}
       for (const [G,t] of [[toRight(F,s0),d-.62],[toLeft(F,s1,d),.62]]) {
         pane(sink,G,t,y+.01,.92,2.05,OPEN.door,style.door,(seed+k*7)&255,.06);
         casing(sink,G,t,y+.01,.92,2.05,{kind:'board',colour:style.trim,door:true});
       }
+      sink.claims.storey=0;
       if (!w.stairs) {if (k) guard(r,s0,-.08,s1,-.08,y);continue;}
       if (k===b.floors-1) {guard(r,s0,land-d,s1,land-d,y,false);continue;}
       // Two flights a floor: up toward the street to a half landing in the opening, and back.
@@ -297,11 +301,13 @@ export function buildApartment(sink,p,tile,ctx) {
     hollow(r,b.well);
     for (let k=y0>1?1:0;k<b.floors;k++) {
       const y=k*ST,back=atBack(r.F,d),unit=(seed+i*29+k*67)&255;
-      if (k) box(sink.near('bldgTrim',FADE.eave),r.F,s0,s1,y-.22,y,-d,.04,SLAB,far(CONC),'blr');
+      sink.claims.storey=k;
+      if (k) {box(sink.near('bldgTrim',FADE.eave),r.F,s0,s1,y-.22,y,-d,.04,SLAB,far(CONC),'blr');sink.claims.stand(back,s0,s1,d+.04,y);}
       else polygon(T,[r.F(s0,y,0),r.F(s1,y,0),r.F(s1,y,-d),r.F(s0,y,-d)],SLAB,null,CONC);
       pane(sink,back,(s0+s1)/2-.35,y+.02,Math.min(2.1,s1-s0-1),2.08,OPEN.patio,frame,unit,.06);
       if (k || r.grade(b.s)<-.5) guard(r,s0,-.06,s1,-.06,y,false);
     }
+    sink.claims.storey=0;
     if (y0>1) pane(sink,r.F,b.s,.06,b.w-.5,2.5,OPEN.store,frame,seed,.16);
   }
 
@@ -322,7 +328,7 @@ export function buildApartment(sink,p,tile,ctx) {
       if (r.grade(s,d)<y+.05) box(b,r.F,a,c,g0-.4,y-.04,0,d,rgb('#a39e95'),CONC,'bd');
       if (wood) posts();
       if (y-g0<.5) return;
-    } else dripTrim(b,r.F,a,c,y-.24,y-.03,d,.012,tone,wood?WOOD:CONC);
+    } else {dripTrim(b,r.F,a,c,y-.24,y-.03,d,.012,tone,wood?WOOD:CONC);sink.claims.stand(r.F,a,c,d,y-.03);}
     const l=a+.08,q=c-.08,o=d-.09,h=y-.04;
     guard(r,l,o,q,o,h);guard(r,l,0,l,o,h);guard(r,q,o,q,0,h);
     if (wood && k) posts();
