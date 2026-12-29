@@ -321,8 +321,8 @@ test('all campuses of a place are of one stock, in shades of their own',()=>{
   assert.equal(new Set(S.map(s=>s.kind)).size,1);assert.ok(new Set(S.map(s=>s.shade)).size>50);
 });
 test('where one stock leads most halls agree and some do not, where none leads they differ more',()=>{
-  const clear=halls(35.8,-79.6),mixed=halls(38.7,-96.4);
-  assert.ok(clear[0]>.8 && clear[0]<.99,String(clear));assert.ok(stockOf(at(38.7,-96.4)).leads || Math.max(...mixed)<.88,String(mixed));
+  const clear=halls(35.8,-79.6),mixed=halls(37.72,-97.29);
+  assert.ok(clear[0]>.8 && clear[0]<.99,String(clear));assert.ok(Math.max(...mixed)<.75,String(mixed));
 });
 test('halls take after the mapped ones next to them, not after the region',()=>{
   const told=[{x:0,z:0,kind:2},{x:30,z:0,kind:2},{x:200,z:0,kind:0}];

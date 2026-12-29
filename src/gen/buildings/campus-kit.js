@@ -22,9 +22,9 @@ const OPENHALL=/^(rec|arts|plant|museum)$/,CLAY=['#6b3b30','#754537','#5f372e','
 export function stockOf(p) {
   const {lat=40,lon=-90}=p.f.region ?? {},ground=p.f.zone?.campus,random=rng(typeof ground==='string'?hashString(ground):hashPoint(Math.floor(p.f.fix[0]/2400),Math.floor(p.f.fix[1]/2400),61)),odds=wallOdds(lat,lon);
   // Where nothing on the ground is mapped a campus takes what leads round about: a throw for all halls together would be wrong for all of them at once.
-  // On a real one five halls in six are of the same; where nothing leads clearly more of them choose their own.
-  const most=odds.indexOf(Math.max(...odds)),leads=odds[most]>=.5;
-  return {odds,leads,kind:most,shade:random(),stone:pick(random,PRECAST)};
+  // On a real one five halls in six are of the same. The closer the second comes to the first, the more of them choose their own.
+  const [first,second]=[...odds].sort((a,b)=>b-a);
+  return {odds,agree:Math.min(1,(first-second)/.15)*.85,kind:odds.indexOf(first),shade:random(),stone:pick(random,PRECAST)};
 }
 export const wallFrom=(i,k)=>i===0?{code:WALL.brick,colour:WALLS.brick[Math.floor(k*WALLS.brick.length)]}:i===1?{code:WALL.brick,colour:WALLS.brickTan[Math.floor(k*WALLS.brickTan.length)]}:
   i===2?{code:WALL.stone,colour:WALLS.ashlar[Math.floor(k*WALLS.ashlar.length)]}:{code:WALL.stucco,colour:WALLS.stuccoLight[Math.floor(k*WALLS.stuccoLight.length)]};
@@ -33,7 +33,7 @@ const SHEETS=['#b9bcb8','#a7a9a6','#cfccc2','#8f979c','#d8d7d1'].map(rgb),floors
 /** The dress of one building, settled once in the plan. c: {use, age, on, n (storeys), h}. */
 export function campusLook(p,c) {
   const random=rng((p.f.seed^0x6ca9)>>>0),stock=stockOf(p),said=mappedWall(p.b),{use,age,told}=c;
-  const same=c.on && random()<(told!=null?.9:stock.leads?.85:.6),k=random();
+  const same=c.on && random()<(told!=null?.9:stock.agree),k=random();
   let wall=wallFrom(same?told ?? stock.kind:weighted(random,stock.odds.map((w,i)=>[i,w])),same?Math.min(.999,Math.max(0,stock.shade+(k-.5)*.3)):k);
   // Before the war the grand ones were of stone; city halls and courthouses more often than not.
   if (age==='old' && use==='main' && random()<(told!=null?0:c.on?.3:.6)) wall=wallFrom(2,k);
