@@ -2,7 +2,7 @@
 // Public buildings that are put up the same way (city halls, courthouses, theatres, large libraries) are read by the same words.
 import {inside} from './poly.js';
 
-const fold=s=>String(s ?? '').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const fold=s=>String(s ?? '').toLowerCase().replace(/[\u2019']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const LESSONS=/\b(elementary|middle|high|junior|primary|intermediate|grammar|preschool|kindergarten|montessori|charter|day care|daycare|childcare|child care) ?(school|academy|center|centre|campus)?\b/;
 // Not this kit's: worship, sport grounds, car parks, shops and homes have kits that know them.
 const OTHERS=/\b(chapel|church|cathedral|synagogue|mosque|temple|stadium|arena|coliseum|ball ?park|grandstand|bleachers|press box|parking|garage|ramp|deck|hotel|inn|motel|fire station|hospital|clinic|post office|bus (stop|shelter)|carport|canopy|pavilion|gazebo|restroom|shelter|concessions?|dugout)\b/;
@@ -182,10 +182,14 @@ export function campusStoreys(use,age,height,levels) {
  */
 export function walkEnd(ring,paths) {
   const found=new Map(),spot=(e,s)=>({i:e.i,s,x:e.b[0]+e.rx*s,z:e.b[1]+e.rz*s,nx:e.nx,nz:e.nz});
+  // No end further off than this can meet a wall by what follows: 24 m before it and 11.6 m past it.
+  const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]),x0=Math.min(...xs)-27,z0=Math.min(...zs)-27,x1=Math.max(...xs)+27,z1=Math.max(...zs)+27;
   for (const path of paths ?? []) {
     const P=path.points;
     if (!(P?.length>1) || path.bridge || path.tunnel) continue;
-    for (const [end,from] of [[P[0],P[1]],[P.at(-1),P.at(-2)]]) {
+    for (let k=0;k<2;k++) {
+      const end=k?P[P.length-1]:P[0],from=k?P[P.length-2]:P[1];
+      if (!(end[0]>x0 && end[0]<x1 && end[1]>z0 && end[1]<z1)) continue;
       const l=Math.hypot(from[0]-end[0],from[1]-end[1]) || 1,hx=(end[0]-from[0])/l,hz=(end[1]-from[1])/l;
       let best=null;
       for (let i=0;i<ring.length;i++) {

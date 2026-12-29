@@ -2,7 +2,7 @@
 import {edgeDistance,inside} from './poly.js';
 
 export const WORSHIP=/^(church|cathedral|chapel|mosque|synagogue|temple|religious|shrine|monastery|presbytery|place_of_worship|gurdwara|mandir|kingdom_hall)$/;
-const key=s=>String(s ?? '').toLowerCase().trim().replace(/['’]/g,'').replace(/[\s-]+/g,'_');
+const key=s=>String(s ?? '').toLowerCase().trim().replace(/['\u2019]/g,'').replace(/[\s-]+/g,'_');
 // Specific traditions precede broad categories. Overture supplies both in the same hierarchy.
 const traditions=[
   ['witness','flat',/^(jehovahs?_witness(?:es)?|kingdom_hall)$/,/\b(kingdom hall|jehovahs? witness(?:es)?)\b/],
