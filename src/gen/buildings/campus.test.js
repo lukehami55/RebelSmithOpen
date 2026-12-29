@@ -382,10 +382,11 @@ test('a temple front stands where the middle of a side steps forward, seldom els
   const look=[...Array(60)].map((_,i)=>hallOf(i*7919+3,{step:true})).find(q=>q.portico);
   assert.equal(look.step,12);assert.equal(look.way.s,6);
 });
-test('a step that rises over the hall behind it is a pavilion, one of a single storey a porch: neither is a temple front',()=>{
+test('a step no higher than the hall behind it is the likeliest to be a temple front, one that rises over it less so, a porch of one storey never',()=>{
   const ring=[[0,0],[60,0],[60,18],[36,18],[36,22],[24,22],[24,18],[0,18]],reg={box:[0,0,60,22],local:ring,ring,frame:{local:(x,z)=>[x,z]}};
   const obs=h=>({ground:100,cells:{x0:0,z0:0,step:1,cols:60,rows:22,y:Float32Array.from({length:1320},(_,i)=>i/60<18?112:i%60>=24 && i%60<36?100+h:NaN)}});
-  assert.equal(stepAt(reg,4),12);assert.equal(stepAt(reg,4,obs(9)),12);assert.equal(stepAt(reg,4,obs(12)),12);assert.equal(stepAt(reg,4,obs(13.5)),-12);assert.equal(stepAt(reg,4,obs(4)),-12);assert.equal(stepAt(reg,0,obs(9)),null);
+  const at=(...a)=>stepAt(reg,...a)?.share;
+  assert.equal(stepAt(reg,4).width,12);assert.ok(at(4,obs(9))>at(4) && at(4)>at(4,obs(13.5)) && at(4,obs(13.5))>.2);assert.equal(at(4,obs(4)),0);assert.equal(stepAt(reg,0,obs(9)),null);
 });
 test('a deep roof covers the doors at the end of a long wall and stays on it',()=>{
   const e={len:32,F:(s,y,o=0)=>[s,y,o],at:(s,o=0)=>[s,o]},look={use:'union',age:'mid',scheme:.4,deck:true,stone:[.6,.57,.5],metal:[.4,.4,.4]},tile={surfaceAt:()=>'ground',height:()=>0};
