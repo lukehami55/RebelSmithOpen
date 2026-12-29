@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {at,blocks,floorUnder,hit,index,makeCells,settle,solidsOf,standing} from './cells.js';
-import {carve,holeSolids} from '../../world/destruction.js';
+import {carve,holeSolids,inRing} from '../../world/destruction.js';
+import {Sink} from '../../gen/buildings/mesh.js';
+import {buildVenues} from '../../gen/venues/build.js';
+import {venuesOf} from '../../gen/venues/find.js';
 import {ACROSS,BLIND,HUNG} from './buildings.js';
 import {OPEN} from '../../gen/buildings/openings.js';
 import {rng} from '../../core/rng.js';
@@ -100,4 +103,46 @@ test('the openings a blast breaks are the ones that have glass',()=>{
   assert.deepEqual(names(BLIND),['door','doorLite','garage','service','dock']);
   assert.equal(OPEN.hung,HUNG);
   assert.deepEqual(names(Object.keys(ACROSS).map(Number)),['pair','triple','slider','patio','casement']);
+});
+
+// --- which bays a building fills: as it was asked before, point by point and storey by storey ---
+const asked=(S,bodies)=>{
+  const occ=new Uint8Array(S.count),y=k=>S.base+(k+.5)*S.h,in_=(c,x,z)=>c.ring?inRing(c.ring,x,z):Math.hypot(x-c.x,z-c.z)<c.r;
+  for (let k=0;k<S.nk;k++) for (let j=0;j<S.nv;j++) for (let i=0;i<S.nu;i++) for (const [a,b] of [[.5,.5],[.2,.2],[.8,.2],[.2,.8],[.8,.8]]) {
+    const [x,z]=at(S,i+a,j+b);
+    if (bodies.some(c=>c.y0<y(k) && c.y1>y(k)-.4 && in_(c,x,z))) occ[index(S,i,j,k)]=1;
+  }
+  return occ;
+};
+const turned=(ring,a,x0=0,z0=0)=>ring.map(([x,z])=>[x0+x*Math.cos(a)-z*Math.sin(a),z0+x*Math.sin(a)+z*Math.cos(a)]);
+/** A bowl of seats as the game builds it, round a football field. */
+function bowl() {
+  const outer=[[40,60],[220,60],[220,190],[40,190]],field=[[75,100],[185,100],[185,150],[75,150]],step=1.5,cols=Math.ceil(180/step),rows=Math.ceil(130/step),top=new Float32Array(cols*rows);
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {const x=40+(i+.5)*step,z=60+(j+.5)*step,d=Math.hypot(Math.max(75-x,0,x-185),Math.max(100-z,0,z-150));top[j*cols+i]=100+(d<4?0:1.5+d*.5);}
+  const sink=new Sink(),s={id:'b',outer,holes:[],box:[40,60,220,190],area:23400,kind:'grandstand',name:'',height:0,stand:true,plain:false};
+  const tile={bounds:[0,0,256,256],vectors:{stands:[s],grounds:[],places:[],pitches:[{id:'p',sport:'american_football',outer:field,box:[75,100,185,150]}]},height:()=>100,imagery:null};
+  tile.lidar={venues:{[venuesOf(tile)[0].id]:{x0:40,z0:60,step,cols,rows,top,low:top}}};buildVenues(sink,tile);
+  return {ring:outer,base:100,roof:122,floors:6,material:'concrete',bodies:sink.colliders.filter(q=>(q.kind ?? 'building')==='building' || q.kind==='step').map(q=>q.kind==='step'?{...q,y0:Math.min(q.y0,99)}:q)};
+}
+test('the bays a building fills are the same as when every storey was asked by itself',()=>{
+  const wall=(a,b,c,d,y1=11)=>({ring:[[a,b],[c,b],[c,d],[a,d]],y0:-1,y1}),el=turned([[0,0],[14,0],[14,6],[7,6],[7,11],[0,11]],.37,30,-12);
+  const shapes={
+    bowl:bowl(),
+    // A hall round an open court, a dome in one corner; the ways into the court are lower.
+    hall:{ring:[[0,0],[70,0],[70,50],[0,50]],base:0,roof:11,floors:3,material:'brick',bodies:[wall(0,0,70,14),wall(0,36,70,50),wall(0,14,16,36,7.1),wall(54,14,70,36,3.4),{x:60,z:42,r:6.3,y0:9,y1:19}]},
+    house:{ring:el,base:2,roof:8.4,floors:2,material:'wood',bodies:[{ring:el,y0:1,y1:7.7},{ring:turned([[14,0],[18,0],[18,5],[14,5]],.37,30,-12),y0:1,y1:4.2}]},
+    tower:{ring:turned([[0,0],[42,0],[42,36],[0,36]],-.8),base:5,roof:215,floors:58,material:'glass',bodies:[{ring:turned([[0,0],[42,0],[42,36],[0,36]],-.8),y0:4,y1:60},{ring:turned([[5,5],[34,3],[30,30],[8,33]],-.8),y0:60,y1:170},{x:0,z:28,r:9,y0:170,y1:215}]},
+  };
+  for (const [name,o] of Object.entries(shapes)) {
+    const S=makeCells(o),was=asked(S,o.bodies);
+    assert.ok(o.bodies.length>(name==='bowl'?100:1),`${name}: ${o.bodies.length} bodies`);
+    assert.ok(S.total>0,name);assert.deepEqual(S.occ,was,name);assert.equal(S.total,was.reduce((a,b)=>a+b,0),name);
+  }
+  // And whatever else may stand somewhere.
+  const r=rng(77);
+  for (let n=0;n<120;n++) {
+    const bodies=Array.from({length:1+Math.floor(r()*7)},()=>{const x=r()*40,z=r()*40,y0=r()*20-3,y1=y0+r()*18;return r()<.3?{x,z,r:1+r()*9,y0,y1}:{ring:turned(rect(2+r()*20,2+r()*20),r()*6.3,x,z),y0,y1};});
+    const S=makeCells({ring:turned(rect(8+r()*50,8+r()*50),r()*6.3),base:0,roof:3+r()*30,floors:1+Math.floor(r()*9),material:'brick',bodies});
+    assert.deepEqual(S.occ,asked(S,bodies),`case ${n}`);
+  }
 });

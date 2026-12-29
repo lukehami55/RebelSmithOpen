@@ -20,7 +20,31 @@ export function frameOf(ring) {
   for (const [x,z] of ring) {const u=x*ux+z*uz,v=-x*uz+z*ux;box[0]=Math.min(box[0],u);box[1]=Math.min(box[1],v);box[2]=Math.max(box[2],u);box[3]=Math.max(box[3],v);}
   return {ux,uz,box};
 }
-const bodyAt=(bodies,x,z,y)=>bodies.some(c=>c.y0<y && c.y1>y-.4 && (c.ring?inRing(c.ring,x,z):Math.hypot(x-c.x,z-c.z)<c.r));
+const PROBES=[[.5,.5],[.2,.2],[.8,.2],[.2,.8],[.8,.8]];
+/** Marks the bays the bodies fill: those where one of five points of the bay, at half its storey's height, lies in a body. The points stand one
+ *  above the other from storey to storey: each is held against a body's outline once, and only heights are compared after that. */
+function fill(S,bodies) {
+  const {nu,nv,nk,occ}=S,floor=nu*nv,points=[],y=Float64Array.from({length:nk},(_,k)=>S.base+(k+.5)*S.h);
+  for (let j=0;j<nv;j++) for (let i=0;i<nu;i++) for (const [a,b] of PROBES) {const [x,z]=at(S,i+a,j+b);points.push(x,z,j*nu+i);}
+  for (const c of bodies) {
+    // The storeys a body reaches lie together.
+    let k0=0,k1=nk;
+    while (k0<nk && !(c.y0<y[k0] && c.y1>y[k0]-.4)) k0++;
+    while (k1>k0 && !(c.y0<y[k1-1] && c.y1>y[k1-1]-.4)) k1--;
+    if (k0===k1) continue;
+    let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+    if (c.ring) {for (const [x,z] of c.ring) {x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);}}
+    else {x0=c.x-c.r;x1=c.x+c.r;z0=c.z-c.r;z1=c.z+c.r;}
+    x0-=.01;z0-=.01;x1+=.01;z1+=.01;
+    for (let p=0;p<points.length;p+=3) {
+      const x=points[p],z=points[p+1],r=points[p+2];
+      if (x<x0 || x>x1 || z<z0 || z>z1) continue;
+      let k=k0;
+      while (k<k1 && occ[k*floor+r]) k++;
+      if (k<k1 && (c.ring?inRing(c.ring,x,z):Math.hypot(x-c.x,z-c.z)<c.r)) for (;k<k1;k++) occ[k*floor+r]=1;
+    }
+  }
+}
 
 /** bodies: the prisms and drums it fills. */
 export function makeCells({ring,base,roof,floors,material,bodies,seed=1}) {
@@ -29,11 +53,7 @@ export function makeCells({ring,base,roof,floors,material,bodies,seed=1}) {
   const S={spec,material,ux,uz,u0:box[0],v0:box[1],du,dv,nu,nv,nk,h,base,roof,seed,count:nu*nv*nk,
     s:new Float32Array(nu*nv*nk).fill(1),occ:new Uint8Array(nu*nv*nk),down:new Uint8Array(nu*nv*nk)};
   S.hp=spec.hp*clamp(Math.sqrt(du*dv*h/(spec.bay*spec.bay*3)),.7,1.7);
-  for (let k=0;k<nk;k++) for (let j=0;j<nv;j++) for (let i=0;i<nu;i++) {
-    let hit=0;
-    for (const [a,b] of [[.5,.5],[.2,.2],[.8,.2],[.2,.8],[.8,.8]]) {const [x,z]=at(S,i+a,j+b);if (bodyAt(bodies,x,z,base+(k+.5)*h)) hit++;}
-    if (hit) S.occ[index(S,i,j,k)]=1;
-  }
+  fill(S,bodies);
   const first=carry(S);
   S.cost0=first.cost;S.load0=first.load;
   S.total=S.occ.reduce((a,b)=>a+b,0);
