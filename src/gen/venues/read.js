@@ -44,6 +44,9 @@ export function readVenue(v,cells) {
     if (m>6 && up[m]-up[0]>m*BIN*.25 && up.slice(1,m+1).every((y,j)=>y-up[j]<3.4) && up.slice(1,m+1).filter((y,j)=>y-up[j]>-.4 && y-up[j]<1.9).length>=m*.85) return false;
     return !(a>s[0] && h[k][a-1]>1.4 && h[k][a]-h[k][a-1]<1.8);
   });
+  // One sheet carries on over the sections beside it, also where it swings away from the field: as high, as level, and nothing before it.
+  const sheet=k=>{const s=spans[k],a=s?h[k].findIndex((y,j)=>j>=s[0] && y>6.5):-1;if (a<0 || a>s[0] && h[k].slice(s[0],a-1).some(y=>y>4.6)) return null;let e=a;while (e<s[1] && h[k][e+1]>h[k][a]*.55) e++;const l=h[k].slice(a+1,e+1);return e-a>3 && pick(l,.9)-pick(l,.1)<2.4?pick(l):null;};
+  for (const turn of [1,-1]) for (let i=0;i<2*n;i++) {const k=((turn*i)%n+n)%n,o=(k-turn+n)%n;if (!hid[k] && hid[o]) {const y=sheet(k),q=sheet(o);if (y!==null && q!==null && Math.abs(y-q)<1.5) hid[k]=true;}}
   const covered=hid.map((q,k)=>[hid[(k+n-1)%n],q,hid[(k+1)%n]].filter(Boolean).length>1 && Boolean(spans[k])),list=[];
   for (let k=0;k<n;k++) if (spans[k]) list.push(...covered[k]?roofed(h[k],...spans[k],k):seats(h[k],...spans[k],k));
   const banks=strips(list,n);
@@ -129,7 +132,7 @@ function roofed(h,first,end,k) {
   let a=first,e;
   while (a<end && !(h[a]>6.5)) a++;
   for (e=a;e<end && h[e+1]>h[a]*.55;) e++;
-  const d0=AT(a)-BIN/2,d1=AT(e)+BIN/2,y=(p,q)=>pick(h.slice(p,q+1)),y0=y(a,Math.min(e,a+3)),y1=y(Math.max(a,e-3),e),ym=y(Math.max(a,((a+e)>>1)-1),Math.min(e,((a+e)>>1)+1)),front=Math.max(1.5,Math.min(d0,6));
+  const d0=AT(a)-BIN/2,d1=AT(e)+BIN/2,y=(p,q)=>pick(h.slice(p,q+1)),y0=y(a,Math.min(e,a+3)),y1=y(Math.max(a,e-3),e),ym=y(Math.max(a,((a+e)>>1)-1),Math.min(e,((a+e)>>1)+1)),front=Math.max(1.5,Math.min(d0,Math.max(6,AT(first))));
   if (d1-d0<6) return [];
   const D=d1-front-3,rise=Math.min(D*.52,Math.min(y1,ym)-4.5);
   return [{k,kind:'roof',d0,y0,ym,d1,y1},...D>4 && rise>1.5?[{k,kind:'seat',under:true,d0:front,y0:1.2,ym:1.2+rise*.42,d1:front+D,y1:1.2+rise}]:[]];

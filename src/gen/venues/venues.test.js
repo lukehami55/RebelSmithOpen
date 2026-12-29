@@ -121,3 +121,25 @@ test('the player walks from the field up every flight to the back of a stand, al
     assert.ok(walker.state.y>111,`stopped at ${walker.state.y.toFixed(1)}, z ${walker.state.z.toFixed(1)}`);
   }
 });
+test('a flat roof carries on over its neighbours: one height, not a new one at every section',()=>{
+  const tile=world([stand('n',rect(80,60,180,94))]),r=readVenue(venuesOf(tile)[0],survey(tile,(x,z)=>x>80 && x<180 && z>60 && z<94?14+((Math.floor(x/9)%2)?.6:0):0)),roofs=r.strips.filter(s=>s.kind==='roof');
+  assert.equal(roofs.length,1,JSON.stringify(roofs.map(s=>s.list.length)));
+  const y=roofs[0].list.map(q=>q.y1);
+  assert.ok(Math.max(...y)-Math.min(...y)<1.6);
+});
+test('a ballpark mapped with its track: the soil lies inside the line, all between is lawn; the lawn is told to the ground',()=>{
+  const lawn=rect(75,75,185,185),north=stand('n',rect(70,40,190,72)),stands=[north],bare=(x,z)=>x<79 || x>181 || z<79 || z>181;
+  const tile={...world(stands),origin:{x:0,z:0},padded:[-8,-8,264,264],imagery:{ndvi:(x,z)=>bare(x,z)?0:.5,color:(x,z,out=[])=>{const c=bare(x,z)?[150,105,75]:[70,110,60];c.forEach((v,i)=>{out[i]=v;});return out;}}},pitch={id:'p',sport:'baseball',outer:lawn,box:box(lawn)};
+  Object.assign(tile.vectors,{pitches:[pitch],nearBuildings:stands,ranges:[],barriers:[],landmarks:[],trees:[],roads:[],paths:[],parking:[],water:[],playgrounds:[],pools:[],buildings:[],courts:[],decks:[],floodlights:[],land:[]});tile.rawHeight=tile.height;
+  const obs={home:[84,84],bx:Math.SQRT1_2,bz:Math.SQRT1_2,base:27.4,arc:29,foul:2,grass:true,sure:true},r=planRecreation({pads:[],diamonds:[{obs,pitch}],tracks:[],fields:[],playgrounds:[],pools:[],rinks:[],skates:[]},tile).recipes.find(r=>r.kind==='diamond');
+  const on=(x,z)=>r.regions.filter(g=>insideShape(x,z,g)).length;
+  assert.equal(on(130,183.8),1);assert.equal(on(130,181),0);
+  assert.ok(insideShape(130,181,{outer:r.lawn.outer,holes:[]}));
+});
+test('a bowl dug into a hill keeps its seats over the ground, also between the rays',()=>{
+  const tile=world([stand('n',rect(80,60,180,94))]),h=(x,z)=>100+(z<94?Math.max(0,94-z)*.42+.5*Math.sin(x*.9)*Math.min(1,(94-z)/6):0);tile.height=h;
+  const s=survey(tile,(x,z)=>x>80 && x<180 && z>60 && z<94?1+(94-z)*.4:0);tile.lidar={venues:{[venuesOf(tile)[0].id]:s}};
+  const sink=new Sink();buildVenues(sink,tile);
+  const rows=sink.output().colliders.filter(c=>c.kind==='step'),under=rows.filter(c=>{const x=c.ring.reduce((t,q)=>t+q[0],0)/c.ring.length,z=c.ring.reduce((t,q)=>t+q[1],0)/c.ring.length;return h(x,z)>c.y1+.05;});
+  assert.ok(rows.length>50);assert.ok(under.length<rows.length*.02,`${under.length} of ${rows.length}`);
+});

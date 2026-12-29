@@ -2,7 +2,7 @@
 import {rgb,mix} from '../buildings/style.js';
 import {along} from './curve.js';
 
-const PAINT=['#8c1f24','#a5431c','#1f6a48','#1d7a86','#1f3f8a','#2f6bb0','#4b2f6b','#c09a26'].map(rgb),BENCH=[.6,.61,.62],GREY=rgb('#6d7175'),DARK=rgb('#28323f'),FADED=[.62,.6,.59],PADS=['#1f3f6d','#7a2426','#1f5c46','#2b2d31','#4b2f6b'].map(rgb);
+const PAINT=['#8c1f24','#a5431c','#1f6a48','#1d7a86','#1f3f8a','#2f6bb0','#4b2f6b','#c09a26'].map(rgb),BENCH=[.42,.43,.435],GREY=rgb('#6d7175'),DARK=rgb('#28323f'),FADED=[.5,.485,.475],PADS=['#1f3f6d','#7a2426','#1f5c46','#2b2d31','#4b2f6b'].map(rgb);
 const hue=c=>{const m=Math.max(...c),d=m-Math.min(...c) || 1e-6;return ((m===c[0]?(c[1]-c[2])/d:m===c[1]?2+(c[2]-c[0])/d:4+(c[0]-c[1])/d)*60+360)%360;};
 const PAINTS=PAINT.map((c,i)=>({i,h:[2,18,150,188,220,208,268,46][i],c}));
 /** Which paint is this patch? Shade is dim and blue by itself, dust and dry grass are tan. k: how much of a hint is enough. */
@@ -51,8 +51,10 @@ export function seatColours(tile,v,c,by,seed,rest=[]) {
     // Painted seats; seats of the house's colour bleached by the sun; dark ones; else bare benches.
     if (e.n>40 && m>e.n*.3) out.set(i,{bench:false,colour:mix(PAINT[p],GREY,.1),paint:p});
     else if (main>=0 && e.n>40 && faint>.33) out.set(i,{bench:false,colour:mix(PAINT[main],FADED,.34),paint:main});
-    // Dark seats between light aisles; what is darker still is only shade.
-    else if (e.n>40 && (median(e.lum)<bright*.72 || part(e.lum,.4)<bright*.66 && part(e.lum,.3)>bright*.5)) out.set(i,{bench:false,colour:DARK,paint:-1});
+    // Dark seats between light aisles; what is darker still is only shade. Navy lies cool in the picture, weathered grey metal warm.
+    else if (e.n>40 && (median(e.lum)<bright*.72 || part(e.lum,.4)<bright*.66 && part(e.lum,.3)>bright*.5)) {const l=[...e.all.values()].flat();out.set(i,{bench:false,colour:median(l.map(o=>o[2]-o[0]))>-4?DARK:mix(GREY,DARK,.35),paint:-1});}
+    // Neither bright benches nor dark seats: grey.
+    else if (e.n>40 && median(e.lum)<bright*.8) out.set(i,{bench:false,colour:GREY,paint:-1});
     else if (e.under) out.set(i,{bench:false,colour:main>=0?PAINT[main]:GREY,paint:main});
     else out.set(i,{bench:e.n?true:seed%3>0,colour:e.n || seed%3?BENCH:GREY,paint:-1});
   }
@@ -72,11 +74,12 @@ export function seatColours(tile,v,c,by,seed,rest=[]) {
     const l=[],paint=new Map();
     s.list.forEach((q,i)=>{for (const u of [.3,.7]) for (const t of [.25,.75]) {const d=q.d0+(q.d1-q.d0)*u,o=probe((s.from+i)%c.n,t,d,d);if (o) {l.push(o[0]*.3+o[1]*.59+o[2]*.11);const p=vote(o);paint.set(p,(paint.get(p) ?? 0)+1);}}});
     const [p,m]=[...paint].sort((a,b)=>b[1]-a[1])[0] ?? [-1,0];
-    return p>=0 && m>l.length*.5?mix(PAINT[p],GREY,.15):l.length>3 && median(l)<185?grey(l):[.68,.69,.69];
+    return p>=0 && m>l.length*.5?mix(PAINT[p],GREY,.15):l.length>3 && median(l)<200?grey(l):[.6,.61,.61];
   },over:spots=>grey(spots.map(q=>im?.color?.(...q)).filter(Boolean).map(o=>o[0]*.3+o[1]*.59+o[2]*.11))};
 }
 /** A flat roof's tone after how bright it lies in the picture. */
 function grey(l) {
-  const y=l.length>3?median(l):190;
-  return y>185?[.62,.615,.59]:y>125?[.4,.395,.38]:[.13,.13,.135];
+  // As the picture has it, but no paler than poured concrete: what is whiter there is the sun's doing.
+  const y=Math.max(.12,Math.min(.45,((l.length>3?median(l):190)/255)**2.2));
+  return [y,y*.99,y*.965];
 }
