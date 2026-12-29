@@ -6,8 +6,10 @@ const front=(x,z,ux,uz,s,d)=>[x+ux*s-uz*d,z+uz*s+ux*d];
 
 // Protect the paths people actually follow, in addition to retaining a
 // continuous 1.9 m strip alongside the group. A court or parking surface
-// isn't evidence for a pedestrian terrace.
-function available(put,x,z,ux,uz,hu,hv,out) {
+// isn't evidence for a pedestrian terrace. line: how near the middle of a
+// mapped walk may pass; where the strip up to the wall is known to be free
+// it only has to miss the piece.
+function available(put,x,z,ux,uz,hu,hv,out,line=.95) {
   const {tile,space}=put;
   if (!space.known(x,z) || !PAVED.includes(tile.surfaceAt(x,z))) return false;
   const r=Math.hypot(hu,hv);
@@ -23,7 +25,7 @@ function available(put,x,z,ux,uz,hu,hv,out) {
     const q=project(p.read ?? p.points,x,z);
     if (!q) continue;
     const u=q.x-x,v=q.z-z;
-    if (Math.abs(u*ux+v*uz)<hu+.95 && Math.abs(v*ux-u*uz)<hv+.95) return false;
+    if (Math.abs(u*ux+v*uz)<hu+line && Math.abs(v*ux-u*uz)<hv+line) return false;
   }
   const [cx,cz]=front(x,z,ux,uz,0,out*(hv+1));
   const corridor={x:cx,z:cz,ux,uz,hu:hu+.5,hv:.95};
@@ -104,14 +106,14 @@ export function shopStreet(put) {
   const {tile,rows}=put,shops=(tile.buildingPlan?.buildings ?? []).filter(b=>SHOPS.test(b.kind) && b.b?.box),known=new Map();
   for (const kind of ['bench','bin','planter','bikerack']) {const d=rows.kinds.get(kind) ?? [];known.set(kind,Array.from({length:d.length/12},(_,i)=>[d[i*12],d[i*12+2]]));}
   return (p,half,side,n)=>{
-    const kind=WALK[n%WALK.length],rx=-p.dz*side,rz=p.dx*side,off=kind==='planter'?1.05:.8,x=p.x+rx*(half+off),z=p.z+rz*(half+off);
+    const kind=WALK[n%WALK.length],rx=-p.dz*side,rz=p.dx*side,off=kind==='planter'?1.3:.95,x=p.x+rx*(half+off),z=p.z+rz*(half+off);
     if (!kind || tile.surfaceAt(x,z)!=='sidewalk' || known.get(kind)?.some(q=>Math.hypot(q[0]-x,q[1]-z)<70) || !put.clear(x,z,3)) return false;
     let wall=null;
     for (let o=2.8;o<7.5 && !wall;o+=.4) {const at=[x+rx*(o-off),z+rz*(o-off)],on=tile.surfaceAt(...at);if (on==='building') wall=[o,...at];else if (!PAVED.includes(on)) return false;}
     if (!(wall?.[0]>=off+2.4) || !shops.some(({b:{box}})=>wall[1]>box[0]-.6 && wall[1]<box[2]+.6 && wall[2]>box[1]-.6 && wall[2]<box[3]+.6)) return false;
     // A seat looks at the shops, not at the bumpers.
     const yaw=Math.atan2(rx,rz),foot=kind==='bikerack'?yaw+Math.PI/2:yaw,[hu,hv]={bench:[.92,.38],bikerack:[.4,.4]}[kind] ?? [.5,.4];
-    return available(put,x,z,Math.cos(yaw),-Math.sin(yaw),hu,hv,1) && put.fits(kind,x,z,foot,{on:PAVED}) && put.place(kind,[x,z],foot,{},kind==='bikerack'?.2:.3,1);
+    return available(put,x,z,Math.cos(yaw),-Math.sin(yaw),hu,hv,1,.3) && put.fits(kind,x,z,foot,{on:PAVED}) && put.place(kind,[x,z],foot,{},kind==='bikerack'?.2:.3,1);
   };
 }
 /** The board an eating house sets out beside its door, close to the wall. */
@@ -121,9 +123,9 @@ export function menuBoards(put) {
     const d=p.door;
     if (!d?.dirX && !d?.dirZ || !SHOPS.test(p.kind) || p.dining?.length || !p.biz?.tenants?.some(t=>t.food) || p.seed%3===0) continue;
     const yaw=Math.atan2(d.dirX,d.dirZ),ux=Math.cos(yaw),uz=-Math.sin(yaw);
-    for (const s of p.seed&1?[1.45,-1.45]:[-1.45,1.45]) {
-      const [x,z]=front(d.x,d.z,ux,uz,s,.62);
-      if (!put.clear(x,z,1.2) || !available(put,x,z,ux,uz,.33,.3,1) || !put.fits('board.menu',x,z,yaw,{on:PAVED})) continue;
+    for (const s of [1.45,-1.45,2,-2,2.6,-2.6]) {
+      const [x,z]=front(d.x,d.z,ux,uz,p.seed&1?s:-s,.5);
+      if (!put.clear(x,z,1.2) || !available(put,x,z,ux,uz,.33,.3,1,.3) || !put.fits('board.menu',x,z,yaw,{on:PAVED})) continue;
       if (put.place('board.menu',[x,z],yaw,{variant:p.seed%3},.28,1)) count++;
       break;
     }

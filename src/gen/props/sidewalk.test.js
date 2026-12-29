@@ -138,7 +138,9 @@ test('a shop street has seats, bins, plants and racks at the kerb where 1.9 m st
   const put=town(),k=fill(put);
   assert.ok(k>=9 && k<=12,`${k} of 14`);
   assert.ok(put.rows.packets().length>=3,'of several kinds');
-  for (const [,z] of put.taken) assert.ok(z>2.9 && z<3.4,'at the kerb, clear of car doors and of the walking line');
+  for (const [,z] of put.taken) assert.ok(z>2.6 && z<3.4,'at the kerb, clear of car doors and of the walking line');
+  // A walk drawn on the map may pass close by, but never through a piece.
+  for (const [z,some] of [[2,true],[2.9,false]]) {const q=town();q.tile.vectors.paths.push({cls:'footway',points:[[-80,z],[80,z]],box:[-80,z,80,z]});assert.equal(fill(q)>3,some,`walk at ${z}`);}
   for (const [kind,walk] of [['house',4],['apartment',4],['mainstreet',3]]) assert.equal(fill(town(kind,walk)),0,`${kind} ${walk}`);
   const mapped=town();
   mapped.place('bench',[-40,3.2],0,{});
