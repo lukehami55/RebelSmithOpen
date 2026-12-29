@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {archAt,archOver,hallFittings,hallIn,planHall,shut} from './arena.js';
+import {archAt,archOver,hallFittings,hallIn,hallWall,planHall,shut} from './arena.js';
 import {rakeOf,stadiumParts} from './parts-stadium.js';
 import {area,inside} from './poly.js';
 import {ringEdges} from './flat.js';
 import {openRuns,sidesOf} from './arena-sides.js';
 import {Sink} from './mesh.js';
+import {hashString} from '../../core/rng.js';
 
 const rect=(cx,cz,w,d)=>[[cx-w/2,cz-d/2],[cx+w/2,cz-d/2],[cx+w/2,cz+d/2],[cx-w/2,cz+d/2]];
 const solid=(ring,y1)=>{const xs=ring.map(q=>q[0]),zs=ring.map(q=>q[1]),w=Math.max(...xs)-Math.min(...xs),d=Math.max(...zs)-Math.min(...zs);
@@ -87,4 +88,31 @@ test('glass and doors stand on every open side, none on the yard',()=>{
   assert.ok(hall.foot(0,-55,0,-1)>0 && hall.foot(-65,0,-1,0)>0 && hall.foot(0,55,0,1)<1);
   assert.ok(hall.doors.some(d=>d.nx*hall.front.nx+d.nz*hall.front.nz<.2) && hall.doors.every(d=>d.nz<.5),JSON.stringify(hall.doors));
   assert.ok(hall.walks.length>0 && hall.walks.flat(2).every(Number.isFinite));
+});
+
+const FRONT=tiled({roads:[{id:'n',cls:'primary',points:[[-200,-80],[200,-80]]}],paths:[{id:'a',cls:'footway',points:[[-200,-68],[200,-68]]}]});
+/** Every polygon of the walls round a hall: {m (material), p (corners)}. */
+const walled=(hall,s)=>{
+  const out=[],sink=new Sink();
+  for (const e of ringEdges(s.ring)) hallWall(sink,{s,e,s0:0,s1:e.len,y0:0,y1:s.y1,floor:0,seed:1,ground:true},hall);
+  for (const m of sink.output().meshes) for (let i=0;i<m.index.length;i+=3) out.push({m:m.material,p:[0,1,2].map(k=>Array.from(m.position.slice(m.index[i+k]*3,m.index[i+k]*3+3)))});
+  return out;
+};
+test('a front of glass runs through under a roof that hangs out over it, darker than the wall, without a gap at a corner',()=>{
+  const s=solid(OUT,18),p={...place(null,2008),f:{seed:4,year:2008}},hall=planHall(p,[s],FRONT);
+  assert.equal(hall.look,'glass');assert.equal(hall.glazed,'sheet');assert.ok(hall.eave.lean>2.4);
+  const all=walled(hall,s),front=all.filter(q=>q.p.every(c=>Math.abs(c[2]+55)<1.2)),glass=front.filter(q=>q.m==='bldgFacade').flatMap(q=>q.p);
+  assert.ok(Math.max(...glass.map(c=>c[1]))>15 && Math.min(...glass.map(c=>c[1]))<.1,'nearly from the ground to the eave');
+  assert.ok(!front.some(q=>q.m==='bldgTrim' && Math.min(...q.p.map(c=>c[1]))<14),'no posts before it');
+  const lum=c=>c[0]*.2126+c[1]*.7152+c[2]*.0722;
+  assert.ok(lum(hall.eave.colour)<lum(hall.skin.wall.colour)*.6);
+  const L=hall.eave.lean;
+  for (const [x,z] of [[-1,-1],[1,-1],[1,1],[-1,1]]) assert.ok(all.filter(q=>q.p.some(c=>Math.hypot(c[0]-x*(65+L),c[2]-z*(55+L))<.02)).length>=4,'both sides meet at the corner');
+});
+test('halls wear what the map says, else many things; glass comes in sheets, bands and over a closed foot',()=>{
+  const hall=(seed,b={},year=0)=>{const p=place(null,year);return planHall({...p,b:{...p.b,...b},f:{seed,year}},[solid(OUT,18)],FRONT);},many=Array.from({length:200},(_,i)=>hall(hashString(`w${i}`)));
+  assert.equal(hall(7,{facadeMaterial:'brick'}).skin.name,'clay');assert.equal(hall(7,{facadeColor:'#c0c0c0'}).skin.name,'silver');
+  const count=f=>many.reduce((m,h)=>({...m,[f(h)]:(m[f(h)] ?? 0)+1}),{}),skins=count(h=>h.skin.name),glazed=count(h=>h.glazed);
+  assert.ok(Object.keys(skins).length===5 && Math.max(...Object.values(skins))<110,JSON.stringify(skins));
+  assert.ok(Object.keys(glazed).length===3 && glazed.sheet>glazed.raised,JSON.stringify(glazed));
 });

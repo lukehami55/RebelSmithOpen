@@ -67,7 +67,7 @@ export function sideAt(sides,x,z,nx,nz,far=9) {
  */
 export function openRuns(sides,ends=[]) {
   const {list}=sides,N=list.length,at=i=>list[(i+N*4)%N],on=list.map(q=>q.open>.55),runs=[];
-  for (let i=0;i<N;i++) if (!on[i] && list[i].open>.3 && [1,2].some(k=>on[(i+N-k)%N]) && [1,2].some(k=>on[(i+k)%N])) on[i]=true;
+  for (let i=0;i<N;i++) if (!on[i] && (list[i].open>.3 || list[i].nook) && [1,2].some(k=>on[(i+N-k)%N]) && [1,2].some(k=>on[(i+k)%N])) on[i]=true;
   // A corner parts two sides: the wall runs one way for a while before it, and another way after it.
   const corner=i=>{const a=at(i-4),b=at(i+3),c=at(i-1),d=at(i);return a.nx*b.nx+a.nz*b.nz<.6 && c.ex*d.ex+c.ez*d.ez<.82;};
   let start=0;
