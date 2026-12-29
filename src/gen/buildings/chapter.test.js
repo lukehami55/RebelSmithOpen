@@ -23,7 +23,7 @@ test('a chapter house is told by its letters, on the map or in a directory besid
   assert.deepEqual(campusUse({area:400,zone:{}},{name:'Alpha Kappa Lambda',kind:''}).letters,['alpha','kappa','lambda']);
   assert.ok(campusUse({area:400,zone:{}},{name:'Delta Chi Fraternity - Kansas Chapter',kind:'house'})?.greek);
   assert.ok(!campusUse({area:400,zone:{}},{name:'Beta Theta Tire Repair',kind:'house'})?.greek);
-  assert.equal(campusStoreys('hall','old',7.8,3,2.1).n,3);
+  assert.equal(campusStoreys('hall','old',7.9,3).n,3);
   const r=(x,area,name='')=>({f:{x,z:0,area},b:{name,kind:'house'}}),off=(q,x)=>Math.max(0,Math.abs(x-q.f.x)-9),big=r(0,420),near=r(24,90),named=r(-22,500,'Rectory');
   const got=chapters([big,near,named],[{name:'Sigma Nu',confidence:.9,x:15,z:0},{name:'Pi Beta Phi',confidence:.3,x:0,z:0},{name:'Theta Xi',confidence:.9,x:80,z:0}],off);
   assert.deepEqual([...got],[[big,'Sigma Nu']]);
@@ -40,7 +40,7 @@ test('shutters stand beside the windows of the grid, on the wall, one pair to a 
     const l=look(i*7919,{pitched}),w=campusWall({...l,pitched},{len:24,y0:0,y1:8,body:8,role:'front',ground:true,crown:true,main:true,door:12,pitched}),R=campusRows(l,8,pitched);
     assert.equal(R.n,3);
     if (!l.chapter.shutter) {assert.ok(!w.shutters);continue;}
-    const n=Math.round((24-1.2)/2.9);
+    const n=Math.round((24-1.2)/2.35);
     // None behind the door case on the ground floor.
     assert.ok(w.shutters.length<=n*R.n*2-2 && w.shutters.length>=n*R.n*2-4 && !w.shutters.some(q=>q.lo<1 && Math.abs(q.s-12)<1.5),String(w.shutters.length));
     assert.ok(w.shutters.every(q=>q.s>.8 && q.s<23.2 && q.lo>0 && q.hi<8 && q.hi-q.lo>1.1));
@@ -52,7 +52,7 @@ test('a porch keeps the door free and stands on clear ground; without room the l
   for (let i=0;i<60;i++) for (const pitched of [false,true]) for (const deep of [0,2.2,9]) {
     const l=look(i*7919,{pitched}),sink=new Sink();
     sink.colliders=[];
-    chapterDoor(sink,f,12,{look:{...l,pitched},floor:.3,y:.32,H:8,room:24,clear:(w,d)=>d<=deep,tile,steps:null,shifted:q=>q,seed:i});
+    chapterDoor(sink,f,12,{look:{...l,pitched},floor:.3,H:8,room:24,clear:(w,d)=>d<=deep,tile,up:()=>.32,shifted:q=>q,seed:i});
     const posts=sink.colliders.filter(q=>q.kind==='post');
     assert.ok(posts.every(q=>Math.abs(q.x-12)-q.r>.8),'a post before the door');
     assert.ok(posts.every(q=>q.z<deep),'a post off the clear ground');

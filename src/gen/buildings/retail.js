@@ -230,7 +230,7 @@ export {mainFront};
 // A hall on a bank can be entered at one end and open a storey lower
 // at the other. The public door determines which grade the floor follows.
 export function hallFloor(p,tile,edges,g) {
-  const church=p.kind==='church',shed=p.kind==='warehouse',rise=church?.3:shed?.08:.12;
+  const church=p.kind==='church',shed=p.kind==='warehouse',up=p.campus,rise=church?.3:shed?.08:up?.age==='old'?.4+up.scheme*.5:up?.age==='mid'?.12+up.scheme*.4:.12;
   const f=edges[p.portalEdge] ?? mainFront(edges);
   if (!f || g.hi-g.lo<=.6 || p.wharf || p.storage || p.parts || p.trade) {
     return church?Math.max(g.mean+rise,g.hi-.5):Math.max(groundAtFront(tile,edges,g)+rise,g.hi-.8);

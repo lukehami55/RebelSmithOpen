@@ -5,11 +5,12 @@ import {lengthOf,pointAt,samples,slice} from '../../core/line.js';
 import {pixelReader} from '../ground/pixels.js';
 
 export const WIDTHS=[1.8,2.1,2.4,2.7,3,3.3,3.6,4.2,4.8,5.4,6];
-const STRETCH=36,OVER=12,STEP=3,ACROSS=8,FINE=.5,LEAST=4,STEPS=30,SHADE=30;
+const STRETCH=36,OVER=12,STEP=3,ACROSS=8,FINE=.5,LEAST=4,STEPS=30,SHADE=30,END=5;
 // An edge is a ramp a metre and a half long in the picture; grass lies so much darker that half the brightness is a little outside the slab.
 const BLUR=.5;
 const USUAL={college:2.4,medical:2.4,park:2.4,school:1.8};
-const mid=list=>list.sort((a,b)=>a-b)[list.length>>1];
+// Where two walks run together the band of both is read: a little below the middle one is the walk's own.
+const slim=list=>list.sort((a,b)=>a-b)[Math.floor(list.length*.35)];
 const SPOTS=Math.round(ACROSS/FINE),SIDE=7,row=new Float64Array(2*SPOTS+1),few=new Float64Array(SIDE);
 /** The middle one of the first or last few of the row. */
 function lawn(from) {
@@ -44,10 +45,14 @@ export function layWidths(points,groundAt,imagery,plain) {
   const length=lengthOf(points),n=Math.max(1,Math.round(length/STRETCH)),out=[],px=imagery && pixelReader(imagery),read=px && darkness(px);
   for (let i=0;i<n;i++) {
     const part=n>1?slice(points,length*i/n,length*(i+1)/n):points,list=[],m=pointAt(part,lengthOf(part)/2),look=n>1?slice(points,Math.max(0,length*i/n-OVER),Math.min(length,length*(i+1)/n+OVER)):points,usual=USUAL[groundAt(m.x,m.z)?.kind] ?? 0;
-    if (px && usual) for (const p of samples(look,STEP)) {const b=bandAt(read,p);if (b) list.push(b);}
+    if (px && usual) for (const p of samples(look,STEP)) {
+      // At its ends a walk opens into the next one, and is no wider for it.
+      if (length>4*END && points.some((q,i)=>(i===0 || i===points.length-1) && Math.hypot(p.x-q[0],p.z-q[1])<END)) continue;
+      const b=bandAt(read,p);if (b) list.push(b);
+    }
     // Under trees only a part of the slab is lit: what the sunny sections say counts.
     const sunny=list.length?list.map(b=>b.dark).sort((a,b)=>a-b)[list.length>>2]+SHADE:0,lit=list.filter(b=>b.dark<=sunny).map(b=>b.width);
-    const w=lit.length>=LEAST?mid(lit)-BLUR:null,width=w===null?usual || 2*plain:WIDTHS.reduce((b,k)=>Math.abs(k-w)<Math.abs(b-w)?k:b),last=out.at(-1);
+    const w=lit.length>=LEAST?slim(lit)-BLUR:null,width=w===null?usual || 2*plain:WIDTHS.reduce((b,k)=>Math.abs(k-w)<Math.abs(b-w)?k:b),last=out.at(-1);
     if (last && last.half===width/2) last.points.push(...part.slice(1));else out.push({points:part.slice(),half:width/2,seen:w});
   }
   return out;

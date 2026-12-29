@@ -58,18 +58,66 @@ function untouched(region,w,n,c,cols,rows) {
   return (i0,j0,i1,j1)=>touch[j1*W+i1]-touch[j0*W+i1]-touch[j1*W+i0]+touch[j0*W+i0]?-1:inside.data[j0*cols+i0];
 }
 
+// Pieces of ground cut from one another share their edges but not every corner: where a third piece begins, the first knows nothing of it
+// and runs straight on, and where the ground bends there the sky shows through between the two.
+const BIN=2000,NEAR=1.6;
+/** Regions (millimetre rings) with every corner of any of them set into each edge it lies on, so that all of them bend at the same places. */
+export function shareCorners(regions) {
+  const bins=new Map(),known=new Set(),K=33554432; // 2^25 bins either way
+  for (const region of regions) for (const ring of region) for (const p of ring) {
+    const id=p.X*67108864+p.Y; // millimetres within 33 km: exact
+    if (known.has(id)) continue;
+    known.add(id);
+    const key=Math.floor(p.X/BIN)*K+Math.floor(p.Y/BIN),list=bins.get(key);
+    if (list) list.push(p);else bins.set(key,[p]);
+  }
+  const hits=[],along=(a,b)=>{
+    const dx=b.X-a.X,dy=b.Y-a.Y,l=Math.hypot(dx,dy);
+    if (l<3) return;
+    const look=list=>{
+      for (const p of list) {
+        const u=p.X-a.X,v=p.Y-a.Y,t=(u*dx+v*dy)/l;
+        if (t>1 && t<l-1 && Math.abs(u*dy-v*dx)<=NEAR*l && (p.X!==a.X || p.Y!==a.Y) && (p.X!==b.X || p.Y!==b.Y)) hits.push({t,p});
+      }
+    };
+    // Row by row, the bins the edge comes near.
+    const [lo,hi]=a.Y<b.Y?[a,b]:[b,a],r1=Math.floor((hi.Y+2)/BIN);
+    for (let r=Math.floor((lo.Y-2)/BIN);r<=r1;r++) {
+      const f=y=>hi.Y===lo.Y?0:Math.max(0,Math.min(1,(y-lo.Y)/(hi.Y-lo.Y))),x0=lo.X+(hi.X-lo.X)*f(r*BIN-2),x1=hi.Y===lo.Y?hi.X:lo.X+(hi.X-lo.X)*f((r+1)*BIN+2);
+      for (let c=Math.floor((Math.min(x0,x1)-2)/BIN),c1=Math.floor((Math.max(x0,x1)+2)/BIN);c<=c1;c++) {const list=bins.get(c*K+r);if (list) look(list);}
+    }
+  };
+  return regions.map(region=>region.map(ring=>{
+    let out=null;
+    for (let i=0;i<ring.length;i++) {
+      hits.length=0;
+      along(ring[i],ring[(i+1)%ring.length]);
+      if (hits.length && !out) out=ring.slice(0,i);
+      if (!out) continue;
+      out.push(ring[i]);
+      if (hits.length>1) hits.sort((m,n)=>m.t-n.t);
+      for (const {p} of hits) out.push(p);
+    }
+    return out ?? ring;
+  }));
+}
+
 // Every outline gets a vertex where it crosses the finest lattice any ground piece is cut on, worked out the same way from
 // either side of it: two pieces that meet then share every vertex along the joint, and no crack opens where heights bend.
 const JOINT=2000,FINE=500;
 /** bent(x,z): says where heights bend within a stride (field.js); there the lattice is four times as fine. It asks only the place, so both sides agree.
- * cell, ox, oz: edges along the lines of this grid are left as they are. */
-function densify(region,bent=null,cell=0,ox=0,oz=0) {
+ * cell, ox, oz, pins: edges along the lines of this grid get the corners of the outline that lie on them (pinsOf), and no others. */
+function densify(region,bent=null,cell=0,ox=0,oz=0,pins=null) {
   return region.map(ring=>{
     const out=[];
     for (let i=0;i<ring.length;i++) {
       const a=ring[i],b=ring[(i+1)%ring.length];
       out.push(a);
-      if (cell && (a.X===b.X && (a.X-ox)%cell===0 || a.Y===b.Y && (a.Y-oz)%cell===0)) continue;
+      if (cell && (a.X===b.X && (a.X-ox)%cell===0 || a.Y===b.Y && (a.Y-oz)%cell===0)) {
+        const up=a.X===b.X,[g,h]=up?[a.Y,b.Y]:[a.X,b.X],on=pins.get(pin(up,(a.X+b.X)/2-ox,(a.Y+b.Y)/2-oz,cell))?.filter(v=>(v-g)*(v-h)<0).sort((m,n)=>(m-n)*(h-g));
+        for (const v of on ?? []) if (v!==(up?out.at(-1).Y:out.at(-1).X)) out.push(up?{X:a.X,Y:v}:{X:v,Y:a.Y});
+        continue;
+      }
       // From the lower end, so a joint walked either way gives one set of points.
       const flip=a.X>b.X || a.X===b.X && a.Y>b.Y,p=flip?b:a,q=flip?a:b,cuts=[];
       for (const [u,v] of [['X','Y'],['Y','X']]) {
@@ -89,6 +137,49 @@ function densify(region,bent=null,cell=0,ox=0,oz=0) {
   });
 }
 
+const pin=(up,x,y,c)=>(Math.floor(y/c)*65536+Math.floor(x/c))*2+(up?1:0);
+/** Corners of an outline that lie on the lines cells are cut along, inside the tile, by cell side: an outline may run along such a line, and the cell across it must bend there as well. */
+function pinsOf(region,w,n,c,cols,rows) {
+  const pins=new Map(),cells=new Set();
+  for (const ring of region) for (const p of ring) {
+    const x=p.X-w,y=p.Y-n,up=x%c===0;
+    if (up===(y%c===0) || x<=0 || y<=0 || x>=cols*c || y>=rows*c) continue;
+    const key=pin(up,x,y,c),i=Math.floor(x/c),j=Math.floor(y/c),list=pins.get(key);
+    if (list) list.push(up?p.Y:p.X);else pins.set(key,[up?p.Y:p.X]);
+    cells.add(j*cols+i).add(up?j*cols+i-1:(j-1)*cols+i);
+  }
+  return {pins,cells};
+}
+
+/**
+ * Earcut leaves out a corner that lies on the line between its neighbours. Whatever lies across the outline has a corner there, and
+ * where the ground bends between the two the sky shows through the slit. Each is set again: the triangle along that line is parted there.
+ */
+function keepCorners(tri,flat,starts) {
+  const n=flat.length/2,used=new Uint8Array(n);
+  for (const v of tri) used[v]=1;
+  if (!used.includes(0)) return tri;
+  for (let r=0;r<=starts.length;r++) {
+    const from=r?starts[r-1]:0,m=(starts[r] ?? n)-from;
+    for (let k=0;k<m;k++) {
+      if (!used[from+k] || used[from+(k+1)%m]) continue;
+      const a=from+k,lost=[];
+      let q=k+1;
+      while (!used[from+q%m]) lost.push(from+q++%m);
+      const b=from+q%m,same=(u,v)=>flat[u*2]===flat[v*2] && flat[u*2+1]===flat[v*2+1];
+      for (let t=0;t<tri.length;t+=3) {
+        const e=[0,1,2].find(e=>{const u=tri[t+e],v=tri[t+(e+1)%3];return same(u,a) && same(v,b) || same(u,b) && same(v,a);});
+        if (e===undefined) continue;
+        const tip=tri[t+(e+2)%3],row=same(tri[t+e],a)?[tri[t+e],...lost,tri[t+(e+1)%3]]:[tri[t+e],...lost.toReversed(),tri[t+(e+1)%3]];
+        tri[t]=row[0];tri[t+1]=row[1];tri[t+2]=tip;
+        for (let i=1;i<row.length-1;i++) tri.push(row[i],row[i+1],tip);
+        break;
+      }
+    }
+  }
+  return tri;
+}
+
 /**
  * Returns {points:[x,z...], index:[...]} covering the region (millimetre rings). Upward winding. joint:false for a sheet that
  * meets no other ground piece (far water): its outline is not cut on the joint lattice. bent: as densify takes it.
@@ -104,20 +195,22 @@ export function meshRegion(region,bounds,cell,{joint=true,bent=null}={}) {
     const x0=w+i*c,z0=n+j*c,a=s.vertex(x0,z0),b=s.vertex(x0+c,z0),d=s.vertex(x0,z0+c),f=s.vertex(x0+c,z0+c);
     s.i.push(a,d,b,b,d,f);
   };
-  const cut=joint && cell>=JOINT/1000;
+  const cut=joint && cell>=JOINT/1000,{pins,cells}=cut?pinsOf(region,w,n,c,cols,rows):{cells:new Set()};
+  const pinned=(i0,j0,i1,j1)=>{if (cells.size) for (let j=j0;j<j1;j++) for (let i=i0;i<i1;i++) if (cells.has(j*cols+i)) return true;return false;};
   const leaf=part=>{
     for (const {outer,holes} of toPolygons(part)) {
-      const flat=[],starts=[],ids=[],rings=[outer,...holes];
-      // Cutting drops the corners of a dead straight edge: they are set again, but not along the cells' own lines, where the next cell has none.
-      for (const ring of cut?densify(rings,bent,c,w,n):rings) {
+      // In whole millimetres from the first corner: what lies on one line does so exactly.
+      const flat=[],starts=[],ids=[],rings=[outer,...holes],{X:x0,Y:y0}=outer[0];
+      // Cutting drops the corners of a dead straight edge: they are set again, but along the cells' own lines only where the next cell has them too.
+      for (const ring of cut?densify(rings,bent,c,w,n,pins):rings) {
         if (ids.length) starts.push(flat.length/2);
-        for (const p of ring) {flat.push(p.X/SCALE,p.Y/SCALE);ids.push(s.vertex(p.X,p.Y));}
+        for (const p of ring) {flat.push(p.X-x0,p.Y-y0);ids.push(s.vertex(p.X,p.Y));}
       }
-      const tri=earcut(flat,starts);
+      const tri=keepCorners(earcut(flat,starts),flat,starts);
       for (let k=0;k<tri.length;k+=3) {
         const a=tri[k]*2,b=tri[k+1]*2,d=tri[k+2]*2;
         const cross=(flat[b]-flat[a])*(flat[d+1]-flat[a+1])-(flat[b+1]-flat[a+1])*(flat[d]-flat[a]);
-        if (Math.abs(cross)<1e-7) continue;
+        if (!cross) continue;
         // x right, z down: counter-clockwise from above means negative cross here.
         if (cross<0) s.i.push(ids[tri[k]],ids[tri[k+1]],ids[tri[k+2]]);
         else s.i.push(ids[tri[k]],ids[tri[k+2]],ids[tri[k+1]]);
@@ -136,7 +229,7 @@ export function meshRegion(region,bounds,cell,{joint=true,bent=null}={}) {
     const inside=intersect(part,clip);
     if (!inside.length) return;
     const full=(i1-i0)*(j1-j0)*cell*cell;
-    if (Math.abs(areaOf(inside)-full)<full*1e-6 && inside.length===1 && inside[0].length===4) {
+    if (Math.abs(areaOf(inside)-full)<full*1e-6 && inside.length===1 && inside[0].length===4 && !pinned(i0,j0,i1,j1)) {
       for (let j=j0;j<j1;j++) for (let i=i0;i<i1;i++) quad(i,j);
       return;
     }
@@ -228,26 +321,50 @@ export function mergePackets(list) {
   return out;
 }
 
-/** Vertical skirt below a region's outline, hiding sub-centimetre seams. Its top has the corners of the region's own mesh: stepped otherwise, it stood out over the ground as a wall of earth. */
-export function skirtPacket(region,bounds,cell,material,field,{depth=.35,edge=depth,roadway=false,color=null,rim=false,step=cell}={}) {
-  const position=[],normal=[],index=[],[w,n0,e,s0]=bounds.map(v=>Math.round(v*SCALE));
-  for (const ring of cell>=JOINT/1000?densify(region,field.bent):region) for (let i=0;i<ring.length;i++) {
-    const a=ring[i],b=ring[(i+1)%ring.length];
-    const ax=a.X/SCALE,az=a.Y/SCALE,bx=b.X/SCALE,bz=b.Y/SCALE,l=Math.hypot(bx-ax,bz-az);
-    const outer=a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0),down=outer?edge:depth;
-    if (l<.01 || rim && !outer) continue;
-    const steps=Math.max(1,Math.ceil(l/(outer?step:cell))),nx=(bz-az)/l,nz=-(bx-ax)/l;
-    for (let k=0;k<steps;k++) {
-      // Plain numbers, not a pair spread into each call (s4).
-      const px=ax+(bx-ax)*k/steps,pz=az+(bz-az)*k/steps,qx=ax+(bx-ax)*(k+1)/steps,qz=az+(bz-az)*(k+1)/steps;
-      const yp=field.height(px,pz,roadway),yq=field.height(qx,qz,roadway),o=position.length/3;
-      position.push(px,yp,pz,qx,yq,qz,qx,yq-down,qz,px,yp-down,pz);
+/**
+ * The face that closes a tile from below along its border: hung from the edges its meshes have there, corner by corner. Worked out from the
+ * outline instead, it had other corners than the mesh, and between the two lay a slit wherever the ground bends.
+ */
+export function rimPacket(packets,bounds,depth,material=packets[0]?.material) {
+  const position=[],normal=[],index=[],sides=[[0,bounds[0],-1,0],[2,bounds[1],0,-1],[0,bounds[2],1,0],[2,bounds[3],0,1]];
+  for (const {position:p,index:q} of packets) {
+    const on=new Uint8Array(p.length/3);
+    for (let v=0;v<on.length;v++) for (let k=0;k<4;k++) if (Math.abs(p[v*3+sides[k][0]]-sides[k][1])<.002) on[v]|=1<<k;
+    for (let t=0;t<q.length;t++) {
+      const a=q[t],b=q[t%3===2?t-2:t+1],both=on[a]&on[b];
+      if (!both) continue;
+      const [,,nx,nz]=sides[31-Math.clz32(both)],[ax,ay,az,bx,by,bz]=[p[a*3],p[a*3+1],p[a*3+2],p[b*3],p[b*3+1],p[b*3+2]],o=position.length/3;
+      // (An upright piece in the border's own plane, or one that ends in a corner of the tile.)
+      if ((bz-az)*nx-(bx-ax)*nz>-.002) continue;
+      position.push(ax,ay,az,ax,ay-depth,az,bx,by-depth,bz,bx,by,bz);
       for (let m=0;m<4;m++) normal.push(nx,.4,nz);
       index.push(o,o+1,o+2,o,o+2,o+3);
     }
   }
-  if (!index.length) return null;
-  const n=Int16Array.from(normal,v=>Math.round(v*32767));
-  return {material,position:new Float32Array(position),normal:n,uv:null,color,index:new Uint32Array(index),castShadow:false,receiveShadow:true,lod:'all',
-    bounds:[bounds[0],-500,bounds[1],bounds[2],9000,bounds[3]]};
+  return index.length?hung(material,position,normal,index,null,bounds):null;
+}
+const hung=(material,position,normal,index,color,bounds)=>({material,position:new Float32Array(position),normal:Int16Array.from(normal,v=>Math.round(v*32767)),uv:null,color,
+  index:new Uint32Array(index),castShadow:false,receiveShadow:true,lod:'all',bounds:[bounds[0],-500,bounds[1],bounds[2],9000,bounds[3]]});
+
+/** Vertical skirt below a region's outline, hiding sub-centimetre seams, but for the tile's border. Its top has the corners of the region's own mesh: stepped otherwise, it stood out over the ground as a wall of earth.
+ * fall {over(x,z), to(x,z,y)}: only where the outline borders what over() says, down to to(): the step from one level of ground to another. */
+export function skirtPacket(region,bounds,cell,material,field,{depth=.35,roadway=false,color=null,fall=null}={}) {
+  const position=[],normal=[],index=[],[w,n0,e,s0]=bounds.map(v=>Math.round(v*SCALE));
+  for (const ring of cell>=JOINT/1000?densify(region,field.bent):region) for (let i=0;i<ring.length;i++) {
+    const a=ring[i],b=ring[(i+1)%ring.length];
+    const ax=a.X/SCALE,az=a.Y/SCALE,bx=b.X/SCALE,bz=b.Y/SCALE,l=Math.hypot(bx-ax,bz-az);
+    const outer=a.X===b.X && (a.X===w || a.X===e) || a.Y===b.Y && (a.Y===n0 || a.Y===s0);
+    if (l<.01 || outer) continue; // (the border: rimPacket)
+    const steps=Math.max(1,Math.ceil(l/cell)),nx=(bz-az)/l,nz=-(bx-ax)/l;
+    if (fall && !(fall.over((ax+bx)/2+nx*.03,(az+bz)/2+nz*.03))) continue;
+    for (let k=0;k<steps;k++) {
+      // Plain numbers, not a pair spread into each call (s4).
+      const px=ax+(bx-ax)*k/steps,pz=az+(bz-az)*k/steps,qx=ax+(bx-ax)*(k+1)/steps,qz=az+(bz-az)*(k+1)/steps;
+      const yp=field.height(px,pz,roadway),yq=field.height(qx,qz,roadway),o=position.length/3;
+      position.push(px,yp,pz,qx,yq,qz,qx,fall?fall.to(qx,qz,yq):yq-depth,qz,px,fall?fall.to(px,pz,yp):yp-depth,pz);
+      for (let m=0;m<4;m++) normal.push(nx,.4,nz);
+      index.push(o,o+1,o+2,o,o+2,o+3);
+    }
+  }
+  return index.length?hung(material,position,normal,index,color,bounds):null;
 }

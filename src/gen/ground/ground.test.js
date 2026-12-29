@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateGround} from './index.js';
-import {meshRegion,skirtPacket} from './mesh.js';
+import {meshRegion,rimPacket,skirtPacket,surfacePacket} from './mesh.js';
 import {buildNetwork} from '../roads/network.js';
 import {planControls} from '../roads/control.js';
 import {buildLanes} from '../roads/lanes.js';
@@ -159,18 +159,30 @@ test('rough ground, skewed streets, lots and tracks leave no step on a seam',()=
 
 test('a tile is closed deep below its outer edge, and only a little inside',()=>{
   const field={height:()=>20};
-  const {position}=skirtPacket(rectRegion([0,0,1000,500]),[0,0,1000,1000],1000,'ground',field,{depth:.4,edge:8});
-  const drop=[];
-  for (let k=0;k<position.length;k+=12) drop.push([position[k+2],position[k+5],Math.round((position[k+1]-position[k+10])*10)/10]);
-  assert.ok(drop.length>=4);
-  for (const [a,b,d] of drop) assert.equal(d,a===500 && b===500?.4:8);
+  const {position}=skirtPacket(rectRegion([0,0,1000,500]),[0,0,1000,1000],1000,'ground',field,{depth:.4});
+  for (let k=0;k<position.length;k+=12) {assert.equal(position[k+2],500);assert.equal(position[k+5],500);assert.equal(Math.round((position[k+1]-position[k+10])*10)/10,.4);}
+});
+
+test('the face under a tile’s border hangs from the very corners of the ground there, and looks outward',()=>{
+  // Hollow ground, cut across by something that ends at the border: on a 4 m grid its edge runs straight where the slope does not.
+  const field={height:(x,z)=>20+Math.sin(x*.35)*2+Math.cos(z*.4)*2,normal:(x,z,o=[])=>{o[0]=o[2]=0;o[1]=1;return o;}};
+  const bounds=[0,0,64,64],sheet=surfacePacket(meshRegion(rectRegion([0,0,64,37.3]),bounds,4),'ground',field),{position:p,index:q}=rimPacket([sheet],bounds,8),tops=new Set();
+  for (let t=0;t<q.length;t+=3) {
+    const [a,b,c]=[0,1,2].map(e=>[0,1,2].map(k=>p[q[t+e]*3+k])),u=b.map((v,k)=>v-a[k]),v=c.map((w,k)=>w-a[k]),n=[u[1]*v[2]-u[2]*v[1],0,u[0]*v[1]-u[1]*v[0]],out=[a[0]<.01 && b[0]<.01 && c[0]<.01?-1:a[0]>63.99 && b[0]>63.99 && c[0]>63.99?1:0,0,a[2]<.01 && b[2]<.01 && c[2]<.01?-1:0];
+    assert.ok(n[0]*out[0]+n[2]*out[2]>0,'faces outward');
+  }
+  for (let k=0;k<p.length;k+=12) {tops.add([p[k],p[k+1],p[k+2],p[k+9],p[k+10],p[k+11]].join());assert.ok(Math.abs(p[k+1]-p[k+4]-8)<1e-4);}
+  const {position:g,index:i}=sheet,on=(a,b)=>[[0,0],[0,64],[2,0]].some(([k,v])=>Math.abs(g[a*3+k]-v)<.002 && Math.abs(g[b*3+k]-v)<.002);
+  let border=0;
+  for (let t=0;t<i.length;t++) {const a=i[t],b=i[t%3===2?t-2:t+1];if (on(a,b)) {border++;assert.ok(tops.has([g[a*3],g[a*3+1],g[a*3+2],g[b*3],g[b*3+1],g[b*3+2]].join()));}}
+  assert.ok(border>30 && tops.size===border,`${tops.size} of ${border}`);
 });
 
 test('where a kerb comes down the ground bends with it, and no wall of earth stands out over it',()=>{
   // Heights as beside a drive: down over 1.3 m, along an edge at z = 10.3.
   const dip=(x)=>{const t=Math.max(0,Math.min(1,(Math.abs(x-15.2)-2)/1.3));return .15*t*t*(3-2*t);};
   const field={height:x=>dip(x),normal:(x,z,o=[])=>{o[0]=o[2]=0;o[1]=1;return o;},bent:x=>Math.abs(x-15.2)<3.7};
-  const bounds=[0,0,32,32],region=rectRegion([0,10.3,32,32]),mesh=meshRegion(region,bounds,4,{bent:field.bent}),{position}=skirtPacket(region,bounds,4,'ground',field,{depth:.4,edge:8});
+  const bounds=[0,0,32,32],region=rectRegion([0,10.3,32,32]),mesh=meshRegion(region,bounds,4,{bent:field.bent}),{position}=skirtPacket(region,bounds,4,'ground',field,{depth:.4});
   const edge=[];
   for (let k=0;k<mesh.p.length;k+=2) if (Math.abs(mesh.p[k+1]-10.3)<1e-6) edge.push(mesh.p[k]);
   edge.sort((a,b)=>a-b);

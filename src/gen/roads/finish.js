@@ -111,27 +111,31 @@ function wheelPaths({position,uv},edges) {
   }
 }
 
-/** open: this pavement has no kerb. edges: the roads of loose stone its wheel paths follow. */
-export function finishPacket(part,group,make,{open=false,edges=[]}={}) {
-  if (!group?.size && !open) return make(part);
-  const packets=[];
-  function add(region,id) {
-    const packet=region.length && make(region);
-    if (!packet) return;
-    const uv=packet.uv=new Float32Array(packet.position.length/3*2);
-    for (let i=0;i<uv.length;i+=2) uv[i]=id;
-    if (id===1 || id===2) wheelPaths(packet,edges);
-    packets.push(packet);
-  }
-  const rest=open?OPEN_EDGE:0;
-  group??=new Map();
-  for (const id of [...group.keys()].sort()) {
-    const mask=group.get(id),cut=intersect(part,mask);
-    if (!cut.length) continue;
-    add(cut,id);
+/** Pavement in the pieces its finishes part it into: [{region, id}]. id null: no finish of its own. open: this pavement has no kerb. */
+export function finishParts(part,group,open=false) {
+  const parts=[];
+  for (const id of [...group?.keys() ?? []].sort()) {
+    const mask=group.get(id),region=intersect(part,mask);
+    if (!region.length) continue;
+    parts.push({region,id});
     part=subtract(part,mask);
   }
-  if (!packets.length && !open) return make(part);
-  add(part,rest);
+  if (part.length) parts.push({region:part,id:parts.length || open?open?OPEN_EDGE:0:null});
+  return parts;
+}
+/** One packet from such pieces. edges: the roads of loose stone its wheel paths follow. */
+export function partsPacket(parts,make,edges=[]) {
+  const packets=[];
+  for (const {region,id} of parts) {
+    const packet=make(region);
+    if (!packet) continue;
+    if (id!==null) {
+      const uv=packet.uv=new Float32Array(packet.position.length/3*2);
+      for (let i=0;i<uv.length;i+=2) uv[i]=id;
+      if (id===1 || id===2) wheelPaths(packet,edges);
+    }
+    packets.push(packet);
+  }
   return packets.length?mergePackets(packets):null;
 }
+export const finishPacket=(part,group,make,{open=false,edges=[]}={})=>partsPacket(finishParts(part,group,open),make,edges);

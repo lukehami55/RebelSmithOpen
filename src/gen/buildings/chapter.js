@@ -35,8 +35,8 @@ export function chapterTrim(look,w,grid,out) {
     out.trims.push({a:-x,b:len+x,lo:y1-lo,hi:y1-hi,o,colour:WHITE});
   }
   if (!c.shutter || !grid || role==='rear') return;
-  const n=Math.max(1,Math.round((grid.b-grid.a)/grid.bay)),bay=(grid.b-grid.a)/n,rows=Math.round((grid.hi-grid.lo)/grid.fh),half=bay>3.4?.95:.62;
-  if (bay<half*2+1.05) return;
+  const n=Math.max(1,Math.round((grid.b-grid.a)/grid.bay)),bay=(grid.b-grid.a)/n,rows=Math.round((grid.hi-grid.lo)/grid.fh),half=bay>2.5?1.02:.6;
+  if (bay<half*2+.9) return;
   out.shutters=[];
   for (let i=0;i<n;i++) for (let k=0;k<rows;k++) for (const d of [-1,1]) {
     const s=grid.a+bay*(i+.5)+d*(half+.24),y=grid.lo+k*grid.fh;
@@ -70,20 +70,23 @@ function rail(sink,F,a,b,y,o) {
   for (let i=0,n=Math.round((b-a)/.32);i<=n;i++) {const s=a+(b-a)*i/n;put(s-.03,s+.03,y,y+.88);}
 }
 
-/** The way in: door, porch, letters. f: the face of the wall; s: the door; y: its sill; H: height of the wall over the floor; clear(hw, deep): open ground. */
-export function chapterDoor(sink,f,s,{look,floor,y,H,room,clear,tile,steps,shifted,seed}) {
-  const c=look.chapter,own=[s-1.5,s+1.5,y+2.95-floor],T=sink.buf('bldgTrim'),ink=[.07,.065,.06],h=2.55,paint=[WHITE,SHUTTERS[0],SHUTTERS[3]][c.white?1:seed%3];
+/** The way in: door, porch, letters. f: the face of the wall; s: the door; H: height of the wall over the floor; clear(hw, deep): open ground; up(face, half):
+ *  the sill, after steps to it where the ground lies lower. */
+export function chapterDoor(sink,f,s,{look,floor,H,room,clear,tile,shifted,up,seed}) {
+  const c=look.chapter,T=sink.buf('bldgTrim'),ink=[.07,.065,.06],h=2.55,paint=[WHITE,SHUTTERS[0],SHUTTERS[3]][c.white?1:seed%3],wide=Math.min(s,room-s)-.35,tall=H>5;
+  const spots=k=>(k==='entry'?[[1.9,1.9],[1.75,1.5]]:[[k==='gallery'?wide:4.5,2.8],[3.4,2.3],[2.7,1.8]]).map(([w,deep])=>({kind:k,hw:Math.min(w,wide),deep}));
+  const porch=[...tall && wide>2.6?spots(c.porch):[],...spots('entry')].find(q=>q.hw>=1.7 && clear(q.hw+.35,q.deep+.5)),y=up(porch?shifted(f,porch.deep-.75):f,porch?Math.min(1.6,porch.hw):1.2);
   const slab=(a,b,lo,hi,o1,colour=WHITE)=>box(T,f.F,a,b,lo,hi,0,o1,colour,X,'b'),write=(at,size,w,o,colour=ink)=>greekLetters(sink,f.F,s,at,size,c.letters,colour,w,o);
-  // The door in a white frame, lights beside it and a small gable over it.
+  // The door in a white frame.
   pane(sink,f.F,s,y,1.9,h,OPEN.entrance,paint,seed,.18);
   for (const k of [-1,1]) box(T,f.F,s+k*1.14-.17,s+k*1.14+.17,y-.1,y+h+.12,0,.14,WHITE,PAINT,'bd');
   slab(s-1.4,s+1.4,y+h+.04,y+h+.34,.2);
-  const wide=Math.min(s,room-s)-.35,tall=H>5;
-  const spots=k=>k==='entry'?[[1.9,1.9],[1.75,1.5]]:[[k==='gallery'?wide:4.5,2.8],[3.4,2.3],[2.7,1.8]];
-  for (const kind of tall && wide>2.6?[c.porch,'entry']:['entry']) for (const [w,deep] of spots(kind)) {
-    const hw=Math.min(w,wide);
-    if (hw<1.7 || !clear(hw+.35,deep+.5)) continue;
-    const low=Math.min(...[-1,0,1].map(k=>tile.height(...f.at(s+k*hw,deep))))-.2;
+  if (!porch) {
+    // No room before it: a small gable, and the letters on the wall.
+    pediment(T,f.F,s,y+h+.34,1.5,.2,WHITE,.7);
+    if (tall) write(Math.min(floor+H-1.5,y+h+1.2),.6,3,.05,c.white?ink:WHITE);
+  } else {
+    const {kind,hw,deep}=porch,low=Math.min(...[-1,0,1].map(k=>tile.height(...f.at(s+k*hw,deep))))-.2;
     slab(s-hw-.45,s+hw+.45,low,y-.02,deep+.42,[.42,.41,.39]);
     // Posts, the beam on them with the letters, and over it a gable or, on a small porch, sometimes a railed balcony.
     const small=kind==='entry',temple=kind==='temple',gallery=kind==='gallery',ent=small?.52:temple?.72:.6,ex=small?.3:.53,n=small?2:gallery?Math.max(4,Math.round(hw/1.55)+1):temple || hw>3?4:3;
@@ -105,12 +108,6 @@ export function chapterDoor(sink,f,s,{look,floor,y,H,room,clear,tile,steps,shift
       rail(sink,f.F,s-hw-.2,s+hw+.2,at,deep+.06);
     }
     if (!(temple && write(cap+ent+.2,.72,hw*.95,deep+.56))) write(cap+.1,ent-.18,hw*1.8,deep+ex+.03);
-    steps?.(shifted(f,deep-.75),s,Math.min(1.6,hw),y);
-    return own;
   }
-  // No room before it: the letters on the wall over the door.
-  pediment(T,f.F,s,y+h+.34,1.5,.2,WHITE,.7);
-  if (tall) write(Math.min(floor+H-1.5,y+h+1.2),.6,3,.05,c.white?ink:WHITE);
-  steps?.(f,s,1.2,y);
-  return own;
+  return [s-1.5,s+1.5,y+2.95-floor];
 }

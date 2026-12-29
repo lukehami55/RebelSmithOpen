@@ -1,5 +1,5 @@
 import {raisedEntry} from './town-fronts.js';
-import {chapters,campusAge,campusStoreys,campusUse,stacksIn,towerOver,unseenHeight,unseenRoof,vaultOf,walkEnd} from './campus.js';
+import {chapters,campusAge,campusStoreys,campusUse,towerOver,unseenHeight,unseenRoof,openSides,streetDoor,vaultOf,walkEnd,walkSide} from './campus.js';
 import {campusLook,campusRoofing} from './campus-kit.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
@@ -129,7 +129,7 @@ function streetSide(kind,reg,box,roads,lots) {
     });
   }
   if (lots) lots.forEach((s,i)=>{score[i]+=s*(RESIDENTIAL.has(kind)?.12:1.15);});
-  // A row of shops opens along its length, never at an end; so does a chapter house.
+  // A row of shops opens along its length, never at an end.
   if (kind==='strip' || kind==='bigbox' || kind==='pad' || kind==='retail') {
     const len=[v1-v0,u1-u0,v1-v0,u1-u0],most=Math.max(...len);
     len.forEach((l,i)=>{score[i]*=(l/most)**(kind==='strip'?1.6:kind==='bigbox'?.8:.6);});
@@ -245,7 +245,7 @@ export function planBuildings(tile) {
     if (group) r.f.newEngland=NEW_ENGLAND.has(group.state) && group.year<1955;
     r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
-    else {if (letters.has(r)) r.b={...r.b,name:letters.get(r)};readCampus(r,tile);}
+    else {if (letters.has(r)) r.b={...r.b,name:letters.get(r)};readCampus(r,tile,owned.has(key(r.b)));}
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
@@ -265,6 +265,10 @@ export function planBuildings(tile) {
   }
   planServiceCourts(records,tile,ctx);
   settleFaces(records);
+  for (const r of records) if (r.campus?.age && owned.has(key(r.b))) {
+    streetDoor(r);
+    r.campus.open=openSides(r);
+  }
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.
@@ -619,23 +623,32 @@ export function eligibleWaterTank(p) {
 }
 
 /** What the name, the ground and the roof say of a university's or a large public building; its years and its floors with it. */
-function readCampus(r,tile) {
+function readCampus(r,tile,mine) {
   if (/^(canopy|parking|tank|stadium)$/.test(r.kind) || /^(stadium|grandstand)$/.test(r.b.kind)) return;
-  const c=campusUse(r.f,r.b);
+  const c=campusUse(r.f,r.b,(tile.vectors.zones ?? []).some(z=>z.subtype==='education' && /^(university|college)$/.test(z.kind)));
   if (!c) return;
   if (c.use==='farm') {r.kind=/\b(barns?|livestock|dairy|sheep|beef|horses?|swine|equine)\b/i.test(r.b.name) && r.f.area<1800?'barn':'warehouse';return;}
   if (c.use==='glass') {r.kind='greenhouse';return;}
   r.kind='school';
   r.campus=c;
-  if (c.use==='bell') return;
-  // One floor under a great roof is no chapter house: the laser met the trees over it.
-  if (c.greek && r.obs?.eave<5.2 && r.obs.ridge>8.5) {r.obs=null;r.f.height=0;}
-  const {f,obs}=r,on=(x,z)=>inside(x,z,r.reg.ring);
-  // Chimneys say what a nameless building with few windows is for; a laboratory's fume stacks are not so tall.
-  if (obs && c.on && /^(class|plant)$/.test(c.use) && !(c.use==='class' && r.b.name) && !r.b.parts?.length) {
-    c.stacks=stacksIn(obs,on);
-    if (c.stacks.length) c.use='plant';
+  if (c.use==='bell' && r.parts) {
+    // Blocks mapped one on the other tell how high it is, not that it has a belfry.
+    const tall=Math.max(...r.parts.solids.map(s=>s.y1));
+    if (tall>(r.b.height || 0)) r.b={...r.b,height:tall};
+    r.parts=null;
   }
+  // The next tile reads its own buildings; from here they are only neighbours.
+  if (c.use==='bell' || !mine) return;
+  const {f}=r,said=Number(r.b.levels) || 0;
+  // Floors somebody counted win over a roof the survey saw too low to hold them: it flew before the building stood, or met glass.
+  if (said>1 && said<40 && r.obs && !r.b.parts?.length && !/^(rec|arts|plant|museum)$/.test(c.use)) {
+    const top=Math.max(f.height,r.obs.ridge),box=r.obs.good && !r.obs.flat && (r.obs.eave-.4)/said<2.3 && (r.obs.eave-.4)/Math.max(1,said-1)<2.6;
+    // Nor do they sit under eaves that leave more than one of them in the roof: what looked like a slope there is a flat roof with things on it.
+    if (said>2 && top<said*1.95 || box) {r.obs=null;f.seen=undefined;f.height=box && top/said>2.7 && top/said<6?Math.round(top*10)/10:0;f.levels=said;}
+  }
+  // One floor under a great roof is no chapter house: the laser met the trees over it.
+  if (c.greek && r.obs?.eave<5.2 && r.obs.ridge>8.5) {r.obs=null;f.height=0;}
+  const {obs}=r;
   if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
   const guess=obs?.good?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area});
   if (guess) f.height=guess;
@@ -643,7 +656,7 @@ function readCampus(r,tile) {
   if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
   const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
   const height=obs?.good?obs.flat?f.height:obs.eave:guess;
-  Object.assign(c,{age,sure},campusStoreys(c.use,age,height,f.levels,c.greek?2.1:2.7));
+  Object.assign(c,{age,sure},campusStoreys(c.use,age,height,said>1 && said<40?said:f.levels,obs?.flat?obs.ridge:0));
   if (!obs?.good) {
     f.height=c.h;
     const form=!obs && !r.b.parts?.length && !r.b.roofShape && r.reg.orthogonal && unseenRoof(c.use,age,{wid:f.wid,courts:Boolean(r.b.holes?.length || f.courts),roll:f.seed>>>4},c.n);
@@ -651,11 +664,11 @@ function readCampus(r,tile) {
   }
   // A walk that ends at a wall marks the door, and with it the front.
   const way=walkEnd(r.reg.ring,tile.vectors.paths);
-  if (way && !c.greek) { // a chapter house opens on its street
+  if (way) {
     const [du,dv]=r.reg.frame.localDir(way.nx,way.nz);
     c.way=way;
     r.front=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3;
-  }
+  } else if (c.on) r.front=walkSide(r.reg,tile.vectors.paths) ?? r.front;
   if (!obs || r.b.parts?.length) return;
   if (!obs.flat) c.tower=towerOver(obs,r.reg);
 }
@@ -665,8 +678,8 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const kind=r.kind==='midrise' && !r.parts && !b.part && FLATS.test(b.kind) && f.wid<34 && (f.levels || Math.round(f.height/3.1))<=7?'apartment':r.kind;
   // A low clinic opens across its long side onto the patient lot.
   const frontageKind=r.clinic && kind==='civic'?'pad':kind;
-  const lots=RESIDENTIAL.has(kind) && kind!=='apartment' || r.campus?.greek?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(frontageKind));
-  const seenSide=kind==='house' && r.seenSide || (r.campus?.greek?streetSide('strip',reg,reg.box,roads.filter(q=>q.weight>.5)):streetSide(frontageKind,reg,reg.box,roads,lots)),score=seenSide.score,hint=tile.driveHints?.get(b.id);
+  const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(frontageKind));
+  const seenSide=kind==='house' && r.seenSide || streetSide(frontageKind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):kind==='mobilehome'?longFront(reg,f,seenSide.side):seenSide.side);
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
