@@ -48,12 +48,12 @@ export function campusLook(p,c) {
   const metal=pick(random,METALS),scheme=random(),floors=c.n;
   const fh=OPENHALL.test(use)?5.2:use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
   let win;
-  if (c.greek) win={style:SASH,bay:2.7};
+  if (c.greek) win={style:SASH,bay:2.35};
   else if (use==='plant') win={style:LOFT,bay:5};
   else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.6?2.3:3.4}:age==='mid'?{style:scheme<.72?SLOTS:PAIR,bay:scheme<.72?3.3:3.6}:scheme<.74?{style:TWIN,bay:3.7}:{style:SASH,bay:3.1};
   else if (use==='library' && age==='mid') win={style:PIERS,bay:2.4};
   else if (use==='union' && age==='mid') win={style:RIBBON,bay:3.2};
-  else if (age==='old') win={style:SASH,bay:use==='main'?(scheme<.5?2.15:4.25):scheme<(p.f.area<700?.8:.4)?2.2:scheme<.8?4.25:3.2};
+  else if (age==='old') win={style:SASH,bay:scheme<.7?2.15:4.25};
   else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.16?{style:RIBBON,bay:3.2}:scheme<.8?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
   // Free columns under a gable: the fashion of the forties of the century before, and of the east and south since; elsewhere they are few.
@@ -325,7 +325,7 @@ export function campusWall(look,w) {
   return out;
 }
 
-const shifted=(e,o)=>o?{...e,F:(s,y,q=0)=>e.F(s,y,q+o),at:(s,q=0)=>e.at(s,q+o)}:e;
+export const shifted=(e,o)=>o?{...e,F:(s,y,q=0)=>e.F(s,y,q+o),at:(s,q=0)=>e.at(s,q+o)}:e;
 /** Draw a layout on a wall. e: its face frame, s0: where the stretch starts. */
 export function drawCampusWall(sink,e,s0,floor,layout,seed) {
   for (const f of layout.fields) {

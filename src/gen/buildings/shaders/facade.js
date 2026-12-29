@@ -85,7 +85,7 @@ ${LAPS?`    float mj,sunk;
   else if (style<7.5) {r=vec4(bay*.5-.85,bay*.5+.85,.62,2.2);mullions=2.;}
   else if (twin) {float edge=mod(floor(u),2.)>.5?.24:bay-1.1;r=vec4(edge,edge+.86,.72,min(2.42,floorH-.45));mullions=1.;reveal=.16;}
   else if (style>12.5) {float half_=slots?.56:.86;r=vec4(bay*.5-half_,bay*.5+half_,.8,min(2.4,floorH-.42));mullions=half_>.6?2.:1.;reveal=.16;}
-  else if (style>11.5) {float n=max(1.,floor((bay-.75)/.9+.05)),w=n>1.?min(n*.51,bay*.5-.32):.6;r=vec4(bay*.5-w,bay*.5+w,.76,floorH-.56);mullions=n;reveal=.2;}
+  else if (style>11.5) {float n=clamp(floor((bay-.75)/.9+.05),1.,3.),w=n>1.?min(n*.51,bay*.5-.32):.6;r=vec4(bay*.5-w,bay*.5+w,.76,floorH-.56);mullions=n;reveal=.2;}
   else if (style>10.5) {r=vec4(bay*.06,bay*.94,.2,min(2.95,floorH-.45));mullions=max(1.,floor(bay*.88/1.3+.5));reveal=.12;}
   else if (style==10.) {r=vec4(.34,bay-.34,row<.5?.16:1.04,floorH-.62);reveal=0.;}
   else {r=vec4(bay*.5-.95,bay*.5+.95,.03,2.25);mullions=2.;}

@@ -6,11 +6,11 @@ import {hallFloor,mainFront,plinth} from './retail.js';
 import {emitPitch,measuredPitch} from './massroof.js';
 import {entranceSteps} from './civic.js';
 import {decompose} from './wings.js';
-import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,farCampusWall,glassEnd} from './campus-kit.js';
+import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,farCampusWall,glassEnd,shifted} from './campus-kit.js';
 import {FINISH,WALL,mix,rgb,scale} from './style.js';
 import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
-import {solid} from './roof.js';
+import {heightAt,solid,within} from './roof.js';
 
 /** Walls of a hall under a pitched roof, or null where the survey gives it none. The same for both shells. */
 const laid=new WeakMap();
@@ -24,7 +24,12 @@ function layPitched(p,tile) {
   const dormers=attic(p,pitch);
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
-  return {g,edges,floor,pitch,dormers,front,at,look,span:e=>campusWall(look,{len:e.len,y0:0,y1:pitch.eave,body:pitch.eave,role:e.role,ground:true,crown:true,pitched:true,main:e===front,door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
+  // Roofs of one hall can start at different heights: a wall goes up to the eave over it, not to the lowest of them.
+  const roofs=pitch.solids.filter(s=>s.walls && !s.decor),tops=new Map(edges.map(e=>[e,Math.max(pitch.eave,Math.min(...[.08,.3,.5,.7,.92].map(k=>{
+    const [u,v]=p.reg.frame.local(...e.at(e.len*k,-.3));
+    return Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v)-.2));
+  })))])),top=e=>tops.get(e)>pitch.eave+.5?tops.get(e):pitch.eave,body=Math.max(...edges.filter(e=>e.len>6).map(top),pitch.eave);
+  return {g,edges,floor,pitch,dormers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
 }
 export function buildPitchedCampus(sink,p,tile) {
   const m=pitchedCampus(p,tile);
@@ -34,10 +39,10 @@ export function buildPitchedCampus(sink,p,tile) {
   if (pitch.partial) courtyards(sink,p.b.holes,{y0:g.lo-.4,floor,top,code,colour,seed,facade:{floorH:pitch.eave/look.floors,bay:look.win.bay,style:look.win.style+16}});
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
-    drawCampusWall(sink,e,0,floor,m.span(e),seed);
+    drawCampusWall(sink,m.face(e,.03),0,floor,m.span(e),seed);
   }
   const v=front?.len>4 && m.span(front).forward;
-  if (front?.len>4) campusDoor(sink,front,{s:at},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:pitch.eave,steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
+  if (front?.len>4) campusDoor(sink,front,{s:at},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:m.top(front),steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
   for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) campusSideDoor(sink,edges[q.i],q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
   for (const {c,near,s,eave,w} of m.dormers) {
     // F runs along the wall below: its middle, up, and out.
