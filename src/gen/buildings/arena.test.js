@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {archAt,archOver,hallFittings,hallIn,planHall,shut} from './arena.js';
 import {rakeOf,stadiumParts} from './parts-stadium.js';
 import {area,inside} from './poly.js';
+import {ringEdges} from './flat.js';
+import {openRuns,sidesOf} from './arena-sides.js';
 import {Sink} from './mesh.js';
 
 const rect=(cx,cz,w,d)=>[[cx-w/2,cz-d/2],[cx+w/2,cz-d/2],[cx+w/2,cz+d/2],[cx-w/2,cz+d/2]];
@@ -30,7 +32,7 @@ test('the entrance stands where a walk arrives, before the wall; the dock on ano
   assert.ok(hall?.front && hall.why==='walk',hall?.why);
   assert.ok(hall.front.nz>.95 && Math.abs(hall.front.x)<8,'on the side of the walk');
   assert.ok(!inside(hall.front.x+hall.front.nx*hall.front.out,hall.front.z+hall.front.nz*hall.front.out,OUT));
-  assert.ok(hall.dock && hall.dock.nz<0,'goods at the back');
+  assert.ok(hall.dock && Math.abs(hall.dock.nz)<.1,'goods neither at the entrance nor on the street');
   const street=stadiumParts([solid(OUT,20)],p,tiled({roads:[{id:'r',cls:'residential',points:[[-200,-75],[200,-75]]}]}));
   assert.ok(street.why==='street' && street.front.nz<-.95,'no walk: it looks at the street');
 });
@@ -65,4 +67,24 @@ test('entrance and dock hold together near and far, on level ground and on a slo
     }
     assert.ok(!Number.isFinite(top[0]) || Math.abs(top[0]-top[1])<1,`${year} ${top}`);
   }
+});
+
+test('sides that people come to are told from yards and alleys, and one long curve is one side',()=>{
+  // A round front in the north on a street with a walk; a yard in the south; a wall 8 m off in the east.
+  const arc=Array.from({length:13},(_,i)=>{const a=Math.PI+i/12*Math.PI;return [Math.cos(a)*60,-40+Math.sin(a)*22];}),ring=[...arc,[60,55],[-60,55]],r=area(ring)>0?ring:ring.slice().reverse();
+  const line=(z,o)=>({points:[[-200,z],[200,z]],...o}),wall=[[68,-60],[90,-60],[90,60],[68,60]];
+  const near=[{id:'w',outer:wall,area:2640,box:[68,-60,90,60]}];
+  const s=sidesOf(ringEdges(r),r,{roads:[line(-86,{cls:'primary'}),line(64,{cls:'service'})],paths:[line(-74,{cls:'footway'})],nearBuildings:near}),runs=openRuns(s);
+  assert.equal(runs.length,1,runs.map(q=>`${q.len} ${q.mid.x} ${q.mid.z}`).join());
+  assert.ok(runs[0].bent && runs[0].tall && runs[0].mid.nz<-.95 && Math.abs(runs[0].mid.x)<8);
+  assert.ok(s.list.filter(q=>q.nz>.95).every(q=>q.open<.1),'the yard');
+  assert.ok(s.list.filter(q=>q.nx>.95 && Math.abs(q.z)<25).every(q=>q.open<.55),'the alley');
+});
+test('glass and doors stand on every open side, none on the yard',()=>{
+  const tile=tiled({roads:[{id:'n',cls:'primary',points:[[-200,-80],[200,-80]]},{id:'w',cls:'secondary',points:[[-90,-200],[-90,200]]},{id:'s',cls:'service',points:[[-200,64],[200,64]]}],paths:[{id:'a',cls:'footway',points:[[-200,-68],[200,-68]]},{id:'b',cls:'footway',points:[[-78,-200],[-78,200]]}]});
+  const hall=planHall(place(null,2005),[solid(OUT,20)],tile);
+  assert.ok(hall.front.nz<-.9 || hall.front.nx<-.9);
+  assert.ok(hall.foot(0,-55,0,-1)>0 && hall.foot(-65,0,-1,0)>0 && hall.foot(0,55,0,1)<1);
+  assert.ok(hall.doors.some(d=>d.nx*hall.front.nx+d.nz*hall.front.nz<.2) && hall.doors.every(d=>d.nz<.5),JSON.stringify(hall.doors));
+  assert.ok(hall.walks.length>0 && hall.walks.flat(2).every(Number.isFinite));
 });

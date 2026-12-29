@@ -6,6 +6,8 @@ import {overlaps} from '../../data/geography.js';
 export function frontWalks(tile) {
   const out=[];
   for (const p of tile.buildingPlan?.buildings ?? []) if (p.apron && overlaps(p.b.box,tile.padded,12)) for (const ring of p.apron) if (level(tile,ring)) out.push([ring.map(([x,z])=>({X:Math.round(x*SCALE),Y:Math.round(z*SCALE)}))]);
+  // An arena's doors have paving out to the street.
+  for (const p of tile.buildingPlan?.buildings ?? []) if (p.parts?.hall?.walks?.length && overlaps(p.b.box,tile.padded,40)) for (const ring of p.parts.hall.walks) if (level(tile,ring)) out.push([ring.map(([x,z])=>({X:Math.round(x*SCALE),Y:Math.round(z*SCALE)}))]);
   return out;
 }
 // A bank is no walk.

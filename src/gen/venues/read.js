@@ -9,9 +9,10 @@ const mix=(a,b,t=.5)=>a+(b-a)*t;
 
 /**
  * -> {curve,level (absolute height of the field, null unseen),strips,ends:[how far out the outlines reach by section],outer:[ground behind]}.
+ * plate: {x,z,bx,bz} home and the way into the field, for a ballpark nobody surveyed.
  * strip: {kind:'seat'|'roof'|'mass',under,from,loop,list:[{d0,y0,ym,d1,y1}]}, heights over the field, one entry a section.
  */
-export function readVenue(v,cells) {
+export function readVenue(v,cells,plate=null) {
   const c=curveOf(v.field),n=c.n,on=(x,z)=>v.stands.some(b=>x>b.box[0] && x<b.box[2] && z>b.box[1] && z<b.box[3] && inside(x,z,b.outer) && !b.holes.some(h=>inside(x,z,h)));
   const spot=(k,t,d)=>{const a=along(c,k,d),b=along(c,k+1,d);return [mix(a[0],b[0],t),mix(a[1],b[1],t)];};
   const cover=c.rays.map((_,k)=>Array.from({length:BINS},(_,j)=>[.2,.5,.8].filter(t=>on(...spot(k,t,AT(j)))).length>1));
@@ -29,7 +30,7 @@ export function readVenue(v,cells) {
   }
   // An outline that runs far back over a few sections only holds a house behind the seats there, not a stand twice as high as those beside it.
   const held=ends.map((e,k)=>e===null?null:Math.min(e,pick(Array.from({length:9},(_,i)=>ends[(k+i-4+n)%n]).filter(q=>q!==null))+1.5));
-  if (!seen) return {curve:c,level:null,ends,outer,strips:pressed(strips(spans.flatMap((s,k)=>s?guess(AT(s[0]),held[k],v.stands,k,spot):[]),n),v,n,k=>spot(k,.5,0),ends)};
+  if (!seen) return {curve:c,level:null,ends,outer,strips:pressed(strips(spans.flatMap((s,k)=>s?guess(AT(s[0]),held[k],v.stands,k,spot):[]),n),v,n,k=>spot(k,.5,0),ends,plate && c.locate(plate.x-plate.bx*9,plate.z-plate.bz*9)?.k)};
   // Each section is read with the two beside it, which takes single odd returns out and keeps corners.
   const h=spans.map((s,k)=>{
     if (!s) return null;
@@ -143,20 +144,22 @@ function roofed(h,first,end,k) {
 function guess(d0,d1,stands,k,spot) {
   const b=stands.find(b=>inside(...spot(k,.5,(d0+d1)/2),b.outer)),D=d1-d0,q=(d0,y0,d1,y1)=>({k,kind:'seat',d0,y0,ym:mix(y0,y1,.46),d1,y1});
   if (D<5) return [];
+  // Bleachers rise less steeply than a stand that holds rooms, and no higher than the map has them.
+  if (D<15 && !(b?.height>9)) return [q(d0,1,d1,Math.max(2.2,Math.min(b?.height>2.4?b.height-.6:99,1+D*.37)))];
   const H=Math.min(b?.height>9?b.height:60,D*(D<40?.5:.56)+1.3),back=D>24?4:0,m=d0+D*.44,low=1.3+D*.44*.36;
   return D<44?[q(d0,1.3,d1-back,H)]:[q(d0,1.3,m,low),q(m+1,low+4.4,d1-back,Math.max(H,low+9))];
 }
 
-/** A big ground nobody surveyed still has its press box and suites: on the back rows of the deeper long side; in a ballpark behind the most seats. */
-function pressed(list,v,n,front,ends) {
+/** A big ground nobody surveyed still has its press box and suites: on the back rows of the deeper long side; in a ballpark behind home. */
+function pressed(list,v,n,front,ends,home) {
   if (v.open || /racing|rodeo/.test(v.sport)) return list;
-  const back=new Map(),[cx,cz]=v.mid,far=Array.from({length:n},(_,k)=>front(k)),park=/base|soft/.test(v.sport),turn=far.reduce((t,[x,z])=>{const a=Math.atan2(z-cz,x-cx),r=(x-cx)**2+(z-cz)**2;return [t[0]+r*Math.cos(a*2),t[1]+r*Math.sin(a*2)];},[0,0]),long=Math.atan2(turn[1],turn[0])/2,N=5;
+  const back=new Map(),[cx,cz]=v.mid,far=Array.from({length:n},(_,k)=>front(k)),park=/base|soft/.test(v.sport),behind=park && home!==undefined && home!==null,turn=far.reduce((t,[x,z])=>{const a=Math.atan2(z-cz,x-cx),r=(x-cx)**2+(z-cz)**2;return [t[0]+r*Math.cos(a*2),t[1]+r*Math.sin(a*2)];},[0,0]),long=Math.atan2(turn[1],turn[0])/2,N=5;
   for (const s of list) if (s.kind==='seat') s.list.forEach((q,i)=>{const k=(s.from+i)%n,o=back.get(k);back.set(k,{d0:Math.min(q.d0,o?.d0 ?? 1e3),d1:Math.max(q.d1,o?.d1 ?? 0),y1:Math.max(q.y1,o?.y1 ?? 0)});});
   let best=null;
   for (let k=0;k<n;k++) {
-    const l=Array.from({length:N},(_,i)=>back.get((k+i)%n)),[x,z]=far[(k+(N>>1))%n],aside=park?1:Math.abs(Math.sin(Math.atan2(z-cz,x-cx)-long));
-    if (l.some(q=>!q || q.d1-q.d0<30) || aside<.8) continue;
-    const D=l.map((q,i)=>park?Math.max(q.d1,ends[(k+i)%n] ?? 0):q.d1),deep=(l.reduce((t,q,i)=>t+D[i]-q.d0,0)-Math.abs(D[0]-D[N-1]))*aside**6;
+    const l=Array.from({length:N},(_,i)=>back.get((k+i)%n)),[x,z]=far[(k+(N>>1))%n],off=behind?Math.min((k+(N>>1)-home+2*n)%n,(home-k-(N>>1)+2*n)%n):0,aside=park?1:Math.abs(Math.sin(Math.atan2(z-cz,x-cx)-long));
+    if (l.some(q=>!q || q.d1-q.d0<(behind?12:30)) || aside<.8 || off>3) continue;
+    const D=l.map((q,i)=>park?Math.max(q.d1,ends[(k+i)%n] ?? 0):q.d1),deep=(l.reduce((t,q,i)=>t+D[i]-q.d0,0)-Math.abs(D[0]-D[N-1]))*aside**6-off*200;
     if (!best || deep>best.deep) best={k,l,D,deep};
   }
   if (!best) return list;

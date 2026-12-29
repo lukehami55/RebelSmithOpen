@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {schoolGround} from './school-ground.js';
+import {endZones,schoolGround} from './school-ground.js';
 import {planField} from './plan-field.js';
 import {makeFrame,boxesOverlap} from './geometry.js';
 
@@ -34,4 +34,12 @@ test('a field with grass on both sides and no lamps keeps a bench or two; what s
   const held={...tile,streetPlan:{stands:[{x:0,z:40,ux:1,uz:0,width:60,depth:7.6,rows:10}]}},lit=obsOf(f,{turf:false,lit:true}),r=schoolGround(planField(lit),held,{obs:lit});
   assert.ok(!r.pieces.some(p=>/^grandstand/.test(p.kind) && p.z>0));
   assert.equal(r.pieces.filter(p=>p.kind==='sport.pressBox' && p.z>0).length,1);
+});
+
+test('end zones are painted where they differ in hue, not where yard lines only brighten the middle',()=>{
+  const f={hu:54.9,hv:24.4,at:(u,v)=>[u,v]},look=(ends,middle)=>endZones({imagery:{color(x,z,c) {(Math.abs(x)>45?ends:middle).forEach((v,i)=>{c[i]=v;});return true;}}},f);
+  assert.equal(look([47,95,65],[71,113,80]),null);
+  assert.ok(look([172,160,128],[129,150,124]));
+  assert.ok(look([120,40,45],[71,113,80]));
+  assert.ok(look([228,230,226],[96,133,100]));
 });

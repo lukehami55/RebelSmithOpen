@@ -123,6 +123,20 @@ test('the player walks from the field up every flight to the back of a stand, al
     assert.ok(walker.state.y>111,`stopped at ${walker.state.y.toFixed(1)}, z ${walker.state.z.toFixed(1)}`);
   }
 });
+test('where one end of a section is deeper than the other, the steps still reach the back rail: nobody falls out behind the last row',()=>{
+  const inside=([x,z],r)=>r.reduce((c,[a,b],i)=>{const [d,e]=r[(i+1)%r.length];return (b>z)!==(e>z) && x<(d-a)*(z-b)/(e-b)+a?!c:c;},false);
+  const tile=world([stand('s',[[80,90],[180,90],[180,82],[150,74],[118,81],[80,70]])]),sink=new Sink();buildVenues(sink,tile);
+  const rails=sink.colliders.filter(c=>c.kind==='building' && c.ring?.length===4 && size(c.ring)<5 && c.y1-c.y0>1.55 && Math.max(...c.ring.map(q=>q[1]))<84),treads=sink.colliders.filter(c=>c.kind==='step');
+  let looked=0;
+  for (const c of rails) {
+    // The long sides of a back rail run along the stand; its inner one lies toward the field.
+    const l=c.ring.map((q,i)=>[q,c.ring[(i+1)%4]]).filter(([p,q])=>Math.abs(p[0]-q[0])>3).sort((p,q)=>q[0][1]+q[1][1]-p[0][1]-p[1][1])[0];
+    if (!l) continue;
+    for (const f of [.1,.3,.5,.7,.9]) {looked++;const q=[l[0][0]+(l[1][0]-l[0][0])*f,l[0][1]+(l[1][1]-l[0][1])*f+.15];assert.ok(treads.some(t=>inside(q,t.ring)),`no step before the rail at ${q.map(v=>v.toFixed(1))}`);}
+  }
+  assert.ok(looked>=20,String(looked));
+});
+
 test('a flat roof carries on over its neighbours: one height, not a new one at every section',()=>{
   const tile=world([stand('n',rect(80,60,180,94))]),r=readVenue(venuesOf(tile)[0],survey(tile,(x,z)=>x>80 && x<180 && z>60 && z<94?14+((Math.floor(x/9)%2)?.6:0):0)),roofs=r.strips.filter(s=>s.kind==='roof');
   assert.equal(roofs.length,1,JSON.stringify(roofs.map(s=>s.list.length)));
@@ -216,4 +230,32 @@ test('where nobody surveyed, a house behind the seats does not make a stand of t
   const plain=read(rect(20,30,240,220)),r=read([[20,30],[240,30],[240,220],[138,220],[138,234],[122,234],[122,220],[20,220]]);
   assert.ok(Math.abs(top(r,'seat')-top(plain,'seat'))<1.5,`${top(r,'seat')} ${top(plain,'seat')}`);
   assert.ok(top(r,'mass')<top(plain,'mass')+1.5);
+});
+
+test('in a ballpark nobody surveyed the press house stands behind home, not where the outline is deepest',()=>{
+  // Deepest in the east; home in the south-west corner of the field.
+  const w=world([stand('b',[[20,30],[290,30],[290,220],[20,220]],{stand:false,kind:'',plain:true})]);for (const p of w.vectors.pitches) p.sport='baseball';
+  const v=venuesOf(w)[0],[x0,,,z1]=v.field.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[1e9,1e9,-1e9,-1e9]),h=Math.SQRT1_2;
+  const middle=plate=>{const r=readVenue(v,null,plate),s=r.strips.find(q=>q.kind==='mass'),q=s && r.curve.rays[(s.from+(s.list.length>>1))%r.curve.n];return q && [q.x,q.z];};
+  const p=middle({x:x0+4,z:z1-4,bx:h,bz:-h});
+  assert.ok(p && Math.hypot(p[0]-x0,p[1]-z1)<42,`${p} ${[x0,z1]}`);
+});
+
+test('two long outlines beside a football field are its bleachers, whatever the map calls them; a lone one is not',()=>{
+  const row=(id,o)=>stand(id,o,{stand:false,kind:'',plain:true,height:4}),n=rect(95,82,165,92),s=rect(95,160,165,168);
+  const both=venuesOf(world([row('n',n),row('s',s)]));
+  assert.equal(both.length,1);assert.equal(both[0].stands.length,2);
+  assert.equal(venuesOf(world([row('n',n)])).length,0);
+  // Nor are two that stand across to it.
+  assert.equal(venuesOf(world([row('n',rect(100,40,110,92)),row('s',rect(140,40,150,92))])).length,0);
+  const w=world([row('n',n),row('s',s)]);for (const p of w.vectors.pitches) p.sport='american_football;soccer';
+  assert.equal(venuesOf(w).length,1,'one field for two games');
+});
+test('small stands are open frames with a press box over the home side: no brick, no gates, nothing solid under the rows',()=>{
+  const row=(id,o)=>stand(id,o,{stand:false,kind:'',plain:true,height:4}),sink=new Sink();
+  buildVenues(sink,{...world([row('n',rect(85,80,175,92)),row('s',rect(105,160,155,166))])});
+  const o=sink.output();
+  assert.ok(!o.meshes.some(m=>/bldgWall|bldgFacade/.test(m.material)),o.meshes.map(m=>m.material).join());
+  assert.ok(o.colliders.some(c=>c.kind==='building' && c.y1-c.y0>2 && c.y0>103),'the box stands over the rows');
+  assert.ok(!o.colliders.some(c=>c.kind==='building' && c.y0<100.2 && c.y1>103.5),'one can walk under it');
 });

@@ -32,8 +32,10 @@ export function endZones(tile,f) {
   if (!a || !b || !m) return null;
   const far=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
   if (far(a,b)>46 || Math.min(far(a,m),far(b,m))<26) return null;
+  // Yard lines and numbers brighten the middle: plain turf at the ends is darker than it, but of the same hue.
+  const c=a.map((v,i)=>(v+b[i])/2),l=lightness(c),lm=lightness(m);
+  if (far(c.map(v=>v-l),m.map(v=>v-lm))<16) return null;
   // The letters painted in them wash the photo out.
-  const c=a.map((v,i)=>(v+b[i])/2),l=lightness(c);
   return {deep:k,colour:c.map(v=>linear(Math.max(6,Math.min(245,l+(v-l)*1.45)))*.8)};
 }
 
