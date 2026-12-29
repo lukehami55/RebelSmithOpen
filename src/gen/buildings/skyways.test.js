@@ -26,6 +26,15 @@ test('a narrow outline drawn across a street from wall to wall is a skyway, not 
   assert.ok(!tile.vectors.buildings.some(b=>b.id==='s') && tile.vectors.built.find(b=>b.id==='s').solid===false);
 });
 
+test('a narrow outline between two halls is a link bridge where a walk runs right through under it',()=>{
+  const s=rect('s',-10.3,-2,10.3,2),foot=points=>({id:'f',cls:'footway',bridge:false,level:0,points});
+  assert.ok(skywayOfOutline(s,[A,B,s],[],[foot([[0,-40],[0,40]])]));
+  // One that ends inside leads to a door; one along it passes by; a low roof is a covered walk.
+  assert.equal(skywayOfOutline(s,[A,B,s],[],[foot([[0,-40],[0,0]])]),null);
+  assert.equal(skywayOfOutline(s,[A,B,s],[],[foot([[-9,-4],[9,-4]])]),null);
+  assert.equal(skywayOfOutline({...s,height:3.4},[A,B,s],[],[foot([[0,-40],[0,40]])]),null);
+});
+
 test('a skyway clears a truck on the street under it',()=>{
   const h=heightsOf({points:[[-11,0],[11,0]],level:1,top:0},{height:(x)=>100+x*.05,lidar:null});
   assert.ok(h.floor-SKY.deck>=100+11*.05+SKY.clear-1e-9 && h.roof-h.floor>3);

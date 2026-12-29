@@ -41,10 +41,14 @@ export function useOfName(name) {
  * f: plan features, b: the map's record. -> {use, on (stands on a campus)} or null, when it is none of these.
  * Told by what every tile holds alike, so both sides of a seam agree.
  */
-export function campusUse(f,b) {
+export function campusUse(f,b,town=false) {
   const kind=String(b.kind ?? ''),name=fold(b.name),on=Boolean(f.zone?.campus) || LEARNED.test(kind) || kind==='dormitory';
   if (greek(name)) return b.part || f.area<170 || f.area>2600 || /^(retail|commercial|office|parking|garage|shed)$/.test(kind)?null:{use:'hall',on,greek:true};
-  if (b.part || f.area<130 && !(f.area>8 && useOfName(name)==='bell') || TAGGED.test(kind) || OTHERS.test(name) || f.mobile) return null;
+  // A bell tower is one wherever it stands, and whatever the map files it under.
+  if (!b.part && f.area>8 && f.area<=220 && (b.bell || useOfName(name)==='bell' && !OTHERS.test(name))) return {use:'bell',on};
+  // Towers of rooms by the gate of a university, run by others: ten floors of students, no balconies.
+  if (town && f.levels>=7 && f.levels<26 && /^(apartments|residential|dormitory|)$/.test(kind) && /\b(towers?|hall|residences?|house)\b/.test(name) && !b.part) return {use:'hall',on};
+  if (b.part || f.area<130 || TAGGED.test(kind) || OTHERS.test(name) || f.mobile) return null;
   if (LESSONS.test(name) || !on && /^(school|kindergarten|education)$/.test(kind)) return null;
   let use=useOfName(name);
   if (!on) {
@@ -69,7 +73,7 @@ export function campusUse(f,b) {
     if (!name && f.area<480) return null;
     use='class';
   }
-  if (use==='bell' && f.area>220) use='class';
+  if (use==='bell') use='class';
   // No barn is as large as an old gymnasium that goes by the name.
   if (use==='farm' && f.area>1800 && /\bbarn\b/.test(name)) use='rec';
   if (use==='class' && f.area<360 && !/\bhall\b/.test(name)) return null;
@@ -164,15 +168,17 @@ export function unseenRoof(use,age,{wid=0,courts=false,roll=0},n) {
   return roll%7<4?'gabled':'hipped';
 }
 
-export function campusStoreys(use,age,height,levels) {
+export function campusStoreys(use,age,height,levels,top=0) {
   const fh=use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
   const open=/^(rec|arts|plant)$/.test(use) || use==='museum' && age!=='old';
   const h=height || (levels || (open?2:use==='hall'?3:2))*fh+.9;
   if (open) return {n:Math.max(1,Math.min(levels || 9,Math.round((h-.9)/5.2))),h};
   let n=Math.max(1,Math.round((h-.9)/fh));
   // A mapped count is kept where it makes rooms people could stand in.
-  if (levels>0 && (h-.9)/levels>=2.7 && (h-.9)/levels<=5.6) n=levels;
-  return {n,h};
+  // Under the main roof or, where that is a low wing's, under the highest: whichever gives rooms of the usual height; else with one of them in the attic.
+  const fits=list=>list.map(([k,y])=>({n:k,fh:(y-.9)/k})).filter(q=>q.n && q.fh>=2.3 && q.fh<=6.6).sort((a,b)=>Math.abs(a.fh-fh)-Math.abs(b.fh-fh))[0];
+  const own=levels>1 && (fits([[levels,h],[levels,top]]) ?? fits([[levels-1,h]]));
+  return {n,h,...own};
 }
 
 /**
@@ -230,6 +236,10 @@ export function walkEnd(ring,paths) {
 export function vaultOf(obs,reg,likely=false) {
   const c=obs?.cells,box=reg.box;
   if (!c || Math.min(box[2]-box[0],box[3]-box[1])<13) return null;
+  // Most roofs are level: where six in ten cells lie within a hand's breadth there is no arch to look for.
+  const all=Float32Array.from(c.y).filter(Number.isFinite).sort(),six=Math.floor(all.length*.6);
+  if (all.length<60) return null;
+  for (let i=0;i+six<all.length;i++) if (all[i+six]-all[i]<.3) return null;
   const pts=[];
   for (let j=0;j<c.rows;j++) for (let i=0;i<c.cols;i++) {
     const y=c.y[j*c.cols+i];
@@ -244,6 +254,60 @@ export function vaultOf(obs,reg,likely=false) {
   const rest=low.length>pts.length*.06?at(low,.5):null;
   if (rest!==null && rest>top-1.5) return null;
   return {rect,along,eave:Math.max(rest===null?2.6:rest+.6,eave),top,rest};
+}
+/** The side of an outline (0..3, frame of reg) that most walks lead along or up to, where one side clearly has them: people come from there. */
+export function walkSide(reg,paths) {
+  const [u0,v0,u1,v1]=reg.box,[cx,cz]=reg.frame.world((u0+u1)/2,(v0+v1)/2),R=Math.hypot(u1-u0,v1-v0)/2+26,sum=[0,0,0,0];
+  for (const p of paths ?? []) {
+    const b=p.box,P=p.points;
+    if (!(P?.length>1) || p.bridge || p.tunnel || b && (b[0]>cx+R || b[2]<cx-R || b[1]>cz+R || b[3]<cz-R)) continue;
+    for (let i=1;i<P.length;i++) {
+      const [x0,z0]=P[i-1],[x1,z1]=P[i],l=Math.hypot(x1-x0,z1-z0),n=Math.max(1,Math.ceil(l/8));
+      for (let k=0;k<n;k++) {
+        const t=(k+.5)/n,[u,v]=reg.frame.local(x0+(x1-x0)*t,z0+(z1-z0)*t),o=[u-u1,v-v1,u0-u,v0-v];
+        for (let s=0;s<4;s++) if (o[s]>.5 && o[s]<26 && (s%2?u>u0-3 && u<u1+3:v>v0-3 && v<v1+3)) sum[s]+=l/n*(1-o[s]/40);
+      }
+    }
+  }
+  const order=[0,1,2,3].sort((a,b)=>sum[b]-sum[a]);
+  return sum[order[0]]>18 && sum[order[0]]>sum[order[1]]*1.35?order[0]:null;
+}
+/** Which of the four sides a street runs along, within 42 m of any part of it: they keep their windows, whatever the kit leaves blank elsewhere. */
+export function openSides({reg,roads=[]}) {
+  const [u0,v0,u1,v1]=reg.box,own=roads.filter(q=>q.road.cls!=='service').map(q=>q.road.points);
+  return [[1,0],[0,1],[-1,0],[0,-1]].map(([nu,nv])=>{
+    const at=(t,o)=>reg.frame.world(nu?(nu>0?u1:u0)+nu*o:u0+(u1-u0)*t,nv?(nv>0?v1:v0)+nv*o:v0+(v1-v0)*t);
+    return [.06,.28,.5,.72,.94].some(t=>{
+      const [x,z]=at(t,-2),[X,Z]=at(t,42),dx=X-x,dz=Z-z;
+      return own.some(l=>l.some(([bx,bz],k)=>{
+        if (!k) return false;
+        const [ax,az]=l[k-1],p=dx*(az-z)-dz*(ax-x),q=dx*(bz-z)-dz*(bx-x);
+        if (p*q>0 || p===q) return false;
+        const f=p/(p-q),h=((ax+(bx-ax)*f-x)*dx+(az+(bz-az)*f-z)*dz)/(dx*dx+dz*dz);
+        return h>=0 && h<=1;
+      }));
+    });
+  });
+}
+/**
+ * A street along one side: museums, theatres and the houses of Greek letters open on it whatever walks reach them from the lawns; other halls have a second door there.
+ * r: a campus record whose sides have been read.
+ */
+export function streetDoor(r) {
+  const {campus:c,reg}=r,ring=reg.ring,own=c.greek || /^(museum|arts)$/.test(c.use),sides=(r.face?.sides ?? []).map((s,i)=>({s,i})).filter(({s})=>s.street?.weight>.5 && s.street.d<(own?45:28) && s.party<s.len*.3);
+  // A mapped walk to a door on a street settles it.
+  if (!sides.length || c.way && sides.some(q=>q.i===r.front) || !own && !c.way) return;
+  // Of several the long side close to its street, whichever road is the larger.
+  const worth=({s})=>s.len*Math.min(1.1,s.street.weight)/(s.street.d+10),{s,i}=sides.sort((p,q)=>worth(q)-worth(p))[0];
+  let best=null;
+  for (let k=0;k<ring.length;k++) {
+    const a=ring[k],b=ring[(k+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=(b[1]-a[1])/len,nz=-(b[0]-a[0])/len;
+    if (len>9 && nx*s.nx+nz*s.nz>.9 && len>(best?.len ?? 0)) best={i:k,s:len/2,x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,nx,nz,len};
+  }
+  if (!best) return;
+  const {more=[],...way}=c.way ?? {};
+  if (own) {r.front=i;c.way={...best,more:c.way?[way,...more]:[]};}
+  else if ([way,...more].every(m=>Math.hypot(m.x-best.x,m.z-best.z)>9)) more.push(best);
 }
 const at=(list,k)=>list.sort((a,b)=>a-b)[Math.floor(list.length*k)];
 /** Heights in N bins of one axis: the k-th part of each, NaN where too few were seen. */
@@ -336,20 +400,3 @@ export function towerOver(obs,reg) {
   return best;
 }
 
-/** Tall thin things on a roof, from the cells alone: the stacks of a boiler house, [{x, z, top (over the ground)}]. A tree is wider, a mast is not caught twice. */
-export function stacksIn(obs,inRing) {
-  const c=obs?.cells;
-  if (!c || obs.tree>.12) return [];
-  const list=[];
-  for (let j=0;j<c.rows;j++) for (let i=0;i<c.cols;i++) {
-    const y=c.y[j*c.cols+i]-obs.ground,x=c.x0+(i+.5)*c.step,z=c.z0+(j+.5)*c.step;
-    if (y===y && inRing(x,z)) list.push({x,z,y});
-  }
-  if (list.length<25) return [];
-  const ys=list.map(q=>q.y).sort((a,b)=>a-b),roof=ys[Math.floor(ys.length*.9)],out=[];
-  for (const q of list.filter(q=>q.y>roof+6 && q.y>roof*1.45).sort((a,b)=>b.y-a.y)) {
-    const near=out.find(o=>Math.hypot(o.x-q.x,o.z-q.z)<5);
-    if (near) near.n++;else out.push({x:q.x,z:q.z,top:q.y,n:1});
-  }
-  return out.every(q=>q.n*c.step*c.step<26)?out.slice(0,4).map(({x,z,top})=>({x,z,top})):[];
-}

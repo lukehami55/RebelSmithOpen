@@ -77,6 +77,17 @@ export function roofLevels(p) {
 /** Top of the walls: a measured roof keeps its own height over the sea. */
 export const wallTop=(p,floor,least=3)=>Math.max(floor+least,p.obs && p.massing.seen?p.obs.ground+p.massing.height:floor+p.massing.height);
 
+/**
+ * A roof fitted with its ridge the short way across a long hall stands metres over what the survey saw. Turned along the hall, with hips where planes
+ * fall to its ends; lower if that is not enough.
+ */
+export function belowRidge(s,limit,obs) {
+  if (ridgeOf(s)<=limit) return s;
+  const other=solid({...s,axis:s.axis==='u'?'v':'u',type:'gable',hip:[false,false],hipped:false}),best=ridgeOf(other)<ridgeOf(s)-1?other:s;
+  const steep=obs.planes.filter(p=>p.pitch>=8),sum=l=>l.reduce((n,p)=>n+p.area,0),hip=s.type==='gable' && sum(steep.filter(p=>(Math.abs(p.a)>Math.abs(p.b))===(best.axis==='u')))>sum(steep)*.15;
+  const top=ridgeOf(best);
+  return solid({...best,...(hip?{hip:[true,true],hipped:true}:{}),slope:top>limit?Math.max(.08,best.slope*(limit-best.eave)/(top-best.eave)):best.slope});
+}
 /** Measured pitched roof over commercial or civic walls: {solids, eave} relative to the floor, or null. */
 export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const {obs}=p;
@@ -101,7 +112,7 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   if (p.kind!=='church' && mapped>8 && obs.eave<mapped*.55) return null;
   const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
-  const tall=solids.map(s=>s.eave<least?solid({...s,eave:least}):s);
+  const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
   return {solids:tall,partial:solids.partial,eave:Math.min(...tall.map(s=>s.eave))};
 }
 /**
