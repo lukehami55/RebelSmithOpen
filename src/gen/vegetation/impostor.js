@@ -95,9 +95,11 @@ float vegTwigs=vegBare*(1.-vegKept);
 float vegAlpha=vegLeafCover*vegKept*vCover;
 // The nearest frame, eight texels wide. Where it is all leaves a gap of a texel is the shade between them, not a speck of sky.
 bool vegR=vFrames.y>=.5,vegU=vFrames.w>=.5;
-vec4 vegAt3=vegR?(vegU?vD:vB):(vegU?vC:vA),vegWide=textureLod(uAtlas,vegCellAt(vegAt3.xy+vegDown,vFrames.x+(vegR?1.:0.),vFrames.z+(vegU?1.:0.)),3.);
+vec4 vegAt3=vegR?(vegU?vD:vB):(vegU?vC:vA),vegWide=vec4(0.);
+// (Of a tree so small that two frames are read, a pixel is as wide as that: no need of it.)
+if (vegSmall<1.) vegWide=textureLod(uAtlas,vegCellAt(vegAt3.xy+vegDown,vFrames.x+(vegR?1.:0.),vFrames.z+(vegU?1.:0.)),3.);
 vegWide.rgb/=max(vegWide.a,.01);
-vegAlpha+=.65*smoothstep(.6,.9,vegWide.a)*vegKept*vCover;
+vegAlpha+=.65*smoothstep(.6,.9,vegWide.a)*(1.-vegSmall)*vegKept*vCover;
 // The outline is coverage, and so is every gap in the crown: cut softly, about the same level at every distance, a texel half full stays half
 // full. A hard cut closes the small gaps, and the mean of the texels itself leaves a pale veil where the frames do not agree.
 diffuseColor.a=clamp((vegAlpha-.36)/mix(.6,.8,smoothstep(.4,1.,vegTexels))+.5,0.,1.);
@@ -114,7 +116,7 @@ vw/=max(vegLeafCover,1e-4);
 vec4 vegSay=vw*vec4(ta.a,tb.a,tc.a,td.a);vegSay*=vegSay*vegSay;vegSay/=max(dot(vegSay,vec4(1.)),1e-9);
 vec3 vegTexel=ta.rgb*ta.rgb*vegSay.x+tb.rgb*tb.rgb*vegSay.y+tc.rgb*tc.rgb*vegSay.z+td.rgb*td.rgb*vegSay.w;
 vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
-float vegHole=1.-min(vegLeafCover*3.,1.);
+float vegHole=(1.-min(vegLeafCover*3.,1.))*(1.-vegSmall);
 vegTexel=mix(vegTexel,vegWide.rgb*vegWide.rgb*.6,vegHole);vegN=mix(vegN,vec4(.5,.5,.5,.35),vegHole);
 // Bark is lit and coloured as the model's wood is: its texels are not green.
 float vegGreen=smoothstep(-.02,.1,(vegTexel.g-vegTexel.r)/max(vegTexel.g,.002));
@@ -130,6 +132,7 @@ vegGlow=6.;
   // The baked light and dark of the leaves (atlas.js) is the sun's more than the sky's: what a leaf has over those about it (the nearest frame,
   // eight texels wide) is taken in part out of its colour and given to the sun on it. Under a cloud the crown is then as even as the model.
   float vegOver=clamp(dot(vegTexel,vec3(.3,.6,.1))/max(dot(vegWide.rgb*vegWide.rgb,vec3(.3,.6,.1)),1e-4),.15,3.);
+  vegOver=mix(vegOver,1.,vegSmall);
   vegTexel*=pow(vegOver,-.27);// (Needles lie closer than leaves: less of it.)
   vegShine=mix(1.,.85*pow(vegOver,vSeason.z>=0. && vSeason.z<1.?.25:.5),vegGreen);
 }
@@ -316,7 +319,7 @@ varying vec4 vD;
 varying float vCover;
 varying vec3 vSeason;
 ${AMBIENT}${BLOTS}${LEAF_COLOUR}${SEASON}${TURN}${TWIG}
-float vegBrim=.004,vegBough=4.6,vegBole=1.;
+float vegBrim=.004,vegBough=4.6,vegBole=1.,vegSmall=0.;
 vec2 vegDown=vec2(0.);
 vec3 vegCellAt(vec2 uv,float az,float row) {
   vec2 cell=vec2(mod(floor(az+.5),${AZ}),min(floor(row+.5),${TOP}));
@@ -339,7 +342,7 @@ vec4 vegRead(vec4 f,float az,float row,vec2 dx,vec2 dy,float w) {
   vec4 n=textureLod(uAtlasNormal,vegCellAt(clamp(f.xy,.06,.94),az,row),vegBough);
   vec2 uv=f.xy+f.zw*(n.z*2.-1.)*vegBole;
   vec4 c=textureGrad(uAtlas,vegCellAt(uv,az,row),dx,dy);
-  if (w>.35) n=mix(n,textureGrad(uAtlasNormal,vegCellAt(uv,az,row),dx*4.,dy*4.),smoothstep(.35,.6,w));
+  if (w>.35 && vegSmall<1.) n=mix(n,textureGrad(uAtlasNormal,vegCellAt(uv,az,row),dx*4.,dy*4.),smoothstep(.35,.6,w)*(1.-vegSmall));
   c.rgb/=max(c.a,.004);
   c.a*=step(0.,uv.x)*step(uv.x,1.)*step(0.,uv.y)*step(uv.y,1.);
   vegNormal+=n*w*c.a;
@@ -394,7 +397,7 @@ if (vegKeep<=.12) discard;
 vec4 vw=vec4((1.-vFrames.y)*(1.-vFrames.w),vFrames.y*(1.-vFrames.w),(1.-vFrames.y)*vFrames.w,vFrames.y*vFrames.w);
 // The faintest of the four frames is let go: three at most, and the weights still change smoothly. A tree whose frame is under
 // about 32 pixels lets the third go too (two frames, four reads), from about 50 pixels gradually: no switch, nothing to see.
-float vegSmall=smoothstep(2.6,4.,vegTexels);
+vegSmall=smoothstep(2.6,4.,vegTexels);
 float vegFourth=min(min(vw.x,vw.y),min(vw.z,vw.w)),vegThird=0.;
 if (vegSmall>0.) {
   float hi=max(max(vw.x,vw.y),max(vw.z,vw.w)),second=max(min(max(vw.x,vw.y),max(vw.z,vw.w)),max(min(vw.x,vw.y),min(vw.z,vw.w)));
@@ -438,7 +441,7 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-49-${count}-${far}-${twigs}`;
+  material.customProgramCacheKey=()=>`vegetation-impostor-50-${count}-${far}-${twigs}`;
   material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
