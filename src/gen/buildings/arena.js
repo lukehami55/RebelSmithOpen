@@ -135,7 +135,7 @@ function overhang(sink,v,under,{lean,colour}) {
   const {e,s0,s1,y1}=v,B=sink.buf('bldgTrim','all',true),r=v.s.ring,m=r.length,x=[FINISH.concrete,0],face=y1-Math.min(.55,(y1-under)*.5);
   const turn=k=>{const [a,b,c]=[r[(k+m-1)%m],r[k%m],r[(k+1)%m]],t=Math.atan2(c[1]-b[1],c[0]-b[0])-Math.atan2(b[1]-a[1],b[0]-a[0]),q=Math.atan2(Math.sin(t),Math.cos(t));return lean*Math.max(0,Math.min(1.7,Math.tan(q/2)));},first=s0<.05,last=s1>e.len-.05,a=s0-(first?turn(e.i+1):0),c=s1+(last?turn(e.i):0);
   const quad=(p,k)=>polygon(B,p,scale(colour,k),null,x);
-  quad([e.F(s0,under,.05),e.F(s1,under,.05),e.F(c,face,lean),e.F(a,face,lean)],1);
+  quad([e.F(s0,under),e.F(s1,under),e.F(c,face,lean),e.F(a,face,lean)],1);
   quad([e.F(a,face,lean),e.F(c,face,lean),e.F(c,y1+.3,lean),e.F(a,y1+.3,lean)],1.15);
   quad([e.F(a,y1+.3,lean),e.F(c,y1+.3,lean),e.F(s1,y1+.3,-.3),e.F(s0,y1+.3,-.3)],1);
   if (!first) quad([e.F(s0,y1+.3,0),e.F(s0,under,0),e.F(s0,face,lean),e.F(s0,y1+.3,lean)],1);
@@ -195,7 +195,7 @@ export function hallFittings(sink,p,hall,floor,far,tile) {
   const f=hall.front;
   if (f) {
     const F=frame(f),w=f.w/2,o=f.out,g=low(f,f.w,o+1),hs=[...hall.heights].sort((a,c)=>a-c),wall=hs[0],inset=hall.look!=='concrete' && hall.foot(f.x,f.z,f.nx,f.nz)>1 && (hall.look==='glass'?wall>9.5:Boolean(hall.eave)),H=inset?4.7:hall.look==='concrete'?Math.max(5.4,Math.min(7.5,wall*.5)):Math.max(7.5,Math.min(17,hall.look==='brick'?wall+1.5:wall*.9)),y=Math.max(g,Math.min(floor,g+1.2)),top=y+H,skin=skins;
-    box(b,F,-w,w,g-.6,top,-9,o-.12,inset?DARK:block.colour,inset?M:hall.look==='brick' && !far?[FINISH.brick,0]:C,'f');
+    box(b,F,-w,w,g-.6,top,-9,o-.12,inset?DARK:block.colour,inset?M:hall.look==='brick' && !far?[FINISH.brick,0]:hall.look==='concrete'?C:P,'f');
     // Doors in a low glass porch at the foot of the glass wall; before a low or a closed wall a tall block of its own, with a frame about its glass.
     const cap=inset?0:Math.min(1.5,H*.14);
     if (!inset) box(b,F,-w-.5,w+.5,top-cap,top+.35,o-1.5,o+1.1,skin,M,'');
@@ -211,7 +211,7 @@ export function hallFittings(sink,p,hall,floor,far,tile) {
       const big=inset?1.5:Math.min(1.5,H*.16),ink=hall.look==='concrete'?[.07,.08,.1]:[.9,.89,.86];
       if (name) {
         if (!inset) box(b,F,-cw*.8,cw*.8,cy+th,cy+th+big*1.5,o+.12,o+.42,tone,P,'d');
-        lettering(sink,F,0,cy+th+big*.28,big,name,ink,cw*1.5,o+.47);
+        lettering(sink,F,0,cy+th+big*(inset?.06:.28),big,name,ink,cw*1.5,o+(inset?4.4:.47));
       }
       doorway(F,o,Math.max(3,Math.round(f.w*.62/2.3)),cw,y,g,5);
     }
