@@ -4,7 +4,7 @@ import {metres} from '../game/nav/geo.js';
 const ABBR={st:'street',ave:'avenue',av:'avenue',blvd:'boulevard',rd:'road',dr:'drive',ln:'lane',ct:'court',pl:'place',pkwy:'parkway',hwy:'highway',cir:'circle',ter:'terrace',trl:'trail',sq:'square',
   n:'north',s:'south',e:'east',w:'west',ne:'northeast',nw:'northwest',se:'southeast',sw:'southwest',mt:'mount',ft:'fort'};
 const SHORT=Object.fromEntries(Object.entries(ABBR).map(([a,b])=>[b,a]));
-export const words=text=>String(text ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’.]/g,'').split(/[^a-z0-9]+/).filter(Boolean);
+export const words=text=>String(text ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'\u2019.]/g,'').split(/[^a-z0-9]+/).filter(Boolean);
 const same=(a,b)=>a===b || ABBR[a]===b || SHORT[a]===b || ABBR[a]!==undefined && ABBR[a]===ABBR[b];
 /** 1 for a whole word, less for a beginning or a slip of one letter. */
 function hit(q,list) {

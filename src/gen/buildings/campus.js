@@ -2,7 +2,7 @@
 // Public buildings that are put up the same way (city halls, courthouses, theatres, large libraries) are read by the same words.
 import {inside} from './poly.js';
 
-const fold=s=>String(s ?? '').toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const fold=s=>String(s ?? '').toLowerCase().replace(/[\u2019']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const LESSONS=/\b(elementary|middle|high|junior|primary|intermediate|grammar|preschool|kindergarten|montessori|charter|day care|daycare|childcare|child care) ?(school|academy|center|centre|campus)?\b/;
 // Not this kit's: worship, sport grounds, car parks, shops and homes have kits that know them.
 const OTHERS=/\b(chapel|church|cathedral|synagogue|mosque|temple|stadium|arena|coliseum|ball ?park|grandstand|bleachers|press box|parking|garage|ramp|deck|hotel|inn|motel|fire station|hospital|clinic|post office|bus (stop|shelter)|carport|canopy|pavilion|gazebo|restroom|shelter|concessions?|dugout)\b/;
@@ -188,16 +188,23 @@ export function campusStoreys(use,age,height,levels,top=0) {
  */
 export function walkEnd(ring,paths) {
   const found=new Map(),spot=(e,s)=>({i:e.i,s,x:e.b[0]+e.rx*s,z:e.b[1]+e.rz*s,nx:e.nx,nz:e.nz});
+  // No end further off than this can meet a wall by what follows: 24 m before it and 11.6 m past it.
+  const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]),x0=Math.min(...xs)-27,z0=Math.min(...zs)-27,x1=Math.max(...xs)+27,z1=Math.max(...zs)+27;
+  let sides=null;
   for (const path of paths ?? []) {
     const P=path.points;
     if (!(P?.length>1) || path.bridge || path.tunnel) continue;
-    for (const [end,from] of [[P[0],P[1]],[P.at(-1),P.at(-2)]]) {
+    for (let k=0;k<2;k++) {
+      const end=k?P[P.length-1]:P[0],from=k?P[P.length-2]:P[1];
+      if (!(end[0]>x0 && end[0]<x1 && end[1]>z0 && end[1]<z1)) continue;
       const l=Math.hypot(from[0]-end[0],from[1]-end[1]) || 1,hx=(end[0]-from[0])/l,hz=(end[1]-from[1])/l;
+      sides??=ring.map((a,i)=>{
+        const b=ring[(i+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+        return {i,b,len,nx:(b[1]-a[1])/len,nz:-(b[0]-a[0])/len,rx:(a[0]-b[0])/len,rz:(a[1]-b[1])/len};
+      }).filter(q=>!(q.len<4));
       let best=null;
-      for (let i=0;i<ring.length;i++) {
-        const a=ring[i],b=ring[(i+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
-        if (len<4) continue;
-        const nx=(b[1]-a[1])/len,nz=-(b[0]-a[0])/len,rx=(a[0]-b[0])/len,rz=(a[1]-b[1])/len,dx=end[0]-b[0],dz=end[1]-b[1],o=dx*nx+dz*nz,towards=-(hx*nx+hz*nz);
+      for (const side of sides) {
+        const {i,b,len,nx,nz,rx,rz}=side,dx=end[0]-b[0],dz=end[1]-b[1],o=dx*nx+dz*nz,towards=-(hx*nx+hz*nz);
         // It comes from outside, towards the wall; one that stops short must head straight for it, the longer the further off.
         if (o<-3 || o>Math.max(16,Math.min(24,l*.4)) || towards<(o>6.5?.9:o>4?.8:.35)) continue;
         const s=dx*rx+dz*rz+(o>4?(hx*rx+hz*rz)*o/towards:0);
