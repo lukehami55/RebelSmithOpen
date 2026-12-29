@@ -44,9 +44,17 @@ export function buildPitchedCampus(sink,p,tile) {
   const v=front?.len>4 && m.span(front).forward;
   if (front?.len>4) campusDoor(sink,front,{s:at},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:m.top(front),steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
   for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) (q.grand?campusDoor:campusSideDoor)(sink,edges[q.i],q.grand?{s:q.s}:q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
-  for (const {c,near,s,eave,w} of m.dormers) {
+  for (const {c,near,s,eave,w,gable} of m.dormers) {
     // F runs along the wall below: its middle, up, and out.
     const F=(a,y,o)=>{const u=s%2?c+a*(s===1?1:-1):(near+o)*(s?-1:1),v=s%2?(near+o)*(s===1?1:-1):c-a*(s===0?1:-1),[x,z]=p.reg.frame.world(u,v);return [x,floor+y,z];};
+    if (gable) {
+      // The cornice it stands on, over the edge of the roof, and a pair of small windows in a frame of stone.
+      const T=sink.buf('bldgTrim'),X=[FINISH.concrete,0],up=eave+.45;
+      box(T,F,-w/2-.25,w/2+.25,eave-.5,eave+.1,-.45,.36,look.stone,X,'b');
+      box(T,F,-.95,.95,up-.14,up+1.36,-.05,.07,look.stone,X,'b');
+      for (const k of [-1,1]) pane(sink,(a,y,o)=>F(a,y,o+.08),k*.42,up,.68,1.2,OPEN.hung,[.86,.84,.78],seed,.1);
+      continue;
+    }
     pane(sink,F,0,eave-1.32,w*.62,1.22,OPEN.hung,[.86,.84,.78],seed,.08);
   }
   roofTower(sink,p,floor,pitch.eave);
@@ -60,15 +68,23 @@ export function buildPitchedCampus(sink,p,tile) {
  */
 function attic(p,pitch) {
   const main=pitch.solids[0],{age,use}=p.campus,out=[];
-  if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || p.seed%10>5 || pitch.partial || main.rot || main.type!=='gable' || main.slope<.5) return out;
+  if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || pitch.partial || main.rot || main.type!=='gable' || main.slope<.4) return out;
   const long=main.axis==='u'?0:1,[lo,hi]=[main.span[long],main.span[long+2]],deep=(main.span[3-long]-main.span[1-long])/2,w=1.9,set=.9,eave=main.eave+main.slope*set+1.45,slope=main.hipped?.55:.85;
-  if (deep<4.5 || eave+slope*w/2>main.eave+main.slope*deep-.5) return out;
+  const sides=long?[0,2]:[1,3],ridge=main.eave+main.slope*deep,put=(s,c,w,set,eave,slope,hip,front,extra)=>{
+    const edge=s===0?main.span[2]:s===1?main.span[3]:s===2?-main.span[0]:-main.span[1],near=edge-set,mid=edge-deep,o=s<2?[mid,near]:[-near,-mid],over=[.2,.2,.2,.2];
+    over[(s+2)%4]=0;over[s]=front;
+    if (p.campus.tower) {const [u,v]=p.reg.frame.local(p.campus.tower.x,p.campus.tower.z);if (Math.abs((long?v:u)-c)<p.campus.tower.w/2+w/2+.65) return;}
+    out.push({c,near,s,eave,w,...extra,solid:solid({rect:long?[o[0],c-w/2,o[1],c+w/2]:[c-w/2,o[0],c+w/2,o[1]],eave,slope,axis:long?'u':'v',type:'gable',rise:null,hip:hip?[s>1,s<2]:[false,false],hipped:Boolean(hip),over,storeys:main.storeys,decor:true,dormer:true,parent:0,side:s,walls:true})});
+  };
+  // Half of the longer ones break the eaves with a gable over the middle of both long walls, or one towards each end, on a cornice of stone.
+  const gw=Math.min(9,(hi-lo)*.24,(ridge-main.eave)*2/Math.max(main.slope,.62)-1.2),middle=(lo+hi)/2;
+  if (hi-lo>24 && gw>4.4 && deep>4.5 && (p.seed>>>4)%10<5) for (const s of sides) for (const k of hi-lo>52 && !main.hipped?[-1,1]:[0]) put(s,middle+k*(hi-lo)*.3,gw,-.3,main.eave+.06,Math.max(main.slope,.62),false,.35,{gable:true});
+  const gables=out.slice();
+  if (p.seed%10>5 || main.slope<.5 || deep<4.5 || eave+slope*w/2>ridge-.5) return out;
   const reach=(hi-lo)/2-(main.hipped?deep*.55:2.4),n=Math.max(0,Math.min(5,Math.floor(reach*2/6.5)));
-  for (const s of long?[0,2]:[1,3]) for (let k=0;k<n;k++) {
-    const c=(lo+hi)/2+(k-(n-1)/2)*reach*2/n,edge=s===0?main.span[2]:s===1?main.span[3]:s===2?-main.span[0]:-main.span[1],near=edge-set,mid=edge-deep,o=s<2?[mid,near]:[-near,-mid],over=[.2,.2,.2,.2];
-    over[(s+2)%4]=0;
-    if (p.campus.tower) {const [u,v]=p.reg.frame.local(p.campus.tower.x,p.campus.tower.z);if (Math.abs((long?v:u)-c)<p.campus.tower.w/2+1.6) continue;}
-    out.push({c,near,s,eave,w,solid:solid({rect:long?[o[0],c-w/2,o[1],c+w/2]:[c-w/2,o[0],c+w/2,o[1]],eave,slope,axis:long?'u':'v',type:'gable',rise:null,hip:main.hipped?[s>1,s<2]:[false,false],hipped:Boolean(main.hipped),over,storeys:main.storeys,decor:true,dormer:true,parent:0,side:s,walls:true})});
+  for (const s of sides) for (let k=0;k<n;k++) {
+    const c=middle+(k-(n-1)/2)*reach*2/n;
+    if (!gables.some(g=>g.s===s && Math.abs(g.c-c)<gw/2+w/2+.5)) put(s,c,w,set,eave,slope,main.hipped,.2);
   }
   return out;
 }

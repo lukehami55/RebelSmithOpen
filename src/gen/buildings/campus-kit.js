@@ -68,7 +68,9 @@ export function campusLook(p,c) {
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
   // Free columns under a gable: the fashion of the forties of the century before, and of the east and south since; elsewhere they are few.
   const portico=age==='old' && /^(main|library|class|museum)$/.test(use) && random()<({south:.45,northeast:.25,florida:.2,texas:.2}[biomeGroup(p.f.region?.biome)] ?? (/\bold (main|capitol)\b/i.test(p.b.name ?? '')?.3:0))*(use==='main'?1:.4);
-  return {...c,fh,floors,win,wall,glazed,foot,stone,metal,portico,glass:pick(random,WALLS.glass),scheme,seed:p.f.seed&255,corner:age==='new' && !OPENHALL.test(use)?cornerOf(p):null};
+  // Halls of this century: four in ten under a thin roof that stands out all round, half with a room that stands out over the ground floor.
+  const roll=(p.f.seed>>>9)%997/997,late=age==='new' && !OPENHALL.test(use) && !c.greek,brim=late && roll<(use==='hall'?.25:.45)?1.5:0,box=late && use!=='hall' && !glazed && (p.f.seed>>>17)%997/997<.55;
+  return {...c,fh,floors,win,wall,glazed,foot,stone,metal,portico,brim,box,glass:pick(random,WALLS.glass),scheme,seed:p.f.seed&255,corner:age==='new' && !OPENHALL.test(use)?cornerOf(p):null};
 }
 /** What the aerial says of a steep roof: red ones are of clay tile, green and blue ones of painted or weathered metal. Null: as the region has them. */
 export function campusRoofing(tint) {
@@ -141,6 +143,8 @@ export function campusWall(look,w) {
       band(y1-(age==='mid'?.42:.3),y1+.03,.07,age==='mid' && look.scheme<.6?PALE:scale(metal,.8),0,len,true);
     }
   }
+  // A thin roof far out over the walls, round the corners too.
+  if (w.crown && !w.pitched && look.brim && len>3 && H>2.4) band(y1-.02,y1+.3,look.brim,scale(metal,.62),-look.brim,len+look.brim,true);
   if (H<2.4 || len<2.2 || rows<1) {flat(0,len,y0,y1);return out;}
   flat(0,len,y0,lo);flat(0,len,hi,y1);
   const top0=k1===Math.floor((w.body-R.cap+.2)/R.fh),street=w.ground && k0===0,floorY=k=>Math.min(hi,lo+k*R.fh),front=role==='front' || w.main,D=w.door;
@@ -315,10 +319,24 @@ export function campusWall(look,w) {
     const every=use==='hall'?25:22,n=Math.floor(len/every),wide=use==='hall'?5.8:3;
     for (let i=0;i<n;i++) {const s=len*(i+.5)/n;if (!cuts.some(q=>s+wide/2+1.5>q.a && s-wide/2-1.5<q.b)) cuts.push({a:s-wide/2,b:s+wide/2,kind:use==='hall'?'bay':'slot'});}
   }
+  if (look.box && rows>1 && street && w.crown && front && !w.pitched) {
+    // One big room stands out over the ground floor in a frame of metal, a third along the longest stretch of plain wall.
+    const l=[0,...cuts.filter(q=>q.kind!=='slot').flatMap(q=>[q.a,q.b]),len].sort((p,q)=>p-q),gaps=[];
+    for (let i=0;i<l.length;i+=2) gaps.push([l[i],l[i+1]]);
+    const [a,b]=gaps.sort((p,q)=>q[1]-q[0]-p[1]+p[0])[0],n=Math.min(11,(b-a)*.45),s=a+(b-a-n)*(look.seed&2?.35:.65);
+    if (n>5.4) {for (let i=cuts.length-1;i>=0;i--) if (cuts[i].kind==='slot' && cuts[i].b>s-1.5 && cuts[i].a<s+n+1.5) cuts.splice(i,1);cuts.push({a:s,b:s+n,kind:'box'});}
+  }
   cuts.sort((p,q)=>p.a-q.a);
   let x=0;
   for (const q of cuts) {
     body(x,q.a);x=q.b;
+    if (q.kind==='box') {
+      const o=1.3,t=.34,up=Math.min(hi,floorY(Math.min(rows,3))),frame=scale(metal,.8);
+      win(q.a,q.b,lo,a1,{style:PAIR,bay:look.win.bay},base);flat(q.a,q.b,a1,up);if (up<hi-.1) win(q.a,q.b,up,hi);else flat(q.a,q.b,up,hi);
+      glass(q.a+t,q.b-t,a1+t,up-t,o-.25);
+      for (const [a,b,lo,hi] of [[q.a,q.b,a1,a1+t],[q.a,q.b,up-t,up],[q.a,q.a+t,a1+t,up-t],[q.b-t,q.b,a1+t,up-t]]) trims.push({a,b,lo,hi,o,colour:frame,metal:true});
+      continue;
+    }
     if (q.kind==='slot') {if (one) flat(q.a,q.b,lo,a1,base);glass(q.a,q.b,a1,hi);continue;}
     if (q.kind==='gate') {
       const m=(q.a+q.b)/2,o=.8,top=y1+1.2;
@@ -343,7 +361,7 @@ export function campusWall(look,w) {
     glass(q.a,q.b,lo,hi);
     if (q.kind==='door') out.lobby={a:q.a,b:q.b,hi:Math.min(hi,lo+2*R.fh)};
     // The roof runs on over the glass.
-    if (w.crown && !w.pitched) trims.push({a:q.a-(q.a>0?.5:0),b:q.b+(q.b<len?.5:0),lo:y1-.36,hi:y1+.06,o:1.15,colour:scale(metal,.7),metal:true});
+    if (w.crown && !w.pitched && !look.brim) trims.push({a:q.a-(q.a>0?.5:0),b:q.b+(q.b<len?.5:0),lo:y1-.36,hi:y1+.06,o:1.15,colour:scale(metal,.7),metal:true});
     for (const s of [q.a,q.b]) if (s>.1 && s<len-.1) trims.push({a:s-.22,b:s+.22,lo:street?y0:lo,hi:y1-.3,o:.24,colour:wall.colour,brick:wall.code===WALL.brick});
   }
   body(x,len);
@@ -557,7 +575,9 @@ export function campusSideDoor(sink,e,s,{p,floor,tile,look,top,steps=null}) {
   box(T,e.F,s-hw,s+hw,y+h,up,0,o,wall.colour,X,'b');
   box(T,e.F,s-hw-.62,s+hw+.62,up,up+.16,0,o+.06,look.stone,[FINISH.concrete,0],'b');
   pane(sink,shifted(e,.12).F,s,y,hw*2-.06,h,OPEN.entrance,old?[.15,.11,.08]:[.06,.06,.06],seedOf(s+3),.1);
-  box(T,f.F,s-hw-.1,s+hw+.1,y+h+.05,y+h+.24,0,old?.55:1.25,old?look.stone:scale(look.metal,.75),[old?FINISH.concrete:FINISH.metal,0],'b');
+  box(T,f.F,s-hw-.1,s+hw+.1,y+h+.05,y+h+.24,0,old?.55:1.5,look.stone,[FINISH.concrete,0],'b');
+  // A pale frame tells the doors from the dark glass and brick about them.
+  if (!old) for (const k of [-1,1]) box(T,f.F,s+k*(hw+.08)-.12,s+k*(hw+.08)+.12,y-.3,y+h+.05,0,.12,look.stone,[FINISH.concrete,0],'bd');
 }
 
 /** What stands on the roofs: fume stacks over laboratories, flues over boilers. decks: [{outer, y}] open to the sky, floor-relative heights settled. */

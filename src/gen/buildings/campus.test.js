@@ -256,6 +256,18 @@ test('the fields of a wall cover it once, whatever its age and use',()=>{
   }
 });
 
+test('a room that stands out and a thin roof leave the wall behind them whole',()=>{
+  const brick={code:WALL.brick,colour:[.4,.2,.15]};
+  for (const len of [16,30,58,90]) for (const n of [2,3,5]) for (const door of [null,len/2]) for (const glassAt of [null,0,1]) {
+    const fh=4.1,H=n*fh+1,look={use:'class',age:'new',scheme:.3,seed:3,floors:n,fh,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],glazed:false,brim:1.5,box:true,win:{style:2,bay:3.2}},w=campusWall(look,{len,y0:0,y1:H,body:H,role:'front',ground:true,crown:true,main:true,door,long:len,glassAt});
+    assert.ok(Math.abs(w.fields.filter(f=>f.o===0).reduce((s,f)=>s+(f.b-f.a)*(f.hi-f.lo),0)-len*H)<len*H*.002+.05,`${len} ${n}`);
+    assert.ok(w.trims.some(t=>t.a===-1.5 && t.b===len+1.5 && t.o===1.5));
+    const out=w.fields.filter(f=>f.o>1);
+    assert.ok(out.length<=1 && out.every(f=>f.lo>3.5 && f.a>0 && f.b<len && !(door && f.a<door+1 && f.b>door-1)));
+    if (len===58) assert.equal(out.length,1);
+  }
+});
+
 test('a museum opens on its street, a hall of classes has a second door there',()=>{
   const reg={ring:[[0,0],[40,0],[40,15],[0,15]]},side=(nx,nz,street)=>({nx,nz,len:20,party:0,street:street?{weight:1,d:18}:null});
   const r=use=>({reg,front:1,campus:{use,way:{i:0,s:20,x:20,z:15,nx:0,nz:1,more:[]}},face:{sides:[side(1,0),side(0,1),side(-1,0),side(0,-1,true)]}}),m=r('museum'),c=r('class');

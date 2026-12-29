@@ -4,6 +4,8 @@ import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
 import {belowRidge} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
+import {pitchedCampus} from './campus-build.js';
+import {hydrate} from './plan.js';
 
 function hall(name,width,depth,height,levels,year,o={}) {
   const t=site(),b={...rectangle(width,depth),kind:'university',height,levels,minHeight:0,year_built:year,start_date:String(year),name,...o};
@@ -58,4 +60,21 @@ test('a ridge fitted the short way across a long hall is turned along it and sta
   const q=belowRidge(s,9.3,obs);
   assert.ok(ridgeOf(q)<9.4 && ridgeOf(q)>8);assert.equal(q.axis,'u');assert.deepEqual(q.hip,[true,true]);
   assert.equal(belowRidge(s,16,obs),s);
+});
+
+test('gables and dormers of old halls stay under the ridge and clear of each other, and no later hall has any',()=>{
+  let gables=0,dormers=0;
+  for (let i=0;i<24;i++) {
+    const old=hall(`Hall ${i}`,46+i,15,13,3,1912,{roofShape:'gabled',id:`w${i}`}),p=hydrate(old.buildingPlan.buildings[0]),m=pitchedCampus(p,old);
+    assert.ok(m,'pitched');
+    const ridge=ridgeOf(m.pitch.solids[0]);
+    for (const [k,a] of m.dormers.entries()) {
+      gables+=Boolean(a.gable);dormers+=!a.gable;
+      assert.ok(ridgeOf(a.solid)<ridge+.01,`${i}`);
+      for (const b of m.dormers.slice(k+1)) if (a.s===b.s) assert.ok(Math.abs(a.c-b.c)>(a.w+b.w)/2,`${i}: ${a.c} ${b.c}`);
+    }
+    const late=hall(`Hall ${i}`,46+i,15,13,3,2010,{roofShape:'gabled',id:`w${i}`});
+    assert.equal(pitchedCampus(hydrate(late.buildingPlan.buildings[0]),late)?.dormers.length ?? 0,0);
+  }
+  assert.ok(gables>8 && dormers>20,`${gables} ${dormers}`);
 });
