@@ -82,6 +82,8 @@ export const BUSH_NAMES=Object.keys(BUSHES);
 export const LOW=new Set(BUSH_NAMES.filter(n=>/tuft|leaves|stalks/.test(BUSHES[n].make) || n==='flowers'));
 export const bushRoster=quality=>BUSH_NAMES.flatMap(form=>Array.from({length:quality==='high'?BUSHES[form].variants:2},(_,variant)=>({form,variant,bush:true})));
 
+/** Against its sprays, how long a tuft on the far card of a bush is. */
+const TUFT=1.2;
 /** One individual: {quads (in order of leaving), foot}. */
 export function growBush(form,variant=0) {
   const own=BUSHES[form],kind={...own,leaf:own.leaves?.[variant%own.leaves.length] ?? own.leaf},[H,R]=FORM_SIZE[form],seed=BUSH_NAMES.indexOf(form)*977+variant*131+5,random=rng(seed),out=new Quads();
@@ -93,7 +95,7 @@ export function growBush(form,variant=0) {
     for (const s of sprays) for (const e of kind.square>5?[-2*R,0,2*R]:[0]) shade.add(add(add(s.p,s.dir,s.l*.5),[e,0,0]),s.l*s.w*.5);
     twigs(out,nodes,kind,shade,random);
     leaves(out,sprays,kind,shade,random,R);
-    boughs(out,tree,kind,sprays,shade,random,{least:R*.3,over:0});
+    boughs(out,tree,kind,sprays,shade,random,{least:R*.3,over:0,tuft:kind.spray*TUFT});
     flower(out,sprays,kind,shade,H,random);
   }
   out.list.sort((a,b)=>a.rank-b.rank);

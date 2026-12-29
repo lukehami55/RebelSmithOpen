@@ -17,11 +17,12 @@ import {coverOf,gainOf,growOf} from './calibration.js';
 
 // Metres for a 12 m tree (2 m for shrubs), stretched by size; chosen once at launch, never during play. A plant is drawn whole to `full`,
 // then its cards thin out (glsl.js vegGrown); each stretch between `cuts` draws only the cards that can still be seen there, from one index.
-// `out`: the model folds away while the impostor, already standing from `impostor`, takes over. Solid lumps and crops keep two models.
+// `out`: the model folds away while the impostor, already standing from `impostor`, takes over: while a quarter of the twigs is left. With fewer,
+// the branch cards alone make the crown, and its far picture is the better likeness. Solid lumps and crops keep two models.
 export const TIERS={
-  high:{tree:{full:40,cuts:[50,63,82],out:[102,120],impostor:[88,102]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]},bush:{full:20,cuts:[26,36,58],out:[180,245]}},
-  balanced:{tree:{full:28,cuts:[35,45,58],out:[72,84],impostor:[60,72]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]},bush:{full:17,cuts:[22,31,52],out:[140,195]}},
-  low:{tree:{full:20,cuts:[25,32,42],out:[52,61],impostor:[43,52]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]},bush:{full:14,cuts:[19,28],out:[95,135]}},
+  high:{tree:{full:46,cuts:[56,68,82],out:[86,100],impostor:[74,86]},shrub:{full:20,cuts:[34,60],out:[190,260],near:[0,0,24,36],far:[24,36,190,260]},bush:{full:20,cuts:[26,36,58],out:[180,245]}},
+  balanced:{tree:{full:32,cuts:[39,48,58],out:[62,72],impostor:[52,62]},shrub:{full:14,cuts:[24,44],out:[150,210],near:[0,0,16,27],far:[16,27,150,210]},bush:{full:17,cuts:[22,31,52],out:[140,195]}},
+  low:{tree:{full:23,cuts:[28,34,42],out:[44,52],impostor:[36,44]},shrub:{full:10,cuts:[17,32],out:[100,145],near:[0,0,11,19],far:[11,19,100,145]},bush:{full:14,cuts:[19,28],out:[95,135]}},
 };
 export const REFERENCE={tree:TREE_REFERENCE,shrub:2};
 // Bushes thin as the shrubs that are not grown do, down to their branch cards.

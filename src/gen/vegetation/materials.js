@@ -7,6 +7,7 @@ import {PULL} from './grove.js';
 import {BOUGH_IN,SPRAY_LAST,WINTER} from './model.js';
 import {env} from '../../render/environment.js';
 import {neverWet} from '../../render/add-light.js';
+import {LEAF_MARK,MARK_UNIFORMS} from '../../render/leaf-mark.js';
 import {tone} from '../../core/look.js';
 
 export function createVegetationUniforms() {
@@ -165,8 +166,8 @@ float vegFraction=`,
   'if (vegCalm>0.)':`if (vegFlower) transformed=mix(vegRoot.xyz,transformed,vegBloomed(vegTree,uDay));
 if (vegCalm>0.)`});
 const pulled=source=>source.replace('uniform vec2 uSize;\n','').replace('attribute vec4 vegRoot;\nattribute float vegRank;\n','').replaceAll('uDetail.z','pullKind.z');
-// Whether a card thins out as it turns edge-on; and how much finer than usual the leaves of trees are read: their edges are coverage.
-const SQUARE='step(.1,vLeafUv.z-floor(vLeafUv.z+.5))',CRISP='-.6';
+// Whether a card thins out as it turns edge-on.
+const SQUARE='step(.1,vLeafUv.z-floor(vLeafUv.z+.5))';
 const HIDE='#include <project_vertex>\nif (vegF.x<=0. || vegF.y<=0.) gl_Position=vec4(2.,2.,2.,1.);';
 
 /** Bark within some ten metres has depth: the eye goes down into its cracks, the ridge before hides what is behind it, and a low sun leaves the
@@ -234,7 +235,7 @@ export function createFoliageMaterial({textures,uniforms,size,range,detail=new T
   material.name=twigs?'vegetation-twigs':'vegetation-foliage';
   if (material.alphaToCoverage) neverWet(material);
   if (grove) material.defines={...material.defines,VEG_GROWN:'',WOOD_LAST:twigs?(1.28*WOOD_STAYS).toFixed(3):'1.28',...(twigs?{VEG_TWIGS:''}:bark?{VEG_BARK:''}:{})};
-  const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},
+  const own={...MARK_UNIFORMS,uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},
     uAnimate:{value:wind?1:0},uSpread:{value:spread},uGain:{value:new THREE.Vector3(...gain)}};
   if (grove) Object.assign(own,grove.uniforms);
   material.userData.uniforms=own;
@@ -288,11 +289,13 @@ varying vec3 vTone;
 varying vec3 vIrradiance;
 ${field?'varying float vFieldVisibility;':''}
 ${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER:SPRAY}${LEAF_COLOUR}${SEASON}${grove?TWIG_FILL:''}${SHED}${TURN}${TWIG}${twigs?'varying float vWire;\n':''}`,
-      '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\n${LIGHT}`,
+      '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\nuniform float leafWet;\n${LIGHT}`,
+      '#include <dithering_fragment>':'#include <dithering_fragment>'+LEAF_MARK,
       '#include <map_fragment>':twigs?TWIGS_DRAWN:`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
-${grove?RELIEF:''}vec4 vegTexel=texture(uAlbedo,vegUv${grove?','+CRISP:''});
-vec4 vegSurface=texture(uSurface,vegUv${grove?',-.5':''});
+${grove?RELIEF:''}vec4 vegTexel=texture(uAlbedo,vegUv);
+// (No finer than a pixel asks for, neither this nor its light: leaves read finer boil at every step of the eye.)
+vec4 vegSurface=texture(uSurface,vegUv);
 float vegA=${grove?`vLeaf.a>.5?vegLeafCover(vegTexel.a,vLeafUv.xy,${SQUARE},vNeedle.x,vNeedle.y):1.`:`vegCover(vegTexel.a,vLeafUv.xy,${SQUARE})`};
 float vegFeet=vegFoot(vLeafUv.xy);
 ${grove?'if (vLeaf.a>.5) vegSurface.a=vSeason.x<.999?texture(uSurface,vegUv,-1.2).a*vegEdge(vLeafUv.xy,vNeedle.y):0.;':''}
@@ -326,7 +329,7 @@ vegSticks=vegTwig*vLeaf.a;
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
 vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.42,vNeedle.x)':'vegSurface.b'});
 ${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
-vegFine_=mix(1.,smoothstep(6.,90.,vegFeet*2.),vLeaf.a);
+vegFine_=mix(1.,smoothstep(3.,30.,vegFeet*2.),vLeaf.a);
 vegMany=max(vegFine_,smoothstep(.2,.85,vTone.z));
 vegGlint=mix(9.*pow(fract(vegSurface.b*7.3),8.),1.,max(vNeedle.x,smoothstep(1.5,9.,vegFeet*2.)));
 // Needles stand close and every way: dark, green, without glitter, and light and shade lie on them in masses.
@@ -356,6 +359,9 @@ if (rectAreaLights[6].color.x>=.5) {
 // Each leaf's and ridge's own tilt, in the frame of the card or bark it is on; less of it as the model thins into its atlas.
 vec3 normal=normalize(vNormal);
 {
+  // The far card of a bush holds a few tufts (model.js boughs): each lies its own way.
+  vec2 tuft=floor(vLeafUv.xy)*vLeaf.a,sway=sin(tuft.x*vec2(2.4,4.7)+tuft.y*vec2(5.3,1.9))*.6;
+  normal=normalize(normal+viewMatrix[0].xyz*sway.x+viewMatrix[2].xyz*sway.y);
   vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition),py=cross(dy,normal),px=cross(normal,dx);
   vec2 sx=dFdx(vLeafUv.xy),sy=dFdy(vLeafUv.xy);
   vec3 along=py*sx.x+px*sy.x,down=py*sx.y+px*sy.y;
@@ -380,7 +386,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-62'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-66'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
@@ -417,7 +423,7 @@ varying vec3 vLeafUv;
 ${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER+TWIG_FILL:SPRAY}${SHED}`,
       '#include <map_fragment>':`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
-float vegA=${grove?`vLeafy>.5?vegLeafCover(texture(uAlbedo,vegUv,${CRISP}).a,vLeafUv.xy,${SQUARE},vNeedle.x,vNeedle.y):1.`:`vegCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,${SQUARE})`};
+float vegA=${grove?`vLeafy>.5?vegLeafCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,${SQUARE},vNeedle.x,vNeedle.y):1.`:`vegCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,${SQUARE})`};
 diffuseColor.a=vegA;
 // At full leaf every species keeps every card. This branch is uniform,
 // so the texture gradients stay valid during shedding.
@@ -429,7 +435,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-18'+(grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-prepass-20'+(grove?'-grove':'');
   return material;
 }
 
