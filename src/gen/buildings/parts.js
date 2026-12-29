@@ -28,7 +28,7 @@ import {roofSample,deckTone,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
 import {schoolHall,schoolRows,isSchool} from './classrooms.js';
-import {campusBelow,campusRoof,farCampusWall} from './campus-kit.js';
+import {archEnd,campusBelow,campusLetters,drawCampusWall,campusRoof,farCampusWall} from './campus-kit.js';
 import {campusSpan,kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
 import {shedFields,shedScheme} from './shedwall.js';
 import {storeysBelow} from './ground-storeys.js';
@@ -201,7 +201,7 @@ function doorsOf(p,list,walls) {
       for (const w of main) {
         const {edge:e}=w,s=(way.x-e.b[0])*e.rx+(way.z-e.b[1])*e.rz,o=(way.x-e.b[0])*e.nx+(way.z-e.b[1])*e.nz,q=Math.abs(o)<1.2 && w.spans.find(q=>q.ground && s>q.s0-1 && s<q.s1+1 && q.s1-q.s0>4);
         if (!q || e.nx*way.nx+e.nz*way.nz<.9) continue;
-        add(w,{s:Math.max(q.s0+2,Math.min(q.s1-2,s)),y:.04,w:2.2,h:main_?3.1:2.4,main:main_});
+        add(w,{s:Math.max(q.s0+2,Math.min(q.s1-2,s)),y:.04,w:2.2,h:main_?3.1:2.4,main:main_,grand:way.grand});
         return true;
       }
       return false;
@@ -320,6 +320,16 @@ export function campusSides(list,walls) {
       }
       w.spans=out;
     }
+    if (s.shape==='round') {
+      let run=null;
+      for (const q of w.spans) {
+        q.arched=true;
+        // Over low wings only the arch itself shows: its pieces make one end, from the higher of the eave and those roofs up.
+        if (!q.plain || Math.max(q.t0,q.t1)<eave+.12) {run=null;continue;}
+        if (run && Math.abs(run.caps[run.caps.length-1].s1-q.s0)<.05) run.caps.push(q);else q.end=run={caps:[q],base:0};
+        run.base=Math.max(run.base,eave,q.b0,q.b1);
+      }
+    }
     const key=[w.solid,w.hole,Math.round(nx*12),Math.round(nz*12)].join();
     let side=sides.get(key);
     if (!side) sides.set(key,side={y0:Infinity,y1:0,ground:false,len:0});
@@ -394,7 +404,11 @@ export function buildParts(sink,p,tile,ctx) {
       const reveal=deckReturn(list,e,q,style);
       if (reveal) panel(sink,e,q.s0,q.s1,y0-reveal,y0-reveal,y0,y0,{code:WALL.concrete,colour:scale(wall.colour,.72)},{floor,seed});
       if (s.steps || drums.has(s) && q.b0>1) {panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,o.wall,{floor,seed});continue;}
-      if (q.plain) {panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,o.wall,{floor,seed});continue;}
+      if (q.plain) {
+        panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,o.wall,{floor,seed});
+        if (q.end) {const a=archEnd(p.campus,q.end.caps,q.end.base);drawCampusWall(sink,e,0,floor,a,seed);campusLetters(sink,e,0,floor,a.letters,p);}
+        continue;
+      }
       if (!level) {
         // Uneven below or above: the level middle is dressed, the rest is plain.
         const lo=floor+Math.max(q.b0,q.b1),hi=floor+Math.min(q.t0,q.t1);
@@ -696,10 +710,12 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
       }
       const reveal=deckReturn(list,e,q,parts.style);
       if (reveal) polygon(b,[e.F(q.s0,y0-reveal),e.F(q.s1,y0-reveal),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
+      if (campus && q.end) farCampusWall(sink,e,0,floor,archEnd(p.campus,q.end.caps,q.end.base),farWall);
       if (campus && !s.steps && !s.column && !s.finial && !q.plain) {
         if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
         const crown=s.shape!=='skillion' && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12;
         farCampusWall(sink,e,q.s0,floor,campusSpan(p,{e,s0:q.s0,s1:q.s1,y0,y1:crown?Math.min(y1,floor+s.top.eave):y1,floor,ground:q.ground,crown,q,doors:campus.doors.get(w)},{role:facing(p,e).role,body:parts.body,main:q===campus.main}),farWall);
+        if (q.arched && q.caps) farCampusWall(sink,e,0,floor,archEnd(p.campus,q.caps,s.top.eave),farWall);
         for (const c of q.caps ?? [q]) if (Math.max(c.t0,c.t1)+floor>y1+.06) polygon(b,[e.F(c.s0,y1),e.F(c.s1,y1),e.F(c.s1,floor+c.t1),e.F(c.s0,floor+c.t0)],colour,null,PLAIN);
         continue;
       }

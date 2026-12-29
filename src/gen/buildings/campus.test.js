@@ -1,7 +1,7 @@
 import {partFinish} from './parts-style.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,mirrored,openSides,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,openSides,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
 import {bindTowers} from '../../data/building-footprints.js';
 import {oneMass} from './masses.js';
 import {area,frame,inside} from './poly.js';
@@ -9,8 +9,11 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {campusLook,campusRows,campusWall,stockOf} from './campus-kit.js';
+import {archEnd,campusLook,campusRows,campusWall,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
+import {WALLS} from './palette.js';
+import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
+import {regionAt} from '../../core/region.js';
 
 const f=(o={})=>({area:1500,len:50,wid:20,fill:.95,height:0,levels:3,zone:{campus:true},...o});
 
@@ -135,6 +138,22 @@ test('a walk that ends at a wall marks the door; one that passes by does not',()
   assert.ok(two && Math.abs(two.x-20)<.01 && two.more.length===1 && Math.abs(two.more[0].x-40)<.01,JSON.stringify(two));
 });
 
+test('a door shows itself to the walks on every side of a hall, and not into the next wall',()=>{
+  const ring=[[0,0],[60,0],[60,24],[0,24]],round=[{points:[[-20,44],[80,44]]},{points:[[-20,-20],[80,-20]]}],frame={localDir:(x,z)=>[x,z]},hall=(way,use='class')=>({front:1,reg:{ring,frame},campus:{use,way}});
+  const all=r=>[r.campus.way,...r.campus.way.more];
+  // Nothing ends at it: the door goes where it is seen.
+  const a=hall();walkDoors(a,round);
+  assert.deepEqual(all(a).map(q=>q.nz).sort(),[-1,1]);assert.equal(a.front,all(a)[0].nz>0?1:3);assert.ok(all(a)[1].grand);
+  // One mapped door: a second front on the other side, none beside it.
+  const b=hall({i:2,s:30,x:30,z:24,nx:0,nz:1,more:[]});walkDoors(b,round);
+  assert.equal(all(b).length,2);assert.equal(all(b)[1].nz,-1);assert.ok(all(b)[1].grand);
+  // Another hall close to that wall: no door there.
+  const c=hall({i:2,s:30,x:30,z:24,nx:0,nz:1,more:[]});walkDoors(c,round,[[[-2,-12],[62,-12],[62,-2],[-2,-2]]]);
+  assert.ok(all(c).every(q=>q.nz>-.5));
+  // Without walks nothing is known.
+  const d=hall();walkDoors(d,[]);assert.equal(d.campus.way,undefined);
+});
+
 const survey=(w,d,roof,step=1.5)=>{
   const cols=Math.ceil(w/step),rows=Math.ceil(d/step),y=[];
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) y.push(100+roof((i+.5)*step,(j+.5)*step));
@@ -240,6 +259,18 @@ test('the fields of a wall cover it once, whatever its age and use',()=>{
   }
 });
 
+test('a room that stands out and a thin roof leave the wall behind them whole',()=>{
+  const brick={code:WALL.brick,colour:[.4,.2,.15]};
+  for (const len of [16,30,58,90]) for (const n of [2,3,5]) for (const door of [null,len/2]) for (const glassAt of [null,0,1]) {
+    const fh=4.1,H=n*fh+1,look={use:'class',age:'new',scheme:.3,seed:3,floors:n,fh,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],glazed:false,brim:1.5,box:true,win:{style:2,bay:3.2}},w=campusWall(look,{len,y0:0,y1:H,body:H,role:'front',ground:true,crown:true,main:true,door,long:len,glassAt});
+    assert.ok(Math.abs(w.fields.filter(f=>f.o===0).reduce((s,f)=>s+(f.b-f.a)*(f.hi-f.lo),0)-len*H)<len*H*.002+.05,`${len} ${n}`);
+    assert.ok(w.trims.some(t=>t.a===-1.5 && t.b===len+1.5 && t.o===1.5));
+    const out=w.fields.filter(f=>f.o>1);
+    assert.ok(out.length<=1 && out.every(f=>f.lo>3.5 && f.a>0 && f.b<len && !(door && f.a<door+1 && f.b>door-1)));
+    if (len===58) assert.equal(out.length,1);
+  }
+});
+
 test('a museum opens on its street, a hall of classes has a second door there',()=>{
   const reg={ring:[[0,0],[40,0],[40,15],[0,15]]},side=(nx,nz,street)=>({nx,nz,len:20,party:0,street:street?{weight:1,d:18}:null});
   const r=use=>({reg,front:1,campus:{use,way:{i:0,s:20,x:20,z:15,nx:0,nz:1,more:[]}},face:{sides:[side(1,0),side(0,1),side(-1,0),side(0,-1,true)]}}),m=r('museum'),c=r('class');
@@ -273,20 +304,72 @@ test('a street is on the sides it runs along, a service road is none',()=>{
   assert.deepEqual(openSides({reg,roads:[road('tertiary',[38,0],[38,90]),road('residential',[-90,-70],[90,-70])]}),[true,false,false,false]);
 });
 
-test('no campus is given stone or tan brick as a whole by a throw where red brick leads',()=>{
-  const names=Array.from({length:60},(_,i)=>`Some University ${i}`),kinds=biome=>new Set(names.map(campus=>stockOf({f:{region:{biome},zone:{campus},fix:[0,0]}}).kind));
-  assert.deepEqual([...kinds('')],[0]);
-  // Shades still differ from campus to campus.
-  assert.ok(new Set(names.map(campus=>stockOf({f:{zone:{campus},fix:[0,0]}}).shade)).size>50);
+const at=(lat,lon,campus='Some University')=>({b:{name:''},f:{seed:1,area:900,region:regionAt(lat,lon),zone:{campus},fix:[0,0]}});
+const halls=(lat,lon,told,campus)=>{
+  const n=[0,0,0,0];
+  for (let i=0;i<200;i++) {const p=at(lat,lon,campus);p.f.seed=i*7919+3;const {wall}=campusLook(p,{use:'class',age:'mid',on:true,n:3,h:13,told});n[wall.code===WALL.stone?2:wall.code!==WALL.brick?3:WALLS.brickTan.includes(wall.colour)?1:0]++;}
+  return n.map(v=>v/200);
+};
+test('a campus is of what is built round about, as the register of old buildings and the map have it',()=>{
+  const lead=(lat,lon)=>stockOf(at(lat,lon)).kind;
+  // Brick in the Carolinas, stone in the Flint Hills, plaster on the Rio Grande and in southern Florida: the country's own ground and trade.
+  assert.equal(lead(35.8,-79.6),0);assert.equal(lead(38.3,-96.8),2);assert.equal(lead(35,-106.8),3);assert.equal(lead(26.2,-80.2),3);
+  for (const [lat,lon] of [[35.8,-79.6],[47,-68.5],[49.4,-124.9],[24.5,-81],[31,-85]]) assert.ok(Math.abs(wallOdds(lat,lon).reduce((t,v)=>t+v,0)-1)<.07,`${lat},${lon}`);
 });
-
-test('where no stock leads in a region the halls of a campus differ, where one leads they agree',()=>{
-  const share=(biome,campus)=>{
-    const seen={};
-    for (let i=0;i<120;i++) {const {wall}=campusLook({b:{name:''},f:{seed:i*7919+3,area:900,region:{biome},zone:{campus},fix:[0,0]}},{use:'class',age:'mid',on:true,n:3,h:13});seen[wall.code]=(seen[wall.code] ?? 0)+1;}
-    return Math.max(...Object.values(seen))/120;
+test('all campuses of a place are of one stock, in shades of their own',()=>{
+  const S=Array.from({length:60},(_,i)=>stockOf(at(40.8,-81.5,`Some University ${i}`)));
+  assert.equal(new Set(S.map(s=>s.kind)).size,1);assert.ok(new Set(S.map(s=>s.shade)).size>50);
+});
+test('where one stock leads most halls agree and some do not, where none leads they differ more',()=>{
+  const clear=halls(35.8,-79.6),mixed=halls(41.31,-105.57);
+  assert.ok(clear[0]>.8 && clear[0]<.99,String(clear));assert.ok(Math.max(...mixed)<.75,String(mixed));
+});
+test('halls take after the mapped ones next to them, not after the region',()=>{
+  const told=[{x:0,z:0,kind:2},{x:30,z:0,kind:2},{x:200,z:0,kind:0}];
+  assert.equal(kindNear(told,10,20),2);assert.equal(kindNear(told,230,0),0);assert.equal(kindNear(told,600,0),null);assert.equal(kindNear([],0,0),null);
+  assert.ok(halls(35.8,-79.6,2)[2]>.8);
+});
+test('mapped materials and colours are read as the four kinds',()=>{
+  const kind=(facadeMaterial,facadeColor)=>kindSaid({facadeMaterial,facadeColor});
+  assert.equal(kind('brick'),0);assert.equal(kind('brick','#d2b48c'),1);assert.equal(kind('brick','#8b3a2a'),0);assert.equal(kind('sandstone'),2);assert.equal(kind('plaster'),3);assert.equal(kind('concrete'),3);
+  assert.equal(kind('','#a0342a'),0);assert.equal(kind('','#d2b48c'),1);assert.equal(kind('','#f0f0ea'),3);assert.equal(kind('','#4060a0'),null);assert.equal(kind('glass'),null);assert.equal(kind(),null);
+});
+test('the end of an arched hall has a coping along the arch, tall lights in a high one and the name in a lower one, all inside it',()=>{
+  const look={stone:[.6,.6,.5],glass:[.1,.1,.1],wall:{colour:[.3,.1,.1]}},arch=(W,rise,eave=7)=>{
+    const h=s=>eave+rise*(1-(2*s/W-1)**2);
+    return Array.from({length:8},(_,i)=>({s0:W*i/8,s1:W*(i+1)/8,t0:h(W*i/8),t1:h(W*(i+1)/8)}));
   };
-  const mean=biome=>[0,1,2,3,4,5,6,7].reduce((t,i)=>t+share(biome,`Some University ${i}`),0)/8;
-  assert.ok(mean('')>.9,String(mean('')));
-  assert.ok(mean('desert')<.86,String(mean('desert')));
+  for (const [W,rise] of [[14,3.6],[24,5],[30,8],[22,2.4],[36,2],[12,1.6],[8,3]]) {
+    const caps=arch(W,rise),e=archEnd(look,caps,7),at=s=>{const c=caps.find(c=>s<=c.s1+1e-6);return c.t0+(c.t1-c.t0)*(s-c.s0)/(c.s1-c.s0);};
+    assert.equal(e.coping.length,8);
+    for (const f of [...e.fields,...e.trims]) {assert.ok(f.lo>=7 && f.a>=0 && f.b<=W,`${W} ${rise}`);for (const s of [f.a,f.b]) assert.ok(f.hi<at(s)+.02,`${W} ${rise} ${f.hi} ${at(s)}`);}
+    if (e.letters) for (const s of [e.letters.s-e.letters.w/2,e.letters.s+e.letters.w/2]) assert.ok(e.letters.y+e.letters.h<at(s)-.5,`${W} ${rise}`);
+    assert.equal(e.fields.length>0,rise>3.3 && W>9,`${W} ${rise}`);assert.equal(Boolean(e.letters),rise>=2 && rise<=3.3 && W>9,`${W} ${rise}`);
+  }
+});
+test('pale piers of an arched hall stand at its corners and clear of its door',()=>{
+  const look={use:'class',age:'old',win:{style:12,bay:2.15},wall:{code:WALL.brick,colour:[.3,.1,.1]},stone:[.6,.6,.5],metal:[.1,.1,.1],glass:[.1,.1,.1],scheme:.2,fh:4.3,floors:2,seed:1};
+  const w={len:32,y0:0,y1:8.4,body:8.4,role:'front',ground:true,crown:true,arched:true,door:16,long:40},{trims,fields}=campusWall(look,w),piers=trims.filter(t=>t.o===.34);
+  assert.ok(piers.length>4 && piers[0].a<.1 && piers.at(-1).b>31.9);assert.ok(piers.every(t=>Math.abs((t.a+t.b)/2-16)>2.9));
+  assert.ok(Math.abs(fields.filter(f=>!f.o).reduce((t,f)=>t+(f.b-f.a)*(f.hi-f.lo),0)-32*8.4)<.01);
+  assert.equal(campusWall(look,{...w,arched:false}).trims.filter(t=>t.o===.34).length,0);
+});
+test('an arch over low wings is lit too, as one end',()=>{
+  const eave=6,h=s=>eave+8*(1-(2*s/24-1)**2),cut=[0,3,6,9,12,15,18,21,24],w={solid:0,edge:{nx:0,nz:1},spans:cut.slice(1).map((b,i)=>({s0:cut[i],s1:b,b0:5,b1:5,t0:h(cut[i]),t1:h(b),ground:false}))};
+  campusSides([{shape:'round',top:{kind:'vault',eave}}],[w]);
+  const ends=w.spans.filter(q=>q.end);
+  assert.equal(ends.length,1);assert.equal(ends[0].end.caps.length,8);assert.equal(ends[0].end.base,6);assert.ok(w.spans.every(q=>q.plain));
+});
+test('a union has great rooms over its glazed ground floor, on every side',()=>{
+  const look={...campusLook({b:{},f:{seed:5,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use:'union',age:'mid',on:true,n:3,h:12.4})};
+  for (const role of ['front','side','rear']) {
+    const w=campusWall(look,{len:40,y0:0,y1:12.4,body:8,role,ground:true,crown:true,main:false,long:60,door:null}),up=w.fields.filter(f=>f.lo>4 && f.hi-f.lo>5.5);
+    assert.ok(up.length>=(role==='rear'?3:1),role);
+  }
+});
+test('glass fills its frame: no blank strip over the last whole floor of it',()=>{
+  for (const use of ['union','hall','class','library']) for (const age of ['mid','new']) for (const h of [7.5,9.2,11,12.4,14.7,16]) for (const role of ['front','side','rear']) {
+    const look=campusLook({b:{},front:0,reg:{edges:[],ring:[[0,0],[60,0],[60,30],[0,30]],box:[0,0,60,30],local:[[0,0],[60,0],[60,30],[0,30]]},f:{seed:h*77|0,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use,age,on:true,n:Math.round(h/4),h});
+    for (const f of campusWall(look,{len:40,y0:0,y1:h,body:h,role,ground:true,crown:true,main:false,long:60,door:20}).fields) if (f.style===3) {const n=(f.hi-f.lo)/f.fh;assert.ok(Math.abs(n-Math.round(n))<.02,`${use} ${age} ${h} ${role} ${n}`);}
+  }
 });
