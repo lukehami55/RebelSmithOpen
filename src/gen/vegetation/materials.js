@@ -165,8 +165,8 @@ float vegFraction=`,
   'if (vegCalm>0.)':`if (vegFlower) transformed=mix(vegRoot.xyz,transformed,vegBloomed(vegTree,uDay));
 if (vegCalm>0.)`});
 const pulled=source=>source.replace('uniform vec2 uSize;\n','').replace('attribute vec4 vegRoot;\nattribute float vegRank;\n','').replaceAll('uDetail.z','pullKind.z');
-// Whether a card thins out as it turns edge-on; and how much finer than usual the leaves of trees are read: their edges are coverage.
-const SQUARE='step(.1,vLeafUv.z-floor(vLeafUv.z+.5))',CRISP='-.6';
+// Whether a card thins out as it turns edge-on.
+const SQUARE='step(.1,vLeafUv.z-floor(vLeafUv.z+.5))';
 const HIDE='#include <project_vertex>\nif (vegF.x<=0. || vegF.y<=0.) gl_Position=vec4(2.,2.,2.,1.);';
 
 /** Bark within some ten metres has depth: the eye goes down into its cracks, the ridge before hides what is behind it, and a low sun leaves the
@@ -291,8 +291,9 @@ ${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER:SPRAY}${LEAF_COLOUR}${SEASON}
       '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\n${LIGHT}`,
       '#include <map_fragment>':twigs?TWIGS_DRAWN:`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
-${grove?RELIEF:''}vec4 vegTexel=texture(uAlbedo,vegUv${grove?','+CRISP:''});
-vec4 vegSurface=texture(uSurface,vegUv${grove?',-.5':''});
+${grove?RELIEF:''}vec4 vegTexel=texture(uAlbedo,vegUv);
+// (No finer than a pixel asks for, neither this nor its light: leaves read finer boil at every step of the eye.)
+vec4 vegSurface=texture(uSurface,vegUv);
 float vegA=${grove?`vLeaf.a>.5?vegLeafCover(vegTexel.a,vLeafUv.xy,${SQUARE},vNeedle.x,vNeedle.y):1.`:`vegCover(vegTexel.a,vLeafUv.xy,${SQUARE})`};
 float vegFeet=vegFoot(vLeafUv.xy);
 ${grove?'if (vLeaf.a>.5) vegSurface.a=vSeason.x<.999?texture(uSurface,vegUv,-1.2).a*vegEdge(vLeafUv.xy,vNeedle.y):0.;':''}
@@ -326,7 +327,7 @@ vegSticks=vegTwig*vLeaf.a;
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
 vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.42,vNeedle.x)':'vegSurface.b'});
 ${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
-vegFine_=mix(1.,smoothstep(6.,90.,vegFeet*2.),vLeaf.a);
+vegFine_=mix(1.,smoothstep(3.,30.,vegFeet*2.),vLeaf.a);
 vegMany=max(vegFine_,smoothstep(.2,.85,vTone.z));
 vegGlint=mix(9.*pow(fract(vegSurface.b*7.3),8.),1.,max(vNeedle.x,smoothstep(1.5,9.,vegFeet*2.)));
 // Needles stand close and every way: dark, green, without glitter, and light and shade lie on them in masses.
@@ -380,7 +381,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-63'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-64'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
@@ -417,7 +418,7 @@ varying vec3 vLeafUv;
 ${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER+TWIG_FILL:SPRAY}${SHED}`,
       '#include <map_fragment>':`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
-float vegA=${grove?`vLeafy>.5?vegLeafCover(texture(uAlbedo,vegUv,${CRISP}).a,vLeafUv.xy,${SQUARE},vNeedle.x,vNeedle.y):1.`:`vegCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,${SQUARE})`};
+float vegA=${grove?`vLeafy>.5?vegLeafCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,${SQUARE},vNeedle.x,vNeedle.y):1.`:`vegCover(texture(uAlbedo,vegUv).a,vLeafUv.xy,${SQUARE})`};
 diffuseColor.a=vegA;
 // At full leaf every species keeps every card. This branch is uniform,
 // so the texture gradients stay valid during shedding.
@@ -429,7 +430,7 @@ if (uLeaf<1.) {
 if (diffuseColor.a<=0.) discard;`,
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-prepass-18'+(grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-prepass-19'+(grove?'-grove':'');
   return material;
 }
 
