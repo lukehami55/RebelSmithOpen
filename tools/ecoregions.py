@@ -1,7 +1,6 @@
 """Build the lower-48 EPA Level III raster. Run python tools/ecoregions.py [us_eco_l3.zip]
 after installing numpy, rasterio, pyproj, shapely>=2 and pyshp==2.3.1.
 """
-import base64
 import hashlib
 import io
 import json
@@ -16,6 +15,8 @@ from rasterio.features import rasterize
 from rasterio.transform import from_origin
 import shapefile
 import shapely
+
+from packed import pack
 
 URL = 'https://dmap-prod-oms-edc.s3.us-east-1.amazonaws.com/ORD/Ecoregions/us/us_eco_l3.zip'
 SHA = '9a65f63cf10d7386aa0d2b0f39c9d0ac3d51bf742eb59d750abcf65ecc12f633'
@@ -46,7 +47,7 @@ def encode(grid):
             if n > 255:
                 out.append(n >> 8)
             length -= n
-    return base64.b64encode(out).decode()
+    return pack(out)
 
 
 if __name__ == '__main__':
