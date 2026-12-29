@@ -36,6 +36,7 @@ test('one descriptor for every kind registered by the six baseline factories',as
     ids.push(...['brick','tan','iron','white'].map(k=>'mailbox.'+k)); // gen/props/index.js
     ids.push('flats.pen','flats.carport','flats.sign'); // gen/props/flats-yard.js
     ids.push('lamp.walk','lamp.acorn','rack.row','help.point','banner.pair','art.figure','art.plates','art.stone','fountain.round'); // gen/props/campus.js
+    ids.push('board.menu'); // gen/props/sidewalk.js
     assert.deepEqual(existing.flatMap(e=>e.kinds).sort(),ids.sort());
   }finally{
     hooks.deregister();

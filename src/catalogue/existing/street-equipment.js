@@ -58,7 +58,7 @@ const rows=[
   ['flats.carport','2.77 × 2.45 × 5.57','render/props-lot.js:52','gen/props/flats-yard.js:43',''],
   ['flats.sign','2.56 × 1.47 × 0.62','render/props-lot.js:54','gen/props/flats-yard.js:95',''],
   ['newspaper','0.52 × 1.39 × 0.44','render/props-furniture.js:131','gen/props/index.js:205',''],
-  ['board.menu','0.62 × 1.02 × 0.5','render/props-furniture.js:155','gen/props/sidewalk.js:140',''],
+  ['board.menu','0.62 × 1.02 × 0.5','render/props-furniture.js:156','gen/props/sidewalk.js:129',''],
   ['bin.cart','0.51 × 1.06 × 0.57','render/props-furniture.js:89','',''],
   ['parking.meter','0.23 × 1.74 × 0.2','render/props-furniture.js:95','',''],
   ['planter','1.12 × 0.98 × 1.12','render/props-furniture.js:107','gen/props/index.js:205',''],

@@ -210,10 +210,10 @@ function opened(solids,b) {
         if (ring.length>2 && Math.abs(area(ring))>least) out.push({...s,...o,id:`${s.id}${o.tag}${k}`,ring,holes,round:null});
       });
     };
-    const head=Math.max(3.4,Math.min(s.y1<12?3.4:CLEAR,s.y1-.7)),eave=s.y1-s.rh;
+    const storeys=b.levels>1 || s.y1>7,head=Math.max(3.4,Math.min(storeys && s.y1<12?3.4:CLEAR,s.y1-.7)),eave=s.y1-s.rh;
     // From two storeys up the walls beside it stand their full height, so that windows and cornice run on, and only what lies over the drive
     // begins above it. One roof covers both; a corner of the upper floors with no wall below rests on a post, clear of the wheels.
-    if (eave>head+2) {
+    if (storeys && eave>head+2) {
       piece(open(subtract(whole,cut),.3),3,{tag:'g',y1:eave,shape:'flat',rh:0,stated:true,roofed:s.rh>0});
       const n=out.length,walls=out.filter(q=>!q.y0);
       piece(over,2,{tag:'u',over:true,y0:head,y1:eave,shape:'flat',rh:0,roofed:s.rh>0});
