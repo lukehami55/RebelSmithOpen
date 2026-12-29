@@ -88,11 +88,11 @@ export function shopGlass(sink,F,q,{y0,low=y0,head,old,seed,tenant=null,colour=n
     sheet(T,inner,d-m,d+m,y0,gh+.02,0,wood,PAINT);
     // A lamp in the soffit, on the shop's own hours.
     box(N,F,d-.16,d+.16,gh-.03,gh-.005,-depth*.62,-depth*.3,[.88,.8,.62],[-513-(k&255),FADE.trim],'u');
-  } else sheet(T,F,l0,r0,low,gh+.02,0,wood,PAINT);
+  } else if (r0-l0>.02) sheet(T,F,l0,r0,low,gh+.02,0,wood,PAINT);
   // Doors take the grade before them; one set back stands on the shop's own floor.
   const grade=sink.grade;
   if (depth) sink.grade=null;
-  if (primary || depth) (depth?shopPane(sink,inner,y0,k&255,tenant?.food,tenant):display)(d,y0+.02,dw,Math.min(3,gh-y0-.06),OPEN.entrance,old?scale(wood,.85):frame,k&255,.1);
+  if (!q.plain && (primary || depth)) (depth?shopPane(sink,inner,y0,k&255,tenant?.food,tenant):display)(d,y0+.02,dw,Math.min(3,gh-y0-.06),OPEN.entrance,old?scale(wood,.85):frame,k&255,.1);
   sink.grade=grade;
   if (trans) {
     sheet(T,F,in0,in1,gh,head+.01,0,wood,PAINT);

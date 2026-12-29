@@ -23,6 +23,7 @@ import {emitPlant} from '../rooftop/plant.js';
 import {courtPrisms} from './parts-roof.js';
 import {fillShops} from './shop-trades.js';
 import {bodyWall,massesOf} from './bodyform.js';
+import {paved,secondFront} from './corner-shop.js';
 
 export function baseGround(p,tile,plan) {
   const parent=p.b.part?plan?.byId.get(p.b.parentId):null;
@@ -37,10 +38,10 @@ export function bodyLevels(p,span,podium,floorH,ground) {
   return ground && planned>=1 && fh>=2.3 && fh<=5.5?planned:Math.max(1,Math.round(span/floorH));
 }
 
-export function podiumHeight(height,ground,form) {
+export function podiumHeight(height,ground,form,corner=false) {
   if (!ground) return 0;
   if (height>9) return Math.min(5.2,height*.4);
-  if ((form==='suburban' || form==='medical') && height>=7.5) return 3.7;
+  if ((form==='suburban' || form==='medical') && height>=7.5 || form==='punched' && corner && height>=7.4) return 3.7;
   return 0;
 }
 
@@ -51,7 +52,7 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   const top=pitch?floor+pitch.eave:Math.max(y0+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,height:p.massing.height ?? 12,seen:Boolean(p.f.seen)}},floor)),height=top-floor,parapet=pitch?.35:height>30?1.2:.9,roofY=top-parapet;
   const A=Math.abs(area(ring)),fs=s.style+s.clad*16;
   const ground=min<1.5,lowOffice=s.form==='suburban' || s.form==='medical';
-  const podium=podiumHeight(height,ground,s.form),code=s.code;
+  const podium=podiumHeight(height,ground,s.form,p.through?.length),code=s.code;
   const bodyTop=roofY-.1,levels=bodyLevels(p,bodyTop-y0-podium,podium,s.floorH,ground),fh=(bodyTop-y0-podium)/levels;
   const {baseCode,baseColour}=s,roof=s.roof.colour;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:pitchStyle(p),code:s.style===3?WALL.panel:code,colour:s.style===3?scale(s.colour,.6):s.colour,seed});
@@ -168,14 +169,13 @@ const cityHead=podium=>Math.min(3.25,podium-1.05);
 function cityShops({p,e,use,main,quiet,shopWing,held,podium,seed,n,w,mid,tile,y0,old}) {
   const units=new Map(),named=held.some(Boolean);
   if (quiet || shopWing || podium<4.1 || w<3.4 || !p.f?.downtown || !(p.f.near?.count>=5) || /^(medical|public|hotel)$/.test(use) ||
-      !(main || e.role==='side' && p.corner?.includes(e.side)) || !named && (p.seed*7+3)%10>6) return units;
-  const paved=(s,o)=>/^(sidewalk|hard|path|court|plaza)$/.test(tile.surfaceAt?.(...e.at(s,o)) ?? '');
+      !(main || p.corner?.includes(e.side) && e.role!=='front') || !named && (p.seed*7+3)%10>6) return units;
   for (let i=0;i<n;i++) {
     if (main && i===mid) continue;
     const s0=w*i+.12,s1=w*(i+1)-.12,c=w*(i+.5);
-    if (![s0+.3,c,s1-.3].every(s=>paved(s,.9))) continue;
+    if (![s0+.3,c,s1-.3].every(s=>paved(tile,e,s,.9))) continue;
     const left=(seed+i)%2,q=shopOpening({s0,s1,s:left?s0+1.15:s1-1.15,width:1.05},{seed:seed+i*41,old});
-    if (q) units.set(i,{q:{...q,old},top:y0+cityHead(podium),reach:[s0,c,s1].every(s=>paved(s,1.5)) && !coveredAt(p,e,c)?1.2:0});
+    if (q) units.set(i,{q:{...q,old},top:y0+cityHead(podium),reach:[s0,c,s1].every(s=>paved(tile,e,s,1.5)) && !coveredAt(p,e,c)?1.2:0});
   }
   return units;
 }
@@ -184,7 +184,9 @@ function cityShops({p,e,use,main,quiet,shopWing,held,podium,seed,n,w,mid,tile,y0
 function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,tile,top}) {
   const wall=(a,b,y,z)=>wallQuad(sink,e,a,b,y,z,baseCode,baseColour,seed,{top,floor:y0}),[mx,mz]=e.at(e.len/2,3);
   if (e.len<3.5 || tile.surfaceAt?.(mx,mz)==='building') {wall(0,e.len,y0,y0+podium);return;}
-  const head=podium-.95,quiet=e.role==='rear',n=Math.max(1,Math.round(e.len/(s.residential?5.2:4.6))),w=e.len/n;
+  const head=podium-.95,second=secondFront(p,e,tile),quiet=e.role==='rear' && !second,n=Math.max(1,Math.round(e.len/(s.residential?5.2:4.6))),w=e.len/n;
+  // A tall block with shops recorded in it has them all along its streets, whatever is upstairs.
+  const shops=(second || e.role==='front') && p.biz?.tenants?.length>1 && !/^(medical|public)$/.test(s.use ?? towerUse(p));
   // Street-level names only for what trades at street level.
   const out={door:null,shut:[]},face=new Face(e);
   const mid=main?lobbyBay(p,e,n):Math.floor(n/2),use=s.use ?? towerUse(p),held=[];
@@ -242,17 +244,17 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
       out.shut.push([c-cw,c+cw,cy-.05,cy+h+.05]);
       continue;
     }
-    const sill=s.residential && random()<.5?.7:.12,unit=(seed+i*11)&255;
+    const sill=s.residential && random()<.5 && !shops?.7:.12,unit=(seed+i*11)&255;
     if (retailRow && (!main || Math.abs(i-mid)>1) && (held[i] || held[i-1] && held[i+1] ||
         shopWing && tile.surfaceAt?.(...e.at(c,1.1))==='sidewalk')) {
       const t=held[i],left=c-gw/2,right=c+gw/2,signY=y0+podium-1.02;
       const frame=scale(baseColour,.22),tint=t?.food?[.16,.036,.022]:mix(frame,[.024,.076,.068],.66);
       const display=shopPane(sink,e.F,y0,unit,t?.food,t);
-      const door=t && gw>2.7 && /^(sidewalk|hard|path|court)$/.test(tile.surfaceAt?.(...e.at(left+.6,.75)));
+      const door=t && gw>2.7 && paved(tile,e,left+.6,.75);
       const start=door?left+1.23:left;
       if (door) display(left+.55,y0+.025,1.1,2.78,OPEN.entrance,frame,unit,.24);
       display((start+right)*.5,y0+.34,right-start,2.47,OPEN.store,frame,unit,.28);
-      const shade=!coveredAt(p,e,c) && [left,c,right].every(a=>/^(sidewalk|hard|path|court)$/.test(tile.surfaceAt?.(...e.at(a,1.4))));
+      const shade=!coveredAt(p,e,c) && [left,c,right].every(a=>paved(tile,e,a,1.4));
       const rise=Math.min(.98,signY-y0-3.06);
       if (shade) awning(sink,e,left-.23,right+.23,y0+3.02,tint,rise,1.35);
       const low=shade?y0+3.1+rise:y0+2.87,high=t?signY-.07:y0+podium-.28;
@@ -267,11 +269,15 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
       const q=putSign(sink,face,held[i],[region(c-gw/2,c+gw/2,y0+head+.03,y0+podium-.2,{o:.06,wall:baseColour,margin:.05,panel:null})],{h:.42});
       if (q) out.shut.push([q.s-q.plate.hw,q.s+q.plate.hw,q.y-q.plate.lo,q.y+q.plate.hi]);
     } else if (!(main && Math.abs(i-mid)<=1) &&
-        (use==='medical' || use==='public' || s.residential || use==='hotel' && !main || e.role==='side' && s.style!==3)) {
+        (use==='medical' || use==='public' || s.residential && !shops || use==='hotel' && !main && !second || e.role==='side' && s.style!==3 && !second)) {
       // Screened work rooms and private bays sit on a wall, above eye-level
       // furnishings. Keep full-height glass around the actual way in.
       pane(sink,e.F,c,y0+.94,gw*.78,Math.min(1.86,head-1.08),OPEN.punched,s.frame,unit,.24);
-    } else pane(sink,e.F,c,y0+sill,gw,head-sill,OPEN.lobby,s.frame,unit,.25);
+    } else {
+      // Where the walk falls away along the wall the glass goes down with it.
+      const drop=!main && !second?0:y0-tile.height?.(...e.at(c,.6))-.3,low=drop>.6?-Math.min(3,drop):sill;
+      pane(sink,e.F,c,y0+low,gw,head-low,OPEN.lobby,s.frame,unit,.25);
+    }
   }
   return out;
 }

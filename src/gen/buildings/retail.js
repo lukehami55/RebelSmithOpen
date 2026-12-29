@@ -13,6 +13,7 @@ import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
 import {tenantsOn,shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
 import {soloTrade} from './shop-trades.js';
 import {stripForm,stripFront,walkRing} from './stripfront.js';
+import {cutFace,secondFront,sideWindows,toFront} from './corner-shop.js';
 import {stationPiers,stationPosts} from './stationfront.js';
 import {Face,band as region} from '../brands/fit.js';
 import {recipeById} from '../brands/catalogue.js';
@@ -65,9 +66,11 @@ export function buildRetail(sink,p,tile,ctx) {
   const main=mainFront(edges),sole=kind==='pad' || kind==='retail' && p.biz?.anchor && (p.biz.tenants.length<2 || p.biz.storefront),drive=edges[p.driveThrough?.edge];
   for (const e of edges) {
     const grade=s=>{const [x,z]=e.at(s,.4);return tile.height(x,z);},o={floor,top,roofY,pal,random,seed,kind,pitch,grade,form,high,roofSkirt:skirt};
-    const front=e.role==='front' && e.len>4.2,visibleSide=e.role==='side' && e.len>4 && (kind==='pad' || kind==='retail') && (p.lots?.[e.side] ?? 0)>.1;
+    const front=e.role==='front' && e.len>4.2,visibleSide=e.role==='side' && e.len>4 && (kind==='pad' || kind==='retail') && (p.lots?.[e.side] ?? 0)>.1,
+      // A second street with a walk is a front too; a station shows it its side.
+      street=!visibleSide && !front && kind!=='bigbox' && !p.wharf && !r?.fuel && !p.biz?.fuel && (e.role==='other'?cutFace(p,e,edges):secondFront(p,e,tile));
     const walk=!front && e!==drive && !r?.bays && p.wharf!=='tickets' && promenadeFront(tile,e);
-    const shop=front || walk || visibleSide && e!==drive && p.wharf!=='tickets';
+    const shop=front || walk || (visibleSide || street) && e!==drive && p.wharf!=='tickets';
     if (!pitch && !skirt && !shop && kind!=='bigbox') copingEdge(sink,e,top,pal.coping);
     const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,kind==='bigbox'?WALL.block:pal.base?.code ?? pal.code,pal.base?.colour ?? pal.wall,seed,top,{s0,s1,to});
     // A row of shops stands each on its own stretch of a sloping walk, and lays its own foot.
@@ -85,6 +88,14 @@ export function buildRetail(sink,p,tile,ctx) {
     } else if (p.mall) mallWall(sink,p,e,o,{stores,gates});
     else if (kind==='bigbox') bigBoxWall(sink,p,e,{...o,main:main===e,edges});
     else if (shop && r?.bays && front && e.len>=7.4) serviceBays(sink,p,e,{...o,r});
+    else if (shop && street && !sole && e.len>12 && !p.through.includes(e.side)) {
+      // The end shop of a row turns the corner; the wall behind it is a side wall.
+      const end=toFront(p,e),cut=end?e.len-8:8;
+      for (const [a,b,back] of [[0,cut,end],[cut,e.len,!end]]) {
+        const w={...e,len:b-a,b:e.at(a),a:e.at(b),F:(s,y,q)=>e.F(s+a,y,q),at:(s,q)=>e.at(s+a,q)},q={...o,grade:s=>grade(s+a),under:(u,v,to)=>under(u+a,v+a,to),primary:false};
+        if (back) {under(a,b,floor);backWall(sink,p,w,q);} else shopWall(sink,p,w,edges,q);
+      }
+    }
     else if (shop && sole) soleFront(sink,p,e,{...o,primary:front && e===main,ground:Math.min(floor,grade(e.len/2))});
     else if (front && e===main && kind==='strip' && !pitch && !skirt && e.len>=15) {
       const form=stripForm(p,e,edges,o),[x,z]=e.at(e.len/2);
@@ -285,7 +296,8 @@ export function backWall(sink,p,e,{floor,top,pal,random,seed,grade,kind,pickup})
       }
     }
   }
-  if (pickup || e.role!=='rear' || e.len<5) return;
+  const looked=()=>{if (!pickup && !p.biz?.fuel && !p.wharf && p.corner?.includes(e.side)) sideWindows(sink,p,e,{floor,top,colour:pal.coping,seed,grade});};
+  if (pickup || e.role!=='rear' || e.len<5) {looked();return;}
   const n=Math.max(1,Math.round(e.len/(kind==='pad'?12:9))),keep=[];
   for (let i=0;i<n;i++) {
     const s=e.len*(i+.4+random()*.2)/n,y=grade(s)+.03,meter=random()<.4;
@@ -305,6 +317,7 @@ export function backWall(sink,p,e,{floor,top,pal,random,seed,grade,kind,pickup})
     box(b,e.F,s-.06,s+.06,floor+.1,top-1.15,0,.12,scale(pal.wall,.8),[FINISH.metal,FADE.fine],'bud');
     box(b,e.F,s-.17,s+.17,top-1.15,top-.8,0,.2,scale(pal.wall,.8),[FINISH.metal,FADE.fine],'b');
   }
+  looked();
 }
 
 export function bigBoxWall(sink,p,e,{floor,top,roofY,pal,random,seed,grade,main,store=false}) {

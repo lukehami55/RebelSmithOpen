@@ -1,6 +1,7 @@
 // What a university's building is for and when it was built, told from its name, its tags, its outline and its roof. Pure.
 // Public buildings that are put up the same way (city halls, courthouses, theatres, large libraries) are read by the same words.
 import {inside} from './poly.js';
+import {isLetter} from './chapter.js';
 
 const fold=s=>String(s ?? '').toLowerCase().replace(/[\u2019']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 const LESSONS=/\b(elementary|middle|high|junior|primary|intermediate|grammar|preschool|kindergarten|montessori|charter|day care|daycare|childcare|child care) ?(school|academy|center|centre|campus)?\b/;
@@ -9,8 +10,25 @@ const OTHERS=/\b(chapel|church|cathedral|synagogue|mosque|temple|stadium|arena|c
 const TAGGED=/^(house|detached|garage|garages|shed|church|chapel|cathedral|parking|roof|canopy|carport|stadium|grandstand|hospital|hotel|fire_station|post_office|supermarket|retail|farm|bungalow|semidetached_house|terrace|kiosk|toilets|hut|silo|storage_tank|bridge|guardhouse|train_station|transportation|hangar)$/;
 
 // The letters of a fraternity or sorority: a large house with a porch of columns, whatever ground it stands on.
-const LETTERS=/^(alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|omicron|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega)$/,ABOUT=/^(the|house|fraternity|sorority|chapter|frat|of|at|society|foundation|lodge|hall)$/;
-const greek=name=>{const w=name.split(' ');return w.filter(q=>LETTERS.test(q)).length>1 && w.every(q=>LETTERS.test(q) || ABOUT.test(q));};
+const ABOUT=/^(the|house|fraternity|sorority|chapter|frat|of|at|society|foundation|lodge|hall)$/;
+const greek=name=>{const w=name.split(' '),n=w.filter(isLetter).length;return n>1 && n<5 && (w.every(q=>isLetter(q) || ABOUT.test(q)) || /\b(fraternity|sorority|chapter|of|at)\b/.test(name));};
+const WORKS=/^(retail|commercial|office|parking|garage|shed)$/;
+/** The houses a directory gives to a fraternity or sorority: Map record -> name. The pin lies in the outline or, on the address, up to 14 m before it;
+ *  the nearest house large enough has it. off(r, x, z): how far a point is from the outline of r, 0 inside. */
+export function chapters(records,places,off) {
+  const out=new Map();
+  for (const q of places ?? []) if (q.confidence>=.7 && greek(fold(q.name))) {
+    let best=null,least=14;
+    for (const r of records) {
+      const {b,f}=r;
+      if (Math.hypot(f.x-q.x,f.z-q.z)>60 || b.part || b.name || f.area<200 || f.area>2600 || WORKS.test(b.kind) || TAGGED.test(b.kind) && !/^(house|detached)/.test(b.kind)) continue;
+      const d=off(r,q.x,q.z);
+      if (d<least) {least=d;best=r;}
+    }
+    if (best && !out.has(best)) out.set(best,q.name);
+  }
+  return out;
+}
 
 // The first that fits decides. Words that say what is done inside come before those that only say it is a building.
 const USES=[
@@ -43,7 +61,7 @@ export function useOfName(name) {
  */
 export function campusUse(f,b,town=false) {
   const kind=String(b.kind ?? ''),name=fold(b.name),on=Boolean(f.zone?.campus) || LEARNED.test(kind) || kind==='dormitory';
-  if (greek(name)) return b.part || f.area<170 || f.area>2600 || /^(retail|commercial|office|parking|garage|shed)$/.test(kind)?null:{use:'hall',on,greek:true};
+  if (greek(name)) return b.part || f.area<170 || f.area>2600 || WORKS.test(kind)?null:{use:'hall',on,greek:true,letters:name.split(' ').filter(isLetter)};
   // A bell tower is one wherever it stands, and whatever the map files it under.
   if (!b.part && f.area>8 && f.area<=220 && (b.bell || useOfName(name)==='bell' && !OTHERS.test(name))) return {use:'bell',on};
   // Towers of rooms by the gate of a university, run by others: ten floors of students, no balconies.
@@ -168,16 +186,16 @@ export function unseenRoof(use,age,{wid=0,courts=false,roll=0},n) {
   return roll%7<4?'gabled':'hipped';
 }
 
-export function campusStoreys(use,age,height,levels,top=0) {
+export function campusStoreys(use,age,height,levels,top=0,least=2.7) {
   const fh=use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
   const open=/^(rec|arts|plant)$/.test(use) || use==='museum' && age!=='old';
   const h=height || (levels || (open?2:use==='hall'?3:2))*fh+.9;
   if (open) return {n:Math.max(1,Math.min(levels || 9,Math.round((h-.9)/5.2))),h};
-  // No storey is under 2.7 m: what was measured wins over the count.
-  const floors=f=>Math.max(1,Math.min(Math.round((h-.9)/f),Math.floor((h-.9)/2.7)));
+  // No storey is under 2.7 m (least; 2.3 m of wall where a chapter house stands with its lowest floor half in the ground): what was measured wins over the count.
+  const floors=f=>Math.max(1,Math.min(Math.round((h-.9)/f),Math.floor((h-.9)/least)));
   // A mapped count is kept where it makes rooms people could stand in.
   // Under the main roof or, where that is a low wing's, under the highest: whichever gives rooms of the usual height; else with one of them in the attic.
-  const fits=list=>list.map(([k,y])=>({n:k,fh:(y-.9)/k})).filter(q=>q.n && q.fh>=2.7 && q.fh<=6.6).sort((a,b)=>Math.abs(a.fh-fh)-Math.abs(b.fh-fh))[0];
+  const fits=list=>list.map(([k,y])=>({n:k,fh:(y-.9)/k})).filter(q=>q.n && q.fh>=least && q.fh<=6.6).sort((a,b)=>Math.abs(a.fh-fh)-Math.abs(b.fh-fh))[0];
   const own=levels>1 && (fits([[levels,h],[levels,top]]) ?? fits([[levels-1,h]]));
   // A count that only fits under the highest roof gives the storeys their height; the main walls hold as many as they are high.
   if (own && Math.abs(own.fh*own.n+.9-h)>.05) {const n=floors(own.fh);if (n!==own.n) return {n,h,fh:own.fh,tall:true};}
