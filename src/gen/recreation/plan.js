@@ -27,12 +27,21 @@ import {planDocks,planParks} from './plan-park.js';
 import {runFence} from './fence.js';
 import {venuesOf} from '../venues/find.js';
 
-/** Between the lawn of a ballpark and its seats lies the same bare soil as in the infield: the warning track. */
-function warningTrack(r,v) {
-  const soil=r.regions.find(g=>g.kind==='infield')?.finish;
-  if (!soil || !r.big) return;
-  const field={outer:v.field,holes:[]},ring=grow(field,7).flatMap(g=>cut(g,field,...r.regions)),front=join(v.stands.flatMap(b=>grow({outer:b.outer,holes:[]},7)));
-  for (const g of ring) for (const f of front) for (const q of meet(g,f)) if (areaOf(q)>4) r.regions.push({kind:'infield',...q,finish:soil});
+/** Was the ground mapped with its warning track? Then the picture shows soil and not grass just inside the line. */
+function bareRim(tile,ring) {
+  const c=[0,0,0];let bare=0,all=0;
+  for (const g of grow({outer:ring,holes:[]},-2)) g.outer.forEach(([x,z],i)=>{const [a,b]=g.outer[(i+1)%g.outer.length],n=Math.ceil(Math.hypot(a-x,b-z)/4);for (let k=0;k<n;k++) if (tile.imagery?.color(x+(a-x)*k/n,z+(b-z)*k/n,c)) {all++;if (c[0]>=c[1]*.98) bare++;}});
+  return all>20 && bare>all*.5;
+}
+/** Between the lawn of a ballpark and its seats lies the warning track, of red-brown clay or cinder; so is the infield where the picture has it that red. */
+function warningTrack(r,v,rgb,tile) {
+  if (!r.big || !r.regions.some(g=>g.kind==='infield')) return;
+  const soil='infield-red';
+  if (rgb?.[0]>rgb?.[2]*1.45) {for (const g of r.regions) if (g.kind==='infield') g.finish=soil;for (const q of r.pieces) if (q.kind==='sport.mound') q.tint=soil;}
+  const field={outer:v.field,holes:[]},core=bareRim(tile,v.field)?grow(field,-2.5):[field],ring=grow(field,4.5).flatMap(g=>cut(g,...core,...r.regions)),front=join(v.stands.flatMap(b=>grow({outer:b.outer,holes:[]},7)));
+  for (const g of ring) for (const f of [...front,...cut(field,...core)]) for (const q of meet(g,f)) if (areaOf(q)>4) r.regions.push({kind:'infield',...q,finish:soil});
+  // The kit draws all the soil of the ground; what lies between is lawn, however the picture blurs the two (ground/cover.js).
+  r.lawn={outer:grow(field,5)[0].outer,box:boundsOf(grow(field,5)[0].outer)};
 }
 
 export function planRecreation(input,tile) {
@@ -44,7 +53,7 @@ export function planRecreation(input,tile) {
   const recipes=[],off=site(tile,tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2)),buildings=tile.vectors.nearBuildings.filter(b=>(b.minHeight ?? 0)<2);
   const around=box=>buildings.filter(b=>overlaps(b.box,box,1)).map(b=>({outer:b.outer,holes:[]}));
   for (const pad of obs.pads) recipes.push(planCourt(pad));
-  for (const {obs:o,pitch} of obs.diamonds) {const r=fitDiamondFixtures(planDiamond(o,pitch,tile),tile),[w,n,e,s]=boundsOf(pitch.outer),v=watched(r,(w+e)/2,(n+s)/2);if (v) warningTrack(r,v);recipes.push(r);}
+  for (const {obs:o,pitch} of obs.diamonds) {const r=fitDiamondFixtures(planDiamond(o,pitch,tile),tile),[w,n,e,s]=boundsOf(pitch.outer),v=watched(r,(w+e)/2,(n+s)/2);if (v) warningTrack(r,v,o.tone?.rgb,tile);recipes.push(r);}
   for (const t of obs.tracks) recipes.push(planTrack(t,obs.fields.find(f=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25)));
   for (const f of obs.fields) {
     const track=obs.tracks.find(t=>Math.hypot(f.frame.x-t.x,f.frame.z-t.z)<25),r=planField(f,{inTrack:Boolean(track)});

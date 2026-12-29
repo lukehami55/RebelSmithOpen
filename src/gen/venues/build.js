@@ -14,7 +14,7 @@ import {venuesOf} from './find.js';
 import {atRay,readVenue} from './read.js';
 import {seatColours} from './colour.js';
 
-const ROW=.8,CONCRETE=[.44,.43,.405],STEEL=[.56,.57,.575],GLASS=[.05,.065,.08],LIFT=.22;
+const ROW=.8,CONCRETE=[.44,.43,.405],STEEL=[.56,.57,.575],GLASS=[.05,.065,.08],LIFT=.22,SHEET=[.3,.31,.32];
 const C=[FINISH.concrete,0],M=[FINISH.metal,0],G=[FINISH.glass,0],P=[FINISH.paint,0];
 const lerp=(a,b,t)=>a+(b-a)*t;
 
@@ -45,6 +45,16 @@ function venue(sink,v,tile) {
       const k=(s.from+i)%n,q=atRay(s,s.from+i,n),L=q.d1-q.d0;
       rays.set(i,{k,L,d0:q.d0,p:[0,.25,.5,.75,1].map(u=>{const y=level+(u<.5?lerp(q.y0,q.ym,u*2):lerp(q.ym,q.y1,u*2-1));return {s:L*u,y:Math.max(y,ground(...at(k,q.d0+L*u))+LIFT)};})});
     }
+    // Between those points and rays too: what rises there out of a bowl dug into a hill would grow through the seats.
+    for (let i=0;i<s.list.length;i++) {
+      const a=rays.get(i),b=rays.get(i+1),m=Math.max(1,Math.ceil(Math.max(a.L,b.L)/2.4)),need=[[0,0,0,0,0],[0,0,0,0,0]];
+      for (let j=0;j<=m;j++) for (const t of [0,.33,.67]) {
+        const u=j/m,q=Math.min(3,Math.floor(u*4)),f=u*4-q,y=lerp(lerp(a.p[q].y,a.p[q+1].y,f),lerp(b.p[q].y,b.p[q+1].y,f),t),low=Math.min(1.6,ground(...spot(a.k,t,lerp(a.d0+a.L*u,b.d0+b.L*u,t)))+LIFT*.6-y);
+        if (low>0) for (const [r,w] of [[0,1-t],[1,t]]) if (w) for (const [o,h] of [[q,1-f],[q+1,f]]) if (h>.05) need[r][o]=Math.max(need[r][o],low);
+      }
+      [a,b].forEach((r,j)=>r.p.forEach((p,o)=>{p.y+=need[j][o];}));
+    }
+    if (s.loop) rays.get(0).p.forEach((p,o)=>{const q=rays.get(s.list.length).p[o];p.y=q.y=Math.max(p.y,q.y);});
     return {...s,i,rays};
   });
   const by=Array.from({length:n},()=>[]);
@@ -367,7 +377,9 @@ function screen(w,s) {
   const n=s.list.length,deep=s.list.reduce((t,q)=>t+q.d1-q.d0,0)/n,y=s.list[0].y0,m=s.list[n>>1],mid=(s.from+(n>>1))%w.n,last=w.by[mid].at(-1),foot=under(w,s.from,s.list[0].d0-3),rise=w.level+y-foot,k=s.from+n/2;
   if (n<3 && deep<16 && rise>Math.max(14,n*11) && y>w.most+6) return {k,d:m.d0+1,y0:foot+3,y1:w.level+y,W:n*11};
   if (deep>(n>2?6.5:3.4) || y<11 || n>5 || rise<5 || last && m.d0>last.a.d0+last.a.L+(n>2?16:7) || w.rest.some(o=>o!==s && o.kind==='mass' && o.list.some((q,i)=>(o.from+i)%w.n===mid && q.y0>y-6 && q.d0<m.d1+5 && q.d1>m.d1+1))) return null;
-  return {k,d:m.d0,y0:foot+1.5,y1:w.level+y,W:Math.min(48,n*11)};
+  // A board is two to four times as wide as high; below it stands its frame.
+  const W=Math.min(48,n*11);
+  return {k,d:m.d0,y0:Math.max(foot+1.5,w.level+y-W*.42),y1:w.level+y,W};
 }
 /** Suites, press boxes, whole buildings between the stands: level roofs, glass in rows toward the field. */
 function mass(w,s) {
@@ -437,7 +449,12 @@ function boards(w) {
   for (const {k,d,y0,y1,W} of list) {
     const i=Math.floor(k),[x,z]=w.spot(i,k-i,d),[ox,oz]=w.spot(i,k-i,d-10),l=Math.hypot(ox-x,oz-z) || 1,nx=(ox-x)/l,nz=(oz-z)/l,F=(s,y,o)=>[x+nz*s+nx*o,y,z-nx*s+nz*o],g=w.ground(x,z),h=y1-y0;
     for (let q=-.4;q<.45;q+=W>22?.2:.8) box(T,F,q*W-.35,q*W+.35,g-.4,y0+.3,-1.6,-.9,STEEL,M,'ud');
-    box(T,F,-W/2,W/2,y0,y1,-1.4,.1,[.045,.05,.055],M,'');
+    // Dark only toward the seats. The street sees sheet metal and the frame that carries it.
+    box(T,F,-W/2,W/2,y0,y1,-.5,.1,[.045,.05,.055],M,'b');
+    polygon(T,[F(W/2,y0,-.5),F(-W/2,y0,-.5),F(-W/2,y1,-.5),F(W/2,y1,-.5)],SHEET,null,M);
+    const cols=Math.max(2,Math.round(W/6)),rows=Math.max(1,Math.round(h/4.5));
+    for (let i=0;i<=cols;i++) box(T,F,(i/cols-.5)*W-.14,(i/cols-.5)*W+.14,y0,y1,-1.5,-1.2,STEEL,M,'fud');
+    for (let i=0;i<=rows;i++) box(T,F,-W/2,W/2,y0+h*i/rows-.12,y0+h*i/rows+.12,-1.5,-.5,STEEL,M,'flr');
     box(T,F,-W/2-.5,W/2+.5,y1,y1+h*.17,-1.3,.25,w.look.main,P,'d');
     for (const q of [-1,1]) box(T,F,q*(W/2+.25)-.3,q*(W/2+.25)+.3,y0-.4,y1,-1.2,.3,w.look.main,P,'');
     const X=sink.buf('bldgTrim','all',false),L=(q,a,W1,e,col,f=G)=>polygon(X,[F(q-W1/2,a,.13),F(q+W1/2,a,.13),F(q+W1/2,a+e,.13),F(q-W1/2,a+e,.13)],col,null,f);

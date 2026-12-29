@@ -435,8 +435,10 @@ function motel(sink,p,tile,o) {
     const n=Math.floor((e.len-1)/room),a=(e.len-n*room)/2;
     for (let k=0;k<levels;k++) for (let i=0;i<n;i++) {
       const s=a+room*(i+.5),y=floor+k*fh;
+      sink.claims.storey=k;
       pane(sink,e.F,s-.9,y+.02,.95,2.1,OPEN.door,doors,p.seed+i&255,.08);
       pane(sink,e.F,s+.6,y+.9,1.5,1.15,OPEN.slider,c.frame,p.seed+i*3&255,.1);
+      sink.claims.storey=0;
       if (!k && i%2===0) sink.instance('bldgWallPack',...(([x,z])=>[x,y+2.35,z])(e.at(s+1.7,.05)),Math.atan2(e.nx,e.nz));
     }
     if (levels>1) {

@@ -61,7 +61,7 @@ import {workApron} from './work-apron.js';
 import {packCover} from '../horizon.js';
 import {rockCountry,bareAmong} from '../rock/country.js';
 import {fitKerbs,kerbKept,kerbStalls,paintKerbs} from '../streets/kerbs.js';
-import {recreationPads,recreationRegions,recreationSteps} from '../recreation/index.js';
+import {ballparks,recreationPads,recreationRegions,recreationSteps} from '../recreation/index.js';
 import {offTurf} from '../ranges/read.js';
 import {surfaceAttributes} from '../recreation/assemble.js';
 import {yardPads,yardRegions} from '../yards/index.js';
@@ -461,7 +461,7 @@ export function* groundSteps(tile) {
   // The plant kit's crown reading, which the cover reads first, in pieces of its own.
   // Delegated, so a step can hand a promise to the worker and get its answer back (the scout's crown reading).
   if (tile.imagery) yield* evidenceSteps(tile);
-  const read=readCover(tile,area,1,{taken:(x,z)=>{const c=code(x,z);return c>0 && c!==CODE.rock || built(x,z)>0;},isRoad:(x,z)=>code(x,z)===CODE.road});
+  const read=readCover(tile,area,1,{taken:(x,z)=>{const c=code(x,z);return c>0 && c!==CODE.rock || built(x,z)>0;},isRoad:(x,z)=>code(x,z)===CODE.road,lawn:ballparks(tile)});
   // The crowns are known now: which line each slab lies along, and what hangs over it.
   const laid=laidLines(tile,tile.frontLines),crowned=crownOver(tile);
   for (const [i,m] of meshes.entries()) if (LAID_ON[m.material]) meshes[i]=layOut(m,laid.filter(l=>(l.kind===LAID.drive)===(LAID_ON[m.material]==='drive')),tile.origin,crowned);

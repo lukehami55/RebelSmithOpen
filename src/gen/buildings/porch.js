@@ -187,6 +187,7 @@ export function frontPorch(sink,o) {
     storey(top,under,q.style,stair);
     if (q.deck) {
       box(buf,F,a-.04,b+.04,q.deck-.02,q.deck+.12,0,depth+.05,scale(style.trim,.93),paint,'b');
+      sink.claims?.stand(F,a-.04,b+.04,depth+.05,q.deck+.12);
       if (q.double) storey(q.deck+.12,roof.eave-.02,light,null);
       else {
         const R={colour:style.trim},y1=q.deck+.12;
