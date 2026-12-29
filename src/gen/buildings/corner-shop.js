@@ -19,13 +19,13 @@ const counter=p=>COUNTER.test(`${p.biz?.anchor?.place?.category} ${p.b.kind} ${p
 /** A wall another building stands against, or one without an opening. */
 export const shut=(p,e)=>p.contacts?.[e.i]?.length || p.frontUses?.[e.i]==='closed';
 
-/** The sides whose shops go on round the corner. s: a side of the block face; own: the front's. The narrow old lot showed the second street a long
- *  brick wall; a low shop, a wide block and one with
- *  three shops or more on the map are glazed on both. */
+/** The sides whose shops go on round the corner. s: a side of the block face; own: the front's. The narrow
+ *  old lot showed the second street a long brick wall; a low shop, a block of two lots or
+ *  more and one with three shops or more on the map are glazed on both. */
 export function goesRound(p,s,own) {
   if (s.party>=s.len*.12 || s.lot || counter(p)) return false;
   const low=p.massing.storeys<2;
-  return s.street.weight>=1.1?low || own.width>18 || p.biz?.tenants?.length>2:low && s.street.weight>=.9 && s.width<24 && p.seed%10<6;
+  return s.street.weight>=1.1?low || own.width>14 || p.biz?.tenants?.length>2:low && s.street.weight>=.9 && s.width<24 && p.seed%10<6;
 }
 
 /** Paving o metres before a wall. */
