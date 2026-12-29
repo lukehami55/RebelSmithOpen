@@ -14,7 +14,7 @@ import {ownName} from './signs.js';
 import {entranceSteps,nameBoard} from './civic.js';
 import {wharfWall} from './waterfront.js';
 import {shedScheme,shedWall} from './shedwall.js';
-import {campusDoor,campusLetters,campusSideDoor,campusWall,drawCampusWall,glassEnd} from './campus-kit.js';
+import {campusDoor,campusLetters,campusSideDoor,campusWall,drawCampusWall,glassEnd,streetWall} from './campus-kit.js';
 
 const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 /** Which dress a building cut into masses wears, or '' for the office towers' own. */
@@ -45,7 +45,7 @@ export function shopRow(p,e,role,len,H) {
 /** The layout of a stretch of a campus building's wall, the same near and far. */
 export function campusSpan(p,{e,s0,s1,y0,y1,floor,ground,crown,doors},{role,body,main}) {
   const d=doors?.find(d=>d.main && d.s>s0 && d.s<s1);
-  return campusWall(p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,door:d?d.s-s0:null,long:p.f.len,glassAt:glassEnd(p.campus,e,s0,s1)});
+  return campusWall(p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,door:d?d.s-s0:null,long:p.f.len,open:streetWall(p,e),glassAt:glassEnd(p.campus,e,s0,s1)});
 }
 /** One span. v as the walls of parts.js; o: {p,s,use,skin,role,sub,body,main,floor,tile} */
 export function kindWall(sink,v,o) {
@@ -54,8 +54,8 @@ export function kindWall(sink,v,o) {
   if (use==='campus') {
     const layout=campusSpan(p,v,o),d=v.doors?.find(d=>d.main && d.s>s0 && d.s<s1),f=layout.forward;
     drawCampusWall(sink,e,s0,floor,layout,seed);
-    campusLetters(sink,e,s0,floor,layout.letters,p);
-    if (d) campusDoor(sink,e,d,{p,floor,tile:o.tile,look:p.campus,top:H,o:f && d.s-s0>f.a && d.s-s0<f.b?f.o:0,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
+    const named=campusLetters(sink,e,s0,floor,layout.letters,p)>0;
+    if (d) campusDoor(sink,e,d,{p,named,arch:f?.arch,floor,tile:o.tile,look:p.campus,top:H,o:f && d.s-s0>f.a && d.s-s0<f.b?f.o:0,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
     for (const m of v.doors ?? []) if (!m.main && m.s>s0+1.8 && m.s<s1-1.8 && v.ground && !(d && Math.abs(m.s-d.s)<8)) campusSideDoor(sink,e,m.s,{p,floor,tile:o.tile,look:p.campus,top:H,steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
     return;
   }

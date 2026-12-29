@@ -107,6 +107,20 @@ export function bindWaterTowerFootprints(landmarks,buildings,bounds) {
   }
 }
 
+/** Outlines that are towers by a point the map holds for a bell tower, or by a name that says water tower: the building becomes the tower. */
+export function bindTowers(landmarks,bells,lists) {
+  for (const list of lists) for (const b of list) {
+    if (b.part || b.hasParts || b.towerReplacement || b.area>700) continue;
+    const bell=b.area<=220 && bells.find(q=>insidePolygon(...q.point,b));
+    if (bell) {b.bell=true;b.height||=bell.height;b.name||=bell.name;}
+    if (b.area<12 || b.levels>2 || !/\bwater ?tower\b/i.test(b.name ?? '') || /\b(lofts?|apartments?|condo\w*|place|plaza|inn|grill|cafe|restaurant)\b/i.test(b.name)) continue;
+    b.towerReplacement=true;
+    const [x,z]=centerOf(b.box);
+    if (landmarks.some(f=>f.kind==='water_tower' && Math.hypot((f.box[0]+f.box[2])/2-x,(f.box[1]+f.box[3])/2-z)<30)) continue;
+    landmarks.push({id:b.id,kind:'water_tower',profile:'upright',type:3,outer:b.outer,holes:[],box:b.box,name:b.name,color:'',tags:{},height:b.height>=8 && b.height<=130?b.height:undefined,replacesBuilding:b.id});
+  }
+}
+
 const PART_REACH=260;
 // Winner-first buckets keep overlap checks local even in a dense neighborhood.
 function footprintIndex() {

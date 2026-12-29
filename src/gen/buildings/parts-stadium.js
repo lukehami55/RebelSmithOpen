@@ -7,6 +7,7 @@ import {triangles} from './parts-roof.js';
 import {FINISH,ROOF,WALL,mix,scale,rgb,roofSample} from './style.js';
 import {groundAt} from './site.js';
 import {hashString} from '../../core/rng.js';
+import {archAt,archBands,archOver,archRing,hallFittings,hallIn,hallWall,planHall,shut,solidOver} from './arena.js';
 import {fromRing,intersect,offset,polygonRegion,subtract,toPolygons} from '../ground/clip.js';
 
 const SEATS=['#27364f','#5a2b2b','#2f4a38','#5c5f63','#3c4a58','#7a7d80'].map(rgb),BENCH=['#aeb4b9','#7d8184'].map(rgb),VIVID=['#7a2426','#8a3a26','#1f5c46','#2d4f93','#4b2f6b','#a8842f','#27364f'].map(rgb);
@@ -14,10 +15,10 @@ const hue=c=>{const m=Math.max(...c),d=m-Math.min(...c) || 1e-6;return ((m===c[0
 /** Seats fade and wash out in the sun: their hue stays. */
 const byHue=c=>VIVID.map(v=>{const d=Math.abs(hue(v)-hue(c));return [Math.min(d,360-d),v];}).sort((a,b)=>a[0]-b[0])[0][1];
 const RAKE=.62;
-/** Marks the solids people sit on: s.seating {field (ring), d0, d1, low}. */
+/** Marks the solids people sit on: s.seating {field (ring), d0, d1, low}. Returns what a closed arena is given besides (arena.js). */
 export function stadiumParts(solids,p,tile) {
   const list=solids.filter(s=>s.y0<4 && s.y1>6 && (s.area>260 && s.span>8 || s.holes.length && s.area>1500) && (s.shape==='flat' || s.shape==='skillion'));
-  if (!list.length) return;
+  if (!list.length) return null;
   const box=solids.reduce((m,s)=>[Math.min(m[0],s.box[0]),Math.min(m[1],s.box[1]),Math.max(m[2],s.box[2]),Math.max(m[3],s.box[3])],[Infinity,Infinity,-Infinity,-Infinity]);
   const size=q=>Math.abs(area(q.outer)),pitches=(tile.vectors.pitches ?? []).filter(q=>size(q)>300);
   let pitch=pitches.filter(q=>{const [x,z]=centroid(q.outer);return x>box[0] && x<box[2] && z>box[1] && z<box[3];}).sort((a,b)=>size(b)-size(a))[0];
@@ -28,15 +29,33 @@ export function stadiumParts(solids,p,tile) {
   }
   const hole=solids.flatMap(s=>s.holes).concat(p.b.holes ?? []).sort((a,b)=>Math.abs(area(b))-Math.abs(area(a)))[0];
   const mid=[(box[0]+box[2])/2,(box[1]+box[3])/2],roofed=roofedOver(list,p,pitch?centroid(pitch.outer):mid);
+  /** A closed hall: its roof, its cladding, its entrance and its dock. */
+  const close=halls=>{
+    domed(halls,p,mid,tile);
+    const hall=planHall(p,solids,tile);
+    for (const s of solids) {s.hall=hall;s.wallF={...s.wallF,glass:false,...hall.look==='concrete'?{code:WALL.concrete,colour:rgb('#bdb9ae')}:hall.look==='brick'?{code:WALL.brick,colour:hall.brick}:{code:WALL.panel,colour:rgb('#cccdce')}};}
+    return hall;
+  };
+  // How high halls so wide stand; what the map says of one nobody surveyed is often the height of its lowest roof.
+  const least=s=>Math.min(27,9+s.span*.16);
+  // The survey sees a high hall and lower rooms about it under one outline.
+  const inner=!pitch && list.length===1 && solids.length===1 && hallIn(list[0],p.obs);
+  if (inner) {
+    const over=solidOver(list[0],inner.ring,inner.high);
+    list[0].y1=inner.low;solids.push(over);
+    return close([over]);
+  }
   // A hall standing in the ring of its own lower base is closed: its roof lies over the middle, and the base holds rooms, not seats.
   const core=roofed!==false && !pitch && solids.filter(s=>!s.holes.length && s.area>2000 && inside(...mid,s.ring)).sort((a,b)=>b.area-a.area)[0];
   if (core && solids.length>1) {
     // Unseen by the survey the hall has the height of the building, and never stands lower than halls so wide do.
-    if (!p.obs?.cells) core.y1=Math.max(core.y1,p.b.height || 0,Math.min(24,core.span*.2));
-    domed(list.filter(s=>!s.holes.length),p,mid,tile);
-    return;
+    if (!p.obs?.cells) {core.y1=Math.max(core.y1,p.b.height || 0,least(core));for (const s of solids) if (s!==core && s.area>1500) s.y1=Math.max(s.y1,core.y1*.5);}
+    return close(list.filter(s=>!s.holes.length));
   }
-  if (roofed || roofed===null && !pitch && !hole && !/grandstand/.test(p.b.kind)) {domed(list,p,mid,tile);return;}
+  if (roofed || !pitch && list.length===1 && shut(list[0],p.obs) || roofed===null && !pitch && !hole && !/grandstand/.test(p.b.kind)) {
+    if (!p.obs?.cells) for (const s of list) if (s.area>3400) s.y1=Math.max(s.y1,least(s)*(s.y1<12?1:.75));
+    return close(list);
+  }
   const field=pitch?.outer ?? (hole && Math.abs(area(hole))>1500?hole:null) ?? [[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[mid[0]+a,mid[1]+c]);
   // An outline drawn round the whole ground leaves the field open.
   if (pitch) for (const s of list) {
@@ -272,16 +291,19 @@ const plain=c=>{if (!c) return c;const y=(c[0]+c[1]+c[2])/3,k=Math.max(.2,Math.m
 function domed(list,p,[cx,cz],tile) {
   for (const s of list) {
     if (s.area<900) continue;
-    const run=vault(s,p);
+    const arch=archOver(s,p.obs,p.f?.seed ?? 0);
+    if (arch) {s.y1=arch.high;s.ring=archRing(s.ring,arch);}
+    const run=arch?[[0,arch.low],[s.span/2,arch.high]]:vault(s,p);
     s.shape='flat';s.rh=0;s.steps=false;
     // The picture tells how dark the roof is; the middle of many is covered unlike the slopes about it.
     const part=(lo,hi)=>plain(roofSample(tile,s.ring,(x,z)=>{if (!inside(x,z,s.ring)) return false;const d=edgeDistance(x,z,s.ring);return d>lo && d<hi;},s.box)),reach=s.span/2,whole=part(1.5,1e3),a=part(1.5,reach*.4),c=part(reach*.62,1e3),far=a && c && Math.abs(Math.max(...a)-Math.max(...c))>.3*Math.max(...a,...c),rim=far?a:null,crown=far?c:null;
-    s.seating={field:[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[cx+a,cz+c]),d0:0,d1:s.span/2,low:run[0][1],wings:p.wings ?? null,colour:whole ?? HALL[hashString(String(p.b.id))%HALL.length],rim,crown,roofed:run};
+    s.seating={field:[[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[cx+a,cz+c]),d0:0,d1:s.span/2,low:run[0][1],wings:p.wings ?? null,colour:whole ?? HALL[hashString(String(p.b.id))%HALL.length],rim:arch?null:rim,crown,roofed:run,arch};
   }
 }
 /** Surface of a stand: {kind,eave,at}. */
 export function rakeOf(s) {
   const {field,d0,d1,low,seen,roofed}=s.seating,rise=tiers(s);
+  if (s.seating.arch) return {kind:'rake',eave:low,planes:null,at:(x,z)=>archAt(s.seating.arch,x,z)};
   if (roofed) return {kind:'rake',eave:low,planes:null,at:(x,z)=>along(roofed,inside(x,z,s.ring)?edgeDistance(x,z,s.ring):0)};
   if (seen) return {kind:'rake',eave:Math.min(low,s.y1),planes:null,at:(x,z)=>Math.max(.4,height(seen,x,z))};
   return {kind:'rake',eave:low,planes:null,at:(x,z)=>rise(Math.max(0,Math.min(d1-d0,(inside(x,z,field)?0:edgeDistance(x,z,field))-d0)))};
@@ -373,6 +395,7 @@ function surface(sink,s,floor,seed,far,tile) {
     }
     for (const q of toPolygons(region)) for (const t of triangles(fromRing(q.outer),q.holes.map(fromRing))) split(t,far?60:roofed?40:26,emit);
   };
+  if (s.seating.arch) {for (const q of archBands(s.seating.arch)) lay(intersect(whole,q),0,1);return;}
   let from=0;
   const split4=!roofed && seen.crisp?.flat().some(Boolean),wedge=split4?wedges(f):null;
   for (const d of [...cuts,Infinity]) {
@@ -490,6 +513,7 @@ function fieldAxis(field) {
  * better side. All of it is placed on the stands that are there and sized by them; where a side is open the mast stands on the ground.
  */
 function fittings(sink,p,list,floor,far,tile) {
+  if (p.parts?.hall) {hallFittings(sink,p,p.parts.hall,floor,far,tile);return;}
   const stands=list.filter(s=>s.seating && !s.seating.roofed),A=stands.reduce((t,s)=>t+s.area,0);
   if (A<1500) return;
   const f=fieldAxis(stands.reduce((a,b)=>b.area>a.area?b:a).seating.field),ground=(x,z)=>tile?groundAt(tile,x,z):floor,b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim');
@@ -559,11 +583,11 @@ function fittings(sink,p,list,floor,far,tile) {
 /** Outside of a stand: open concourses between piers, plain above. */
 function wall(sink,v) {
   const {e,s0,s1,y0,y1,seed,floor}=v,len=s1-s0,H=y1-y0,c=v.wall.colour,body={colour:c,code:WALL.concrete};
+  if (v.s?.hall) {hallWall(sink,v,v.s.hall);return;}
   if (H<3 || !v.ground || len<1.5) {panel(sink,e,s0,s1,y0,y0,y1,y1,body,{floor,seed});return;}
   // The break below the upper rake sets the circulation level. Adjacent
   // spans follow the same datum even around a curved bowl.
   const stand=v.s?.seating;
-  if (stand?.roofed) {arenaWall(sink,v,body);return;}
   const split=stand && split2(v.s);
   const tier=split?stand.low+(v.s.y1-stand.low-STEP)*.4+STEP:0;
   const open=split?Math.min(H-.9,tier,22):Math.min(H*.62,18),n=Math.max(1,Math.round(open/5.5));
@@ -573,16 +597,6 @@ function wall(sink,v) {
   for (let i=0;i<=k;i++) {const s=s0+len*i/k;trim(sink,e,s-.4,s+.4,y0-.4,y1-.3,0,.6,mix(c,[.6,.59,.56],.3),{skip:'bd',shadow:true});}
   for (let y=y0+open+6;y<y1-3;y+=7) trim(sink,e,s0,s1,y,y+.5,0,.3,mix(c,[.5,.5,.5],.4));
   trim(sink,e,s0-.05,s1+.05,y1-1,y1+.05,0,.35,mix(c,[.7,.69,.66],.4),{finish:FINISH.concrete});
-}
-/** A covered hall: a glass concourse at the foot, metal panels above it in long courses, and a deep cap. */
-function arenaWall(sink,v,body) {
-  const {e,s0,s1,y0,y1,seed,floor}=v,len=s1-s0,H=y1-y0,open=Math.min(8.4,H*.55),k=Math.max(1,Math.round(len/4.6)),c=body.colour,skin={code:WALL.panel,colour:mix(c,[.62,.63,.64],.45)};
-  grid(sink,e,s0,s1,y0,y0+open,{floorH:open/Math.max(1,Math.round(open/4.2)),bay:len/k,style:3+32,colour:[.06,.08,.09],seed});
-  panel(sink,e,s0,s1,y0+open,y0+open,y1,y1,skin,{floor,seed});
-  trim(sink,e,s0-.05,s1+.05,y0+open-.25,y0+open+.35,0,1.5,mix(c,[.7,.7,.7],.5),{finish:FINISH.metal,shadow:true});
-  for (let y=y0+open+3.4;y<y1-2.4;y+=3.4) trim(sink,e,s0,s1,y,y+.14,0,.1,scale(skin.colour,.7),{finish:FINISH.metal});
-  trim(sink,e,s0-.05,s1+.05,y1-1.1,y1+.1,0,.55,mix(c,[.66,.66,.66],.4),{finish:FINISH.metal,shadow:true});
-  if (len>6) for (let i=0;i<=Math.round(len/9.2);i++) {const s=s0+len*i/Math.round(len/9.2);trim(sink,e,Math.max(s0,s-.35),Math.min(s1,s+.35),y0-.4,y0+open,0,.5,mix(c,[.6,.59,.56],.3),{skip:'bd'});}
 }
 function colliders(sink,s,floor,g) {
   const {field,d0,d1,low,seen,roofed}=s.seating,n=4,at=seen || roofed?rakeOf(s).at:null,ring=polygonRegion([{outer:s.ring,holes:s.holes}]),F=polygonRegion([{outer:field}]);

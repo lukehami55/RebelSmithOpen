@@ -128,6 +128,7 @@ export function entranceSteps(sink,e,s,half,y,tile) {
   box(sink.buf('bldgTrim'),e.F,s-half,s+half,low,from,.01,start,colour,[FINISH.concrete,0],'b');
   sink.colliders.push({kind:'stairs',type:'prism',y0:low,y1:from,ring:[e.at(s-half),e.at(s+half),e.at(s+half,start),e.at(s-half,start)]});
   flight(sink,{F:e.F,s,half,from,to,start,layout,colour,rail:layout.n>=2});
+  return true;
 }
 
 /** Schools and civic blocks: brick, ribbon or punched windows, a taller gym or hall, marked entry. */
