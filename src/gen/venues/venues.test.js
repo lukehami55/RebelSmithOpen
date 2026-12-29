@@ -141,7 +141,31 @@ test('a bowl dug into a hill keeps its seats over the ground, also between the r
   const s=survey(tile,(x,z)=>x>80 && x<180 && z>60 && z<94?1+(94-z)*.4:0);tile.lidar={venues:{[venuesOf(tile)[0].id]:s}};
   const sink=new Sink();buildVenues(sink,tile);
   const rows=sink.output().colliders.filter(c=>c.kind==='step'),under=rows.filter(c=>{const x=c.ring.reduce((t,q)=>t+q[0],0)/c.ring.length,z=c.ring.reduce((t,q)=>t+q[1],0)/c.ring.length;return h(x,z)>c.y1+.05;});
-  assert.ok(rows.length>50);assert.ok(under.length<rows.length*.02,`${under.length} of ${rows.length}`);
+  assert.ok(rows.length>50);assert.equal(under.length,0,`${under.length} of ${rows.length}`);
+});
+test('no ground shows in the passage between two decks either, nor over any tread of a deep bowl nobody surveyed',()=>{
+  const tile=world([stand('n',rect(70,20,190,94))]),h=(x,z)=>100+(z<94?Math.max(0,94-z)*.5+.8*Math.sin(x*.4)*Math.min(1,(94-z)/9):0);tile.height=h;
+  const sink=new Sink();buildVenues(sink,tile);
+  const rows=sink.output().colliders.filter(c=>c.kind==='step'),over=c=>{const x=c.ring.reduce((t,q)=>t+q[0],0)/c.ring.length,z=c.ring.reduce((t,q)=>t+q[1],0)/c.ring.length;return h(x,z)-c.y1;};
+  assert.ok(rows.length>150);assert.ok(Math.max(...rows.map(over))<.02,String(Math.max(...rows.map(over))));
+});
+test('a horseshoe whose open end a large block of no known height fills has its last stand there; a tall one, a flat or a gap stays what it is',()=>{
+  const U=[[40,50],[200,50],[200,85],[75,85],[75,165],[200,165],[200,200],[40,200]],ids=o=>venuesOf(world([stand('u',U),stand('e',rect(202,60,245,190),{stand:false,kind:'commercial',...o})]))[0].stands.map(b=>b.id).sort().join();
+  assert.equal(ids({}),'e,u');assert.equal(ids({height:18}),'u');assert.equal(ids({kind:'apartments'}),'u');
+  assert.equal(venuesOf(world([stand('n',rect(70,50,190,90)),stand('s',rect(70,160,190,200)),stand('e',rect(195,60,235,190),{stand:false,kind:'commercial'})]))[0].stands.length,2);
+});
+test('the block over the seats is closed at both ends, and its glass stays under its roof',()=>{
+  const tile=world([stand('n',rect(60,56,200,94))]),s=survey(tile,(x,z)=>x>60 && x<200 && z>56 && z<94?z>72?1+(94-z)*.4:32:0);tile.lidar={venues:{[venuesOf(tile)[0].id]:s}};
+  const sink=new Sink();buildVenues(sink,tile);
+  const o=sink.output(),ends={w:0,e:0};
+  for (const m of o.meshes.filter(m=>m.lod!=='near')) for (let i=0;i<m.index.length;i+=3) {
+    const [a,b,c]=[0,1,2].map(j=>[0,1,2].map(q=>m.position[m.index[i+j]*3+q])),u=b.map((v,q)=>v-a[q]),v=c.map((w,q)=>w-a[q]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n),top=Math.max(a[1],b[1],c[1]);
+    // Walls look away from the middle of the block, those of its two ends too.
+    if (m.material==='bldgWall' && top>125) {const x=(a[0]+b[0]+c[0])/3-130,z=(a[2]+b[2]+c[2])/3-64;assert.ok(n[0]*x+n[2]*z>0,`${x} ${z}`);if (Math.abs(x)>40) ends[x<0?'w':'e']+=l/2;}
+  }
+  const glass=o.meshes.filter(m=>m.lod==='near').flatMap(m=>Array.from({length:m.position.length/3},(_,i)=>m.position[i*3+1])).filter(y=>y>116);
+  assert.ok(glass.length && Math.min(...glass)>132-13,String(Math.min(...glass)));
+  assert.ok(ends.w>100 && ends.e>100,JSON.stringify(ends));
 });
 test('a big bowl nobody surveyed has one press box, over the middle of a long side; a small stand has none',()=>{
   const v=venuesOf(world([stand('b',rect(20,30,240,220),{stand:false,kind:'',plain:true})]))[0],r=readVenue(v,null),box=r.strips.filter(s=>s.kind==='mass');
@@ -149,4 +173,11 @@ test('a big bowl nobody surveyed has one press box, over the middle of a long si
   const [x,z]=along(r.curve,(box[0].from+2)%r.curve.n,box[0].list[2].d0),seats=Math.max(...r.strips.filter(s=>s.kind==='seat').flatMap(s=>s.list.map(q=>q.y1)));
   assert.ok(Math.abs(x-130)<20 && (z<60 || z>190),`${x} ${z}`);assert.ok(box[0].list[0].y0>seats+4);
   assert.equal(readVenue(venuesOf(world([stand('n',rect(80,70,180,94))]))[0],null).strips.filter(s=>s.kind==='mass').length,0);
+});
+test('the plot about a closed arena, mapped in slices, is no ring of its own: the arena stays a building',()=>{
+  const hall=stand('hall',rect(60,60,190,170),{kind:'stadium',name:'Civic Arena'}),slice=(x0,z0,x1,z1,name)=>({kind:'stadium',name,outer:rect(x0,z0,x1,z1),box:[x0,z0,x1,z1]}),none={pitches:[]};
+  assert.equal(venuesOf(world([hall],{...none,grounds:[slice(60,172,190,230,'Civic Arena')]})).length,0);
+  assert.equal(venuesOf(world([{...hall,name:''}],{...none,grounds:[slice(60,172,190,230,'Civic Arena'),slice(192,60,240,170,'Civic Arena')]})).length,0);
+  // The ring of a rodeo ground with its stand beside it still is one.
+  assert.equal(venuesOf(world([stand('n',rect(60,40,190,58))],{...none,grounds:[slice(60,60,190,140,'Rodeo')]})).length,1);
 });
