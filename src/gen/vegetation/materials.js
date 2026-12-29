@@ -7,6 +7,7 @@ import {PULL} from './grove.js';
 import {BOUGH_IN,SPRAY_LAST,WINTER} from './model.js';
 import {env} from '../../render/environment.js';
 import {neverWet} from '../../render/add-light.js';
+import {LEAF_MARK,MARK_UNIFORMS} from '../../render/leaf-mark.js';
 import {tone} from '../../core/look.js';
 
 export function createVegetationUniforms() {
@@ -234,7 +235,7 @@ export function createFoliageMaterial({textures,uniforms,size,range,detail=new T
   material.name=twigs?'vegetation-twigs':'vegetation-foliage';
   if (material.alphaToCoverage) neverWet(material);
   if (grove) material.defines={...material.defines,VEG_GROWN:'',WOOD_LAST:twigs?(1.28*WOOD_STAYS).toFixed(3):'1.28',...(twigs?{VEG_TWIGS:''}:bark?{VEG_BARK:''}:{})};
-  const own={uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},
+  const own={...MARK_UNIFORMS,uAlbedo:{value:textures.albedo},uSurface:{value:textures.surface},uRange:{value:range},uSize:{value:size},uDetail:{value:detail},
     uAnimate:{value:wind?1:0},uSpread:{value:spread},uGain:{value:new THREE.Vector3(...gain)}};
   if (grove) Object.assign(own,grove.uniforms);
   material.userData.uniforms=own;
@@ -288,7 +289,8 @@ varying vec3 vTone;
 varying vec3 vIrradiance;
 ${field?'varying float vFieldVisibility;':''}
 ${grove?'varying vec2 vNeedle;\n'+SPRAY+LEAF_COVER:SPRAY}${LEAF_COLOUR}${SEASON}${grove?TWIG_FILL:''}${SHED}${TURN}${TWIG}${twigs?'varying float vWire;\n':''}`,
-      '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\n${LIGHT}`,
+      '#include <lights_lambert_pars_fragment>':`#include <lights_lambert_pars_fragment>\nuniform float leafWet;\n${LIGHT}`,
+      '#include <dithering_fragment>':'#include <dithering_fragment>'+LEAF_MARK,
       '#include <map_fragment>':twigs?TWIGS_DRAWN:`
 vec3 vegUv=vec3(vLeafUv.xy,floor(vLeafUv.z+.5));
 ${grove?RELIEF:''}vec4 vegTexel=texture(uAlbedo,vegUv);
@@ -381,7 +383,7 @@ vec3 nonPerturbedNormal=normal;`,
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>'vegetation-foliage-64'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
+  material.customProgramCacheKey=()=>'vegetation-foliage-65'+(field?'-field':twigs?'-twigs':bark?'-bark':grove?'-grove':'');
   return material;
 }
 
