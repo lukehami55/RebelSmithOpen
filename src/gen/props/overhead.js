@@ -5,6 +5,7 @@ import {isMinor} from '../roads/network.js';
 import {pointAt,project,samples} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {insideRing} from '../../world/clearance.js';
+import {groundsOf} from '../ground/tended.js';
 
 /** Tallest a mapped building stands, its parts included; unknown is unknown (null). */
 export const tallOf=q=>{
@@ -20,8 +21,14 @@ const BEHIND=new Set(['midwest','plains','california']);
  *  over the country (r2-poles, December 2026): whether there is a line depends first on the kind of road, then on when the homes were built.
  *  e: {freeway,bridge,link,cls,rank,service,rural,oneway,divided,aadt,density (buildings near it per 100 m)}; year: median year the homes
  *  about it were built, or null; tall: mapped buildings over 20 m within 40 m of it; farm: fields beside it; alley: an alley runs behind it
- *  (the line is there); cover: share of the frontage (5-20 m back, both sides) under a roof. */
-export function overheadShare(e,{biome,year=null,tall=0,alley=false,cover=0,farm=false}) {
+ *  (the line is there); cover: share of the frontage (5-20 m back, both sides) under a roof; campus: share of what lies
+ *  beside it that is a college's own ground. */
+export function overheadShare(e,o) {
+  const share=streetShare(e,o),{campus=0}=o;
+  // A college buries its own: 3 of 46 streets with it on both sides had a line, 3 of 13 along its edge (ten campuses).
+  return campus>.7?Math.min(share,.07):campus>.4?Math.min(share,.25):share;
+}
+function streetShare(e,{biome,year=null,tall=0,alley=false,cover=0,farm=false}) {
   if (e.freeway || e.bridge || e.link || e.cls==='track' || e.service==='driveway' || e.service==='parking_aisle') return 0;
   const lane=e.service==='alley',main=(e.rank ?? 0)>=5,density=e.density ?? 1,aadt=e.aadt ?? e.facts?.hpms?.aadt ?? 0;
   if (isMinor(e) && !lane) return 0;
@@ -34,8 +41,9 @@ export function overheadShare(e,{biome,year=null,tall=0,alley=false,cover=0,farm
     // A bypass or the open stretch of a divided highway has nobody to serve and nothing on its right of way.
     if (density<.3 && (e.oneway || e.divided || e.rank>=7 && aadt>=9000)) return .15;
     if (e.rank>=8 && (e.oneway || e.divided) && density<1) return .35;
-    // Whatever age the homes behind it, a main road keeps the line that came with it, but in the middle of a town.
-    return cover>.38 || density>40 || tall>=2?.42:biome==='plains'?.6:.9;
+    // Whatever age the homes behind it, a main road keeps the line that came with it, but not in the middle of a town: of 59 such streets with
+    // a third of the frontage or 30 buildings in 100 m, 4 had one.
+    return cover>.3 || density>30 || tall>=2?.07:biome==='plains'?.6:.9;
   }
   // Rural electrification ran poles down every road with homes on it; a lane that leads past none may have none.
   const street=/^(residential|living_street)$/.test(e.cls);
@@ -51,6 +59,7 @@ export function overheadShare(e,{biome,year=null,tall=0,alley=false,cover=0,farm
 export function streetSettings(tile) {
   const {vectors,network,region}=tile,roofs=vectors.nearBuildings ?? vectors.buildings ?? [];
   const towers=roofs.filter(q=>(tallOf(q) ?? 0)>20),alleys=network.edges.filter(q=>q.service==='alley');
+  const ground=groundsOf(vectors);
   const nearLine=(points,x,z,r)=>project(points,x,z).distance<r;
   const fields=[...(vectors.farmland ?? []),...(tile.ruralFarmland ?? []),...(tile.cropBoundaries ?? [])];
   return edge=>{
@@ -69,8 +78,10 @@ export function streetSettings(tile) {
       n++;
       if (beside.some(q=>x>q.box[0] && x<q.box[2] && z>q.box[1] && z<q.box[3] && insideRing(q.outer,x,z))) hit++;
     }
+    let campus=0;
+    for (const f of [.2,.5,.8]) for (const d of [30,-30]) {const p=pointAt(edge.points,edge.length*f);if (ground(p.x-p.dz*d,p.z+p.dx*d)?.kind==='college') campus+=1/6;}
     // Fields beside it (mapped farmland, or the crop survey's whole fields, bare or sown): a country road, its farmsteads strung along it.
     const farm=fields.some(q=>q.box && overlaps(q.box,edge.box,60));
-    return {biome:region.biome,state:group?.state ?? null,year,tall,alley,farm,cover:n?hit/n:0};
+    return {biome:region.biome,state:group?.state ?? null,year,tall,alley,farm,campus,cover:n?hit/n:0};
   };
 }

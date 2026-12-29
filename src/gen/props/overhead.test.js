@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {overheadShare,tallOf} from './overhead.js';
+import {overheadShare,streetSettings,tallOf} from './overhead.js';
 
 const street={cls:'residential',rank:4,rural:false,density:20},road={cls:'secondary',rank:6,rural:false,density:6},open={...road,rural:true,density:.1};
 test('cores and freeways carry no overhead line', () => {
@@ -14,6 +14,17 @@ test('new subdivisions bury it, old streets keep it, and a main road keeps it wh
   // Behind the lots in the Midwest, on the plains and in California.
   for (const biome of ['midwest','plains','california']) assert.ok(overheadShare(street,{biome,year:1965})<.35 && overheadShare(street,{biome:'northeast',year:1965})>.65);
   for (const year of [1938,1994,null]) assert.ok(overheadShare(road,{biome:'midwest',year})>=.8,`main road, homes of ${year}`);
+});
+test('the main street of a town and the streets of a campus seldom have a line; a main road through loose blocks does', () => {
+  const main={...road,density:16};
+  for (const [e,o] of [[{...main,density:34},{}],[main,{cover:.34}]]) assert.ok(overheadShare(e,{biome:'south',year:1938,...o})<.2);
+  assert.ok(overheadShare(main,{biome:'south',year:1938,cover:.15})>=.8);
+  for (const e of [main,street]) assert.ok(overheadShare(e,{biome:'south',year:1938,campus:1})<.1 && overheadShare(e,{biome:'south',year:1938,campus:.5})<=.25);
+  // Never more than the street would have had without it.
+  assert.equal(overheadShare({...street,freeway:true},{biome:'south',campus:1}),0);
+  const zone=(x0,x1,kind='university')=>({id:'z'+x0,kind,subtype:'education',outer:[[x0,-9],[x1,-9],[x1,109],[x0,109]],holes:[],box:[x0,-9,x1,109]}),edge={...main,id:'e',half:4,length:100,points:[[0,0],[0,100]],box:[0,0,0,100]};
+  const of=zones=>streetSettings({vectors:{zones,buildings:[]},network:{edges:[edge]},region:{biome:'south'}})(edge).campus;
+  assert.ok(of([zone(-90,90)])>.9 && Math.abs(of([zone(5,90)])-.5)<.01 && of([])===0 && of([zone(-90,90,'school')])===0);
 });
 test('the alley takes the line from the street before it', () => {
   const alley={cls:'service',rank:1,service:'alley',rural:false};
