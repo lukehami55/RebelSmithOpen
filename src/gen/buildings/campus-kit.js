@@ -93,7 +93,7 @@ function cornerOf(p) {
 /** No storey is lower than this, whatever the map counts. */
 const LOWEST=2.7;
 export function campusRows(look,H,pitched=false) {
-  const cap=pitched || look.chapter?.late?.35:Math.min(H*.2,look.age==='old'?1.15:look.age==='mid'?.8:.95),free=H-cap,own=free/look.floors,least=look.chapter?2.3:LOWEST;
+  const cap=pitched || look.chapter?.late?.35:Math.min(H*.2,look.age==='old'?1.15:look.age==='mid'?.8:.95),free=H-cap,own=free/look.floors,least=look.chapter?2.2:LOWEST;
   // The count fits the highest part of the building: its storeys, over this one too.
   if (look.tall) return {n:Math.max(1,Math.round(free/look.fh)),fh:look.fh,cap};
   const n=Math.max(1,Math.abs(own-look.fh)<1.05 && own>=least?look.floors:Math.min(Math.round(free/look.fh),Math.floor(free/least)));
