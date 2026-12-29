@@ -113,19 +113,19 @@ export function bladeless(walls,[w,n,e,s]) {
   return any?out:null;
 }
 
-/** What the walls and their steps stand on, as outlines: `wall` the ground gives way to, `stairs` the walk does too. */
+/** What the walls and their steps stand on, as outlines: `wall` the ground gives way to (`line` and `flights`), `stairs` the walk does too. */
 export function wallFootprints(walls) {
-  const wall=[],stairs=[],h=THICK/2-.03;
-  for (const {line,stairs:list} of walls) {
-    for (let i=1;i<line.length;i++) {
-      const a=line[i-1],b=line[i];
+  const line=[],flights=[],stairs=[],h=THICK/2-.03;
+  for (const {line:points,stairs:list} of walls) {
+    for (let i=1;i<points.length;i++) {
+      const a=points[i-1],b=points[i];
       if (a.taper<=0 && b.taper<=0) continue;
-      wall.push({outer:[[a.x-a.nx*h,a.z-a.nz*h],[b.x-b.nx*h,b.z-b.nz*h],[b.x+b.nx*h,b.z+b.nz*h],[a.x+a.nx*h,a.z+a.nz*h]]});
+      line.push({outer:[[a.x-a.nx*h,a.z-a.nz*h],[b.x-b.nx*h,b.z-b.nz*h],[b.x+b.nx*h,b.z+b.nz*h],[a.x+a.nx*h,a.z+a.nz*h]]});
     }
     for (const q of list) {
       const rect=(w0,a,b)=>[[-w0,a],[w0,a],[w0,b],[-w0,b]].map(([s,t])=>[q.x-q.dz*s+q.dx*t,q.z+q.dx*s+q.dz*t]);
-      wall.push({outer:rect(q.half+CHEEK,-.02,q.long)});stairs.push({outer:rect(q.half+.05,-THICK/2,q.long)});
+      flights.push({outer:rect(q.half+CHEEK,-.02,q.long)});stairs.push({outer:rect(q.half+.05,-THICK/2,q.long)});
     }
   }
-  return {wall,stairs};
+  return {wall:[...line,...flights],line,flights,stairs};
 }

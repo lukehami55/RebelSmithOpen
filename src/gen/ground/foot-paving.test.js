@@ -27,7 +27,8 @@ test('a pale mall is one floor with its walk; where cars come out of the lot it 
   assert.ok(area(clip.intersect(out.walk,region(62,30,98,150)))>4300);
   assert.ok(area(clip.intersect(out.walk,region(62,190,76,199)))<30);
   // The paving is dealt out once.
-  assert.ok(area(clip.intersect(out.walk,given.hard.all))<8);
+  assert.ok(area(clip.intersect(out.walk,given.hard.all))<.01);
+  for (const r of [...given.cars,...given.streets]) assert.ok(area(clip.intersect(out.walk,r))<.01);
 });
 
 test('ground as dark as the street stays asphalt, and so does paving outside any grounds for people',()=>{
@@ -68,6 +69,15 @@ test('the make of a walk: by its tag, by colour alone only when there is no doub
   const line=Uint8Array.from({length:30},(_,i)=>i>9 && i<20 && i!==15?1:0),from=new Uint8Array(30);from[20]=0;from[10+9]=0;
   from[9]=1;
   assert.deepEqual([...reach(line,from,10,3,3)].slice(10,20),[0,0,0,0,0,0,0,0,0,0]);
+});
+
+test('bare earth beside a walk keeps the edge they share: neither lies over the other',()=>{
+  // A walk whose sides waver by less than a centimetre, which the outline is cleaned of, with dirt cut to it.
+  const {tile,given}=site(()=>PALE),side=(x,dz)=>Array.from({length:41},(_,i)=>[x+i*.1+(i%2)*.008,i*5+dz]),walk=clip.polygonRegion([{outer:[...side(78,0),...side(82,0).reverse()]}]);
+  const dirt=clip.subtract(region(82,40,100,160),walk),open=clip.subtract(region(60,0,100,200),walk,dirt),hard={asphalt:open,concrete:[],gravel:[],dirt,all:clip.union(open,dirt)};
+  const out=footPaving(tile,{...given,walk,hard});
+  assert.ok(area(out.walk)>1000);
+  assert.ok(area(clip.intersect(out.walk,dirt))<.002,`${area(clip.intersect(out.walk,dirt))} m2 twice`);
 });
 
 test('a wavy outline is made of a few straight sides; beside a walk and round a wall it stays',()=>{

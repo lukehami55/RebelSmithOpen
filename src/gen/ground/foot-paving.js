@@ -217,6 +217,8 @@ export function footPaving(tile,{hard,walk,cars=[],streets=[],webs=[]}) {
       hard.concrete=clip.union(clip.intersect(hard.concrete ?? [],[...left,...rest]),slab);
       hard.asphalt=clip.subtract(clip.intersect(hard.asphalt ?? [],[...left,...rest]),slab);
       hard.all=clip.joined(hard.asphalt,hard.concrete,hard.gravel ?? [],hard.dirt ?? []);
+      // The seam and the cleaned outline reach a finger's breadth over what lies beside: two sheets, each with corners of its own.
+      if (feet.length) whole=clip.subtract(whole,hard.all,...cars,...streets);
     }
   }
   // Floors and strips of one make run a hand's breadth into one another, so that no line of concrete is left between them.
