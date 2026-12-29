@@ -6,7 +6,7 @@ import {hallFloor,mainFront,plinth} from './retail.js';
 import {emitPitch,measuredPitch} from './massroof.js';
 import {entranceSteps} from './civic.js';
 import {decompose} from './wings.js';
-import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,farCampusWall,glassEnd,shifted} from './campus-kit.js';
+import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,farCampusWall,glassEnd,shifted,streetWall} from './campus-kit.js';
 import {FINISH,WALL,mix,rgb,scale} from './style.js';
 import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
@@ -29,7 +29,7 @@ function layPitched(p,tile) {
     const [u,v]=p.reg.frame.local(...e.at(e.len*k,-.3));
     return Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v)-.2));
   })))])),top=e=>tops.get(e)>pitch.eave+.5?tops.get(e):pitch.eave,body=Math.max(...edges.filter(e=>e.len>6).map(top),pitch.eave);
-  return {g,edges,floor,pitch,dormers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
+  return {g,edges,floor,pitch,dormers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
 }
 export function buildPitchedCampus(sink,p,tile) {
   const m=pitchedCampus(p,tile);

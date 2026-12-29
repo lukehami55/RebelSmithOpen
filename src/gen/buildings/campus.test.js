@@ -1,7 +1,7 @@
 import {partFinish} from './parts-style.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,mirrored,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,openSides,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
 import {bindTowers} from '../../data/building-footprints.js';
 import {oneMass} from './masses.js';
 import {frame,inside} from './poly.js';
@@ -199,4 +199,23 @@ test('a small old public hall opens through an arch in a gabled bay',()=>{
   const brick={code:WALL.brick,colour:[.4,.2,.15]},look={use:'museum',age:'old',scheme:.5,seed:3,floors:1,fh:4.6,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:12,bay:3.2}},w=o=>campusWall(look,{len:40,y0:0,y1:5,body:5,role:'front',ground:true,crown:true,pitched:true,main:true,door:20,long:40,glassAt:null,...o});
   assert.ok(w().forward?.arch && w().forward.gable>1);
   assert.ok(!w({door:null}).forward && !w({len:9,door:4.5}).forward);
+});
+test('a wall on a street has windows all along it and at the ground, and a blank shaft is one narrow bay away from the corners',()=>{
+  const brick={code:WALL.brick,colour:[.4,.2,.15]};
+  for (const use of ['class','lab','hall','library','union','main','arts','museum','rec','plant']) for (const age of ['old','mid','new']) for (const scheme of [.1,.5,.9]) for (const seed of [0,1,2,3]) for (const len of [13,19,30,50,90]) for (const n of [1,3,10]) for (const main of [true,false]) {
+    if (n>4 && (age==='old' || /arts|museum|rec|plant/.test(use))) continue;
+    const fh=use==='hall'?3.1:4.1,H=n*fh+1,look={use,age,scheme,seed,floors:n,fh,wall:brick,foot:use==='rec' && seed>1?brick:null,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:12,bay:3.2}};
+    const w=campusWall(look,{len,y0:0,y1:H,body:H,role:main?'front':'side',open:true,ground:true,crown:true,main,door:main?len/2:null,long:90,glassAt:null}),say=[use,age,scheme,seed,len,n,main].join();
+    const seen=(s,y)=>w.fields.filter(f=>f.a<=s && f.b>s && f.lo<=y && f.hi>y).sort((a,b)=>b.o-a.o)[0]?.style!=null;
+    const widest=hit=>{let run=0,most=0;for (let s=.125;s<len;s+=.25) {run=hit(s)?0:run+.25;most=Math.max(most,run);}return most;};
+    const ys=Array.from({length:Math.ceil(H*2)},(_,i)=>i/2+.2);
+    assert.ok(widest(s=>ys.some(y=>seen(s,y)))<=6,'blank '+say);
+    assert.ok(widest(s=>[1.2,2.4].some(y=>seen(s,y)) || w.forward && s>w.forward.a && s<w.forward.b)<=6,'ground '+say);
+    for (const r of w.risers ?? []) assert.ok(r.b-r.a<4 && r.b-r.a<len*.11 && r.a>5 && r.b<len-5 && r.code===brick.code,'shaft '+say);
+  }
+});
+test('a street is on the sides it runs along, a service road is none',()=>{
+  const reg={box:[-20,-10,20,10],frame:{world:(u,v)=>[u,v]}},road=(cls,...points)=>({road:{cls,points}});
+  assert.deepEqual(openSides({reg,roads:[road('residential',[-90,30],[90,30]),road('service',[40,-90],[40,90])]}),[false,true,false,false]);
+  assert.deepEqual(openSides({reg,roads:[road('tertiary',[38,0],[38,90]),road('residential',[-90,-70],[90,-70])]}),[true,false,false,false]);
 });

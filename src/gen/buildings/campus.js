@@ -263,6 +263,23 @@ export function walkSide(reg,paths) {
   const order=[0,1,2,3].sort((a,b)=>sum[b]-sum[a]);
   return sum[order[0]]>18 && sum[order[0]]>sum[order[1]]*1.35?order[0]:null;
 }
+/** Which of the four sides a street runs along, within 42 m of any part of it: they keep their windows, whatever the kit leaves blank elsewhere. */
+export function openSides({reg,roads=[]}) {
+  const [u0,v0,u1,v1]=reg.box,own=roads.filter(q=>q.road.cls!=='service').map(q=>q.road.points);
+  return [[1,0],[0,1],[-1,0],[0,-1]].map(([nu,nv])=>{
+    const at=(t,o)=>reg.frame.world(nu?(nu>0?u1:u0)+nu*o:u0+(u1-u0)*t,nv?(nv>0?v1:v0)+nv*o:v0+(v1-v0)*t);
+    return [.06,.28,.5,.72,.94].some(t=>{
+      const [x,z]=at(t,-2),[X,Z]=at(t,42),dx=X-x,dz=Z-z;
+      return own.some(l=>l.some(([bx,bz],k)=>{
+        if (!k) return false;
+        const [ax,az]=l[k-1],p=dx*(az-z)-dz*(ax-x),q=dx*(bz-z)-dz*(bx-x);
+        if (p*q>0 || p===q) return false;
+        const f=p/(p-q),h=((ax+(bx-ax)*f-x)*dx+(az+(bz-az)*f-z)*dz)/(dx*dx+dz*dz);
+        return h>=0 && h<=1;
+      }));
+    });
+  });
+}
 /**
  * A street along one side: museums, theatres and the houses of Greek letters open on it whatever walks reach them from the lawns; other halls have a second door there.
  * r: a campus record whose sides have been read.
