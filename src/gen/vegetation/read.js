@@ -5,6 +5,7 @@ import {boxBlur} from './raster.js';
 import {Near} from './near.js';
 import {fuseCrowns} from './fuse.js';
 import {judgeKinds} from './kind.js';
+import {keptOf} from './kept.js';
 import {paletteFor} from './species.js';
 import {buildSite,ROOF,WATER} from './site.js';
 import {groundToneOf} from '../../world/evidence-ground.js';
@@ -52,7 +53,9 @@ export function readVegetation(tile) {
       confidence:Math.min(1,.4+c.radius*.15)});
   }
   readMargins(tile,site,canopy,crowns);
-  judgeKinds(crowns,canopy?.crowns,tile.region?paletteFor(tile.region).conifers:null);
+  const usual=tile.region?paletteFor(tile.region):null,kept=keptOf(tile,{site,canopy});
+  // (As plan-trees.js draws them: away from houses, on ground nobody mows.)
+  judgeKinds(crowns,canopy?.crowns,usual?.conifers ?? null,c=>!usual || site.roofAt(c.x,c.z)<15 || kept.at(c.x,c.z)?null:tile.evergreen?.(c.x,c.z) ?? usual.natural ?? usual.conifers);
   if (canopy && !tile.region?.arid) canopy.cover=brushCover(canopy,crowns);
   return {site,canopy,crowns,sprung,measured:lidar.length>0};
 }

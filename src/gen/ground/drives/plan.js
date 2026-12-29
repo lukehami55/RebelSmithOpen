@@ -72,11 +72,13 @@ export function planDrives(tile,edges,outline=null) {
         const own=fromDoor(f,doors[0]);
         if (own?.strong) lay(f,own,doors[0]);
         else plain(f,doors[0]);
+        if (!laid(f)) reach(f,doors[0]);
       } else if (usual && b?.area>75) beside(f,b,hint);
     } else if (kind==='garage') {
       const own=doors[0] && fromDoor(f,doors[0]),pick=own && (own.share>=(hint?.share ?? 0)-.12)?own:hint;
       if (pick && (pick.strong || pick.share>.4 && pick.length<22)) lay(f,pick,pick===own?doors[0]:null);
       else if (doors[0] && pick && pick.length<30 && pick.share>.25) plain(f,doors[0]);
+      if (doors[0] && !laid(f)) reach(f,doors[0]);
     } else if (/^(rowhouse|townhouse|tripledecker)$/.test(kind)) {
       for (const g of doors) {
         const own=fromDoor(f,g);
@@ -90,6 +92,35 @@ export function planDrives(tile,edges,outline=null) {
   for (const d of drives) {d.region=fillet(union(...d.parts,...(d.apron?[d.apron]:[])),1.3);delete d.parts;}
   return tile.drivePlan={drives,hints};
 
+  function laid(f) {return drives.at(-1)?.id===f.id;}
+  /**
+   * A garage no strip was read to: out of its door, along the lot if need be, and square to a street or alley, wherever that is clear.
+   * Of the clear ways the one with the most paving under it; a long one needs some, or the picture says there is a lawn.
+   */
+  function reach(f,g) {
+    const w=Math.max(2.7,Math.min(3.4,g.width+.5)),a=[g.x+g.dirX*4.4,g.z+g.dirZ*4.4],from=[g.x-g.dirX*.4,g.z-g.dirZ*.4],own=named.get(f.id),R=44;
+    let best=null;
+    for (const e of ways) {
+      if (isMinor(e) && !/^(alley|driveway)$/.test(e.service ?? '') && e.cls!=='unknown' && e.cls!=='service') continue;
+      if (!overlaps(e.box,[a[0]-R,a[1]-R,a[0]+R,a[1]+R])) continue;
+      const h=project(e.points,a[0],a[1]);
+      if (h.distance>R || h.distance<e.half) continue;
+      for (let o=-12;o<=12;o+=1.5) {
+        const turn=[a[0]+h.dx*o,a[1]+h.dz*o],end=project(e.points,turn[0],turn[1]),route=[from,a,...(o?[turn]:[]),[end.x,end.z]],length=Math.abs(o)+end.distance-e.half;
+        let n=0,on=0,clear=true;
+        for (const p of samples(route,1)) {
+          if (p.s<1.6) continue;
+          if (Math.hypot(p.x-end.x,p.z-end.z)<e.half) break;
+          for (const q of [-1.2,0,1.2]) {const i=field.cell(p.x-p.dz*q,p.z+p.dx*q);if (i<0 || field.blocked[i]) {clear=false;break;}on+=field.raw[i];n++;}
+          if (!clear) break;
+        }
+        if (!clear) continue;
+        const share=n?on/n:1,score=share-length*.012-Math.abs(o)*.01+(own && e.name && nameKey(e.name)===own?.1:0);
+        if ((length<9 || share>.22) && (!best || score>best.score+1e-6)) best={score,route,hit:{...end,edge:e}};
+      }
+    }
+    return best?push(f,'garage','implied',best.route,w,snapWidth(w),{hit:best.hit,pad:[corridor([from,a],Math.max(2.7,g.width+.5)/2)]}):false;
+  }
   function fromDoor(f,g) {
     const cells=[];
     for (const out of [1.4,2.6,3.8]) for (let s=-g.width/2+.6;s<=g.width/2-.6+1e-6;s+=.8) {
