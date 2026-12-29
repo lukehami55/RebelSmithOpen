@@ -6,6 +6,7 @@ import {along,curveOf} from './curve.js';
 const FIELD=/^(american_football|soccer|baseball|softball|rugby|lacrosse|track|athletics|field_hockey|football|multi|rodeo|equestrian|)$/;
 const HOUSE=/^(house|detached|residential|apartments|garage|garages|shed|roof|hotel|parking|retail|commercial|church|hospital|industrial|warehouse)$/;
 const DWELL=/^(house|detached|residential|apartments|garages?|shed|roof|parking|hotel|church|hospital)$/;
+const plays=s=>(s ?? '').split(';').every(q=>FIELD.test(q.trim()));
 const REACH=46,OUT=152,ROOM=42;
 const size=r=>Math.abs(area(r));
 /** Nearest the two outlines come to each other, 0 where they overlap. */
@@ -50,11 +51,27 @@ function before(b,mid,built,v) {
   return {p:{id:`s${b.id}`,outer,box:boxOf(outer),sport:'racing',name:''},mid:centroid(outer),size:size(outer),ground:null,open:true};
 }
 
+/** A long narrow outline right beside the long side of a football field, as bleachers lie; the map seldom says so. */
+function beside(b,f) {
+  if (!b.plain && !b.stand || b.height>11 || /base|soft|rodeo|racing|tennis|basket/.test(f.p.sport ?? '')) return false;
+  const a=boxAlong(f.p.outer),o=boxAlong(b.outer),turn=Math.abs(a.ux*o.uz-a.uz*o.ux),dx=o.x-a.x,dz=o.z-a.z,u=Math.abs(dx*a.ux+dz*a.uz),v=Math.abs(dz*a.ux-dx*a.uz);
+  if (a.hu<42 || a.hu>75 || a.hv>60 || turn>.14 || o.hu<6 || o.hv<1.7 || o.hv>12 || o.hu<o.hv*1.9 || size(b.outer)<o.hu*o.hv*4*.72) return false;
+  const gap=v-a.hv-o.hv;
+  return u+o.hu<a.hu*1.25 && gap>1 && gap<(b.stand?40:f.ring?24:15);
+}
+/** A ring's box along its longest side: middle, direction, half length and half depth. */
+function boxAlong(r) {
+  let ux=1,uz=0,most=0;
+  r.forEach((a,i)=>{const b=r[(i+1)%r.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);if (l>most) {most=l;ux=(b[0]-a[0])/l;uz=(b[1]-a[1])/l;}});
+  const u=r.map(q=>q[0]*ux+q[1]*uz),v=r.map(q=>q[1]*ux-q[0]*uz),[a,b,c,d]=[Math.min(...u),Math.max(...u),Math.min(...v),Math.max(...v)],mu=(a+b)/2,mv=(c+d)/2,q={x:mu*ux-mv*uz,z:mu*uz+mv*ux,ux,uz,hu:(b-a)/2,hv:(d-c)/2};
+  return q.hv>q.hu?{...q,ux:-uz,uz:ux,hu:q.hv,hv:q.hu}:q;
+}
+
 function find(tile) {
   const v=tile.vectors,all=v.stands ?? [],built=all.filter(b=>!HOUSE.test(b.kind)),out=[];
   if (!all.length) return out;
   const grounds=(v.grounds ?? []).filter(g=>g.kind==='stadium' && size(g.outer)<2e5);
-  const pitches=(v.pitches ?? []).filter(p=>!p.covered && FIELD.test(p.sport ?? '') && size(p.outer)>2600 && size(p.outer)<40000).map(p=>({p,mid:centroid(p.outer),size:size(p.outer)})).sort((a,b)=>b.size-a.size || (a.p.id<b.p.id?-1:1));
+  const pitches=(v.pitches ?? []).filter(p=>!p.covered && plays(p.sport) && size(p.outer)>2600 && size(p.outer)<40000).map(p=>({p,mid:centroid(p.outer),size:size(p.outer)})).sort((a,b)=>b.size-a.size || (a.p.id<b.p.id?-1:1));
   // One field to a place: a diamond inside its park, a pitch inside its running track.
   const fields=[];
   for (const f of pitches) if (!fields.some(q=>inside(...f.mid,q.p.outer) || inside(...q.mid,f.p.outer))) fields.push(f);
@@ -71,7 +88,11 @@ function find(tile) {
   // A running track keeps the seats away from the field; without one, and off the ground, what stands farther out is a neighbour.
   for (const f of fields) f.ring=(v.pitches ?? []).some(p=>/track|running|athletics/.test(p.sport ?? '') && inside(...f.mid,p.outer) || p===f.p && /track|athletics/.test(p.sport ?? ''));
   const of=new Map(fields.map(f=>[f,[]]));
+  // Two such outlines by one field, or one across from a stand, are its bleachers; a lone one may be a locker room.
+  const rows=new Map();
+  for (const f of fields) {const l=all.filter(b=>!HOUSE.test(b.kind) && beside(b,f));if (l.length>1 || l.length && !l[0].stand && all.some(b=>b.stand && meet(b.box,f.p.box,30) && gap(b.outer,f.p.outer)<30)) for (const b of l) rows.set(b,f);}
   for (const b of all) {
+    if (rows.has(b)) {of.get(rows.get(b)).push({...b,stand:true});continue;}
     const s=size(b.outer),mid=centroid(b.outer),house=HOUSE.test(b.kind);
     // Some great bowls are mapped as shops or offices: only one that holds a field several times over is meant.
     if (house && s<12000) continue;

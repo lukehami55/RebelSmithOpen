@@ -144,6 +144,8 @@ function roofed(h,first,end,k) {
 function guess(d0,d1,stands,k,spot) {
   const b=stands.find(b=>inside(...spot(k,.5,(d0+d1)/2),b.outer)),D=d1-d0,q=(d0,y0,d1,y1)=>({k,kind:'seat',d0,y0,ym:mix(y0,y1,.46),d1,y1});
   if (D<5) return [];
+  // Bleachers rise less steeply than a stand that holds rooms, and no higher than the map has them.
+  if (D<15 && !(b?.height>9)) return [q(d0,1,d1,Math.max(2.2,Math.min(b?.height>2.4?b.height-.6:99,1+D*.37)))];
   const H=Math.min(b?.height>9?b.height:60,D*(D<40?.5:.56)+1.3),back=D>24?4:0,m=d0+D*.44,low=1.3+D*.44*.36;
   return D<44?[q(d0,1.3,d1-back,H)]:[q(d0,1.3,m,low),q(m+1,low+4.4,d1-back,Math.max(H,low+9))];
 }

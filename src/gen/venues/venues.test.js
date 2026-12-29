@@ -226,3 +226,22 @@ test('in a ballpark nobody surveyed the press house stands behind home, not wher
   const p=middle({x:x0+4,z:z1-4,bx:h,bz:-h});
   assert.ok(p && Math.hypot(p[0]-x0,p[1]-z1)<42,`${p} ${[x0,z1]}`);
 });
+
+test('two long outlines beside a football field are its bleachers, whatever the map calls them; a lone one is not',()=>{
+  const row=(id,o)=>stand(id,o,{stand:false,kind:'',plain:true,height:4}),n=rect(95,82,165,92),s=rect(95,160,165,168);
+  const both=venuesOf(world([row('n',n),row('s',s)]));
+  assert.equal(both.length,1);assert.equal(both[0].stands.length,2);
+  assert.equal(venuesOf(world([row('n',n)])).length,0);
+  // Nor are two that stand across to it.
+  assert.equal(venuesOf(world([row('n',rect(100,40,110,92)),row('s',rect(140,40,150,92))])).length,0);
+  const w=world([row('n',n),row('s',s)]);for (const p of w.vectors.pitches) p.sport='american_football;soccer';
+  assert.equal(venuesOf(w).length,1,'one field for two games');
+});
+test('small stands are open frames with a press box over the home side: no brick, no gates, nothing solid under the rows',()=>{
+  const row=(id,o)=>stand(id,o,{stand:false,kind:'',plain:true,height:4}),sink=new Sink();
+  buildVenues(sink,{...world([row('n',rect(85,80,175,92)),row('s',rect(105,160,155,166))])});
+  const o=sink.output();
+  assert.ok(!o.meshes.some(m=>/bldgWall|bldgFacade/.test(m.material)),o.meshes.map(m=>m.material).join());
+  assert.ok(o.colliders.some(c=>c.kind==='building' && c.y1-c.y0>2 && c.y0>103),'the box stands over the rows');
+  assert.ok(!o.colliders.some(c=>c.kind==='building' && c.y0<100.2 && c.y1>103.5),'one can walk under it');
+});
