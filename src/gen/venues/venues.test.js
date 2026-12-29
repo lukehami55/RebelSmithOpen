@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Sink} from '../buildings/mesh.js';
 import {along,curveOf} from './curve.js';
-import {venueClaims,venuesOf} from './find.js';
+import {courtOf,venueClaims,venuesOf} from './find.js';
+import {inside} from '../buildings/poly.js';
 import {readVenue} from './read.js';
 import {buildVenues} from './build.js';
 import {createWalker} from '../../game/walker.js';
@@ -180,4 +181,8 @@ test('the plot about a closed arena, mapped in slices, is no ring of its own: th
   assert.equal(venuesOf(world([{...hall,name:''}],{...none,grounds:[slice(60,172,190,230,'Civic Arena'),slice(192,60,240,170,'Civic Arena')]})).length,0);
   // The ring of a rodeo ground with its stand beside it still is one.
   assert.equal(venuesOf(world([stand('n',rect(60,40,190,58))],{...none,grounds:[slice(60,60,190,140,'Rodeo')]})).length,1);
+});
+test('nothing is planted between a field and its stands; behind them and off an open side it may be',()=>{
+  const court=courtOf(venuesOf(world([stand('n',rect(70,50,190,86))]))[0]).outer,on=(x,z)=>inside(x,z,court);
+  assert.ok(on(130,130) && on(130,90) && on(100,88));assert.ok(!on(130,60) && !on(130,172));
 });

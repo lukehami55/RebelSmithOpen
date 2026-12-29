@@ -1,6 +1,7 @@
 // Venues: a playing field with stands about it. Map data only, so that every tile that sees a stand says the same of it: which field it
 // looks at, which outlines are its stands, and which tile builds the whole. What the stands look like, the survey says (read.js).
 import {area,centroid,edgeDistance,inside} from '../buildings/poly.js';
+import {along,curveOf} from './curve.js';
 
 const FIELD=/^(american_football|soccer|baseball|softball|rugby|lacrosse|track|athletics|field_hockey|football|multi|rodeo|equestrian|)$/;
 const HOUSE=/^(house|detached|residential|apartments|garage|garages|shed|roof|hotel|parking|retail|commercial|church|hospital|industrial|warehouse)$/;
@@ -113,3 +114,5 @@ function find(tile) {
 }
 /** Where the laser survey is to be read whole, however far past the tile (data/lidar/venue.js). */
 export const venueAsks=tile=>venuesOf(tile).filter(v=>v.own).map(v=>({id:v.id,box:v.box}));
+/** The field and all between it and its stands: nothing is planted there, whatever green the picture shows. */
+export const courtOf=v=>{const c=curveOf(v.field);return {outer:c.rays.map((_,k)=>{let d=0;while (d<REACH && !v.stands.some(b=>inside(...along(c,k,d),b.outer) && !(b.holes ?? []).some(h=>inside(...along(c,k,d),h)))) d+=2;return along(c,k,d<REACH?d+1:2);}),holes:[],box:v.box};};
