@@ -264,11 +264,11 @@ export function walkSide(reg,paths) {
   return sum[order[0]]>18 && sum[order[0]]>sum[order[1]]*1.35?order[0]:null;
 }
 /**
- * A street along one side: museums and theatres open on it whatever walks reach them from the lawns; other halls have a second door there.
+ * A street along one side: museums, theatres and the houses of Greek letters open on it whatever walks reach them from the lawns; other halls have a second door there.
  * r: a campus record whose sides have been read.
  */
 export function streetDoor(r) {
-  const {campus:c,reg}=r,ring=reg.ring,own=/^(museum|arts)$/.test(c.use),sides=(r.face?.sides ?? []).map((s,i)=>({s,i})).filter(({s})=>s.street?.weight>.5 && s.street.d<(own?45:28) && s.party<s.len*.3);
+  const {campus:c,reg}=r,ring=reg.ring,own=c.greek || /^(museum|arts)$/.test(c.use),sides=(r.face?.sides ?? []).map((s,i)=>({s,i})).filter(({s})=>s.street?.weight>.5 && s.street.d<(own?45:28) && s.party<s.len*.3);
   // A mapped walk to a door on a street settles it.
   if (!sides.length || c.way && sides.some(q=>q.i===r.front) || !own && !c.way) return;
   // Of several the long side close to its street, whichever road is the larger.
