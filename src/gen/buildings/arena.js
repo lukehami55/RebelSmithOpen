@@ -161,7 +161,7 @@ export function hallFittings(sink,p,hall,floor,far,tile) {
     box(b,F,-cw,cw,cy,cy+th,o-.1,o+4.6,tone,M,'');
     if (!far) {
       for (const s of [-.9,-.3,.3,.9]) {const q=F(s*cw,0,o+4.1);post(b,q[0],q[2],g-.3,cy,.13,.13,8,[.66,.67,.68],M,false);}
-      const big=Math.min(1.5,H*.16),ink=[.9,.89,.86];
+      const big=Math.min(1.5,H*.16),ink=hall.look==='concrete'?[.07,.08,.1]:[.9,.89,.86];
       if (name) {
         box(b,F,-cw*.8,cw*.8,cy+th,cy+th+big*1.5,o+.12,o+.42,tone,P,'d');
         lettering(sink,F,0,cy+th+big*.28,big,name,ink,cw*1.5,o+.47);
