@@ -1,7 +1,7 @@
 // Assemble: recipes to packets. Shared by the recreation and yard kits.
 import {stripeCoordinates} from '../golf/mowing.js';
 import {asphaltTone} from '../roads/pavement.js';
-import {FINISHES} from './palette.js';
+import {FINISHES,finishOf} from './palette.js';
 import {playWear} from './play-wear.js';
 import {Build,Fabric,Paint} from './builder.js';
 import {buildFence} from './build-fence.js';
@@ -21,7 +21,7 @@ class Rows {
 }
 const FENCE_STUFF={wood:'wood',picket:'wood',rail:'wood',vinyl:'wood',block:'brick'};
 const SOIL=FINISHES['infield-tan'].rgb;
-const tintOf=t=>typeof t==='string'?FINISHES[t].rgb.map((v,k)=>v/SOIL[k]):t;
+const tintOf=t=>typeof t==='string'?finishOf(t).rgb.map((v,k)=>v/SOIL[k]):t;
 
 /** Pieces that hang in the air or are too small to hit. */
 const HOLLOW=/^(play\.(arch|rail|panel|roof|climb|slide|bridge|posts|firePole|shadeSail)|sport\.(net|flatNet|flatBand|soccerNet|lacrosseNet|hockeyNet|dugoutNet|gateNet|netBand|centreStrap|base|mound|flag|cornerFlag|pylon|stake)|golf\.(teeMarker|rake|puttFlag|discTee)|site\.(poolLadder|handRail|umbrella))/;
@@ -94,8 +94,8 @@ export function assemble(recipes,tile) {
 /** Colour and uv arrays for a recSurface packet: gamma-2 bytes and (pattern, seed) per vertex. */
 export function surfaceAttributes(finish,count,seed=0,position=null) {
   // 'fairway@45' is a fairway mown along 45 degrees.
-  const [name,turn,...profile]=String(finish).split('@'),{rgb,code}=FINISHES[name] ?? FINISHES.concrete;
-  if (turn!==undefined) seed=Number(turn)*Math.PI/180;
+  const [name,turn,...profile]=String(finish).split('@'),{rgb,code}=finishOf(name==='soil'?finish:name) ?? FINISHES.concrete;
+  if (turn!==undefined && name!=='soil') seed=Number(turn)*Math.PI/180;
   const tone=name==='recess'?asphaltTone(Number(turn)/100):0;
   const albedo=tone?[tone,tone*.963,tone*.873]:rgb;
   const color=new Uint8Array(count*3),uv=new Float32Array(count*2);

@@ -27,7 +27,9 @@ export function readVenue(v,cells) {
     ends.push(first<0?null:AT(end)+BIN/2);
     outer.push(first<0 || !seen?NaN:pick(seen.low[k].slice(end+2,end+12).filter(y=>y===y),.4)-y0);
   }
-  if (!seen) return {curve:c,level:null,ends,outer,strips:pressed(strips(spans.flatMap((s,k)=>s?guess(AT(s[0]),AT(s[1])+BIN/2,v.stands,k,spot):[]),n),v,n,k=>spot(k,.5,0))};
+  // An outline that runs far back over a few sections only holds a house behind the seats there, not a stand twice as high as those beside it.
+  const held=ends.map((e,k)=>e===null?null:Math.min(e,pick(Array.from({length:9},(_,i)=>ends[(k+i-4+n)%n]).filter(q=>q!==null))+1.5));
+  if (!seen) return {curve:c,level:null,ends,outer,strips:pressed(strips(spans.flatMap((s,k)=>s?guess(AT(s[0]),held[k],v.stands,k,spot):[]),n),v,n,k=>spot(k,.5,0),ends)};
   // Each section is read with the two beside it, which takes single odd returns out and keeps corners.
   const h=spans.map((s,k)=>{
     if (!s) return null;
@@ -146,20 +148,21 @@ function guess(d0,d1,stands,k,spot) {
 }
 
 /** A big ground nobody surveyed still has its press box and suites: on the back rows of the deeper long side; in a ballpark behind the most seats. */
-function pressed(list,v,n,front) {
+function pressed(list,v,n,front,ends) {
   if (v.open || /racing|rodeo/.test(v.sport)) return list;
-  const back=new Map(),[cx,cz]=v.mid,far=Array.from({length:n},(_,k)=>front(k)),turn=far.reduce((t,[x,z])=>{const a=Math.atan2(z-cz,x-cx),r=(x-cx)**2+(z-cz)**2;return [t[0]+r*Math.cos(a*2),t[1]+r*Math.sin(a*2)];},[0,0]),long=Math.atan2(turn[1],turn[0])/2,N=5;
+  const back=new Map(),[cx,cz]=v.mid,far=Array.from({length:n},(_,k)=>front(k)),park=/base|soft/.test(v.sport),turn=far.reduce((t,[x,z])=>{const a=Math.atan2(z-cz,x-cx),r=(x-cx)**2+(z-cz)**2;return [t[0]+r*Math.cos(a*2),t[1]+r*Math.sin(a*2)];},[0,0]),long=Math.atan2(turn[1],turn[0])/2,N=5;
   for (const s of list) if (s.kind==='seat') s.list.forEach((q,i)=>{const k=(s.from+i)%n,o=back.get(k);back.set(k,{d0:Math.min(q.d0,o?.d0 ?? 1e3),d1:Math.max(q.d1,o?.d1 ?? 0),y1:Math.max(q.y1,o?.y1 ?? 0)});});
   let best=null;
   for (let k=0;k<n;k++) {
-    const l=Array.from({length:N},(_,i)=>back.get((k+i)%n)),[x,z]=far[(k+(N>>1))%n],aside=/base|soft/.test(v.sport)?1:Math.abs(Math.sin(Math.atan2(z-cz,x-cx)-long));
+    const l=Array.from({length:N},(_,i)=>back.get((k+i)%n)),[x,z]=far[(k+(N>>1))%n],aside=park?1:Math.abs(Math.sin(Math.atan2(z-cz,x-cx)-long));
     if (l.some(q=>!q || q.d1-q.d0<30) || aside<.8) continue;
-    const deep=(l.reduce((t,q)=>t+q.d1-q.d0,0)-Math.abs(l[0].d1-l[N-1].d1))*aside**6;
-    if (!best || deep>best.deep) best={k,l,deep};
+    const D=l.map((q,i)=>park?Math.max(q.d1,ends[(k+i)%n] ?? 0):q.d1),deep=(l.reduce((t,q,i)=>t+D[i]-q.d0,0)-Math.abs(D[0]-D[N-1]))*aside**6;
+    if (!best || deep>best.deep) best={k,l,D,deep};
   }
   if (!best) return list;
-  const d=Math.min(...best.l.map(q=>q.d1)),top=Math.max(...best.l.map(q=>q.y1))+6.5;
-  return [...list,{kind:'mass',under:false,from:best.k,loop:false,list:best.l.map(()=>({d0:d-4,y0:top,ym:top,d1:d+4,y1:top}))}];
+  // In a ballpark it fills what the outline has behind the seats.
+  const d=Math.min(...best.l.map(q=>q.d1)),top=pick(best.l.map(q=>q.y1))+6;
+  return [...list,{kind:'mass',house:park,under:false,from:best.k,loop:false,list:best.D.map(e=>({d0:d-4,y0:top,ym:top,d1:park?Math.max(d+4,Math.min(e,d+16)):d+4,y1:top}))}];
 }
 
 /** Pieces of neighbouring sections joined where they carry on into one another. */
