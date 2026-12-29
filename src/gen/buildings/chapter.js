@@ -51,7 +51,7 @@ export function drawShutters(sink,e,s0,floor,list) {
 export function greekLetters(sink,F,s,y,h,letters,colour,w,o) {
   const n=letters.length;
   h=Math.min(h,w/(n*1.05-.25));
-  if (!n || h<.2) return 0;
+  if (h<.2) return 0;
   const T=sink.near('bldgTrim',FADE.trim),t=h*.075;
   letters.forEach((l,i)=>{
     const x0=s+((i-(n-1)/2)*1.05-.4)*h;
@@ -73,7 +73,7 @@ function rail(sink,F,a,b,y,o) {
 /** The way in: door, porch, letters. f: the face of the wall; s: the door; H: height of the wall over the floor; clear(hw, deep): open ground; up(face, half):
  *  the sill, after steps to it where the ground lies lower. */
 export function chapterDoor(sink,f,s,{look,floor,H,room,clear,tile,shifted,up,seed}) {
-  const c=look.chapter,T=sink.buf('bldgTrim'),ink=[.07,.065,.06],h=2.55,paint=[WHITE,SHUTTERS[0],SHUTTERS[3]][c.white?1:seed%3],wide=Math.min(s,room-s)-.35,tall=H>5;
+  const c=look.chapter,T=sink.buf('bldgTrim'),ink=SHUTTERS[0],h=2.55,paint=[WHITE,ink,SHUTTERS[3]][c.white?1:seed%3],wide=Math.min(s,room-s)-.35,tall=H>5;
   const spots=k=>(k==='entry'?[[1.9,1.9],[1.75,1.5]]:[[k==='gallery'?wide:4.5,2.8],[3.4,2.3],[2.7,1.8]]).map(([w,deep])=>({kind:k,hw:Math.min(w,wide),deep}));
   const porch=[...tall && wide>2.6?spots(c.porch):[],...spots('entry')].find(q=>q.hw>=1.7 && clear(q.hw+.35,q.deep+.5)),y=up(porch?shifted(f,porch.deep-.75):f,porch?Math.min(1.6,porch.hw):1.2);
   const slab=(a,b,lo,hi,o1,colour=WHITE)=>box(T,f.F,a,b,lo,hi,0,o1,colour,X,'b'),write=(at,size,w,o,colour=ink)=>greekLetters(sink,f.F,s,at,size,c.letters,colour,w,o);
@@ -87,7 +87,7 @@ export function chapterDoor(sink,f,s,{look,floor,H,room,clear,tile,shifted,up,se
     if (tall) write(Math.min(floor+H-1.5,y+h+1.2),.6,3,.05,c.white?ink:WHITE);
   } else {
     const {kind,hw,deep}=porch,low=Math.min(...[-1,0,1].map(k=>tile.height(...f.at(s+k*hw,deep))))-.2;
-    slab(s-hw-.45,s+hw+.45,low,y-.02,deep+.42,[.42,.41,.39]);
+    slab(s-hw-.45,s+hw+.45,low,y-.02,deep+.42,[.4,.4,.4]);
     // Posts, the beam on them with the letters, and over it a gable or, on a small porch, sometimes a railed balcony.
     const small=kind==='entry',temple=kind==='temple',gallery=kind==='gallery',ent=small?.52:temple?.72:.6,ex=small?.3:.53,n=small?2:gallery?Math.max(4,Math.round(hw/1.55)+1):temple || hw>3?4:3;
     const cap=small?y+h+.42:floor+Math.min(H-(look.pitched?.5:c.late?.36:.98)-ent+(temple?0:.3),9.4);
@@ -103,7 +103,7 @@ export function chapterDoor(sink,f,s,{look,floor,H,room,clear,tile,shifted,up,se
     else if (small) rail(sink,f.F,s-hw-.24,s+hw+.24,cap+ent,deep+.2);
     if (gallery && H>5.6) {
       // The upper walk.
-      const at=floor+Math.min(3.1,H*.5);
+      const at=floor+3;
       slab(s-hw-.2,s+hw+.2,at-.2,at,deep+.16);
       rail(sink,f.F,s-hw-.2,s+hw+.2,at,deep+.06);
     }
