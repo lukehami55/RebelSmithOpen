@@ -143,3 +143,10 @@ test('a bowl dug into a hill keeps its seats over the ground, also between the r
   const rows=sink.output().colliders.filter(c=>c.kind==='step'),under=rows.filter(c=>{const x=c.ring.reduce((t,q)=>t+q[0],0)/c.ring.length,z=c.ring.reduce((t,q)=>t+q[1],0)/c.ring.length;return h(x,z)>c.y1+.05;});
   assert.ok(rows.length>50);assert.ok(under.length<rows.length*.02,`${under.length} of ${rows.length}`);
 });
+test('a big bowl nobody surveyed has one press box, over the middle of a long side; a small stand has none',()=>{
+  const v=venuesOf(world([stand('b',rect(20,30,240,220),{stand:false,kind:'',plain:true})]))[0],r=readVenue(v,null),box=r.strips.filter(s=>s.kind==='mass');
+  assert.equal(box.length,1);
+  const [x,z]=along(r.curve,box[0].from+2.5,box[0].list[2].d0),seats=Math.max(...r.strips.filter(s=>s.kind==='seat').flatMap(s=>s.list.map(q=>q.y1)));
+  assert.ok(Math.abs(x-130)<20 && (z<60 || z>190),`${x} ${z}`);assert.ok(box[0].list[0].y0>seats+4);
+  assert.equal(readVenue(venuesOf(world([stand('n',rect(80,70,180,94))]))[0],null).strips.filter(s=>s.kind==='mass').length,0);
+});
