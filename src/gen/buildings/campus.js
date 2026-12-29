@@ -297,6 +297,48 @@ export function walkSide(reg,paths) {
   const order=[0,1,2,3].sort((a,b)=>sum[b]-sum[a]);
   return sum[order[0]]>18 && sum[order[0]]>sum[order[1]]*1.35?order[0]:null;
 }
+/**
+ * Doors where people see them: from points every eight metres along the walks about a hall, one of its doors should face most of them. Each further
+ * door goes to the wall that shows itself to the most points still without one, up to a number by the length of the walls. A hall no walk
+ * ends at has its main door there too. r: a campus record; near: outlines that may stand in front of a wall.
+ */
+export function walkDoors(r,paths,near=[]) {
+  const {campus:c,reg}=r,ring=reg.ring,xs=ring.map(q=>q[0]),zs=ring.map(q=>q[1]),R=45,box=[Math.min(...xs)-R,Math.min(...zs)-R,Math.max(...xs)+R,Math.max(...zs)+R],eyes=[];
+  for (const {points:P,box:b,tunnel} of paths ?? []) {
+    if (tunnel || !(P?.length>1) || b && (b[0]>box[2] || b[2]<box[0] || b[1]>box[3] || b[3]<box[1])) continue;
+    for (let i=1;i<P.length;i++) {
+      const [x0,z0]=P[i-1],dx=P[i][0]-x0,dz=P[i][1]-z0,n=Math.max(1,Math.round(Math.hypot(dx,dz)/8));
+      for (let k=0;k<n;k++) {const t=(k+.5)/n,x=x0+dx*t,z=z0+dz*t;if (x>box[0] && x<box[2] && z>box[1] && z<box[3]) eyes.push([x,z]);}
+    }
+  }
+  if (eyes.length<4) return;
+  let around=0;
+  const edges=ring.map((a,i)=>{const b=ring[(i+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1e-6;around+=len;return {a,b,i,len,nx:(b[1]-a[1])/len,nz:-(b[0]-a[0])/len};});
+  const hides=(x,z,e,own)=>edges.some(q=>{
+    if (q.i===own) return false;
+    const ux=q.b[0]-q.a[0],uz=q.b[1]-q.a[1],vx=e[0]-x,vz=e[1]-z,d=vx*uz-vz*ux,t=((q.a[0]-x)*uz-(q.a[1]-z)*ux)/d,s=((q.a[0]-x)*vz-(q.a[1]-z)*vx)/d;
+    return t>0 && t<1 && s>=0 && s<=1;
+  });
+  const sees=d=>eyes.map(e=>{const dx=e[0]-d.x,dz=e[1]-d.z,l=Math.hypot(dx,dz);return l<70 && dx*d.nx+dz*d.nz>l*.3 && !hides(d.x+d.nx*.3,d.z+d.nz*.3,e,d.i);});
+  const spots=edges.filter(e=>e.len>7).map(({a,b,i,len,nx,nz})=>({i,s:len/2,x:(a[0]+b[0])/2,z:(a[1]+b[1])/2,nx,nz,len})).filter(d=>!near.some(o=>inside(d.x+d.nx*3.5,d.z+d.nz*3.5,o))).map(d=>({...d,seen:sees(d)}));
+  if (!c.way) {
+    const worth=d=>{const [u,v]=reg.frame.localDir(d.nx,d.nz);return d.seen.filter(Boolean).length*([u,v,-u,-v][r.front]>.7?1.6:1)*Math.min(1,d.len/16);};
+    const {len,seen,...best}=spots.sort((p,q)=>worth(q)-worth(p) || p.i-q.i)[0] ?? {seen:[]};
+    if (!seen.some(Boolean)) return;
+    const [u,v]=reg.frame.localDir(best.nx,best.nz);
+    c.way={...best,more:[]};r.front=Math.abs(u)>Math.abs(v)?(u>0?0:2):v>0?1:3;
+  }
+  // One that shows itself to a quarter of them is a front of its own, with a canopy and the name; sooner where everybody goes.
+  const open=/^(union|library|arts|rec)$/.test(c.use),grand=(n,len)=>n>eyes.length*(open?.12:.25) && len>8;
+  const have=[c.way,...c.way.more ??= []],lit=eyes.map(()=>false),light=l=>l.reduce((n,k,i)=>{if (!k || lit[i]) return n;lit[i]=true;return n+1;},0);
+  for (const d of have) {const n=light(sees(d));if (d!==c.way) d.grand=grand(n,edges[d.i].len);}
+  for (let left=Math.min(open?6:4,1+Math.round(around/70))-have.length;left>0 && lit.filter(Boolean).length<eyes.length*.8;left--) {
+    const gain=d=>d.seen.filter((k,i)=>k && !lit[i]).length,{len,seen,...best}=spots.filter(d=>have.every(q=>Math.hypot(q.x-d.x,q.z-d.z)>12)).sort((p,q)=>gain(q)-gain(p) || p.i-q.i)[0] ?? {seen:[]},n=seen.filter((k,i)=>k && !lit[i]).length;
+    if (n<Math.max(3,eyes.length*.1)) break;
+    const door={...best,grand:grand(n,len)};
+    have.push(door);c.way.more.push(door);light(seen);
+  }
+}
 /** Which of the four sides a street runs along, within 42 m of any part of it: they keep their windows, whatever the kit leaves blank elsewhere. */
 export function openSides({reg,roads=[]}) {
   const [u0,v0,u1,v1]=reg.box,own=roads.filter(q=>q.road.cls!=='service').map(q=>q.road.points);

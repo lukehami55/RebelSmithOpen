@@ -43,7 +43,7 @@ export function buildPitchedCampus(sink,p,tile) {
   }
   const v=front?.len>4 && m.span(front).forward;
   if (front?.len>4) campusDoor(sink,front,{s:at},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:m.top(front),steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
-  for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) campusSideDoor(sink,edges[q.i],q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
+  for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) (q.grand?campusDoor:campusSideDoor)(sink,edges[q.i],q.grand?{s:q.s}:q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
   for (const {c,near,s,eave,w} of m.dormers) {
     // F runs along the wall below: its middle, up, and out.
     const F=(a,y,o)=>{const u=s%2?c+a*(s===1?1:-1):(near+o)*(s?-1:1),v=s%2?(near+o)*(s===1?1:-1):c-a*(s===0?1:-1),[x,z]=p.reg.frame.world(u,v);return [x,floor+y,z];};

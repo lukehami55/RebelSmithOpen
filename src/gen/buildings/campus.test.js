@@ -1,7 +1,7 @@
 import {partFinish} from './parts-style.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,mirrored,openSides,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,openSides,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
 import {bindTowers} from '../../data/building-footprints.js';
 import {oneMass} from './masses.js';
 import {area,frame,inside} from './poly.js';
@@ -133,6 +133,22 @@ test('a walk that ends at a wall marks the door; one that passes by does not',()
   // It may stop at a walk along the wall, if it heads for the building; other ends get lesser doors.
   const two=[r,r.slice().reverse()].map(q=>walkEnd(q,[{points:[[20,70],[20,28]]},{points:[[-5,28],[60,28]]},{points:[[60,10],[41,10]]}])).find(v=>v?.nz>.9);
   assert.ok(two && Math.abs(two.x-20)<.01 && two.more.length===1 && Math.abs(two.more[0].x-40)<.01,JSON.stringify(two));
+});
+
+test('a door shows itself to the walks on every side of a hall, and not into the next wall',()=>{
+  const ring=[[0,0],[60,0],[60,24],[0,24]],round=[{points:[[-20,44],[80,44]]},{points:[[-20,-20],[80,-20]]}],frame={localDir:(x,z)=>[x,z]},hall=(way,use='class')=>({front:1,reg:{ring,frame},campus:{use,way}});
+  const all=r=>[r.campus.way,...r.campus.way.more];
+  // Nothing ends at it: the door goes where it is seen.
+  const a=hall();walkDoors(a,round);
+  assert.deepEqual(all(a).map(q=>q.nz).sort(),[-1,1]);assert.equal(a.front,all(a)[0].nz>0?1:3);assert.ok(all(a)[1].grand);
+  // One mapped door: a second front on the other side, none beside it.
+  const b=hall({i:2,s:30,x:30,z:24,nx:0,nz:1,more:[]});walkDoors(b,round);
+  assert.equal(all(b).length,2);assert.equal(all(b)[1].nz,-1);assert.ok(all(b)[1].grand);
+  // Another hall close to that wall: no door there.
+  const c=hall({i:2,s:30,x:30,z:24,nx:0,nz:1,more:[]});walkDoors(c,round,[[[-2,-12],[62,-12],[62,-2],[-2,-2]]]);
+  assert.ok(all(c).every(q=>q.nz>-.5));
+  // Without walks nothing is known.
+  const d=hall();walkDoors(d,[]);assert.equal(d.campus.way,undefined);
 });
 
 const survey=(w,d,roof,step=1.5)=>{

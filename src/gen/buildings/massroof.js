@@ -88,13 +88,21 @@ export function belowRidge(s,limit,obs) {
   const top=ridgeOf(best);
   return solid({...best,...(hip?{hip:[true,true],hipped:true}:{}),slope:top>limit?Math.max(.08,best.slope*(limit-best.eave)/(top-best.eave)):best.slope});
 }
+/** Whether what is known of a building already rules out a pitched roof over its walls. Takes a record or a plan. */
+export function pitchRefused({b,f,reg,obs,kind}) {
+  if (!obs?.good) {const form=mappedForm(b);return !form || form==='flat' || b.holes?.length>0 || !!f?.courts || !reg.orthogonal;}
+  if (obs.flat || obs.pitch<9) return true;
+  // Planes the returns call a roof, under an eave far below what the map says of the building, are not its roof (a sloped deck, a
+  // setback, equipment): a five-storey block is not one storey under a gable. Spires make church heights say nothing.
+  const mapped=b?.height>0?b.height:f?.levels>0?f.levels*3.4:0;
+  return kind!=='church' && mapped>8 && obs.eave<mapped*.55;
+}
 /** Measured pitched roof over commercial or civic walls: {solids, eave} relative to the floor, or null. */
 export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const {obs}=p;
+  if (pitchRefused(p)) return null;
   if (!obs?.good) {
-    const form=mappedForm(p.b);
-    if (!form || form==='flat' || p.b.holes?.length || p.f?.courts || !p.reg.orthogonal ||
-        p.finish?.form==='parapet' || p.finish?.form==='mansard' || p.trade) return null;
+    if (p.finish?.form==='parapet' || p.finish?.form==='mansard' || p.trade) return null;
     // The map normally reports the total height. Without it, retain the
     // usable storeys and add the roof rather than lowering the windows.
     const minimum=Math.max(least,(p.b.levels || 1)*2.65);
@@ -105,11 +113,6 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
     const rise=ridgeOf(solids[0]),eave=Math.max(minimum,height-(p.b.height?rise:Math.min(.65,rise)));
     return {solids:solids.map(s=>solid({...s,eave})),eave};
   }
-  if (obs.flat || obs.pitch<9) return null;
-  // Planes the returns call a roof, under an eave far below what the map says of the building, are not its roof (a sloped deck, a
-  // setback, equipment): a five-storey block is not one storey under a gable. Spires make church heights say nothing.
-  const mapped=p.b?.height>0?p.b.height:p.f?.levels>0?p.f.levels*3.4:0;
-  if (p.kind!=='church' && mapped>8 && obs.eave<mapped*.55) return null;
   const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
   const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
