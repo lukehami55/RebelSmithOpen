@@ -195,7 +195,7 @@ export function walkEnd(ring,paths) {
   const xs=ring.map(p=>p[0]),zs=ring.map(p=>p[1]),x0=Math.min(...xs)-27,z0=Math.min(...zs)-27,x1=Math.max(...xs)+27,z1=Math.max(...zs)+27;
   let sides=null;
   const near=q=>q[0]>x0 && q[0]<x1 && q[1]>z0 && q[1]<z1,key=q=>Math.round(q[0]*4)+','+Math.round(q[1]*4),meet=new Map(),loose=[];
-  for (const {points:P,bridge,tunnel} of paths ?? []) if (P?.length>1 && !bridge && !tunnel) P.forEach((q,j)=>{if (near(q)) meet.set(key(q),(meet.get(key(q)) ?? 0)+(j && j<P.length-1?2:1));});
+  for (const {points:P,bridge,tunnel} of paths ?? []) if (P?.length>1 && !bridge && !tunnel) P.forEach((q,j)=>{if (near(q)) meet.set(key(q),(meet.get(key(q)) ?? 0)+(j && j<P.length-1?100:1));});
   for (const path of paths ?? []) {
     const P=path.points;
     if (!(P?.length>1) || path.bridge || path.tunnel) continue;
@@ -222,13 +222,13 @@ export function walkEnd(ring,paths) {
         if (s<.8 || s>len-.8 || o>4 && (len<(l>20 || o<6.5?5:14) || l<(o<6.5?5:9))) continue;
         if (!best || Math.abs(o)<Math.abs(best.o)) best={i,s,o,len,nx,nz,rx,rz,b};
       }
-      if (!best) {if (!bend && meet.get(key(end))!==2) loose.push(end);continue;}
+      if (!best) {const n=meet.get(key(end));if (!bend && (n===1 || n>2 && n<100)) loose.push(end);continue;}
       const q=found.get(best.i) ?? {...best,all:[],n:0},w=best.o>4 && !bend?.6:1;
       // One that meets the middle of a wall was laid out for the door there.
       q.all.push([best.s,w]);q.n+=w+(Math.abs(best.s-best.len/2)<best.len*.12 && best.len>18?.8:0);found.set(best.i,q);
     }
   }
-  // One that stops for good within six metres of a wall, and a place there where three meet, lead to a door too, whichever way they come:
+  // One that stops for good within six metres of a wall, and a place there where three end (none that only passes), lead to a door too, whichever way they come:
   // in the nearest piece wide enough for one, which on a round wall is one of its facets.
   for (const end of loose) {
     let best=null,least=6;

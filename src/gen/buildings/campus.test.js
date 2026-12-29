@@ -148,6 +148,8 @@ test('a walk that turns along the wall it came to, and three that meet at a roun
   assert.equal(walkEnd(ring,[{points:[[-30,29],[64,29],[64,-30]]}]),null);
   const round=[[0,0],[40,0],[40,20],[37.1,27.1],[30,30],[0,30]],at=[37.5,31],meet=walkEnd(round,[[60,40],[30,60],[70,20]].map(q=>({points:[q,at]})));
   assert.ok(meet && meet.nx>.3 && meet.nz>.3,JSON.stringify(meet));
+  // Side walks that join one which passes the hall do not.
+  assert.equal(walkEnd(ring,[{points:[[-40,29],[10,29],[45,29],[110,29]]},{points:[[10,29],[-30,60]]},{points:[[10,29],[50,60]]}]),null);
 });
 
 test('an arched roof is told from a gable and a flat one, alone and with low wings about it',()=>{
