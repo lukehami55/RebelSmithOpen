@@ -129,7 +129,7 @@ function streetSide(kind,reg,box,roads,lots) {
     });
   }
   if (lots) lots.forEach((s,i)=>{score[i]+=s*(RESIDENTIAL.has(kind)?.12:1.15);});
-  // A row of shops opens along its length, never at an end.
+  // A row of shops opens along its length, never at an end; so does a chapter house.
   if (kind==='strip' || kind==='bigbox' || kind==='pad' || kind==='retail') {
     const len=[v1-v0,u1-u0,v1-v0,u1-u0],most=Math.max(...len);
     len.forEach((l,i)=>{score[i]*=(l/most)**(kind==='strip'?1.6:kind==='bigbox'?.8:.6);});
@@ -628,6 +628,8 @@ function readCampus(r,tile) {
   r.kind='school';
   r.campus=c;
   if (c.use==='bell') return;
+  // One floor under a great roof is no chapter house: the laser met the trees over it.
+  if (c.greek && r.obs?.eave<5.2 && r.obs.ridge>8.5) {r.obs=null;r.f.height=0;}
   const {f,obs}=r,on=(x,z)=>inside(x,z,r.reg.ring);
   // Chimneys say what a nameless building with few windows is for; a laboratory's fume stacks are not so tall.
   if (obs && c.on && /^(class|plant)$/.test(c.use) && !(c.use==='class' && r.b.name) && !r.b.parts?.length) {
@@ -649,7 +651,7 @@ function readCampus(r,tile) {
   }
   // A walk that ends at a wall marks the door, and with it the front.
   const way=walkEnd(r.reg.ring,tile.vectors.paths);
-  if (way) {
+  if (way && !c.greek) { // a chapter house opens on its street
     const [du,dv]=r.reg.frame.localDir(way.nx,way.nz);
     c.way=way;
     r.front=Math.abs(du)>Math.abs(dv)?(du>0?0:2):dv>0?1:3;
@@ -664,7 +666,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   // A low clinic opens across its long side onto the patient lot.
   const frontageKind=r.clinic && kind==='civic'?'pad':kind;
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment' || r.campus?.greek?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(frontageKind));
-  const seenSide=kind==='house' && r.seenSide || streetSide(frontageKind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
+  const seenSide=kind==='house' && r.seenSide || (r.campus?.greek?streetSide('strip',reg,reg.box,roads.filter(q=>q.weight>.5)):streetSide(frontageKind,reg,reg.box,roads,lots)),score=seenSide.score,hint=tile.driveHints?.get(b.id);
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):kind==='mobilehome'?longFront(reg,f,seenSide.side):seenSide.side);
   const obs=mainEave(streetGrade(r.obs,reg,side,tile,kind),f,kind);
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};

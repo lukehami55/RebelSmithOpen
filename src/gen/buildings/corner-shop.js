@@ -86,7 +86,8 @@ export function drawCorner(sink,e,{kind,end,edge},{y0,low,head,wood,frame,k,tena
   display(len/2,y0+.02,dw,Math.min(2.45,gh-y0-.5),OPEN.entrance,scale(wood,.85),k&255,.1);
   if (gh-y0>2.8) display(len/2,y0+2.55,len-.3,gh-y0-2.6,OPEN.small,wood,k&255,.07);
   const [cx,,cz]=F(L+in_*.17,0,-.17);
-  for (const [a,b,r,q] of [[y0,y0+.35,.17,.15],[y0+.35,head-.28,.105,.09],[head-.28,head,.1,.2]]) post(T,cx,cz,a,b,r,q,8,wood,PAINT,false);
+  post(T,cx,cz,y0,head-.28,.12,.09,8,wood,PAINT,false);
+  post(T,cx,cz,head-.28,head,.1,.2,8,wood,PAINT,false);
 }
 
 /** One window of such a wall, where nothing stands before it. */
