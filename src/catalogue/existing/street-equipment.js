@@ -48,6 +48,7 @@ const rows=[
   ['lamp.walk','0.68 × 4.58 × 0.68','render/props-campus.js:7','gen/props/campus.js:120',''],
   ['lamp.acorn','0.51 × 4.42 × 0.51','render/props-campus.js:15','gen/props/campus.js:120',''],
   ['rack.row','4.5 × 1.02 × 1.9','render/props-campus.js:23','gen/props/campus.js:92',''],
+  ['banner.pair','1.24 × 3.33 × 0.03','render/props-campus.js:80','gen/props/campus.js:125',''],
   ['help.point','0.54 × 3.09 × 0.52','render/props-campus.js:28','gen/props/campus.js:146',''],
   ['art.figure','1.7 × 3.75 × 1.7','render/props-campus.js:39','gen/props/index.js:70',''],
   ['art.plates','2.3 × 3.7 × 2.3','render/props-campus.js:51','gen/props/index.js:73',''],
@@ -76,7 +77,7 @@ const rows=[
   ['wire.one','0.03 × 0.78 × 1','render/props.js:114','gen/props/pole-lines.js:182',''],
   ['wire.low','0.15 × 2 × 1','render/props.js:114','gen/props/pole-lines.js:183',''],
 ];
-const labels={'lamp.walk':'Walk lamp, round head','lamp.acorn':'Walk lamp, glass acorn','rack.row':'Row of bicycle hoops','help.point':'Emergency help point','lamp.street':'Street lamp','lamp.highway':'Highway lamp','lamp.lot':'Parking lot lamp','lamp.residential':'Residential lantern','lamp.flood':'Floodlight',
+const labels={'lamp.walk':'Walk lamp, round head','lamp.acorn':'Walk lamp, glass acorn','rack.row':'Row of bicycle hoops','help.point':'Emergency help point','banner.pair':'Pair of banners on a lamp post','lamp.street':'Street lamp','lamp.highway':'Highway lamp','lamp.lot':'Parking lot lamp','lamp.residential':'Residential lantern','lamp.flood':'Floodlight',
   'sign.bus':'Bus stop sign','sign.stop':'Stop sign','sign.street':'Street name blades','sign.oneway':'One-way sign','sign.yield':'Yield sign','sign.speed':'Speed limit sign',
   'sign.crossing':'Pedestrian crossing sign','sign.parking':'Parking sign','sign.curve':'Curve ahead, to the right','sign.curve.left':'Curve ahead, to the left','sign.chevron':'Curve chevron, to the right','sign.chevron.left':'Curve chevron, to the left','sign.arrows':'Arrow board at the end of a road','sign.delineator':'Reflector post','road.culvert':'Mouth of a culvert pipe','mailbox.cluster':'Cluster mailbox','mailbox.brick':'Mailbox in a brick pier','mailbox.tan':'Mailbox in a pier of tan brick','mailbox.iron':'Mailbox on a cast post','mailbox.white':'Mailbox on a white post','signal.mast':'Traffic signal mast','signal.head':'Traffic signal head',
   'pole.utility':'Utility pole with transformer','pole.line':'Utility pole','pole.single':'Single phase pole','pole.tap':'Single phase pole with transformer','pole.arm':'Street lamp on a pole','pole.guy':'Pole guy wire',
