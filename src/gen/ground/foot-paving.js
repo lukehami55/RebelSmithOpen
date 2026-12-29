@@ -34,7 +34,7 @@ const mid=list=>list.sort((a,b)=>a-b)[list.length>>1];
 
 /**
  * What stones the paving mapped as laid is of, by place: true for red brick. A campus or a downtown has one; the picture shows it here and there
- * between the trees, so everything seen within 50 m speaks together. by: how many cells (4 m²) of it must lie that near for the answer to count.
+ * between the trees, so everything seen within 50 m speaks together. by: how many cells (4 square metres) of it must lie that near for the answer to count.
  */
 function brickField(tile,read) {
   const lines=(tile.walkPlan?.lines ?? []).filter(l=>l.kind==='walk' && !l.crossing && LAID.test(l.path.surface ?? '') && overlaps(l.path.box,tile.padded)),plazas=(tile.vectors.paved ?? []).filter(p=>p.kind==='plaza' && LAID.test(p.surface ?? '') && overlaps(p.box,tile.padded));
@@ -95,7 +95,7 @@ export function walkMake(surface,seen,brick=true) {
 const mostly=(list,k)=>{let all=0,own=0;for (const s of list) {all+=s.long;if (s.make===k) own+=s.long;}return all>=LEAD && own>all*.6;};
 /** Regions of walk that are laid, not poured: {brick,pavers}. walks: [{l,parts}], every walk about in stretches. sure: is red ground brick here? */
 function laidWalks(tile,read,bricked,sure,walks,webs) {
-  const out={brick:[],pavers:[]},lines={brick:[],pavers:[]},all=[],known=[],here=walks.some(({l})=>LAID.test(l.path.surface ?? '')),wide=here?EDGE+ABOUT:EDGE;
+  const out={brick:[],pavers:[]},lines={brick:[],pavers:[]},all=[],known=[],grounds=groundsOf(tile.vectors),here=walks.some(({l})=>LAID.test(l.path.surface ?? '')),wide=here?EDGE+ABOUT:EDGE;
   for (const {l,parts:whole} of walks) {
     if (!overlaps(l.path.box,tile.bounds,wide)) continue;
     const surface=l.path.surface ?? '',tag=told(surface),parts=whole.map(p=>{
@@ -105,8 +105,10 @@ function laidWalks(tile,read,bricked,sure,walks,webs) {
       const m=p.at,seen=tag?null:coloursOf(p,read);
       let make=walkMake(surface,seen,LAID.test(surface)?bricked?.(m.x,m.z):true);
       if (make && !tag && !sure(m.x,m.z)) make=null;
-      // A walk whose make neither the map nor the picture tells is left open.
-      const s={part:p.part,at:m,long:p.long,make,open:!make && !tag && !(seen && seen.red<RED.red*.75),mine};
+      // A walk whose make neither the map nor the picture tells is left open. A town's sidewalk is not: it is poured whatever lies round the corner,
+      // unless its own picture is as clearly red as brick (make, above).
+      const town=(l.path.sidewalk || l.beside) && !/college|medical/.test(grounds(m.x,m.z)?.kind);
+      const s={part:p.part,at:m,long:p.long,make,open:!make && !tag && !town && !(seen && seen.red<RED.red*.75),mine};
       if (tag) known.push(s);
       return s;
     });

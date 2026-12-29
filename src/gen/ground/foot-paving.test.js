@@ -107,6 +107,20 @@ test('a walk nobody tagged is laid like the walks about it where one make clearl
   assert.ok(laidAt([...three,at(undefined,4,90)],90,{color:pale,ndvi:()=>-.1})<1);
 });
 
+test("a town's sidewalk nobody tagged is poured beside brick ones, unless the picture shows it red as well",()=>{
+  const at=(surface,i,z)=>{const points=[[130,z],[230,z]];return {kind:'walk',half:1.5,whole:points,points,path:{id:i,cls:'footway',surface,sidewalk:true,points,box:[130,z-1,230,z+1]}};};
+  const lines=[at('bricks',1,60),at('bricks',2,75),at('bricks',3,105),at('paved',4,90)],laidAt=(zones,colour)=>{
+    const {tile,given}=site(()=>PALE,{lines,...(zones?{}:{vectors:{zones:[]}})});
+    if (colour) tile.imagery={...tile.imagery,color:(x,z,out)=>{for (let i=0;i<3;i++) out[i]=colour[i];return out;},ndvi:()=>-.1};
+    const out=footPaving(tile,{...given,walk:clip.union(given.walk,...lines.map(l=>clip.corridor(l.points,l.half)))});
+    return area(clip.intersect(clip.joined(...out.laid.map(l=>l.region)),region(130,85,230,95)));
+  };
+  assert.ok(laidAt(true)>280);         // on a campus, unseen: it goes with the rest
+  assert.ok(laidAt(false)<1);          // in a town, unseen
+  assert.ok(laidAt(false,PALE)<1);     // seen, and pale
+  assert.ok(laidAt(false,BRICK)>280);  // seen, and red
+});
+
 test('a campus with a lot and no unmapped paving keeps its walks as they are',()=>{
   const {tile,given}=site(()=>PALE);
   for (const hard of [null,{asphalt:[],concrete:[],all:[]}]) assert.equal(area(footPaving(tile,{...given,hard}).walk),area(given.walk));
