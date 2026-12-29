@@ -354,3 +354,16 @@ test('pale piers of an arched hall stand at its corners and clear of its door',(
   assert.ok(Math.abs(fields.filter(f=>!f.o).reduce((t,f)=>t+(f.b-f.a)*(f.hi-f.lo),0)-32*8.4)<.01);
   assert.equal(campusWall(look,{...w,arched:false}).trims.filter(t=>t.o===.34).length,0);
 });
+test('an arch over low wings is lit too, as one end',()=>{
+  const eave=6,h=s=>eave+8*(1-(2*s/24-1)**2),cut=[0,3,6,9,12,15,18,21,24],w={solid:0,edge:{nx:0,nz:1},spans:cut.slice(1).map((b,i)=>({s0:cut[i],s1:b,b0:5,b1:5,t0:h(cut[i]),t1:h(b),ground:false}))};
+  campusSides([{shape:'round',top:{kind:'vault',eave}}],[w]);
+  const ends=w.spans.filter(q=>q.end);
+  assert.equal(ends.length,1);assert.equal(ends[0].end.caps.length,8);assert.equal(ends[0].end.base,6);assert.ok(w.spans.every(q=>q.plain));
+});
+test('a union has great rooms over its glazed ground floor, on every side',()=>{
+  const look={...campusLook({b:{},f:{seed:5,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use:'union',age:'mid',on:true,n:3,h:12.4})};
+  for (const role of ['front','side','rear']) {
+    const w=campusWall(look,{len:40,y0:0,y1:12.4,body:8,role,ground:true,crown:true,main:false,long:60,door:null}),up=w.fields.filter(f=>f.lo>4 && f.hi-f.lo>5.5);
+    assert.ok(up.length>=(role==='rear'?3:1),role);
+  }
+});

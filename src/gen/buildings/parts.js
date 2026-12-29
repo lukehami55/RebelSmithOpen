@@ -28,7 +28,7 @@ import {roofSample,deckTone,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
 import {schoolHall,schoolRows,isSchool} from './classrooms.js';
-import {archEnd,campusBelow,campusRoof,farCampusWall} from './campus-kit.js';
+import {archEnd,campusBelow,campusLetters,drawCampusWall,campusRoof,farCampusWall} from './campus-kit.js';
 import {campusSpan,kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
 import {shedFields,shedScheme} from './shedwall.js';
 import {storeysBelow} from './ground-storeys.js';
@@ -320,7 +320,16 @@ export function campusSides(list,walls) {
       }
       w.spans=out;
     }
-    if (s.shape==='round') for (const q of w.spans) q.arched=true;
+    if (s.shape==='round') {
+      let run=null;
+      for (const q of w.spans) {
+        q.arched=true;
+        // Over low wings only the arch itself shows: its pieces make one end, from the higher of the eave and those roofs up.
+        if (!q.plain || Math.max(q.t0,q.t1)<eave+.12) {run=null;continue;}
+        if (run && Math.abs(run.caps[run.caps.length-1].s1-q.s0)<.05) run.caps.push(q);else q.end=run={caps:[q],base:0};
+        run.base=Math.max(run.base,eave,q.b0,q.b1);
+      }
+    }
     const key=[w.solid,w.hole,Math.round(nx*12),Math.round(nz*12)].join();
     let side=sides.get(key);
     if (!side) sides.set(key,side={y0:Infinity,y1:0,ground:false,len:0});
@@ -395,7 +404,11 @@ export function buildParts(sink,p,tile,ctx) {
       const reveal=deckReturn(list,e,q,style);
       if (reveal) panel(sink,e,q.s0,q.s1,y0-reveal,y0-reveal,y0,y0,{code:WALL.concrete,colour:scale(wall.colour,.72)},{floor,seed});
       if (s.steps || drums.has(s) && q.b0>1) {panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,o.wall,{floor,seed});continue;}
-      if (q.plain) {panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,o.wall,{floor,seed});continue;}
+      if (q.plain) {
+        panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,o.wall,{floor,seed});
+        if (q.end) {const a=archEnd(p.campus,q.end.caps,q.end.base);drawCampusWall(sink,e,0,floor,a,seed);campusLetters(sink,e,0,floor,a.letters,p);}
+        continue;
+      }
       if (!level) {
         // Uneven below or above: the level middle is dressed, the rest is plain.
         const lo=floor+Math.max(q.b0,q.b1),hi=floor+Math.min(q.t0,q.t1);
@@ -697,6 +710,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
       }
       const reveal=deckReturn(list,e,q,parts.style);
       if (reveal) polygon(b,[e.F(q.s0,y0-reveal),e.F(q.s1,y0-reveal),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
+      if (campus && q.end) farCampusWall(sink,e,0,floor,archEnd(p.campus,q.end.caps,q.end.base),farWall);
       if (campus && !s.steps && !s.column && !s.finial && !q.plain) {
         if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
         const crown=s.shape!=='skillion' && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12;

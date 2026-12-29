@@ -22,9 +22,10 @@ const OPENHALL=/^(rec|arts|plant|museum)$/,CLAY=['#6b3b30','#754537','#5f372e','
 export function stockOf(p) {
   const {lat=40,lon=-90}=p.f.region ?? {},ground=p.f.zone?.campus,random=rng(typeof ground==='string'?hashString(ground):hashPoint(Math.floor(p.f.fix[0]/2400),Math.floor(p.f.fix[1]/2400),61)),odds=wallOdds(lat,lon);
   // Where nothing on the ground is mapped a campus takes what leads round about: a throw for all halls together would be wrong for all of them at once.
-  // On a real one five halls in six are of the same. The closer the second comes to the first, the more of them choose their own.
+  // On a real one five halls in six are of the same. But what leads round about is the campus' own kind four times in five only where it leads by a third,
+  // and one time in three where it leads by a tenth: the closer the second comes, the more halls choose their own, for a mixed campus is less wrong than one all of the wrong stone.
   const [first,second]=[...odds].sort((a,b)=>b-a);
-  return {odds,agree:Math.min(1,(first-second)/.15)*.85,kind:odds.indexOf(first),shade:random(),stone:pick(random,PRECAST)};
+  return {odds,agree:Math.min(1,(first-second)/.35)*.85,kind:odds.indexOf(first),shade:random(),stone:pick(random,PRECAST)};
 }
 export const wallFrom=(i,k)=>i===0?{code:WALL.brick,colour:WALLS.brick[Math.floor(k*WALLS.brick.length)]}:i===1?{code:WALL.brick,colour:WALLS.brickTan[Math.floor(k*WALLS.brickTan.length)]}:
   i===2?{code:WALL.stone,colour:WALLS.ashlar[Math.floor(k*WALLS.ashlar.length)]}:{code:WALL.stucco,colour:WALLS.stuccoLight[Math.floor(k*WALLS.stuccoLight.length)]};
@@ -68,7 +69,7 @@ export function campusLook(p,c) {
   // Free columns under a gable: the fashion of the forties of the century before, and of the east and south since; elsewhere they are few.
   const portico=age==='old' && /^(main|library|class|museum)$/.test(use) && random()<({south:.45,northeast:.25,florida:.2,texas:.2}[biomeGroup(p.f.region?.biome)] ?? (/\bold (main|capitol)\b/i.test(p.b.name ?? '')?.3:0))*(use==='main'?1:.4);
   // Halls of this century: four in ten under a thin roof that stands out all round, half with a room that stands out over the ground floor.
-  const roll=(p.f.seed>>>9)%997/997,late=age==='new' && !OPENHALL.test(use) && !c.greek,brim=late && roll<(use==='hall'?.25:.45)?1.5:0,box=late && use!=='hall' && !glazed && (p.f.seed>>>17)%997/997<.55;
+  const roll=(p.f.seed>>>9)%997/997,late=age==='new' && !OPENHALL.test(use) && !c.greek,brim=(late || use==='union' && age==='mid') && roll<(use==='hall'?.25:use==='union'?.6:.45)?1.5:0,box=late && use!=='hall' && !glazed && (p.f.seed>>>17)%997/997<.55;
   return {...c,fh,floors,win,wall,glazed,foot,stone,metal,portico,brim,box,glass:pick(random,WALLS.glass),scheme,seed:p.f.seed&255,corner:age==='new' && !OPENHALL.test(use)?cornerOf(p):null};
 }
 /** What the aerial says of a steep roof: red ones are of clay tile, green and blue ones of painted or weathered metal. Null: as the region has them. */
@@ -278,7 +279,7 @@ export function campusWall(look,w) {
     }
     // Stairs stand in towers of the wall's own brick against the long sides and rise over the roof: one narrow bay, well in from the corners, a tenth of the wall at most.
     const st=!tower && street && w.crown && !w.gabled && rows>1 && len>34 && role!=='other',cast=use==='hall',sw=3.6,at=st?(len>72?[len*.2,len*.8-sw]:[look.seed&1?len*.22:len*.78-sw]).filter(a=>a+sw<la-1 || a>lb+1):[];
-    const L0=L && rows>1 && !tower?[la,lb]:null;
+    const L0=L && rows>1 && !tower?[la,lb]:null,great=use==='union' && street && rows>2 && rows<5;
     let x=0;
     const run=(a,b)=>{
       if (b-a<.02) return;
@@ -292,12 +293,23 @@ export function campusWall(look,w) {
         if (street) band(from-.2,from+.12,.12);
       } else if (L0 && a<L0[1] && b>L0[0]) {
         const p=Math.max(a,L0[0]),q=Math.min(b,L0[1]),up=floorY(1);
-        win(a,p,lo,hi);win(q,b,lo,hi);glass(p,q,lo,up);win(p,q,up,hi);
+        win(a,p,lo,hi);win(q,b,lo,hi);glass(p,q,lo,up);if (great) {flat(p,q,up,up+.9);glass(p,q,up+.9,hi);} else win(p,q,up,hi);
         out.lobby={a:p,b:q,hi:up};
       } else if (use==='union' && street && rows>1 && role!=='rear') {
         // Lounges and dining rooms: the ground floor of a union is glass between piers.
-        glass(a,b,lo,floorY(1));win(a,b,floorY(1),hi);
+        glass(a,b,lo,floorY(1));if (!great) win(a,b,floorY(1),hi);
+        else {
+          // The great rooms over it are two floors high: tall glass between piers up to the edge of the roof.
+          const n=Math.max(1,Math.round((b-a)/6)),foot=floorY(1)+.9;
+          flat(a,b,floorY(1),foot);glass(a,b,foot,hi);
+          for (let i=0;i<=n;i++) trims.push({a:Math.max(a,a+(b-a)*i/n-.32),b:Math.min(b,a+(b-a)*i/n+.32),lo:foot,hi:hi+.1,o:.4,colour:stone});
+        }
         for (let i=0,n=Math.max(1,Math.round((b-a)/6));i<=n;i++) trims.push({a:Math.max(a,a+(b-a)*i/n-.25),b:Math.min(b,a+(b-a)*i/n+.25),lo:y0,hi:floorY(1),o:.18,colour:wall.colour,brick:wall.code===WALL.brick});
+      } else if (great) {
+        // At the back the same tall rooms show as one tall window in every second bay of a plain wall.
+        const n=Math.max(1,Math.round((b-a)/6)),foot=floorY(1)+.9,w1=(b-a)/n;
+        win(a,b,lo,floorY(1));flat(a,b,floorY(1),foot);
+        for (let i=0;i<n;i++) {const l=a+w1*i,m=l+w1;if (n>1 && (i+look.seed)%2) flat(l,m,foot,hi);else {flat(l,l+w1*.2,foot,hi);glass(l+w1*.2,m-w1*.2,foot,hi);flat(m-w1*.2,m,foot,hi);}}
       } else win(a,b,lo,hi);
     };
     for (const a of at) {
@@ -345,7 +357,7 @@ export function campusWall(look,w) {
     if (upper) win(a,b,b1,hi,use==='hall'?look.win:{style:RIBBON,bay:3},alt);
   };
   // A hall of suites is entered under a gable of brick that stands before the wall, a slot of glass up its middle.
-  const gate=use==='hall' && L && rows>1 && len>12 && !w.pitched && !w.gabled && w.crown && D>3.9 && D<len-3.9?{a:D-3.3,b:D+3.3}:null;
+  const gate=use==='hall' && L && rows>1 && len>8 && !w.pitched && !w.gabled && w.crown && D>3.5 && D<len-3.5?{a:D-3.3,b:D+3.3}:null;
   const cuts=[],C=w.glassAt!=null && len>12 && rows>1?Math.min(8,len*.3):0;
   if (C) cuts.push(w.glassAt?{a:len-C,b:len,kind:'corner'}:{a:0,b:C,kind:'corner'});
   if (gate && !(C && (w.glassAt?gate.b>len-C-1:gate.a<C+1))) cuts.push({...gate,kind:'gate'});
@@ -355,6 +367,9 @@ export function campusWall(look,w) {
     const every=use==='hall'?25:22,n=Math.floor(len/every),wide=use==='hall'?5.8:3;
     for (let i=0;i<n;i++) {const s=len*(i+.5)/n;if (!cuts.some(q=>s+wide/2+1.5>q.a && s-wide/2-1.5<q.b)) cuts.push({a:s-wide/2,b:s+wide/2,kind:use==='hall'?'bay':'slot'});}
   }
+  // Where its walls are too short for that, two in five of them have one at the end.
+  if (use==='hall' && !cuts.length && rows>1 && street && w.crown && !w.pitched && role!=='rear' && len>10 && len<25 && (look.seed+Math.round(len*7))%5<2)
+    cuts.push(look.seed&4?{a:.6,b:6.4,kind:'bay'}:{a:len-6.4,b:len-.6,kind:'bay'});
   if (look.box && rows>1 && street && w.crown && front && !w.pitched) {
     // One big room stands out over the ground floor in a frame of metal, a third along the longest stretch of plain wall.
     const l=[0,...cuts.filter(q=>q.kind!=='slot').flatMap(q=>[q.a,q.b]),len].sort((p,q)=>p-q),gaps=[];
