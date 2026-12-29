@@ -24,15 +24,16 @@ function edge(k,step,half) {
 
 /** {width, dark} of the pale band across a line at one spot, or null where the sides are not green or the band does not lie on the line. */
 export function bandAt(read,{x,z,dx,dz}) {
-  const n=SPOTS;
-  for (let j=-n;j<=n;j++) {const q=read(x-dz*j*FINE,z+dx*j*FINE);if (q===null) return null;row[j+n]=q;}
+  // Read as far as it takes to say no: the middle and one side first, then the other side, then what lies between.
+  const n=SPOTS,look=(a,b)=>{for (let j=a;j<=b;j++) {const q=read(x-dz*(j-n)*FINE,z+dx*(j-n)*FINE);if (q===null) return false;row[j]=q;}return true;};
+  if (!look(n-4,n+4) || !look(0,SIDE-1)) return null;
   // The palest spot near the line, and what lies some way out on either side.
   let low=Infinity,k=0;
   for (let j=n-3;j<=n+3;j++) {const q=(row[j-1]+2*row[j]+row[j+1])/4;if (q<low) {low=q;k=j;}}
   const left=lawn(0);
-  if (left-low<STEPS) return null;
+  if (left-low<STEPS || !look(row.length-SIDE,row.length-1)) return null;
   const right=lawn(row.length-SIDE);
-  if (right-low<STEPS) return null;
+  if (right-low<STEPS || !look(SIDE,n-5) || !look(n+5,row.length-SIDE-1)) return null;
   const a=edge(k,-1,(low+left)/2),b=edge(k,1,(low+right)/2);
   return a<0 || b<0?null:{width:a+b,dark:low};
 }

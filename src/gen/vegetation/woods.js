@@ -2,14 +2,15 @@
 // and how high. A small raster of odds made from two nationwide maps of the US Government (tools/woods.py): the Forest Service's
 // biomass of every tree species and LANDFIRE's vegetation height. Odds, not a survey: which tree is which the crown itself says.
 import raster from '../../../public/assets/woods.json' with {type:'json'};
+import {unpack} from '../../core/packed.js';
 import {hashPoint} from '../../core/rng.js';
 
 const {west,north,dx,dy,width,height,stands}=raster;
 let grid=null;
 function decode() {
-  const bytes=atob(raster.runs),out=new Uint8Array(width*height);
+  const bytes=unpack(raster.runs),out=new Uint8Array(width*height);
   let k=0;
-  for (let i=0;i<bytes.length;i+=2) {const n=bytes.charCodeAt(i+1);out.fill(bytes.charCodeAt(i),k,k+n);k+=n;}
+  for (let i=0;i<bytes.length;i+=2) {const n=bytes[i+1];out.fill(bytes[i],k,k+n);k+=n;}
   if (k!==out.length) throw Error('Invalid woods raster length');
   return out;
 }
