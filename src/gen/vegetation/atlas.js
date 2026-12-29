@@ -52,7 +52,7 @@ ${grown?'in vec2 vNeedle;\n'+SPRAY+LEAF_COVER+TWIG_FILL:''}${TWIG_COVER}vec2 oct
 }
 out vec4 colour;
 void main() {
-  vec4 t=texture(uAlbedo,vec3(vUvw.xy,floor(vUvw.z+.5)));
+  vec4 t=texture(uAlbedo,vec3(vUvw.xy,floor(vUvw.z+.5)),-2.);
   // Bare: of a leaf card only its twigs, wood whole. Twigs are far thinner than a texel here, so each card hides its share of what is behind
   // it (glsl.js SHED has the same share) and the cards multiply, in any order (the blending below): nothing is cut.
   if (uMode>1.5) {
@@ -75,9 +75,9 @@ void main() {
   float first=0.,held=1.;
   ${grown?`// Which leaves lie first and which last (sprays.js), as far as a texel still tells: how much of sun and sky finds each (glsl.js LIGHT).
   // And a whole twig is held to the sun or edge-on to it: from afar that is most of the light and dark in a crown (a: each its own).
-  if (vTone.y>.5) held=.65+.7*vNeedle.y,first=.5-clamp((texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5))).b-.2)*1.25,0.,1.);`:''}
+  if (vTone.y>.5) held=.65+.7*vNeedle.y,first=.5-clamp((texture(uSurface,vec3(vUvw.xy,floor(vUvw.z+.5)),-2.).b-.2)*1.25,0.,1.);`:''}
   vec3 c=t.rgb*uDye;c*=mix(vec3(1.),c/max(max(c.r,max(c.g,c.b)),1e-3),max(0.,-first)*.7); // (what lies deep is lit through leaves)
-  colour=uMode<.5?vec4(sqrt(c*(held*(1.+1.9*first))),1.):vec4(octahedral(normalize(vN)),clamp(.5+.5*vDepth/uSpan,0.,1.),clamp(vTone.x*(1.+1.6*first),0.,1.));
+  colour=uMode<.5?vec4(sqrt(c*(held*max(.04,1.+3.2*first))),1.):vec4(octahedral(normalize(vN)),clamp(.5+.5*vDepth/uSpan,0.,1.),clamp(vTone.x*(1.+1.6*first),0.,1.));
 }`;
 const copyVertex='in vec3 position;out vec2 vUv;void main(){vUv=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}';
 // 2x2 resolve weighted by coverage.
@@ -109,6 +109,15 @@ void main() {
   }
   // Colour is kept premultiplied by its cover, so filtering never brings in what lies outside the leaves.
   if (uMean.a<.5) colour=vec4(sum.rgb*.25,w*.25);
+  // CRISP: read back, a texel is mixed with those about it twice over, by its own filter and by the pixel's. Each is set off from its neighbours
+  // by as much beforehand, so that light and dark from leaf to leaf come out as strong as the model has them (measured at 1, 2 and 4 pixels).
+  if (uMean.a==0. && w>0.) {
+    vec4 wide=vec4(0.);
+    for (int k=0;k<36;k++) {vec2 q=vUv+px*(vec2(k%6,k/6)*2.-5.);wide+=vec4(texture(uSource,q).rgb,1.)*texture(uCover,q).a;}
+    vec3 c=sum.rgb/w;c=min(max(1.9*c-.9*wide.rgb/wide.a,c*.15),1.);
+    float a=clamp(w*.375-wide.a/72.,0.,1.);
+    colour=vec4(c*a,a);
+  }
   if (uMean.a<-.5) colour=vec4(plain*.25,0.,1.);
 }`;
 
