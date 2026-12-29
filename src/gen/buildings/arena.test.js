@@ -7,6 +7,7 @@ import {ringEdges} from './flat.js';
 import {openRuns,sidesOf} from './arena-sides.js';
 import {Sink} from './mesh.js';
 import {hashString} from '../../core/rng.js';
+import {regionAt} from '../../core/region.js';
 
 const rect=(cx,cz,w,d)=>[[cx-w/2,cz-d/2],[cx+w/2,cz-d/2],[cx+w/2,cz+d/2],[cx-w/2,cz+d/2]];
 const solid=(ring,y1)=>{const xs=ring.map(q=>q[0]),zs=ring.map(q=>q[1]),w=Math.max(...xs)-Math.min(...xs),d=Math.max(...zs)-Math.min(...zs);
@@ -108,6 +109,13 @@ test('a front of glass runs through under a roof that hangs out over it, darker 
   assert.ok(lum(hall.eave.colour)<lum(hall.skin.wall.colour)*.6);
   const L=hall.eave.lean;
   for (const [x,z] of [[-1,-1],[1,-1],[1,1],[-1,1]]) assert.ok(all.filter(q=>q.p.some(c=>Math.hypot(c[0]-x*(65+L),c[2]-z*(55+L))<.02)).length>=4,'both sides meet at the corner');
+});
+test('an arena on a campus of brick is of its brick, all of it or the foot under the glass; what the map says stands',()=>{
+  const on=(seed,lat,lon,b={})=>{const p=place(null,1973);return planHall({...p,b:{...p.b,...b},f:{seed,year:1973,area:9000,fix:[0,0],region:regionAt(lat,lon),zone:{campus:'Some University'}}},[solid(OUT,18)],FRONT);};
+  const brick=Array.from({length:40},(_,i)=>on(hashString(`b${i}`),44.3,-96.8)),plaster=Array.from({length:40},(_,i)=>on(hashString(`b${i}`),35,-106.8));
+  assert.ok(brick.every(h=>h.look!=='concrete' && h.skin.name==='clay') && new Set(brick.map(h=>String(h.brick))).size===1);
+  assert.ok(plaster.some(h=>h.look==='concrete'));
+  assert.equal(on(7,44.3,-96.8,{facadeMaterial:'metal'}).skin.name,'silver');
 });
 test('halls wear what the map says, else many things; glass comes in sheets, bands and over a closed foot',()=>{
   const hall=(seed,b={},year=0)=>{const p=place(null,year);return planHall({...p,b:{...p.b,...b},f:{seed,year}},[solid(OUT,18)],FRONT);},many=Array.from({length:200},(_,i)=>hall(hashString(`w${i}`)));

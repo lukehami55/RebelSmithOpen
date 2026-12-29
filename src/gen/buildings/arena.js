@@ -7,6 +7,7 @@ import {grid,panel,trim} from './parts-emit.js';
 import {FINISH,WALL,biomeGroup,luminance,mix,rgb,scale} from './style.js';
 import {groundAt} from './site.js';
 import {walkEnd} from './campus.js';
+import {stockOf,wallFrom} from './campus-kit.js';
 import {ringEdges} from './flat.js';
 import {openRuns,sideAt,sidesOf} from './arena-sides.js';
 import {fromRing,intersect,polygonRegion,toPolygons} from '../ground/clip.js';
@@ -16,10 +17,10 @@ const METAL=[.6,.61,.62],DARK=[.05,.055,.06],PRECAST=[.5,.485,.45],BRICK=['#8a4f
 const skin=(wall,colour,foot,below,drum)=>({wall:{code:WALL[wall],colour:rgb(colour)},foot:foot && {code:WALL[foot],colour:below && rgb(below)},drum:{code:WALL.eifs,colour:rgb(drum)}});
 const SKINS={warm:skin('eifs','#c4b9a6',null,null,'#d2cdc3'),tan:skin('block','#b9a183',null,null,'#dddbd4'),white:skin('eifs','#d6d5d0','tilt','#a59c8f','#dcdbd7'),silver:skin('eifs','#b0b5b8','tilt','#7f8183','#a7acaf'),clay:skin('eifs','#cbc4b5','brick',null,'#b4b8ba')};
 /** Which of them: what the map says of the wall, else a draw among those the region builds; a cool roof goes with metal and white, a warm one with tan and cast walls. */
-function dress(p,seed,tone) {
-  const b=p.b,said=`${b.facadeMaterial ?? ''}`,hex=/^#[0-9a-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null,g=biomeGroup(p.f?.region?.biome),dry=/desert|texas|california|florida/.test(g),brick=BRICK[seed%BRICK.length];
+function dress(p,seed,tone,home) {
+  const b=p.b,said=`${b.facadeMaterial ?? ''}`,hex=/^#[0-9a-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null,g=biomeGroup(p.f?.region?.biome),dry=/desert|texas|california|florida/.test(g),brick=home ?? BRICK[seed%BRICK.length];
   const spread=hex?(Math.max(...hex)-Math.min(...hex))/Math.max(...hex,.01):0,known=/brick/.test(said)?'clay':/metal|steel|alum|glass/.test(said)?'silver':/concrete|stone|block|plaster|stucco/.test(said)?'warm':hex?spread>.62?'clay':spread>.2?'tan':luminance(hex)>.6?'white':'silver':null;
-  const roof=luminance(tone),warm=Math.max(-1,Math.min(1,(tone[0]-tone[2])/roof*9)),l=known?[[known,1]]:[['warm',(dry?4:2)*2**warm],['tan',(dry || g==='south'?3:1)*2**warm],['white',(roof>.45?3:1.5)*2**-warm],['silver',(roof<.45?2.5:1)*2**-warm],['clay',dry?.6:2.4]];
+  const roof=luminance(tone),warm=Math.max(-1,Math.min(1,(tone[0]-tone[2])/roof*9)),l=known || home?[[known ?? 'clay',1]]:[['warm',(dry?4:2)*2**warm],['tan',(dry || g==='south'?3:1)*2**warm],['white',(roof>.45?3:1.5)*2**-warm],['silver',(roof<.45?2.5:1)*2**-warm],['clay',dry?.6:2.4]];
   let k=(Math.imul(seed,0x9E3779B1)>>>12)/2**20*l.reduce((t,q)=>t+q[1],0);
   const name=l.find(q=>(k-=q[1])<0)?.[0] ?? l[0][0],s=SKINS[name],own=hex && luminance(hex)>.08 && name!=='clay';
   return {name,wall:own?{...s.wall,colour:mix(hex,s.wall.colour,.25)}:s.wall,foot:s.foot && {...s.foot,colour:s.foot.colour ?? brick},drum:own?{...s.drum,colour:mix(hex,s.drum.colour,.5)}:s.drum};
@@ -81,7 +82,10 @@ export function planHall(p,solids,tile) {
   const bend=r=>{let curve=0,round=0;r.forEach((q,i)=>{const n=r.length,a=r[(i+n-1)%n],c=r[(i+1)%n],l=Math.hypot(c[0]-q[0],c[1]-q[1]),t=Math.atan2(c[1]-q[1],c[0]-q[0])-Math.atan2(q[1]-a[1],q[0]-a[0]);round+=l;if (l<16 && Math.abs(Math.atan2(Math.sin(t),Math.cos(t)))<.5) curve+=l;});return curve/round;};
   const bent=Math.max(...[ring,...solids.filter(s=>s.area>1500 && !/-hall$/.test(s.id)).map(s=>s.ring)].map(bend));
   const edges=ringEdges(ring),way=walkEnd(ring,tile.vectors.paths),ends=way?[way,...way.more]:[],sides=sidesOf(edges,ring,tile.vectors,ends),runs=openRuns(sides,ends);
-  const look=year?year<1962?'brick':year<1990?roll<7?'concrete':'brick':roll<7?'glass':'brick':runs.some(r=>r.bent && !r.round && r.len>40)?'glass':square?roll<5?'brick':'glass':bent>.3?roll<9?'glass':'concrete':'concrete';
+  // On a campus of brick it is of the same brick: all of it, or the foot under the glass.
+  const stock=p.f?.zone?.campus?stockOf(p):null,home=stock && stock.kind<2 && stock.agree>.45 && !b.facadeMaterial && !b.facadeColor?wallFrom(stock.kind,stock.shade).colour:null;
+  const drawn=year?year<1962?'brick':year<1990?roll<7?'concrete':'brick':roll<7?'glass':'brick':runs.some(r=>r.bent && !r.round && r.len>40)?'glass':square?roll<5?'brick':'glass':bent>.3?roll<9?'glass':'concrete':'concrete';
+  const look=home && drawn==='concrete'?'brick':drawn;
   const others=(tile.vectors.nearBuildings ?? []).filter(q=>q.id!==b.id && q.area>30),roads=(tile.vectors.roads ?? []).filter(r=>!r.bridge && !r.tunnel && r.points?.length>1),W=Math.max(14,Math.min(32,Math.sqrt(A)*.26));
   // An entrance is a block of its own before the wall: how far that has to stand out, and whether there is room for it.
   const fits=(x,z,nx,nz,w)=>{
@@ -122,12 +126,12 @@ export function planHall(p,solids,tile) {
   for (const q of sides.list) if (q.run?.tall && !q.nook && q.walk<20 && [.3,.6,.85].every(t=>bare(q.x+q.nx*q.walk*t,q.z+q.nz*q.walk*t))) walks.push(strip(q.x,q.z,q.nx,q.nz,q.w/2+.5,q.walk+.6));
   /** How the foot of a wall is made: 2 glass nearly to its top, 1 glass on the ground floor, 0 closed, seen from the street, -1 closed, a yard before it. */
   const foot=(x,z,nx,nz)=>{const q=sideAt(sides,x,z,nx,nz),to=front?nx*front.nx+nz*front.nz:0,by=front?Math.hypot(x-front.x,z-front.z):1e3;return !q?0:q.run?q.run.tall && !(q.run.round && !(to>.55)) || to>.55 && by<60?2:1:to>.55 && by<front.w?2:q.score<.1?-1:0;};
-  const tone=solids.map(s=>s.seating?.colour).filter(Boolean).sort((a,b)=>luminance(a)-luminance(b))[0] ?? [.4,.4,.4],roof=luminance(tone),coat=dress(p,seed,tone),show=runs.some(r=>r.tall),low=Math.min(...solids.filter(s=>s.area>1500).map(s=>s.seating?.low ?? s.y1)),dice=(seed>>>12)%10;
+  const tone=solids.map(s=>s.seating?.colour).filter(Boolean).sort((a,b)=>luminance(a)-luminance(b))[0] ?? [.4,.4,.4],roof=luminance(tone),coat=dress(p,seed,tone,home),show=runs.some(r=>r.tall),low=Math.min(...solids.filter(s=>s.area>1500).map(s=>s.seating?.low ?? s.y1)),dice=(seed>>>12)%10;
   // The glass of the show side: one sheet from the ground to the eave, storeys between bands of metal, or a sheet over a closed foot. Big halls and curves wear the sheet.
   const big=(A>13500?1:0)+(runs.some(r=>r.tall && r.bent)?3:0)+(year>2004?1:0),glazed=dice<3+big?'sheet':(seed>>>20)%5<3 || !coat.foot?'bands':'raised';
   // A roof that hangs out over a tall wall of glass, darker than the wall; the darker the deeper the roof's own tone.
   const eave=look==='concrete'?{lean:2.2,lip:3.6,colour:scale(PRECAST,1.12)}:show && low>10 && (glazed==='sheet' || dice%3)?{lean:Math.min(4.2,2.4+Math.sqrt(A)*.011),lip:1,colour:roof<.36?[.055,.053,.052]:(seed>>>9)%2?[.1,.075,.055]:[.13,.135,.14]}:null;
-  return {look,skin:coat,glazed,eave,bent,front,why,doors,walks,foot,dock:back || null,brick:BRICK[seed%BRICK.length],top:Math.max(...solids.map(s=>s.y1)),heights:solids.filter(s=>s.area>300).map(s=>s.seating?.low ?? s.y1)};
+  return {look,skin:coat,glazed,eave,bent,front,why,doors,walks,foot,dock:back || null,brick:home ?? BRICK[seed%BRICK.length],top:Math.max(...solids.map(s=>s.y1)),heights:solids.filter(s=>s.area>300).map(s=>s.seating?.low ?? s.y1)};
 }
 
 /** The roof's edge over a stretch of wall: a soffit that rises outward, a thin face, the top; mitred round outer corners, run together in inner ones, shut where it ends. */

@@ -324,6 +324,16 @@ test('where one stock leads most halls agree and some do not, where none leads t
   const clear=halls(35.8,-79.6),mixed=halls(36,-104);
   assert.ok(clear[0]>.8 && clear[0]<.99,String(clear));assert.ok(Math.max(...mixed)<.8,String(mixed));assert.ok(mixed[2]+mixed[3]>.05,String(mixed));
 });
+test('a campus of brick stays one: hardly a hall of it, old or new, is of stone or plaster, but the grand one',()=>{
+  // Brick leads on the northern plains, but by less than in the Carolinas.
+  for (const age of ['old','mid','new']) {
+    let odd=0;
+    for (let i=0;i<300;i++) {const p={...at(44.3,-96.8),reg:{box:[0,0,30,20],ring:[[0,0],[30,0],[30,20],[0,20]],local:[[0,0],[30,0],[30,20],[0,20]]},front:1};p.f.seed=i*7919+3;if (campusLook(p,{use:'class',age,on:true,n:3,h:13}).wall.code!==WALL.brick) odd++;}
+    assert.ok(odd<45,`${age} ${odd}`);
+  }
+  const plaster=halls(35,-106.8);
+  assert.ok(plaster[2]+plaster[3]>.5,String(plaster)); // and one of plaster is not made red
+});
 test('halls take after the mapped ones next to them, not after the region',()=>{
   const told=[{x:0,z:0,kind:2},{x:30,z:0,kind:2},{x:200,z:0,kind:0}];
   assert.equal(kindNear(told,10,20),2);assert.equal(kindNear(told,230,0),0);assert.equal(kindNear(told,600,0),null);assert.equal(kindNear([],0,0),null);

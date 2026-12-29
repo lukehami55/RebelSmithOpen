@@ -40,7 +40,8 @@ export function campusLook(p,c) {
   const same=c.on && random()<(told!=null?.9:stock.agree),k=random();
   let wall=wallFrom(same?told ?? stock.kind:weighted(random,stock.odds.map((w,i)=>[i,stock.kind<2 && i>1?w/2:w])),same?Math.min(.999,Math.max(0,stock.shade+(k-.5)*.3)):k);
   // Before the war the grand ones were of stone; city halls and courthouses more often than not.
-  if (age==='old' && use==='main' && random()<(told!=null?0:c.on?.3:.6)) wall=wallFrom(2,k);
+  const grand=age==='old' && use==='main' && random()<(told!=null?0:c.on?.3:.6);
+  if (grand) wall=wallFrom(2,k);
   if (age==='mid' && !c.on && random()<.4) wall={code:WALL.concrete,colour:pick(random,PRECAST)};
   if (p.district?.adobe) wall={code:WALL.stucco,colour:pick(random,WALLS.adobe)};
   if (said?.clad || said?.colour) {
@@ -56,6 +57,8 @@ export function campusLook(p,c) {
   // A new hall on a campus of brick keeps to it: what it was to be built of goes to its foot and its top floors.
   const own=told ?? stock.kind,other=age==='new' && c.on && own<2 && !glazed && !span && !said?.clad && !said?.colour && wall.code!==WALL.brick?wall:null;
   if (other) wall=wallFrom(own,Math.min(.999,Math.max(0,stock.shade+(k-.5)*.3)));
+  // An older one that drew something else there is of the brick too, four times in five: one hall of cream among red ones is what a player sees first, and the grand ones of stone are settled above.
+  else if (c.on && own<2 && age!=='new' && (told!=null || stock.agree>.45) && !grand && !glazed && !span && !said?.clad && !said?.colour && wall.code!==WALL.brick && p.f.seed%5) wall=wallFrom(own,Math.min(.999,Math.max(0,stock.shade+(k-.5)*.3)));
   const stone=other?mix(other.colour,[.72,.69,.62],.3):wall.code===WALL.stone?mix(wall.colour,[.72,.69,.62],.3):mix(stock.stone,PRECAST[Math.floor(random()*4)],.4);
   const metal=pick(random,METALS),scheme=random(),floors=c.n;
   const fh=c.fh ?? (OPENHALL.test(use)?5.2:use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05);
