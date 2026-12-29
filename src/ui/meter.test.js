@@ -18,6 +18,11 @@ test('it is full only once all is ended, and then within half a second',()=>{
   const l=run(m,.5);
   assert.ok(m.full);assert.ok(l.every((v,i)=>!i || v>=l[i-1]) && l.at(-1)<=1);
 });
+test('a start can deal out the bar otherwise; the next has the usual shares again',()=>{
+  const m=make(),at=()=>{m.tell({ground:1});run(m,3);return m.shown;},usual=at();
+  m.reset([['ground',30],['shaders',20],['send',45],['draw',5]]);assert.ok(at()<usual-.2);
+  m.reset();assert.ok(Math.abs(at()-usual)<.001);
+});
 test('a stage that takes its word back does not move it back; a leap is run through, not jumped',()=>{
   const m=make();m.tell({ground:.9});run(m,3);const a=m.shown;
   m.tell({ground:.2});assert.ok(m.step(1/60)>=a);

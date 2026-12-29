@@ -88,6 +88,8 @@ export function createView(canvas,settings,tier) {
     renderer,scene,camera,
     /** The ambient occlusion pass (high tier), or null: a game may ease it off when the card cannot keep up. */
     get ao() {return ao;},
+    /** What the scene is drawn into, for others that draw the scene and want to do with the same looks: {samples, depth: its texture's type}. */
+    get format() {const t=composer?.inputBuffer;return t?{samples:t.samples,depth:t.depthTexture?.type ?? null}:null;},
     /** For tools: calls back once with (renderer, target) while the next frame is still light, not a picture. High tier only. */
     tap(back) {if (light) light.pass.tap=back;},
     light(sky) {

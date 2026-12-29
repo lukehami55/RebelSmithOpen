@@ -11,6 +11,8 @@ const STAGES=[['ground','Ground and streets','Building'],['distance','Horizon','
 
 // How much of the bar each stage of the way in has: about its share of the time on a laptop (r15 p1-start).
 const SHARES=[['ground',.6],['distance',.1],['models',.02],['shaders',.1],['send',.08],['view',.1]];
+// The first time after a release, when the driver has none of the shaders yet and makes them as each is first drawn.
+const COLD=[['ground',.42],['distance',.07],['models',.02],['shaders',.08],['send',.34],['view',.07]];
 
 export function createArrival({onCancel,onRetry,onAnyway}) {
   const kicker=el('p',{className:'kicker'}),title=el('h1'),lead=el('p',{className:'lead'}),note=el('p',{className:'status',role:'status'});
@@ -43,11 +45,11 @@ export function createArrival({onCancel,onRetry,onAnyway}) {
   };
   return {
     root,
-    begin(place,{fov=60,flow=false}={}) {
+    begin(place,{fov=60,flow=false,cold=false}={}) {
       clearTimeout(timer);
       at=place;
       const [a,...rest]=isBare(place.name)?[place.name]:place.name.split(', ');
-      shown=0;down=false;told='';meter.reset();
+      shown=0;down=false;told='';meter.reset(cold?COLD:SHARES);
       retry.hidden=anyway.hidden=true;list.hidden=true;bar.setAttribute('aria-valuenow','0');
       set(kicker,'Arriving at');set(title,a);set(lead,rest.join(', '));set(note,'');set(count,'0%');
       for (const s of Object.values(stages)) {s.row.className='';set(s.value,'');}

@@ -5,10 +5,13 @@ const CATCH=3.2,CREEP=.06,LAST=.985; // a second: how fast it follows; how much 
 
 /** stages: [[key, share], ...] in the order they end. */
 export function createMeter(stages) {
-  const sum=stages.reduce((s,[,share])=>s+share,0),parts=stages.map(([key,share])=>({key,share:share/sum,done:0}));
+  const parts=stages.map(([key])=>({key,share:0,done:0}));
+  const deal=stages=>{const sum=stages.reduce((s,[,share])=>s+share,0);stages.forEach(([,share],i)=>{parts[i].share=share/sum;});};
+  deal(stages);
   let shown=0,ended=false;
   return {
-    reset() {shown=0;ended=false;for (const p of parts) p.done=0;},
+    /** other: the same stages with other shares. */
+    reset(other=stages) {deal(other);shown=0;ended=false;for (const p of parts) p.done=0;},
     /** fractions: {key: 0..1} of what is known now. No stage goes back. */
     tell(fractions) {
       for (const p of parts) {const v=fractions[p.key];if (Number.isFinite(v)) p.done=Math.max(p.done,Math.min(1,v));}

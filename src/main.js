@@ -143,6 +143,14 @@ function covered(next) {
   shell.toast('Outside the lower 48. Choose a place in the contiguous U.S.');
   return false;
 }
+/** Has this version been played here, at this quality? The browser keeps its shaders from then on; the first time they take a third of the wait. */
+function madeBefore(now=false) {
+  const key='rebelsmith-made',version=`${import.meta.url.split('/').pop()} ${settings.quality}`;
+  try {
+    if (now) localStorage.setItem(key,version);
+    return localStorage.getItem(key)===version;
+  } catch {return false;/* private window */}
+}
 function go(next,session=match) {
   if (session && settings.kidsMode==='on') return;
   if (!covered(next)) return;
@@ -150,7 +158,7 @@ function go(next,session=match) {
   if (ready) {open(next);return;}
   wanted=next;
   early.clear();
-  shell.loading(next,{night:0,fov:settings.fov,flow:true});
+  shell.loading(next,{night:0,fov:settings.fov,flow:true,cold:!madeBefore()});
 }
 const linked=params.get('at')?.split(',',3).map(Number);
 if (linked?.length===2 && withinUsCoverage(...linked)) go({name:params.get('name') || `${linked[0].toFixed(4)}, ${linked[1].toFixed(4)}`,lat:linked[0],lon:linked[1]});
@@ -293,7 +301,7 @@ game.showHands(settings.hands!=='off');
 game.prefer(settings);
 game.hud.northUp=settings.compass==='north';
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
-const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
+const mirror=reflects?createWaterMirror({renderer,scene,camera,world,like:view.format,skip:()=>[grass.object]}):null;
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
 game.linkLife(life);
 if (game.haze) game.haze.pass=view.addEffect(game.haze.effect);
@@ -383,7 +391,7 @@ function open(next,mode='drive') {
   warmed=null;arriveAt=null;entry=null;guessed=null;shortened=false;anyway=false;first.reset();toLink=0;streets.reset();glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
-  shell.loading(next,{night:sky.night,fov:settings.fov,flow:true});
+  shell.loading(next,{night:sky.night,fov:settings.fov,flow:true,cold:!madeBefore()});
   game.waypoint.open(origin,next);
   document.title=`${next.name} | RebelSmith OpenWorld`;
   if (!match) rememberDestination(next);
@@ -570,7 +578,7 @@ function settle(dt) {
 const HUSH=4000; // ms from the first picture: the way down, and the first second at the wheel
 let playedAt=-Infinity;
 function resume() {
-  if (state==='settle') playedAt=performance.now();
+  if (state==='settle') {playedAt=performance.now();madeBefore(true);}
   state='play';
   shell.play();
   if (free.on) shell.arrival.cut();
@@ -641,6 +649,7 @@ function warm(now) {
 // arrays, the shadow maps. So it is made in pieces, out of sight, from where it will first be seen (render/first-picture.js): now and then
 // while the place is being made, and in every frame once it stands.
 const first=createFirstPicture(world.together,renderer.getContext());
+const KINDS=300; // of things to be drawn a first time; about the same everywhere (290 to 301)
 let piecedAt=0,oncedAt=0,toLink=0,heldBack=0;
 const way={link:0,send:0,card:0,piece:0,grass:0,programs:0}; // for tools: frames each part took once the place stood, and the programs there were then
 function rehearse(now) {
@@ -745,7 +754,7 @@ function updateLoading(now) {
   // The model's way down takes its time (ui/model-scene.js): begun a little before all stands, it holds nobody up, and it does not end in a halt.
   const soon=work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0)>.94;
   const linked=!stands || !warmed?0:toLink?1-(linking+prepareState().waiting)/toLink:1;
-  shell.progress({parts:{ground:work.share,distance:far.size?farDone/far.size:0,models:modelsReady?1:0,shaders:linked,send:stands && linked===1?(oncedAt>startedAt?.4:0)+first.done*.6:0},nearly:stands || soon,
+  shell.progress({parts:{ground:work.share,distance:far.size?farDone/far.size:0,models:modelsReady?1:0,shaders:linked,send:(oncedAt>startedAt?.7:Math.min(.95,first.stats.kinds/KINDS)*.7)+(stands && linked===1?first.done*.3:0)},nearly:stands || soon,
     ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
     waiting,anyway:short && world.tiles.size>need.size*.6,
