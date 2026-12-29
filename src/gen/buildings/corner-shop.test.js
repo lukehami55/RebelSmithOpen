@@ -10,12 +10,12 @@ const zero={};
 for (const k of ['paths','rails','water','streams','woods','land','zones','parking','pitches','pools','playgrounds','farmland','wetland','sand','golf','crossings','stops','signals','treeRows','landmarks','trees']) zero[k]=[];
 const road=(id,cls,a,b)=>({id,cls,service:'',points:[a,b],box:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])],bridge:false,level:0});
 /** Four attached shops along z=0; the last, id, stands on the corner of a cross street (east, x=0) and reaches back `deep` m. */
-function town(id,{height=8.4,levels=2,deep=30,cls='residential',ground='sidewalk',name=''}={}) {
+function town(id,{height=8.4,levels=2,deep=30,cls='residential',ground='sidewalk',name='',shops=0}={}) {
   const box=(id,x,w,d,o={})=>({id,outer:[[x,-d],[x+w,-d],[x+w,0],[x,0]],holes:[],box:[x,-d,x+w,0],area:w*d,part:false,height,minHeight:0,levels,kind:'retail',...o});
   const buildings=[box('a',-36,9,22),box('b',-27,9,24),box('c',-18,9,22),box(id,-9,9,deep,{name})],built=(x,z)=>buildings.some(b=>x>b.box[0] && x<b.box[2] && z>b.box[1] && z<b.box[3]);
   const shop=(name,x)=>({id:name,name,brand:'',category:'clothing_store',kinds:['clothing_store'],confidence:.95,x,z:-3});
   return {key:'0,0',tx:0,tz:0,bounds:[-128,-128,128,128],padded:[-192,-192,192,192],origin:{},seed:1,region:regionAt(41,-88),surfaceAt:(x,z)=>built(x,z)?'building':x>0 && z<0?ground:'sidewalk',imagery:null,lidar:null,rawHeight:()=>100,height:()=>100,
-    vectors:{...zero,buildings,nearBuildings:buildings,addresses:[],roads:[road('r','secondary',[-160,9],[160,9]),road('s',cls,[9,-160],[9,160])],places:[shop('Ada Shoes',-31),shop('Blue Hats',-22),shop('Coats',-13)]}};
+    vectors:{...zero,buildings,nearBuildings:buildings,addresses:[],roads:[road('r','secondary',[-160,9],[160,9]),road('s',cls,[9,-160],[9,160])],places:[shop('Ada Shoes',-31),shop('Blue Hats',-22),shop('Coats',-13),...['Dora Toys','Elm Gifts','Fine Yarn'].slice(0,shops).map((n,k)=>({...shop(n,-2),z:-4-k*9}))]}};
 }
 /** Doors, windows and shop glass on the wall x=0 at the ground: [z0,z1,y0,y1,style]. */
 const east=o=>o.meshes.filter(m=>m.material==='bldgOpening').flatMap(m=>{
@@ -28,7 +28,7 @@ const IDS=Array.from({length:24},(_,i)=>`corner-${i*37}`);
 test('a shop on a corner has glass on its second street too, and nothing there lies over anything else',()=>{
   const kinds=new Set();
   for (const [i,id] of IDS.entries()) {
-    const o=town(id,{cls:['residential','tertiary','secondary'][i%3],levels:1+i%3,height:4.6+3.4*(i%3)}),g=generateBuildings(o),d=planBuildings(o).byId.get(id);
+    const o=town(id,{cls:['residential','tertiary','secondary'][i%3],levels:1+i%3,height:4.6+3.4*(i%3),shops:i%2*3}),g=generateBuildings(o),d=planBuildings(o).byId.get(id);
     assert.deepEqual(g.meta.errors,[]);
     assert.deepEqual(generateFarBuildings(o).meta.errors,[]);
     assert.equal(d.kind,'mainstreet');
@@ -61,6 +61,7 @@ test('shops go on round a corner on a through street where the block is low or w
   const p=(storeys,seed=5)=>({massing:{storeys},seed,b:{},biz:null}),s=(weight,o={})=>({len:12,party:0,lot:false,width:30,street:{weight},...o});
   assert.ok(goesRound(p(1),s(1.15),{width:9}) && goesRound(p(3),s(1.1),{width:30}));
   assert.ok(!goesRound(p(2),s(1.15),{width:9}) && !goesRound(p(2),s(.92),{width:30}));
+  assert.ok(goesRound({...p(2),biz:{tenants:[{},{},{}]}},s(1.15),{width:9}));
   assert.ok(!goesRound(p(1),s(1.15,{lot:true}),{width:9}) && !goesRound({...p(1),b:{name:'First National Bank'}},s(1.15),{width:9}));
 });
 

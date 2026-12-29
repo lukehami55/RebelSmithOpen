@@ -20,11 +20,12 @@ const counter=p=>COUNTER.test(`${p.biz?.anchor?.place?.category} ${p.b.kind} ${p
 export const shut=(p,e)=>p.contacts?.[e.i]?.length || p.frontUses?.[e.i]==='closed';
 
 /** The sides whose shops go on round the corner. s: a side of the block face; own: the front's. The narrow old lot showed the second street a long
- *  brick wall; a low shop and a wide block are glazed on both. */
+ *  brick wall; a low shop, a wide block and one with
+ *  three shops or more on the map are glazed on both. */
 export function goesRound(p,s,own) {
   if (s.party>=s.len*.12 || s.lot || counter(p)) return false;
   const low=p.massing.storeys<2;
-  return s.street.weight>=1.1?low || own.width>18 || p.seed%10<3:low && s.street.weight>=.9 && s.width<24 && p.seed%10<6;
+  return s.street.weight>=1.1?low || own.width>18 || p.biz?.tenants?.length>2:low && s.street.weight>=.9 && s.width<24 && p.seed%10<6;
 }
 
 /** Paving o metres before a wall. */
@@ -46,9 +47,9 @@ export function roundCorner(p,e,edges,end) {
 }
 /** A corner that the outline itself cuts off: the short slanted wall between the front and a street wall beside it. -> the front's edge, or null */
 export function cutFace(p,e,edges) {
-  if (e.role!=='other' || e.len<2.7 || e.len>11 || !p.corner?.length || shut(p,e)) return null;
+  if (e.role!=='other' || e.len<2.7 || e.len>11 || shut(p,e)) return null;
   const [a,b]=[edges.at(e.i-1),edges[(e.i+1)%edges.length]],f=a.role==='front'?a:b,q=f===a?b:a;
-  return f.role==='front' && q.role==='side' && p.corner.includes(q.side) && f.nx*e.nx+f.nz*e.nz>.3 && q.nx*e.nx+q.nz*e.nz>.3?f:null;
+  return f.role==='front' && q.role==='side' && p.corner?.includes(q.side) && f.nx*e.nx+f.nz*e.nz>.3 && q.nx*e.nx+q.nz*e.nz>.3?f:null;
 }
 /** How that corner is made: 'cut', 'glass' or 'pier'. w: the width of the shop on it. */
 export function cornerPiece(p,e,edges,end,w) {
