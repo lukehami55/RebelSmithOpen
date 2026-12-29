@@ -9,7 +9,7 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {campusRows,campusWall} from './campus-kit.js';
+import {campusRows,campusWall,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
 
 const f=(o={})=>({area:1500,len:50,wid:20,fill:.95,height:0,levels:3,zone:{campus:true},...o});
@@ -271,4 +271,11 @@ test('a street is on the sides it runs along, a service road is none',()=>{
   const reg={box:[-20,-10,20,10],frame:{world:(u,v)=>[u,v]}},road=(cls,...points)=>({road:{cls,points}});
   assert.deepEqual(openSides({reg,roads:[road('residential',[-90,30],[90,30]),road('service',[40,-90],[40,90])]}),[false,true,false,false]);
   assert.deepEqual(openSides({reg,roads:[road('tertiary',[38,0],[38,90]),road('residential',[-90,-70],[90,-70])]}),[true,false,false,false]);
+});
+
+test('no campus is given stone or tan brick as a whole by a throw where red brick leads',()=>{
+  const names=Array.from({length:60},(_,i)=>`Some University ${i}`),kinds=biome=>new Set(names.map(campus=>stockOf({f:{region:{biome},zone:{campus},fix:[0,0]}}).kind));
+  assert.deepEqual([...kinds('')],[0]);
+  // Shades still differ from campus to campus.
+  assert.ok(new Set(names.map(campus=>stockOf({f:{zone:{campus},fix:[0,0]}}).shade)).size>50);
 });
