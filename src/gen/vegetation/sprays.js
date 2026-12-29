@@ -7,6 +7,7 @@ import {FLOWER,HERBS,LEAVES} from './layers.js';
 import {add,cross,norm} from './shape.js';
 
 const TAU=Math.PI*2;
+const ANSWER=8000;
 const NEW=['box','whorl','broad','sumac','sage'];
 // Half outlines: [along the midrib, out from it], in leaf lengths, foot to tip.
 const OUTLINE={
@@ -344,6 +345,14 @@ void main() {
   colour=vec4(c,1.);
 }`;
 
+/** What was asked of the card, or, when it has not answered by `late` (a promise) or says no, what `again` fetches at once: some drivers never report back. */
+export async function answered(asked,late,again) {
+  let got=null;
+  const all=Promise.all(asked).then(v=>{got=v;},()=>{});
+  await Promise.race([all,late]);await null;
+  return got ?? again();
+}
+
 /** -> {twig_maple:{colour:RGBA, surface:RGBA (alpha: its bare twigs)}, bough_maple…}: colour size², surface (size/2)², row 0 the card's tip. */
 export async function photographSprays(renderer,size) {
   const names=[...HERBS.map(l=>['herb_',l]),...LEAVES.map(l=>['twig_',l]),...LEAVES.map(l=>['bough_',l])],across=7,out={};
@@ -386,7 +395,7 @@ export async function photographSprays(renderer,size) {
   }
   const saved={target:renderer.getRenderTarget(),clear:renderer.getClearColor(new THREE.Color()).clone(),alpha:renderer.getClearAlpha(),auto:renderer.autoClear,shadows:renderer.shadowMap.autoUpdate,tone:renderer.toneMapping};
   const rgb=(v,c)=>v.set(c[0]/255,c[1]/255,c[2]/255),jobs=[];
-  const draw=(into,s,mode,row)=>{
+  const draw=(into,s,mode,row,atOnce=false)=>{
     renderer.setRenderTarget(into);renderer.setClearColor(0,0);into.scissorTest=false;into.viewport.set(0,0,s*across,s);renderer.setRenderTarget(into);renderer.clear();
     u.uDepths.value=mode===1?depths.texture:null;
     row.forEach(([form,leaf],i)=>{
@@ -399,16 +408,21 @@ export async function photographSprays(renderer,size) {
     });
     if (mode===4) return null;
     const pixels=new Uint8Array(s*across*s*4);
+    if (atOnce) {renderer.readRenderTargetPixels(into,0,0,s*across,s,pixels);return pixels;}
     return renderer.readRenderTargetPixelsAsync(into,0,0,s*across,s,pixels).then(()=>pixels);
   };
-  renderer.shadowMap.autoUpdate=false;renderer.toneMapping=THREE.NoToneMapping;renderer.autoClear=false;
+  const photograph=(row,atOnce)=>{draw(depths,size/2,4,row);return [draw(large,size,0,row,atOnce),draw(small,size/2,1,row,atOnce),draw(small,size/2,2,row,atOnce)];};
+  const ready=()=>{renderer.shadowMap.autoUpdate=false;renderer.toneMapping=THREE.NoToneMapping;renderer.autoClear=false;};
+  const restore=()=>{
+    large.scissorTest=small.scissorTest=false;
+    renderer.setRenderTarget(saved.target);renderer.setClearColor(saved.clear,saved.alpha);renderer.autoClear=saved.auto;renderer.shadowMap.autoUpdate=saved.shadows;renderer.toneMapping=saved.tone;
+  };
+  ready();
   for (let r=0;r<names.length;r+=across) {
     const row=names.slice(r,r+across);
-    draw(depths,size/2,4,row);
-    jobs.push([row,draw(large,size,0,row),draw(small,size/2,1,row),draw(small,size/2,2,row)]);
+    jobs.push([row,photograph(row)]);
   }
-  large.scissorTest=small.scissorTest=false;
-  renderer.setRenderTarget(saved.target);renderer.setClearColor(saved.clear,saved.alpha);renderer.autoClear=saved.auto;renderer.shadowMap.autoUpdate=saved.shadows;renderer.toneMapping=saved.tone;
+  restore();
   // Drawn over nothing and averaged: colours come out darker by what they do not cover. Undone here.
   const cut=(pixels,s,i)=>{
     const o=new Uint8ClampedArray(s*s*4);
@@ -424,8 +438,10 @@ export async function photographSprays(renderer,size) {
     for (let j=0;j<o.length;j+=4) o[j+2]=o[j+2]<76?o[j+2]*.6:all?51+204*(n[o[j+2]]+n[o[j+2]+1])/2/all:153;
     return o;
   };
-  for (const [row,...reads] of jobs) {
-    const [a,b,c]=await Promise.all(reads);
+  const late=new Promise(done=>setTimeout(done,ANSWER));
+  for (const [row,reads] of jobs) {
+    // (The targets have held other rows since: an unanswered one is drawn again.)
+    const [a,b,c]=await answered(reads,late,()=>{ready();try {return photograph(row,true);} finally {restore();}});
     row.forEach(([form,leaf],i)=>{
       const surface=even(cut(b,size/2,i)),bare=cut(c,size/2,i),mask=new Uint8ClampedArray(size*size/4);
       for (let j=0;j<mask.length;j++) mask[j]=bare[j*4+3];

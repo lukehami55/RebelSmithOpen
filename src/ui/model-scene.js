@@ -11,12 +11,23 @@ float ease(float t){t=clamp(t,0.,1.);return 1.-pow(1.-t,3.);}`;
 const TAIL=`float gone=smoothstep(uReach*.55,uReach,length(vAt.xz));
   gl_FragColor=vec4(mix(c,vec3(.043,.047,.055),gone),1.);`;
 const ORBIT=820,SPIN=.06,DESCENT=2.6;
+// The way down does not end in a halt: after DESCENT seconds the last REST metres are still to go, ever more slowly, until the world's own
+// camera takes over in mid-movement (glide.js).
+const REST=12,LINGER=2.6; // metres; seconds in which what is left of them falls to a third. (flow: for a caller that takes over the model's live camera)
 
 function shader(vertex,fragment,u,extra={}) {
   return new THREE.ShaderMaterial({uniforms:u,toneMapped:false,fog:false,...extra,vertexShader:HEAD+vertex,fragmentShader:HEAD+fragment});
 }
 
-export function createModelScene(canvas,{reduced=false}={}) {
+/** The share of the way down (length metres) after t (0..1) of the descent and `after` seconds more. Its speed never breaks: what is left at t=1
+ *  is gone through at the speed the descent ends with, dying away. */
+export function descentShare(t,after,length,rest=REST) {
+  const left=Math.min(.5,rest/Math.max(1,length)),v=left*DESCENT/LINGER; // its speed at t=1, in shares a descent
+  // Cubic from rest to 1-left with speed v at the end.
+  const a=1-left;
+  return t<1?t*t*((3*a-v)+(v-2*a)*t):1-left*Math.exp(-after/LINGER);
+}
+export function createModelScene(canvas,{reduced=false,flow=false}={}) {
   const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'low-power'});
   renderer.setClearColor(0x0b0c0e,1);
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(60,1,4,9000);
@@ -210,7 +221,7 @@ export function createModelScene(canvas,{reduced=false}={}) {
   function arrive(pose) {start=pose;}
   /** The world is nearly whole: down to its first view. */
   function descend() {
-    if (!descent && start) descent={from:camera.position.clone(),q:camera.quaternion.clone(),t:reduced?1:0};
+    if (!descent && start) descent={from:camera.position.clone(),q:camera.quaternion.clone(),t:reduced?1:0,after:reduced?1e9:0};
   }
   /** The map's streets, drawn flat as glowing lines until the ground of their country arrives: [{k,flat}]. */
   function streets(list) {
@@ -230,7 +241,7 @@ export function createModelScene(canvas,{reduced=false}={}) {
     map=add(g,mapLine,1);
   }
 
-  const look=new THREE.Euler(0,0,0,'YXZ'),q=new THREE.Quaternion();
+  const look=new THREE.Euler(0,0,0,'YXZ'),q=new THREE.Quaternion(),goal=new THREE.Vector3();
   function draw(dt) {
     if (!live) return;
     clock+=dt;
@@ -244,11 +255,13 @@ export function createModelScene(canvas,{reduced=false}={}) {
     const [w,h,dpr]=size;
     camera.aspect=w/h;camera.fov=fov;
     if (descent && start) {
-      descent.t=Math.min(1,descent.t+dt/DESCENT);
-      const k=descent.t*descent.t*(3-2*descent.t);
+      if (descent.t<1) descent.t=Math.min(1,descent.t+dt/DESCENT);else descent.after+=dt;
+      if (start.exact) descent.after=1e9;
+      const {t}=descent,k=t*t*(3-2*t);
       camera.fov=start.fov ?? fov;
       look.set(start.pitch,start.yaw+Math.PI,start.roll ?? 0,'YXZ');q.setFromEuler(look);
-      camera.position.lerpVectors(descent.from,new THREE.Vector3(start.x,start.y-(base ?? 0),start.z),k);
+      goal.set(start.x,start.y-(base ?? 0),start.z);
+      camera.position.lerpVectors(descent.from,goal,descentShare(t,descent.after,descent.from.distanceTo(goal),flow?REST:0));
       camera.quaternion.slerpQuaternions(descent.q,q,k);
       // Near the ground the haze draws in, as the world's own does.
       u.uReach.value=2600-k*900;
@@ -270,6 +283,9 @@ export function createModelScene(canvas,{reduced=false}={}) {
     set fov(v) {fov=v;},
     /** The camera has come down to the first view. */
     get there() {return Boolean(descent && descent.t>=1);},
+    /** How far down it is, 0..1; and where the camera is now, in metres above the sea, with its turn. */
+    get down() {return descent?.t ?? 0;},
+    get eye() {const {position:p,quaternion:r}=camera;return [p.x,p.y+(base ?? 0),p.z,r.x,r.y,r.z,r.w];},
     end() {live=false;renderer.dispose();renderer.forceContextLoss?.();},
   };
 }

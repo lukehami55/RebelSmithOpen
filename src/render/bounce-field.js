@@ -218,6 +218,12 @@ export function createBounceField({renderer,world,target,place}) {
     renderer.render(own,camera);
   };
   return {
+    /** Its five programs, made with the page: one of them met at a time, each stopped a frame of the first seconds. */
+    link(link) {
+      const sheet=scene();
+      add(sheet,quad,make(PLAN_VERTEX,PLAN,{...u,cover:{value:null},box:{value:new THREE.Vector4()},pal:{value:null}}));
+      for (const s of [sheet,highs,lits,fields,hands]) link(s,camera);
+    },
     stats:{updates:0,ms:0},
     get ready() {return ready;},
     /** Once a frame. light: {direction, colour, intensity}; skylight: what the open sky lays on level ground. */

@@ -761,3 +761,11 @@ test('a patch that comes into the picture is there bit by bit, and covers the fa
   h.come(1950);
   assert.deepEqual([h.arriving.length,p.coming,h.dirty,h.uniforms.coming.value[0].z],[0,0,true,0]);
 });
+
+test('on the way down into the car a finished tile far off waits, one close by or half put in does not',()=>{
+  const at=(tx,tz)=>({tx,tz}),put=(w,x=0,z=0)=>World.prototype.putOff.call(w,x,z),far=at(3,0),near=at(1,0);
+  assert.equal(put({hushed:true,fresh:null,queue:[far]}),true);
+  assert.equal(put({hushed:true,fresh:null,queue:[far,near]}),false);
+  assert.equal(put({hushed:true,fresh:{},queue:[far]}),false);
+  assert.equal(put({hushed:false,fresh:null,queue:[far]}),false);
+});

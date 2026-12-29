@@ -13,6 +13,7 @@ import {createWaterMirror} from './render/water-mirror.js';
 import {createLocalSky} from './render/local-sky.js';
 import {createView} from './render/view.js';
 import {drawOnce} from './render/warm.js';
+import {createFirstPicture} from './render/first-picture.js';
 import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
@@ -142,6 +143,14 @@ function covered(next) {
   shell.toast('Outside the lower 48. Choose a place in the contiguous U.S.');
   return false;
 }
+/** Has this version been played here, at this quality? The browser keeps its shaders from then on; the first time they take a third of the wait. */
+function madeBefore(now=false) {
+  const key='rebelsmith-made',version=`${import.meta.url.split('/').pop()} ${settings.quality}`;
+  try {
+    if (now) localStorage.setItem(key,version);
+    return localStorage.getItem(key)===version;
+  } catch {return false;/* private window */}
+}
 function go(next,session=match) {
   if (session && settings.kidsMode==='on') return;
   if (!covered(next)) return;
@@ -149,7 +158,7 @@ function go(next,session=match) {
   if (ready) {open(next);return;}
   wanted=next;
   early.clear();
-  shell.loading(next,{night:0,fov:settings.fov});
+  shell.loading(next,{night:0,fov:settings.fov,flow:true,cold:!madeBefore()});
 }
 const linked=params.get('at')?.split(',',3).map(Number);
 if (linked?.length===2 && withinUsCoverage(...linked)) go({name:params.get('name') || `${linked[0].toFixed(4)}, ${linked[1].toFixed(4)}`,lat:linked[0],lon:linked[1]});
@@ -292,7 +301,7 @@ game.showHands(settings.hands!=='off');
 game.prefer(settings);
 game.hud.northUp=settings.compass==='north';
 if (settings.sound==='off' && !game.audio.muted) game.audio.toggleMute();
-const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
+const mirror=reflects?createWaterMirror({renderer,scene,camera,world,like:view.format,skip:()=>[grass.object]}):null;
 const life=createWaterLife({scene,world,camera,assets:game.assets,fx:game.waterFx,time});
 game.linkLife(life);
 if (game.haze) game.haze.pass=view.addEffect(game.haze.effect);
@@ -379,10 +388,10 @@ function open(next,mode='drive') {
   state='loading';
   if (mode==='fly') world.look=null;
   if (match) game.prepareZombies();
-  warmed=null;arriveAt=null;entry=null;guessed=null;shortened=false;rehearsed=0;anyway=false;streets.reset();glide.stop();
+  warmed=null;arriveAt=null;entry=null;guessed=null;shortened=false;anyway=false;first.reset();toLink=0;streets.reset();glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
-  shell.loading(next,{night:sky.night,fov:settings.fov});
+  shell.loading(next,{night:sky.night,fov:settings.fov,flow:true,cold:!madeBefore()});
   game.waypoint.open(origin,next);
   document.title=`${next.name} | RebelSmith OpenWorld`;
   if (!match) rememberDestination(next);
@@ -532,11 +541,18 @@ function play() {
   game.spawn(p.x,p.z,p.yaw,match,arrivalMode);
   game.setPaused(false);
   state='settle';
-  settling={frames:0,even:0,took:[],at:performance.now()};
+  settling={frames:0,asked:0,even:0,took:[],at:performance.now(),programs:0};
 }
 let settling=null;
 function settle(dt) {
   const gl=renderer.getContext(),late=performance.now()-settling.at>9000;
+  if (!settling.frames) {
+    // What the first step made (a tram, someone's bicycle) has its programs before it is drawn, not in that drawing.
+    if (!settling.asked) prepare([scene]);
+    if (settling.asked++<90 && performance.now()-settling.at<3000 && prepareLoading(LINKS*4,12)+prepareState().waiting) return;
+    settling.frames=1;
+    return;
+  }
   settling.frames++;
   // The first frame is long: shadows, and whatever the driver had put off. The picture before it stays up until the card has truly caught up.
   if (!settling.fence) {settling.fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();return;}
@@ -546,17 +562,23 @@ function settle(dt) {
     gl.deleteSync(settling.fence);
     settling.drawn=true;
   }
-  settling.even=dt<.085?settling.even+1:0;
+  // Even: at a frame's own pace, with nothing new to link and nothing of the grass about the first view still to be read.
+  const {programs}=renderer.info,calm=dt<.06 && programs.length===settling.programs && !prepareState().waiting && !grass.stats.fresh;
+  settling.programs=programs.length;
+  settling.even=calm?settling.even+1:0;
   // A slow machine never draws evenly while the rest is being made. Once it draws no faster than the second before, waiting gains nothing.
   settling.took.push(dt);
   const mean=(a,b)=>settling.took.slice(a,b).reduce((s,v)=>s+v,0),steady=performance.now()-settling.at>2500 && settling.took.length>24 && mean(-10)>mean(-20,-10)*.9;
-  if ((settling.even>5 || steady) && shell.arrival.ready || late) {
+  if ((settling.even>5 || steady || settling.go) && (settling.go=true) && shell.arrival.ready || late) {
     if (match) shell.arrival.cut();
-    else glide.begin(shell.arrival.pose,settings.fov);
+    else glide.begin(shell.arrival.pose,settings.fov,shell.arrival.live);
     resume();
   }
 }
+const HUSH=4000; // ms from the first picture: the way down, and the first second at the wheel
+let playedAt=-Infinity;
 function resume() {
+  if (state==='settle') {playedAt=performance.now();madeBefore(true);}
   state='play';
   shell.play();
   if (free.on) shell.arrival.cut();
@@ -621,24 +643,77 @@ function warm(now) {
   // A third of the frame, however long the machine takes over one: with a fixed few milliseconds a slow one linked a program a frame, and
   // hundreds were left when the last tile stood.
   if (!prepareLoading(LINKS,Math.max(5,frameTime*300)) && !prepareState().waiting) rehearse(now);
-  if (now-sentAt>2500) {sentAt=now;view.send();}
+  if (now-sentAt>2500 && view.send(6)) sentAt=now;
 }
-// The first picture took three seconds: each program's first use, the buffers and pictures of all that stands, and the shadow maps, all in
-// one frame. Now and then what stands so far is drawn out of sight from where it will first be seen, so that the last only adds to it.
-const REHEARSE=params.get('rehearse')!=='0'; // (perf audit)
-let rehearsedAt=0,rehearsed=0;
+// The first picture took one to three seconds, in one frame: each program's first use, the buffers and pictures of all that stands, its vertex
+// arrays, the shadow maps. So it is made in pieces, out of sight, from where it will first be seen (render/first-picture.js): now and then
+// while the place is being made, and in every frame once it stands.
+const first=createFirstPicture(world.together,renderer.getContext());
+const KINDS=300; // of things to be drawn a first time; about the same everywhere (290 to 301)
+let piecedAt=0,oncedAt=0,toLink=0,heldBack=0;
+const way={link:0,send:0,card:0,piece:0,grass:0,programs:0}; // for tools: frames each part took once the place stood, and the programs there were then
 function rehearse(now) {
-  if (!REHEARSE || !arriveAt || now-rehearsedAt<3000 || world.tiles.size<rehearsed+4) return;
-  rehearsed=world.tiles.size;
+  // (Asked in every frame: how long the card took says how much it gets next.)
+  if (first.busy || !arriveAt || now-piecedAt<120) return;
+  const once=now-oncedAt>3000;
+  if (!once && !world.together.unsent) return;
+  piecedAt=now;
+  piece(once);
+}
+const programOf=m=>renderer.properties.get(m).currentProgram?.id;
+/** All stands where the first picture will find it. */
+function aim() {
   const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
   glide.update(0,camera,shell.arrival.pose ?? poseOf(arriveAt),settings.fov);
   game.fleet.update(camera,.016,time.value,true);
   sun.update(focus.set(x,y,z),forward.set(s,0,k),true);
+  localSky?.update(focus);
   sky.dome.position.copy(camera.position);
+  lamps.update(camera,frameTime);
   plants.update(camera,time.value);
-  drawOnce(scene,()=>view.render());
+}
+/** One piece of it. once: a few of the kinds of things the scene holds, seen or not, that have not been drawn yet (render/warm.js); true when
+ *  there are none. False too where something new (the far trees' cards) has just been set up, whose programs come first. */
+function piece(once) {
+  aim();
+  // (Not for ever: something whose look changes in every frame would always be new.)
+  if (once) {prepare([scene]);if (prepareState().waiting && heldBack++<5) return false;heldBack=0;}
+  let all=true;
+  if (once) {all=first.kinds((met,most)=>drawOnce(scene,()=>view.render(),met,most,programOf));if (all) oncedAt=performance.now();}
+  else first.piece(()=>view.render());
   world.castersDirty=true;
-  rehearsedAt=performance.now();
+  return all;
+}
+/**
+ * The place stands: what is left before the world itself can be drawn is done a little in each frame, so that neither the loading picture nor
+ * its bar ever stops. Programs, then their pictures, then the first picture's pieces and the grass about the first view. True when all is done.
+ */
+function finish(now) {
+  if (!warmed) {
+    game.fleet.prime?.();prepareWith(view,scene,camera,calm);
+    warmed={at:now,spent:0,all:0,made:'',sent:false,once:false,done:false};
+    for (const k in way) way[k]=0;
+  }
+  // A driver that never reports must not keep the player waiting; one that is slow, but gets on, may take its time: all at once it would
+  // take as long and stop the picture. (Time in which the page was out of sight does not count.)
+  const gone=Math.min(1000,now-warmed.at),made=[linking,first.stats.slices,first.stats.pieces,grass.stats.fresh].join();
+  if (made!==warmed.made) {warmed.made=made;warmed.spent=0;}
+  const late=(warmed.spent+=gone)>15000 || (warmed.all+=gone)>90000;
+  warmed.at=now;
+  linking=prepareLoading(LINKS*4,12);
+  const left=linking+prepareState().waiting;
+  toLink=Math.max(toLink,left);
+  if (left && !late) {way.link++;return false;}
+  if (!warmed.sent && !(warmed.sent=view.send(14))) {way.send++;return false;}
+  if (!arriveAt) return true;
+  way.programs=renderer.info.programs.length;
+  // While the card is at it the ground about the first view is read for its grass: that is the page's own work.
+  if (first.busy && !late) {way.card++;grass.update(camera,time.value,false,6);return false;}
+  if ((!warmed.once || !first.over) && !late) {way.piece++;warmed.once=piece(!warmed.once) || warmed.once;return false;}
+  lamps.update(camera,frameTime);
+  grass.update(camera,time.value,false,6);
+  way.grass++;
+  return warmed.done=!grass.stats.fresh || late;
 }
 // Ground near the player that its heights or its map will not come for: said plainly, while the stand-in holds and the tile is asked again.
 let outageAt=-Infinity;
@@ -664,34 +739,28 @@ const streets=new MapWatch();
 let anyway=false; // the player goes in without the street map
 function updateLoading(now) {
   findArrival();
-  const first=enter(),need=first?.tiles ?? world.needed(home.x,home.z),bare=anyway?{lost:[],short:false}:streets.update(world,need,`${Math.floor(home.x/256)},${Math.floor(home.z/256)}`,now),{short}=bare;
+  const known=enter(),need=known?.tiles ?? world.needed(home.x,home.z),bare=anyway?{lost:[],short:false}:streets.update(world,need,`${Math.floor(home.x/256)},${Math.floor(home.z/256)}`,now),{short}=bare;
   const done=[...need].filter(k=>world.tiles.has(k)).length-(short?bare.lost.length:0);
-  const far=first?.patches ?? horizon.needed(home.x,home.z,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
+  const far=known?.patches ?? horizon.needed(home.x,home.z,2400),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
   const elapsed=(now-startedAt)/1000;
   const stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
-  const work=world.progress(home.x,home.z,first?.tiles);
+  const work=world.progress(home.x,home.z,known?.tiles);
   const waiting=match?.room && !match.room.host && !match.room.spawn && warmed?.done && stuck<need.size*.6;
-  shell.progress({fraction:work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0),
-    ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
-    models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
-    waiting,anyway:short && world.tiles.size>need.size*.6,
-    note:waiting?'Waiting for the host’s starting point…':short?'The street map is not answering. Still trying.':stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
   // On a slow line or a busy machine play may begin before the far tiles stand, never without the street at the player's feet.
   const about=[...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || gapTo(home.x,home.z,...k.split(',').map(Number))>260);
   const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && (about || elapsed>180);
   // What comes in besides (behind the player, out of sight) goes on doing so: nobody waits for it.
-  if (modelsReady && sky.ready && world.tiles.size && !short && (complete || enough && !world.queue.length && !horizon.queue.length) && stuck<need.size*.6 && !world.near.wanted && !instancer.dirty.size) {
-    if (!warmed) {game.fleet.prime?.();prepareWith(view,scene,camera,calm);}
-    linking=prepareLoading(1e9,warmed?20:1e9);
-    if (!warmed) {
-      // Keep the completion tied to this visit. A location change while a
-      // driver is compiling must not release the next visit's loading screen.
-      const pass=warmed={at:now,done:false};
-      view.warm().catch(error=>console.warn('compile',error)).then(()=>{pass.done=true;});
-    }
-    // A driver that never reports must not keep the player waiting.
-    if ((warmed.done && !linking || now-warmed.at>25000) && (!match?.room || match.room.host || match.room.spawn)) {warmed=null;play();}
-  } else warm(now);
+  const stands=modelsReady && sky.ready && world.tiles.size && !short && (complete || enough && !world.queue.length && !horizon.queue.length) && stuck<need.size*.6 && !world.near.wanted && !instancer.dirty.size;
+  // The model's way down takes its time (ui/model-scene.js): begun a little before all stands, it holds nobody up, and it does not end in a halt.
+  const soon=work.share*.75+(far.size?farDone/far.size:0)*.2+(modelsReady?.05:0)>.94;
+  const linked=!stands || !warmed?0:toLink?1-(linking+prepareState().waiting)/toLink:1;
+  shell.progress({parts:{ground:work.share,distance:far.size?farDone/far.size:0,models:modelsReady?1:0,shaders:linked,send:(oncedAt>startedAt?.7:Math.min(.95,first.stats.kinds/KINDS)*.7)+(stands && linked===1?first.done*.3:0)},nearly:stands || soon,
+    ground:{text:`${done} of ${need.size} tiles`,done:done>=need.size,busy:done<need.size},distance:{text:`${farDone} of ${far.size}`,done:farDone>=far.size,busy:farDone>0},
+    models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
+    waiting,anyway:short && world.tiles.size>need.size*.6,
+    note:waiting?'Waiting for the host’s starting point…':short?'The street map is not answering. Still trying.':stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
+  if (!stands) {warm(now);return;}
+  if (finish(now) && (!match?.room || match.room.host || match.room.spawn)) {warmed=null;play();}
 }
 
 // --- frame -------------------------------------------------------------------
@@ -712,8 +781,12 @@ function step(now) {
   if (state==='loading') updateLoading(now);
   shell.update(now);
   if (state==='play' || state==='pause' || state==='settle') game.update(dt,time.value);
-  if (state==='play' || state==='pause') {prepareWith(view,scene,camera,calm);prepareTick();}
-  if (!match && (state==='play' || state==='settle') && !free.on) glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
+  if (state==='play' || state==='pause' || state==='settle') {prepareWith(view,scene,camera,calm);if (state!=='settle' || settling.frames) prepareTick();}
+  if (!match && (state==='play' || state==='settle') && !free.on) {
+    glide.update(dt,camera,state==='settle'?shell.arrival.pose:null,settings.fov);
+    // The model fades over the world: until it is gone it is seen from the same place.
+    if (glide.on && state==='play' && shell.arrival.on) shell.arrival.track(camera);
+  }
   if (free.on) {
     camera.position.set(free.x,free.y,free.z);
     camera.rotation.set(free.pitch,free.yaw,0,'YXZ');
@@ -735,17 +808,19 @@ function step(now) {
     if (begun && state==='start') guess(); // the same order of work as after Launch
     world.setAnchors(begun || free.on?[]:leftBehind());
     world.stream.active=state==='play';
+    world.hushed=state==='play' && now-playedAt<HUSH && !free.on;
     world.update(at.x,at.z,vx,vz);
     weather.update(dt);
     horizon.update(at.x,at.z,vx,vz);
     if (state==='play') tellOutage(now,at.x,at.z);
     instancer.update(camera);
   }
-  if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,home,start:arriveAt,source:game.hud.map.source,settling:state==='settle'});
+  if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,home,start:arriveAt,source:game.hud.map.source,settling:state==='settle',even:settling?Math.min(1,settling.even/6):0});
   // A menu's own map needs the machine more than a still picture behind it does.
   frames++;
   // While a picked season's shaders are linked the picture holds (pickSeason).
-  if (!seasonLoad && (state==='play' || state==='settle' || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || weather.awake) || free.on)) draw();
+  // The player's first step in the place and its first picture are two frames' work.
+  if (!seasonLoad && (state==='play' || state==='settle' && settling.frames>0 || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || weather.awake) || free.on)) draw();
   if (state==='settle') settle(dt);
 }
 function draw() {
@@ -773,7 +848,8 @@ function draw() {
   const density=scene.fog.density;
   if (game.zombies) scene.fog.density=Math.max(density,.014);
   try {
-    if (settling && !settling.all) {settling.all=true;drawOnce(scene,()=>view.render());}
+    // Only where the first picture was not made in pieces (nowhere to stand was known): one of everything now.
+    if (settling && !settling.all) {settling.all=true;if (oncedAt<startedAt) drawOnce(scene,()=>view.render());else view.render();}
     else view.render();
   } finally {scene.fog.density=density;}
 }
@@ -789,7 +865,7 @@ if (begun) {world.open(begun.origin,begun);begun=null;} // the player turned bac
 early.ready();
 
 if (qa) window.rebel={shell,open,travel,pause,resume,wildlife,life,world,horizon,plants,grass,scene,camera,renderer,sun,sky,THREE,game,instancer,free,view,localSky,
-  draw,setHour,env,weather,setWeather(mode,now=true) {settings.weather=mode;if (now) {sky.choose(skyUnder(origin,mode));weather.set(mode,true);setHour(sky.hour);} else pickWeather(mode);},seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
+  draw,setHour,env,weather,setWeather(mode,now=true) {settings.weather=mode;if (now) {sky.choose(skyUnder(origin,mode));weather.set(mode,true);setHour(sky.hour);} else pickWeather(mode);},seasonShaders:{lean:isLean,full:goFull,flip:flipForTools},way,firstPicture:first,prepared:prepareState,pickSeason,get seasonPending() {return seasonLoad!==null;},setSeason(p) {setYear(phaseOf(p) ?? season());return {...env.season,snow:env.uSnow.value,autumn:env.uAutumn.value,leaf:env.uLeaf.value};},
   begin() {free.on=true;free.y=(world.groundAt(free.x,free.z)?.y ?? 0)+200;document.getElementById('hud').hidden=true;},
   release() {free.on=false;document.getElementById('hud').hidden=false;},
   look(from,to,h,th) {
