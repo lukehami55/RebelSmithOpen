@@ -60,6 +60,7 @@ export function buildGallery(sink,e,g,tile,f) {
   const iron=mix(scale(f.shop,.42),[.051,.045,.04],.64),edge=mix(iron,f.trim,.22);
   const T=sink.buf('bldgTrim'),N=sink.near('bldgTrim',FADE.trim);
   box(T,e.F,a,b,y-.28,y,0,d,iron,metal,g.joinB?'r':'');
+  sink.claims?.stand(e.F,a,b,d,y);
   box(T,e.F,a,b,y-.32,y-.19,d,d+.09,edge,metal,'b');
   for (const s of g.posts) {
     const [x,z]=e.at(s,d-.18),h=tile.height(x,z);
