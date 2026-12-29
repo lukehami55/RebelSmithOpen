@@ -30,7 +30,7 @@ export function lushness(turf,arid) {
 }
 
 /**
- * tile: needs imagery, vectors, region. taken(x,z): true on pavement, water and buildings.
+ * tile: needs imagery, vectors, region. taken(x,z): true on pavement, water and buildings; lawn(x,z): kept grass whatever is seen.
  * Returns {grid (Uint8 class per metre), condition (Uint8 0 parched .. 255 lush)} over bounds + pad.
  */
 export function readCover(tile,bounds,step,options) {
@@ -128,7 +128,7 @@ export function grownOver(code,{lon,lat},straw=false) {
   return land==='pasture' || land==='hay' || land==='range' || land==='built'?lon<-97 || lon<-94 && lat<34?CLASS.dry:CLASS.rough:0;
 }
 
-function classify(tile,bounds,step,{taken,isRoad},region) {
+function classify(tile,bounds,step,{taken,isRoad,lawn=null},region) {
   const {imagery,vectors}=tile;
   const grid=createGrid(bounds,step,Uint8Array),{cols,rows,data}=grid,[w,n]=bounds;
   const condition=new Uint8Array(cols*rows).fill(region.arid?90:150),lie=new Uint8Array(cols*rows).fill(255);
@@ -186,6 +186,7 @@ function classify(tile,bounds,step,{taken,isRoad},region) {
     const i=r*cols+k,x=w+(k+.5)*step,z=n+(r+.5)*step;
     if (taken(x,z)) {data[i]=UNKNOWN;continue;}
     const v=veg[i],l=lum[i],glow=bright[i];
+    if (lawn?.(x,z)) {data[i]=CLASS.lawn;condition[i]=Math.max(190,lush[i]*255);continue;}
     if (Number.isNaN(v) && fields.data[i]<2) {data[i]=rest(i);condition[i]=lush[i]*255;continue;}
     // Watered turf is leafier in infrared and greener than the ground round it; straw is neither. Only so much either way.
     const apart=Math.max(-.24,Math.min(region.arid?.5:.2,(fresh[i]-usual[i])*(region.arid?4.5:2.4)+(v-.8)*.22));

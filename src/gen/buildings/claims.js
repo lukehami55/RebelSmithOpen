@@ -7,7 +7,12 @@
 //   sink.claims.way(F,s0,s1,o1,y)                  the way out that a landing, a flight or a porch would block, or null
 //   sink.claims.narrow(F,s,half,o1,y)              how wide a landing may be before it reaches into another way
 //   sink.claims.fit(F,s,y,w,h)                    how wide a window may be there
+//   sink.claims.storey=k                          what is taken from here on opens on storey k of the kit (0 the ground storey, as every kit begins)
+//   sink.claims.stand(F,s0,s1,o1,y)                a floor out of doors: every gallery, balcony, upper porch and slab that is no collider says so
+//   sink.claims.crosses(F,s0,s1,o1,y,low,own)      what a landing with its flight would run into, or null
 //   beside(lo,hi,garage,s)                         plan stage: a door and a garage door on one wall, without a ledger
+
+import {inside} from './poly.js';
 
 // side, up: bare wall a piece keeps about it (its casing, lintel, and a hand's breadth), m. before: the way out it keeps free, m.
 export const RULES={
@@ -17,16 +22,19 @@ export const RULES={
 /** What hangs on a wall: half its width, how far it reaches below and above its own point. */
 export const HUNG={lamp:[.12,.26,.12],letters:[.19,.16,.12],hose:[.2,.25,.2],dish:[.12,.12,.12],flag:[.05,.08,.1]};
 const rule=kind=>RULES[kind] ?? RULES.window,NEAR=.4;
+/** Room over the head on a landing, m. */
+const HEAD=2;
 
 export class Claims {
-  constructor() {this.wall=[];this.ground=[];this.floors=[];}
-  /** Something to stand on that has no collider of its own: a slab, a ramp; from s0 to s1, o1 out from the wall, its top at y. */
-  stand(F,s0,s1,o1,y) {this.floors.push({ring:[[s0,0],[s1,0],[s1,o1],[s0,o1]].map(([s,o])=>{const q=F(s,y,o);return [q[0],q[2]];}),y1:F(s0,y,0)[1]});}
+  constructor() {this.wall=[];this.ground=[];this.floors=[];this.solid=[];this.storey=0;}
+  /** Something to stand on that has no collider of its own: a slab, a ramp, the floor of a gallery; from s0 to s1, o1 out from the wall, its top at y. */
+  stand(F,s0,s1,o1,y) {this.floors.push({ring:[[s0,0],[s1,0],[s1,o1],[s0,o1]].map(([s,o])=>{const q=F(s,y,o);return [q[0],q[2]];}),y0:F(s0,y-.25,0)[1],y1:F(s0,y,0)[1]});}
   /** Takes a rectangle of wall: s its middle, y its foot, in the frame F(s,y,out) of that wall. */
   take(kind,F,s,y,w,h) {
     const c=spot(kind,F,s,y,w,h),{before}=rule(kind);
+    c.storey=this.storey;
     this.wall.push(c);
-    if (before) this.ground.push({...c,out:before,y1:c.y0+.1});
+    if (before) this.ground.push({...c,of:c,out:before,y1:c.y0+.1});
     return c;
   }
   /** The claim that a piece would run into, or null. */
@@ -72,6 +80,24 @@ export class Claims {
   way(F,s0,s1,o1,y,own=null) {
     const c={...spot('steps',F,(s0+s1)/2,y-1,s1-s0,1),out:o1};
     return this.ground.find(o=>c.y1>o.y1 && !(own!==null && Math.abs(on(spot('steps',F,own,y,0,0),o) ?? 9)<.05) && crossed(c,o)) ?? null;
+  }
+  /** Whether the door c opens on an upper floor: its kit says so, or there is another way in or out right under it. */
+  upstairs(c) {
+    return c.storey>0 || this.wall.some(o=>{const t=o!==c && rule(o.kind).before?on(c,o):null;return t!==null && Math.abs(t)<c.half+o.half-.1 && o.y1<c.y0+.5;});
+  }
+  /**
+   * What a landing before the door `own` and the flight down from it would run into, or null: from s0 to s1 along the wall and out to o1, its top at
+   * y, its foot at low. Another opening behind it, the way out of another door, a porch or a post, a floor too low overhead.
+   */
+  crosses(F,s0,s1,o1,y,low,own) {
+    const c=spot('steps',F,(s0+s1)/2,low,s1-s0,y-low);
+    const pane=this.wall.find(o=>{const t=o===own || o.kind==='shutter' || HUNG[o.kind]?null:on(c,o);return t!==null && Math.abs(t)<c.half+o.half-.02 && o.y0<y-.05 && o.y1>low+.1;});
+    if (pane) return pane;
+    const way=this.ground.find(o=>o.of!==own && y>o.y1 && crossed({...c,out:o1},o));
+    if (way) return way;
+    const at=(s,o)=>{const q=F(s,y,o);return [q[0],q[2]];},rect=[at(s0,.05),at(s1,.05),at(s1,o1),at(s0,o1)],n=Math.max(1,Math.ceil((s1-s0)/.4)),m=Math.max(1,Math.ceil(o1/.4)),spots=[];
+    for (let i=0;i<=n;i++) for (let j=0;j<=m;j++) spots.push(at(s0+(s1-s0)*i/n,.05+(o1-.05)*j/m));
+    return [...this.solid,...this.floors].find(o=>o.kind!=='building' && o.y1>low+.2 && o.y0<y+HEAD && (o.ring?spots.some(p=>inside(...p,o.ring)) || o.ring.some(p=>inside(...p,rect)):inside(o.x,o.z,rect))) ?? null;
   }
   /** Half the width of a landing about s, `half` at most, that leaves the ways beside it free. */
   narrow(F,s,half,o1,y) {

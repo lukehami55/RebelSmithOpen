@@ -28,6 +28,14 @@ export function stadiumParts(solids,p,tile) {
   }
   const hole=solids.flatMap(s=>s.holes).concat(p.b.holes ?? []).sort((a,b)=>Math.abs(area(b))-Math.abs(area(a)))[0];
   const mid=[(box[0]+box[2])/2,(box[1]+box[3])/2],roofed=roofedOver(list,p,pitch?centroid(pitch.outer):mid);
+  // A hall standing in the ring of its own lower base is closed: its roof lies over the middle, and the base holds rooms, not seats.
+  const core=roofed!==false && !pitch && solids.filter(s=>!s.holes.length && s.area>2000 && inside(...mid,s.ring)).sort((a,b)=>b.area-a.area)[0];
+  if (core && solids.length>1) {
+    // Unseen by the survey the hall has the height of the building, and never stands lower than halls so wide do.
+    if (!p.obs?.cells) core.y1=Math.max(core.y1,p.b.height || 0,Math.min(24,core.span*.2));
+    domed(list.filter(s=>!s.holes.length),p,mid,tile);
+    return;
+  }
   if (roofed || roofed===null && !pitch && !hole && !/grandstand/.test(p.b.kind)) {domed(list,p,mid,tile);return;}
   const field=pitch?.outer ?? (hole && Math.abs(area(hole))>1500?hole:null) ?? [[-2,-2],[2,-2],[2,2],[-2,2]].map(([a,c])=>[mid[0]+a,mid[1]+c]);
   // An outline drawn round the whole ground leaves the field open.
