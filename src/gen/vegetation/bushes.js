@@ -202,13 +202,13 @@ function thicken(nodes,kind) {
 const CORE=.55;
 /**
  * No leaves in the air. Most of the twigs in a bush are too thin to be seen or are not drawn, so a shoot that stands out of it hung in the sky by
- * itself, more so once those between had gone with the distance. From the stems outward every spray (three balls along it) is drawn in as far as
- * it takes to touch what stands already: first those that stay longest among themselves, then the rest, and none of these outstays the one it hangs on.
+ * itself, more so once those between had gone with the distance. From the stems outward every spray (three balls along it, as small as a tall
+ * plant's are drawn: materials.js vegShare) is drawn in as far as it takes to touch what stands already: first those that stay longest among themselves, then the rest, and none of these outstays the one it hangs on.
  */
 export function gather(nodes,sprays,random) {
-  const n=sprays.length,order=Array.from({length:n},(_,i)=>i),at=new Float64Array(n*9),size=sprays.map(s=>Math.min(s.l*.14,s.w*.25)),near=new Float64Array(n).fill(1e9),by=new Int32Array(n).fill(-1),way=new Float64Array(n*3);
+  const n=sprays.length,order=Array.from({length:n},(_,i)=>i),at=new Float64Array(n*9),size=sprays.map(s=>Math.min(s.l*.11,s.w*.2)),near=new Float64Array(n).fill(1e9),by=new Int32Array(n).fill(-1),way=new Float64Array(n*3);
   for (let i=n-1;i>0;i--) {const j=Math.floor(random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
-  const lay=i=>{const {p,dir,l}=sprays[i];for (let k=0;k<9;k++) at[i*9+k]=p[k%3]+dir[k%3]*l*(.26+.28*Math.floor(k/3));};
+  const lay=i=>{const {p,dir,l}=sprays[i];for (let k=0;k<9;k++) at[i*9+k]=p[k%3]+dir[k%3]*l*.8*(.26+.28*Math.floor(k/3));};
   for (let i=0;i<n;i++) lay(i);
   // Those that stand nowhere yet, or not touching: what is new at (x,y,z) may be nearer.
   const spread=()=>{const m=[0,0,0];let s=0;for (let k=0;k<n*9;k++) m[k%3]+=at[k]/n/3;for (let k=0;k<n*9;k+=3) s+=Math.hypot(at[k]-m[0],at[k+1]-m[1],at[k+2]-m[2]);return s;},wide=spread();
