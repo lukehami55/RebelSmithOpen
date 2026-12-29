@@ -49,10 +49,10 @@ export function campusLook(p,c) {
   let win;
   if (c.greek) win={style:SASH,bay:2.7};
   else if (use==='plant') win={style:LOFT,bay:5};
-  else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.5?2.4:3.4}:age==='mid'?{style:scheme<.72?SLOTS:PAIR,bay:scheme<.72?3.3:3.6}:scheme<.74?{style:TWIN,bay:3.7}:{style:SASH,bay:3.1};
+  else if (use==='hall') win=age==='old'?{style:SASH,bay:scheme<.6?2.3:3.4}:age==='mid'?{style:scheme<.72?SLOTS:PAIR,bay:scheme<.72?3.3:3.6}:scheme<.74?{style:TWIN,bay:3.7}:{style:SASH,bay:3.1};
   else if (use==='library' && age==='mid') win={style:PIERS,bay:2.4};
   else if (use==='union' && age==='mid') win={style:RIBBON,bay:3.2};
-  else if (age==='old') win={style:SASH,bay:use==='main'?2.95:scheme<(p.f.area<700?.8:.34)?2.4:scheme<.8?3.2:4.2};
+  else if (age==='old') win={style:SASH,bay:use==='main'?(scheme<.5?2.15:4.25):scheme<(p.f.area<700?.8:.4)?2.2:scheme<.8?4.25:3.2};
   else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.16?{style:RIBBON,bay:3.2}:scheme<.8?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
   // Free columns under a gable: the fashion of the forties of the century before, and of the east and south since; elsewhere they are few.
@@ -112,7 +112,7 @@ export function campusWall(look,w) {
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
   if (w.crown && len>.6) {
     if (age==='old' && !w.pitched) {
-      if (y1-y0>4) {band(y1-1.22,y1-.98,.12);band(y1-.98,y1-.74,.36);}
+      if (y1-y0>4) {band(y1-1.22,y1-.98,.2);band(y1-.98,y1-.74,.52);}
       band(y1-.16,y1+.02,.07);
     } else if (!w.pitched) {
       band(y1-(age==='mid'?.42:.3),y1+.03,.07,age==='mid' && look.scheme<.6?PALE:scale(metal,.8),0,len,true);
@@ -183,10 +183,10 @@ export function campusWall(look,w) {
       flat(pa,pa+w0,lo,hi,wall,.55);flat(pb-w0,pb,lo,hi,wall,.55);
       tall(pa+w0,pb-w0,{style:SASH,bay:d},.55);flat(pa,pb,hi,y1+1,wall,.55);
       if (street) flat(pa,pb,y0,lo,wall,.55);
-      trims.push({a:pa-.15,b:pb+.15,lo:y1-1.22,hi:y1-.74,o:.95,colour:stone},{a:pa-.05,b:pb+.05,lo:y1+.82,hi:y1+1.04,o:.64,colour:stone});
+      trims.push({a:pa-.15,b:pb+.15,lo:y1-1.22,hi:y1-.74,o:1.08,colour:stone},{a:pa-.05,b:pb+.05,lo:y1+.82,hi:y1+1.04,o:.64,colour:stone});
       // Between the windows of the middle pilasters of the wall's own stone run up two floors or three, and the parapet over them steps up once more.
       if (!look.portico) for (let i=0;i<=n;i++) pilaster(pa+w0+d*i,.31);
-      if (look.scheme>.2) trims.push({a:mid_-pw*.24,b:mid_+pw*.24,lo:y1+1.04,hi:y1+1.72,o:.55,colour:wall.colour,brick:wall.code===WALL.brick},{a:mid_-pw*.26,b:mid_+pw*.26,lo:y1+1.72,hi:y1+1.92,o:.68,colour:stone},{a:mid_-.7,b:mid_+.7,lo:y1+1.92,hi:y1+2.3,o:.5,colour:stone});
+      trims.push({a:mid_-pw*.24,b:mid_+pw*.24,lo:y1+1.04,hi:y1+1.72,o:.55,colour:wall.colour,brick:wall.code===WALL.brick},{a:mid_-pw*.26,b:mid_+pw*.26,lo:y1+1.72,hi:y1+1.92,o:.68,colour:stone},{a:mid_-.7,b:mid_+.7,lo:y1+1.92,hi:y1+2.3,o:.5,colour:stone});
       if (street && !look.portico) {
         trims.push({a:pa-.1,b:pb+.1,lo:floorY(1)-.36,hi:floorY(1)+.3,o:.7,colour:stone});
         out.letters={s:mid_,y:floorY(1)-.2,h:.34,w:pw-1.4,o:.72,on:stone,cut:true};
@@ -501,10 +501,10 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
     post(T,x,z,g-.2,y+h+.14,mid?.11:.09,mid?.11:.09,10,mid?edge:DARK,metal,false);
     sink.colliders.push({type:'cylinder',x,z,r:.16,y0:g-.2,y1:y+h,kind:'post'});
   }
-  // The name stands on the edge of the canopy, or in larger letters on it where the wall behind is glass.
+  // The name on the edge of the canopy; one too long for it without what follows the first comma or dash, or not at all.
   if (name) {
     const tall=mid?.3:.36,at=y+h+.12+(thick-tall)/2;
-    if (!lettering(sink,f.F,s,at,tall,name,against(edge,[.07,.07,.075]),2*hw-.2,deep+.03,.13)) lettering(sink,f.F,s,y+h+.16+thick,.5,name,against(look.wall.colour,[.08,.08,.085]),Math.min(room*.9,16),deep-.1,.13);
+    for (const text of [name,name.split(/,| [-–(]/)[0]]) if (lettering(sink,f.F,s,at,tall,text,against(edge,[.07,.07,.075]),2*hw-.2,deep+.03,.13)) break;
   }
   ramp(sink,f,s,half,y,tile);
 }

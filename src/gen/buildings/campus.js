@@ -269,8 +269,10 @@ export function walkSide(reg,paths) {
  */
 export function streetDoor(r) {
   const {campus:c,reg}=r,ring=reg.ring,own=/^(museum|arts)$/.test(c.use),sides=(r.face?.sides ?? []).map((s,i)=>({s,i})).filter(({s})=>s.street?.weight>.5 && s.street.d<(own?45:28) && s.party<s.len*.3);
-  if (!sides.length || sides.some(q=>q.i===r.front) || !own && !c.way) return;
-  const {s,i}=sides.sort((p,q)=>q.s.street.weight-p.s.street.weight || p.s.street.d-q.s.street.d)[0];
+  // A mapped walk to a door on a street settles it.
+  if (!sides.length || c.way && sides.some(q=>q.i===r.front) || !own && !c.way) return;
+  // Of several the long side close to its street, whichever road is the larger.
+  const worth=({s})=>s.len*Math.min(1.1,s.street.weight)/(s.street.d+10),{s,i}=sides.sort((p,q)=>worth(q)-worth(p))[0];
   let best=null;
   for (let k=0;k<ring.length;k++) {
     const a=ring[k],b=ring[(k+1)%ring.length],len=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=(b[1]-a[1])/len,nz=-(b[0]-a[0])/len;

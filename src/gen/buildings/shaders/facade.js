@@ -25,7 +25,7 @@ const SURFACE=/* glsl */`
   float clad=floor(code/16.),style=code-clad*16.;
   float u=vUV2.x,v=vUV2.y;
   // Two windows to a bay, drawn close together: each has half of it.
-  bool twin=style>13.5 && style<14.5,slots=style>14.5;
+  bool twin=style>13.5 && style<14.5,slots=style>14.5,sash=style>11.5 && style<12.5;
   if (twin) {u*=2.;bay*=.5;}
   vec2 st=vec2(u*bay,v);
   vec2 fw=max(fwidth(st),vec2(1e-4));
@@ -85,7 +85,7 @@ ${LAPS?`    float mj,sunk;
   else if (style<7.5) {r=vec4(bay*.5-.85,bay*.5+.85,.62,2.2);mullions=2.;}
   else if (twin) {float edge=mod(floor(u),2.)>.5?.24:bay-1.1;r=vec4(edge,edge+.86,.72,min(2.42,floorH-.45));mullions=1.;reveal=.16;}
   else if (style>12.5) {float half_=slots?.56:.86;r=vec4(bay*.5-half_,bay*.5+half_,.8,min(2.4,floorH-.42));mullions=half_>.6?2.:1.;reveal=.16;}
-  else if (style>11.5) {float n=max(1.,floor((bay-.75)/1.02+.05));r=vec4(bay*.5-n*.51,bay*.5+n*.51,.76,floorH-.56);mullions=n;reveal=.2;}
+  else if (style>11.5) {float n=max(1.,floor((bay-.75)/1.02+.05));float w=n>1.?n*.51:.6;r=vec4(bay*.5-w,bay*.5+w,.76,floorH-.56);mullions=n;reveal=.2;}
   else if (style>10.5) {r=vec4(bay*.06,bay*.94,.2,min(2.95,floorH-.45));mullions=max(1.,floor(bay*.88/1.3+.5));reveal=.12;}
   else if (style==10.) {r=vec4(.34,bay-.34,row<.5?.16:1.04,floorH-.62);reveal=0.;}
   else {r=vec4(bay*.5-.95,bay*.5+.95,.03,2.25);mullions=2.;}
@@ -201,20 +201,20 @@ ${LAPS?`    float mj,sunk;
       if (ribbon) {lo.x=0.;span.x=bay;p.x=clamp(p.x,0.,bay);}
       float mx=(p.x-lo.x)/span.x*mullions;
       float frame=0.;
-      float ft=.035;
+      float ft=sash?.075:.035;
       if (style>2.5 && style<3.5) {
         frame=max(bLine(u,.07/bay,fw.x/bay),bLine(fy0,.07/floorH,fw.y/floorH));
         frame=max(frame,bBand(pm.y,.94,1.,fw.y));
       } else {
         float e=min(p.y-lo.y,hi.y-p.y);
         if (!ribbon) e=min(e,min(p.x-lo.x,hi.x-p.x));
-        frame=1.-clamp((e-.055)/max(px,1e-4)+.5,0.,1.);
+        frame=1.-clamp((e-(sash?.08:.055))/max(px,1e-4)+.5,0.,1.);
         float bar=bLine(mx,ft*2.*mullions/span.x,fw.x*mullions/span.x);
         frame=max(frame,ribbon?bar:bar*step(.4,mx)*step(mx,mullions-.4));
         if (style>4.5 && style<5.5) {float my=(p.y-lo.y)/span.y*4.;frame=max(frame,bLine(my,.1,fw.y*4./span.y));}
         if (homely) frame=max(frame,style>7.5?0.:bBand(p.y,lo.y+span.y*.5-.025,lo.y+span.y*.5+.025,fw.y));
         // Sashes meet at the middle; wide posts part one from the next.
-        if (style>11.5 && style<12.5) frame=max(frame,max(bBand(p.y,lo.y+span.y*.52,lo.y+span.y*.52+.06,fw.y),bar*step(.4,mx)*step(mx,mullions-.4)));
+        if (sash) frame=max(frame,bBand(p.y,lo.y+span.y*.52,lo.y+span.y*.52+.07,fw.y));
       }
       float spandrel=0.;
       if (glassSpandrel) spandrel=style>3.5?bBand(pm.y,0.,.85,fw.y)+bBand(pm.y,floorH-.35,floorH+1.,fw.y):bBand(pm.y,-1.,.94,fw.y)+0.*pm.x;
@@ -252,7 +252,7 @@ ${LAPS?`    float mj,sunk;
       inr=mix(inr,vec3(.085),far);
       vec3 glassTint=style>1.5 && style<4.5?mix(vec3(.55,.68,.74),mix(vec3(.6,.66,.66),vec3(.5,.6,.72),step(.6,fract(seed*7.3))),fract(seed*3.7)):vec3(.95,1.,.98);
       vec3 frameCol=twin || fract(seed*3.3)<.55?vec3(.045,.045,.045):vec3(.42,.42,.41);
-      if (style<.5 || style>11.5 && style<12.5) frameCol=fract(seed*5.1)<.6?vec3(.66,.65,.62):vec3(.09,.08,.07);
+      if (style<.5 || sash) frameCol=fract(seed*5.1)<(sash?.82:.6)?vec3(.66,.65,.62):vec3(.09,.08,.07);
       vec3 spCol=mix(vec3(.03,.04,.045),vTone*.35,fract(seed*11.)*.6);
       if (style>10.5 && style<11.5) {float k=fract(seed*8.3);spCol=k<.3?vec3(.07,.19,.21):k<.5?vec3(.07,.13,.27):k<.75?vec3(.5,.46,.37):vec3(.2,.21,.21);}
       inr=mix(inr,spCol,spandrel);
