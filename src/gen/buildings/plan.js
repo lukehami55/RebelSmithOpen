@@ -656,7 +656,7 @@ function readCampus(r,tile,mine) {
   if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
   const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
   const height=obs?.good?obs.flat?f.height:obs.eave:guess;
-  Object.assign(c,{age,sure},campusStoreys(c.use,age,height,said>1 && said<40?said:f.levels,obs?.flat?obs.ridge:0));
+  Object.assign(c,{age,sure},campusStoreys(c.use,age,height,said>1 && said<40?said:f.levels,obs?.flat?obs.ridge:0,c.greek?2.3:2.7));
   if (!obs?.good) {
     f.height=c.h;
     const form=!obs && !r.b.parts?.length && !r.b.roofShape && r.reg.orthogonal && unseenRoof(c.use,age,{wid:f.wid,courts:Boolean(r.b.holes?.length || f.courts),roll:f.seed>>>4},c.n);

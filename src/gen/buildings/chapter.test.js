@@ -23,7 +23,7 @@ test('a chapter house is told by its letters, on the map or in a directory besid
   assert.deepEqual(campusUse({area:400,zone:{}},{name:'Alpha Kappa Lambda',kind:''}).letters,['alpha','kappa','lambda']);
   assert.ok(campusUse({area:400,zone:{}},{name:'Delta Chi Fraternity - Kansas Chapter',kind:'house'})?.greek);
   assert.ok(!campusUse({area:400,zone:{}},{name:'Beta Theta Tire Repair',kind:'house'})?.greek);
-  assert.equal(campusStoreys('hall','old',7.9,3).n,3);
+  assert.equal(campusStoreys('hall','old',7.9,3,0,2.3).n,3);assert.equal(campusStoreys('hall','old',7.9,3).n,2);
   const r=(x,area,name='')=>({f:{x,z:0,area},b:{name,kind:'house'}}),off=(q,x)=>Math.max(0,Math.abs(x-q.f.x)-9),big=r(0,420),near=r(24,90),named=r(-22,500,'Rectory');
   const got=chapters([big,near,named],[{name:'Sigma Nu',confidence:.9,x:15,z:0},{name:'Pi Beta Phi',confidence:.3,x:0,z:0},{name:'Theta Xi',confidence:.9,x:80,z:0}],off);
   assert.deepEqual([...got],[[big,'Sigma Nu']]);
