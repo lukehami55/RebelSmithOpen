@@ -59,7 +59,7 @@ test('storeys are ones people could stand in',()=>{
   assert.equal(campusStoreys('class','mid',12.9,9).n,3);
   assert.equal(campusStoreys('rec','new',12,1).n,1);
   // A count on the map wins, over a low wing's roof and with a floor in the attic too.
-  assert.equal(campusStoreys('lab','new',5.5,5,19.7).n,5);assert.equal(campusStoreys('hall','old',11.8,5).n,4);assert.ok(Math.abs(campusStoreys('class','mid',25.9,5).fh-5)<.01);
+  assert.equal(campusStoreys('lab','new',5.5,5,19.7).n,5);assert.ok(campusStoreys('lab','new',15,5,21.7).fh>4);assert.equal(campusStoreys('hall','old',11.8,5).n,4);assert.ok(Math.abs(campusStoreys('class','mid',25.9,5).fh-5)<.01);
 });
 
 const looks=[];

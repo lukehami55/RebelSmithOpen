@@ -175,8 +175,9 @@ export function campusStoreys(use,age,height,levels,top=0) {
   if (open) return {n:Math.max(1,Math.min(levels || 9,Math.round((h-.9)/5.2))),h};
   let n=Math.max(1,Math.round((h-.9)/fh));
   // A mapped count is kept where it makes rooms people could stand in.
-  // Under the main roof, or under the highest where that is a low wing's; else with one of them in the attic.
-  const own=levels>1 && [[levels,h],[levels,top],[levels-1,h]].map(([k,y])=>({n:k,fh:(y-.9)/k})).find(q=>q.n && q.fh>=2.3 && q.fh<=6.6);
+  // Under the main roof or, where that is a low wing's, under the highest: whichever gives rooms of the usual height; else with one of them in the attic.
+  const fits=list=>list.map(([k,y])=>({n:k,fh:(y-.9)/k})).filter(q=>q.n && q.fh>=2.3 && q.fh<=6.6).sort((a,b)=>Math.abs(a.fh-fh)-Math.abs(b.fh-fh))[0];
+  const own=levels>1 && (fits([[levels,h],[levels,top]]) ?? fits([[levels-1,h]]));
   return {n,h,...own};
 }
 

@@ -15,7 +15,7 @@ const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 // Facade grids by name (shaders/facade.js).
 const PAIR=1,RIBBON=2,CURTAIN=3,PIERS=4,LOFT=5,PANELLED=11,SASH=12,STRIP=13,TWIN=14,SLOTS=15;
 const PRECAST=['#d6cfc0','#c9c1b0','#bdb5a6','#cdc8bd'].map(rgb),METALS=['#8e9294','#5a5f64','#a9aca9','#6b5d50','#777b7c'].map(rgb),DARK=rgb('#3a3d40'),PALE=rgb('#d9d5ca');
-const OPENHALL=/^(rec|arts|plant|museum)$/,CLAY=['#7a4437','#86503f','#6d4036','#925c48','#7f4e42','#9a6a55'].map(rgb),SILVER=['#7f8b91','#96a0a1','#6b767b','#a9b0ae','#59646a'].map(rgb);
+const OPENHALL=/^(rec|arts|plant|museum)$/,CLAY=['#6b3b30','#754537','#5f372e','#804f3e','#6f443a','#875c4a'].map(rgb),SILVER=['#7f8b91','#96a0a1','#6b767b','#a9b0ae','#59646a'].map(rgb);
 
 /** One university buys one brick for a hundred years: the family of its walls, by its region and its ground, 2.4 km at a time. */
 export function stockOf(p) {
@@ -42,8 +42,8 @@ export function campusLook(p,c) {
     wall={code,colour:said.colour?nearest(list,said.colour):code===wall.code?wall.colour:pick(random,list)};
   }
   // Halls to play a whole field under one roof are sheds: ribbed metal over a wall of masonry as high as a ball is thrown.
-  // Half the laboratories of this century, and a few of its other halls, are of glass and metal among whatever brick or stone the rest are of.
-  const glazed=age==='new' && !said?.clad && random()<(use==='lab'?.55:/^(class|library|union|main)$/.test(use) && p.f.area>1500?.16:0);
+  // Half the laboratories of this century, most that are named as they are named now, and a few of its other halls are of glass and metal among whatever brick or stone the rest are of.
+  const glazed=age==='new' && !said?.clad && random()<(use==='lab'?/\b(innovation|discovery|nano\w*|bio(science|tech|medical|molecular)\w*|genom\w*|advanced|sustainab\w*|interdisciplinary)\b/i.test(p.b.name ?? '')?.9:.45:/^(class|library|union|main)$/.test(use) && p.f.area>1500?.16:0);
   if (glazed) wall={code:WALL.panel,colour:pick(random,SILVER)};
   const span=use==='rec' && age!=='old' && p.f.area>4200 && floors1(c) && !said?.clad,foot=span?wall:null;
   if (span) wall={code:WALL.panel,colour:pick(random,SHEETS)};
@@ -72,7 +72,7 @@ export function campusRoofing(tint) {
   // Clay on halls of brick is a dull red, not the peach and orange of tracts in the sun. Half of a tiled roof lies in its own shade, and no other roof is that red; a dark one with a cast of blue is only dark.
   const c=tint?.colour,red=c && (tint.hue===0?c[0]>c[1]*1.4:tint.hue===1 && c[0]>c[1]*1.6 && c[1]>c[2]);
   if (!c || !(tint.share>(red?.2:.34)) || tint.cool && !tint.sure && Math.max(...c)<.24) return null;
-  return red?{code:ROOF.tile,colour:nearest(CLAY,scale(tileTone(tint.colour),.6))}:tint.cool?{code:ROOF.seam,colour:nearest(ROOFS.seam,tint.colour)}:null;
+  return red?{code:ROOF.tile,colour:nearest(CLAY,scale(tileTone(tint.colour),.5))}:tint.cool?{code:ROOF.seam,colour:nearest(ROOFS.seam,tint.colour)}:null;
 }
 /** The corner of the front that a new building opens up in glass. */
 function cornerOf(p) {
