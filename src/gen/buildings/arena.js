@@ -83,8 +83,9 @@ export function planHall(p,solids,tile) {
   const road=(x,z)=>{let d=1e3;for (const r of roads) for (let i=1;i<r.points.length;i++) {const [ax,az]=r.points[i-1],u=r.points[i][0]-ax,v=r.points[i][1]-az,t=Math.max(0,Math.min(1,((x-ax)*u+(z-az)*v)/(u*u+v*v || 1)));d=Math.min(d,Math.hypot(ax+u*t-x,az+v*t-z)*(/service|track|unknown/.test(r.cls)?1.5:1));}return d;};
   const way=walkEnd(ring,tile.vectors.paths),list=[];
   if (way) for (const q of [way,...way.more]) list.push({x:q.x,z:q.z,why:'walk'});
-  // No walk ends here: the wall nearest a street, the longer the better.
-  for (const q of edges.filter(e=>e.len>3).map(e=>{const [x,z]=e.at(e.len/2);return {x,z,why:'street',cost:road(x+e.nx*6,z+e.nz*6)-Math.min(e.len,50)*.5};}).sort((a,c)=>a.cost-c.cost).slice(0,8)) list.push(q);
+  // No walk ends here: the wall nearest a street and the hall itself, the longer the better.
+  const main=solids.filter(s=>s.area>1500).sort((a,c)=>c.y1-a.y1)[0]?.ring ?? ring,off=(x,z)=>inside(x,z,main)?0:edgeDistance(x,z,main);
+  for (const q of edges.filter(e=>e.len>3).map(e=>{const [x,z]=e.at(e.len/2);return {x,z,why:'street',cost:road(x+e.nx*6,z+e.nz*6)+off(x,z)*.8-Math.min(e.len,50)*.5};}).sort((a,c)=>a.cost-c.cost).slice(0,8)) list.push(q);
   // A front looks out over open ground, not into the nook of a wing.
   const open=(x,z,nx,nz)=>[14,24,34].every(d=>!inside(x+nx*d,z+nz*d,ring));
   let front=null,why='';
