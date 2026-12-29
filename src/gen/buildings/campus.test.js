@@ -321,7 +321,7 @@ test('all campuses of a place are of one stock, in shades of their own',()=>{
   assert.equal(new Set(S.map(s=>s.kind)).size,1);assert.ok(new Set(S.map(s=>s.shade)).size>50);
 });
 test('where one stock leads most halls agree and some do not, where none leads they differ more',()=>{
-  const clear=halls(35.8,-79.6),mixed=halls(41.31,-105.57);
+  const clear=halls(35.8,-79.6),mixed=halls(36,-104);
   assert.ok(clear[0]>.8 && clear[0]<.99,String(clear));assert.ok(Math.max(...mixed)<.8,String(mixed));assert.ok(mixed[2]+mixed[3]>.05,String(mixed));
 });
 test('halls take after the mapped ones next to them, not after the region',()=>{
@@ -395,8 +395,8 @@ test('a deep roof covers the doors at the end of a long wall and stays on it',()
 test('the front before the doors is the same near and far, and leaves out where a road runs',()=>{
   const look={...[...Array(60)].map((_,i)=>hallOf(i*7919+3,{step:true})).find(q=>q.portico)},e={len:12,F:(s,y,o=0)=>[s,y,o],at:(s,o=0)=>[s,o]},tile={surfaceAt:()=>'ground',height:()=>0};
   const q=campusFront(look,e,{s:6,main:true},10,tile);
-  assert.ok(q.columns && q.n%2===0 && q.hw<6 && q.cap<9 && q.cap>5);assert.equal(campusFront(look,e,{s:6},10,{...tile,surfaceAt:()=>'road'}),null);
-  assert.equal(campusFront({...look,portico:false},e,{s:6},10,tile),null);
+  assert.ok(q.columns && q.n%2===0 && q.hw<6 && q.cap<9 && q.cap>5);assert.equal(campusFront(look,e,{s:6,main:true},10,{...tile,surfaceAt:()=>'road'}),null);assert.equal(campusFront(look,e,{s:6},10,tile),null);
+  assert.equal(campusFront({...look,portico:false},e,{s:6,main:true},10,tile),null);
 });
 test('a new hall on a campus of brick has a body of brick',()=>{
   let brick=0,other=0;

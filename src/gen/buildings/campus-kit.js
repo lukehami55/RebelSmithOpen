@@ -25,8 +25,9 @@ export function stockOf(p) {
   // Where nothing on the ground is mapped a campus takes what leads round about: a throw for all halls together would be wrong for all of them at once.
   // On a real one five halls in six are of the same. But what leads round about is the campus' own kind four times in five only where it leads by a third,
   // and one time in three where it leads by a tenth: the closer the second comes, the more halls choose their own, for a mixed campus is less wrong than one all of the wrong stone.
-  const [first,second]=[...odds].sort((a,b)=>b-a);
-  return {odds,agree:Math.min(1,(first-second)/.35)*.85,kind:odds.indexOf(first),shade:random(),stone:pick(random,PRECAST)};
+  // The two bricks count as one there: a campus torn between red and tan is still one of brick (78 halls in a hundred of the right one of brick, stone and plaster, 77 else).
+  const kind=odds.indexOf(Math.max(...odds)),[a,b]=(kind<2?[odds[0]+odds[1],odds[2],odds[3]]:[...odds]).sort((a,b)=>b-a);
+  return {odds,agree:Math.min(1,(a-b)/.35)*.85,kind,shade:random(),stone:pick(random,PRECAST)};
 }
 export const wallFrom=(i,k)=>i===0?{code:WALL.brick,colour:WALLS.brick[Math.floor(k*WALLS.brick.length)]}:i===1?{code:WALL.brick,colour:WALLS.brickTan[Math.floor(k*WALLS.brickTan.length)]}:
   i===2?{code:WALL.stone,colour:WALLS.ashlar[Math.floor(k*WALLS.ashlar.length)]}:{code:WALL.stucco,colour:WALLS.stuccoLight[Math.floor(k*WALLS.stuccoLight.length)]};
@@ -76,8 +77,8 @@ export function campusLook(p,c) {
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
   // A temple front, columns two floors high before the middle bay. On 139 college buildings of the register with a photo and a mapped outline 44 in a hundred
   // have one where a step two to six metres deep stands in the middle of a side, 8 where none does; half again as many in the south, half as many in the west.
-  // A step that rises over the hall behind it is a pavilion of masonry, one of a single storey a porch: columns two floors high stand under neither.
-  const step=c.way && p.reg?.local?stepAt(p.reg,c.way.i,p.obs):null,portico=age==='old' && (!OPENHALL.test(use) || use==='museum') && random()<(step>0?.44:step?0:.08)*({southeast:1.4,south:1.4,florida:1.2,texas:1.2,northeast:1.2,california:.5,desert:.4,highdesert:.4,mountain:.5,northwest:.5}[p.f.region?.biome] ?? .9);
+  // Its throw is its own, so that no change to the walls moves the columns about. A step that rises over the hall behind it is a pavilion of masonry, one of a single storey a porch: columns two floors high stand under neither.
+  const step=c.way && p.reg?.local?stepAt(p.reg,c.way.i,p.obs):null,portico=age==='old' && (!OPENHALL.test(use) || use==='museum') && rng((p.f.seed^0x2b7f)>>>0)()<(step>0?.44:step?0:.08)*({southeast:1.4,south:1.4,florida:1.2,texas:1.2,northeast:1.2,california:.5,desert:.4,highdesert:.4,mountain:.5,northwest:.5}[p.f.region?.biome] ?? .9);
   // Halls of this century: four in ten under a thin roof that stands out all round, half with a room that stands out over the ground floor.
   const roll=(p.f.seed>>>9)%997/997,late=age==='new' && !OPENHALL.test(use) && !c.greek,brim=(late || use==='union' && age==='mid') && roll<(use==='hall'?.25:use==='union'?.6:.45)?1.5:0,box=late && use!=='hall' && !glazed && (p.f.seed>>>17)%997/997<.55;
   // One of three of those roofs, on unions one of two, runs on over the doors, four metres out on columns (6 of 46 new halls and 5 of 20 unions with a photo); the top of four in ten new halls is a band of glass over the brick.
@@ -581,7 +582,8 @@ const clearAt=(tile,f,s,hw,deep)=>[0,.25,.5,.75,1].every(k=>[1.2,deep].every(q=>
  */
 export function campusFront(look,f,d,H,tile) {
   const {age,use,scheme,step}=look,s=d.s,room=f.len;
-  if (look.deck && !look.pitched && d.main && H>5.5 && H<16 && room>10) {
+  if (!d.main) return null;
+  if (look.deck && !look.pitched && H>4.6 && H<16 && room>10) {
     // It covers the doors, not always with them in its middle.
     const hw=Math.min(room*.46,use==='union'?11:8.5),deep=4.3,off=Math.max(hw,Math.min(room-hw,s))-s;
     return clearAt(tile,f,s+off,hw,deep)?{off,hw,deep,cap:H+.02,n:Math.max(2,Math.round(hw/2.9)),r:.24,colour:mix(look.stone,PALE,.5),roof:scale(look.metal,.62)}:null;
