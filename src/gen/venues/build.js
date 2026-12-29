@@ -36,9 +36,9 @@ export function buildVenues(sink,tile) {
 /** A bank that goes all the way round ends as high as it began. */
 const seam=(s,rays)=>{if (s.loop) rays.get(0).p.forEach((p,o)=>{const q=rays.get(s.list.length).p[o];p.y=q.y=Math.max(p.y,q.y);});};
 function venue(sink,v,tile) {
-  const read=readVenue(v,tile.lidar?.venues?.[v.id]),c=read.curve,n=c.n,seed=hashString(v.id),level=field(v,tile);
+  const read=readVenue(v,tile.lidar?.venues?.[v.id]),c=read.curve,n=c.n,seed=hashString(v.id),height=groundOf(tile),level=field(v,height);
   if (!read.strips.length) return null;
-  const ground=(x,z)=>{const y=tile.height(x,z);return y===y && y!==undefined?y:level;};
+  const ground=(x,z)=>{const y=height(x,z);return y===y && y!==undefined?y:level;};
   const at=(k,d)=>along(c,k,d),spot=(k,t,d)=>{const a=at(k,d),b=at(k+1,d);return [lerp(a[0],b[0],t),lerp(a[1],b[1],t)];};
   // Every bank at every ray: five points from its front row to its back row, never under the ground.
   const seats=read.strips.filter(s=>s.kind==='seat').map((s,i)=>{
@@ -89,10 +89,12 @@ function venue(sink,v,tile) {
   return {ring:area(rim)>0?rim:rim.reverse(),top:most,skin:w.skin.colour};
 }
 const SKIN=[['#b8b2a6',WALL.concrete],['#a9a49a',WALL.concrete],['#c6c0b4',WALL.concrete],['#8a4f3c',WALL.brick],['#7c4636',WALL.brick]].map(([c,code])=>({colour:rgb(c),code}));
+/** The ground at any place of a venue. A tile's own samplers know it to their margin and repeat their edge beyond: past it the wider survey counts. */
+const groundOf=tile=>{const p=tile.padded;return (x,z)=>p && tile.far && !(x>p[0] && x<p[2] && z>p[1] && z<p[3])?tile.far(x,z) ?? NaN:tile.height(x,z);};
 /** The field lies level: its height is what most of the ground there has. */
-function field(v,tile) {
+function field(v,height) {
   const l=[];
-  for (let j=1;j<8;j++) for (let i=1;i<8;i++) {const [w,n,e,s]=v.field.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity]),y=tile.height(w+(e-w)*i/8,n+(s-n)*j/8);if (y===y && y!==undefined) l.push(y);}
+  for (let j=1;j<8;j++) for (let i=1;i<8;i++) {const [w,n,e,s]=v.field.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity]),y=height(w+(e-w)*i/8,n+(s-n)*j/8);if (y===y && y!==undefined) l.push(y);}
   return l.sort((a,b)=>a-b)[l.length>>1] ?? 0;
 }
 /** Which sections a way in goes through: under the seats where they stand above the ground, over the rim where they are dug into it. */

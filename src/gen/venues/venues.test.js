@@ -186,3 +186,10 @@ test('nothing is planted between a field and its stands; behind them and off an 
   const court=courtOf(venuesOf(world([stand('n',rect(70,50,190,86))]))[0]).outer,on=(x,z)=>inside(x,z,court);
   assert.ok(on(130,130) && on(130,90) && on(100,88));assert.ok(!on(130,60) && !on(130,172));
 });
+test('past its margin a tile repeats the height at its edge: a venue that reaches farther stands on the wider survey',()=>{
+  const tile=world([stand('n',rect(70,-30,190,86))]),real=(x,z)=>100+(z<86?(86-z)*.35:0);
+  tile.padded=[-8,-8,264,264];tile.height=(x,z)=>real(x,Math.max(-8,z));tile.far=real;
+  const sink=new Sink();buildVenues(sink,tile);
+  const rows=sink.output().colliders.filter(c=>c.kind==='step'),far=rows.filter(c=>c.ring[0][1]<-12);
+  assert.ok(far.length>10);assert.ok(rows.every(c=>c.y1>real(...[0,1].map(i=>c.ring.reduce((t,q)=>t+q[i],0)/c.ring.length))-.05));
+});
