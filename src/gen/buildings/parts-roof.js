@@ -54,14 +54,22 @@ function ridgeFrame(s) {
   }
   return {f,L,W};
 }
-/** Axis-aligned in the frame of its own ridge? */
-function rectilinear(local) {
-  return local.every((p,i)=>{const q=local[(i+1)%local.length],du=Math.abs(p[0]-q[0]),dv=Math.abs(p[1]-q[1]);return Math.min(du,dv)<.3;});
+/**
+ * An outline along the two axes of its own ridge, drawn square: every wall moves out to its farther end. Outlines traced by hand are a few
+ * degrees off; null when a wall really stands aslant.
+ */
+function square(local) {
+  const n=local.length,turn=Math.sign(area(local)),lines=[[],[]],at=(k,v)=>{const q=lines[k].find(q=>Math.abs(q-v)<.3);if (q!==undefined) return q;lines[k].push(v);return v;};
+  const walls=local.map((p,i)=>{
+    const q=local[(i+1)%n],du=q[0]-p[0],dv=q[1]-p[1],k=Math.abs(du)>Math.abs(dv)?1:0,off=Math.min(Math.abs(du),Math.abs(dv));
+    if (off>.3 && (off>.9 || off>.2*Math.max(Math.abs(du),Math.abs(dv)))) return null;
+    return {k,v:at(k,(k?du*turn>0:dv*turn<0)?Math.min(p[k],q[k]):Math.max(p[k],q[k]))};
+  });
+  if (walls.includes(null)) return null;
+  const ring=[];
+  for (let i=0;i<n;i++) {const a=walls[(i+n-1)%n],b=walls[i];if (a.k!==b.k) ring.push(a.k?[b.v,a.v]:[a.v,b.v]);else if (a.v!==b.v) return null;}
+  return ring;
 }
-const square=local=>{
-  const us=[],vs=[],at=(list,v)=>{const k=list.find(q=>Math.abs(q-v)<.3);if (k!==undefined) return k;list.push(v);return v;};
-  return local.map(([u,v])=>[at(us,u),at(vs,v)]);
-};
 
 /**
  * -> {eave, kind, at(x,z), planes [[a,b,c]...] world, pieces() -> [{plane,poly (world)}], loft {profile}}
@@ -117,8 +125,8 @@ export function roofOf(s) {
       planes.push([nx*k,nz*k,eave-k*(nx*a[0]+nz*a[1])]);
     }
     if (!convex) return roofOf({...s,shape:'hipped'});
-  } else if ((s.shape==='gabled' || s.shape==='hipped' || s.shape==='halfhip') && fill<.86 && local.length>5 && rectilinear(local)) {
-    const dec=decompose(square(local));
+  } else if ((s.shape==='gabled' || s.shape==='hipped' || s.shape==='halfhip') && fill<.86 && local.length>5) {
+    const plan=square(local),dec=plan && decompose(plan);
     if (dec && dec.coverage>.93) {
       const short=Math.min(dec.wings[0].rect[2]-dec.wings[0].rect[0],dec.wings[0].rect[3]-dec.wings[0].rect[1]),slope=h/(short/2);
       const wings=dec.wings.map(w=>{

@@ -308,6 +308,7 @@ export function campusSides(list,walls) {
   for (const w of walls) {
     const s=list[w.solid],{eave}=s.top,{nx,nz}=w.edge;
     if (s.steps || s.seating || s.column || s.finial || s.skirt) continue;
+    if (s.roofed) for (const q of w.spans) q.roofed=true;
     if (s.top.kind!=='flat' && s.shape!=='skillion' && w.spans.some(q=>Math.max(q.t0,q.t1)>eave+.12)) {
       const out=[];
       for (const q of w.spans) {

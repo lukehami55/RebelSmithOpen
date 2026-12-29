@@ -214,9 +214,9 @@ function opened(solids,b) {
     // From two storeys up the walls beside it stand their full height, so that windows and cornice run on, and only what lies over the drive
     // begins above it. One roof covers both; a corner of the upper floors with no wall below rests on a post, clear of the wheels.
     if (eave>head+2) {
-      piece(open(subtract(whole,cut),.3),3,{tag:'g',y1:eave,shape:'flat',rh:0,stated:true});
+      piece(open(subtract(whole,cut),.3),3,{tag:'g',y1:eave,shape:'flat',rh:0,stated:true,roofed:s.rh>0});
       const n=out.length,walls=out.filter(q=>!q.y0);
-      piece(over,2,{tag:'u',over:true,y0:head,y1:eave,shape:'flat',rh:0});
+      piece(over,2,{tag:'u',over:true,y0:head,y1:eave,shape:'flat',rh:0,roofed:s.rh>0});
       for (const q of out.slice(n)) {
         const c=centroid(q.ring);
         for (const [x,z] of q.ring) {

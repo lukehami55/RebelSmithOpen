@@ -5,7 +5,7 @@ import {readParts,roundOf,weld,shapely} from './parts-read.js';
 import {raise,settleParts,exposedWalls,openDeck} from './parts-walls.js';
 import {roofOf} from './parts-roof.js';
 import {partsOf,wantsParts} from './parts.js';
-import {kindWall,shopRow} from './parts-kinds.js';
+import {campusSpan,kindWall,shopRow} from './parts-kinds.js';
 import {ringEdges} from './flat.js';
 import {Sink} from './mesh.js';
 import {WALL} from './style.js';
@@ -147,6 +147,16 @@ test('a row of shops in a centre cut into masses has a door and glass in every s
   assert.ok(row.glass>=row.feet.length*2 && row.glass>hall.glass*2,`${row.glass} panes in ${row.feet.length} shops, ${hall.glass} in one hall`);
 });
 
+test('an outline drawn a few degrees off square still gets wings with level eaves; one with a real slant does not',()=>{
+  const L=[[0,0],[24,.9],[23.7,9],[10,8.6],[9.8,20],[0,19.6]],base={ring:L,holes:[],y0:0,y1:10,rh:3.5,dir:null,across:false,round:null};
+  const r=roofOf({...base,shape:'gabled'});
+  assert.equal(r.kind,'wings');
+  // Along the long sides the wall stops at the eave; only gable ends climb.
+  for (const [x,z] of [[15,.56],[16,8.77],[.02,10]]) assert.ok(r.at(x,z)-r.eave<.75,`${x} ${z}: ${r.at(x,z)-r.eave}`);
+  assert.ok(Math.max(...[[6,4.5],[12,4.7],[5,14]].map(q=>r.at(...q)))-r.eave>2.8);
+  assert.notEqual(roofOf({...base,ring:[[0,0],[24,0],[24,9],[14,9],[9,20],[0,20]],shape:'gabled'}).kind,'wings');
+});
+
 test('a drive through a house: full walls beside it, nothing over it below the head, every loose corner on a post, one mapped roof',()=>{
   const drive=rect(-10,6,12,5);
   const read=o=>readParts({...building(rect(0,0,24,14),[],{kind:'residential',height:8.4,levels:3,roofShape:'gabled',...o}),hasParts:false,passages:[{outer:drive,holes:[],area:60}],ways:[[[-10,8.5],[2,8.5]]]},F).solids;
@@ -160,6 +170,12 @@ test('a drive through a house: full walls beside it, nothing over it below the h
   const held=(x,z)=>[...walls,...posts].some(s=>s.ring.some(([a,c])=>Math.hypot(a-x,c-z)<1.7) || inside(x,z,s.ring));
   for (const s of over) for (const [x,z] of s.ring) assert.ok(held(x,z) || Math.abs(z-8.5)<1.5,`${x} ${z}`);
   for (const s of posts) for (const [,z] of s.ring) assert.ok(Math.abs(z-8.5)>1.1,'no post in the way of the wheels');
+  // What lies over the drive is a floor of the house like the others, with its windows.
+  const look={use:'hall',age:'old',win:{style:12,bay:2.35},wall:{code:WALL.stone,colour:[.5,.4,.3]},stone:[.6,.6,.5],metal:[.2,.2,.2],glass:[.1,.1,.1],scheme:.2,seed:1,floors:2,fh:2.77,chapter:{shutter:null}},p={campus:look,f:{len:24},reg:{ring:rect(0,0,24,14),frame:F}};
+  const [e]=ringEdges(rect(0,0,24,14),p);
+  assert.ok(over.every(s=>s.roofed));
+  const span=campusSpan(p,{e,s0:0,s1:9,y0:3.4,y1:6.45,floor:0,ground:false,crown:true,q:{roofed:true,side:{y0:3.4,y1:6.45,ground:false,len:9}}},{role:'side',body:6.45,main:false});
+  assert.ok(span.fields.some(q=>q.style===12 && q.lo>=3.4 && q.hi<=6.45 && q.hi-q.lo>2.2),'windows over the drive');
   // A single storey keeps its beam over the drive.
   assert.ok(read({height:4.4,levels:1,roofShape:'flat'}).filter(s=>s.over).every(s=>s.y0>=3.4));
 });

@@ -46,7 +46,7 @@ export function shopRow(p,e,role,len,H) {
 export function campusSpan(p,{e,s0,s1,y0,y1,floor,ground,crown,doors,q},{role,body,main}) {
   // Each of the gabled ways into a hall of suites is drawn with its wall, not the main one alone.
   const on=d=>d.s>s0 && d.s<s1,d=doors?.find(d=>d.main && on(d)) ?? (p.campus.use==='hall' && p.campus.age==='new'?doors?.find(d=>d.grand && on(d)):null);
-  return campusWall(p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,side:q?.side ?? null,gabled:Boolean(q?.caps),arched:q?.arched,door:d?d.s-s0:null,long:p.f.len,open:streetWall(p,e),glassAt:glassEnd(p.campus,e,s0,s1)});
+  return campusWall(p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,side:q?.side ?? null,gabled:Boolean(q?.caps),pitched:q?.roofed,arched:q?.arched,door:d?d.s-s0:null,long:p.f.len,open:streetWall(p,e),glassAt:glassEnd(p.campus,e,s0,s1)});
 }
 /** One span. v as the walls of parts.js; o: {p,s,use,skin,role,sub,body,main,floor,tile} */
 export function kindWall(sink,v,o) {

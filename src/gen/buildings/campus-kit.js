@@ -96,9 +96,9 @@ function cornerOf(p) {
 
 /** Rows of a building whose main walls are H high: {n, fh, cap}. */
 /** No storey is lower than this, whatever the map counts. */
-const LOWEST=2.7;
+const LOWEST=2.7,lowest=look=>look.chapter?2.2:LOWEST;
 export function campusRows(look,H,pitched=false) {
-  const cap=pitched || look.chapter?.late?.35:Math.min(H*.2,look.age==='old'?1.15:look.age==='mid'?.8:.95),free=H-cap,own=free/look.floors,least=look.chapter?2.2:LOWEST;
+  const cap=pitched || look.chapter?.late?.35:Math.min(H*.2,look.age==='old'?1.15:look.age==='mid'?.8:.95),free=H-cap,own=free/look.floors,least=lowest(look);
   // The count fits the highest part of the building: its storeys, over this one too.
   if (look.tall) return {n:Math.max(1,Math.round(free/look.fh)),fh:look.fh,cap};
   const n=Math.max(1,Math.abs(own-look.fh)<1.05 && own>=least?look.floors:Math.min(Math.round(free/look.fh),Math.floor(free/least)));
@@ -162,7 +162,7 @@ export function campusWall(look,w) {
   const S=w.side ?? {y0,y1,ground:w.ground,len},cap=w.crown?Math.min(R.cap,(S.y1-S.y0)*.4):0,top=y1-cap,high=w.side?S.y1-Math.min(R.cap,(S.y1-S.y0)*.4):top;
   let org=0,from=Math.max(0,Math.ceil((S.y0-.15)/R.fh)),to=Math.floor((high+.2)/R.fh);
   // The floors of one hall run on from mass to mass. Where that would leave a blank strip under a roof, or over the roof of a lower wing, that wall has rows of its own.
-  const free=high-S.y0-(S.ground?0:.3),want=free>=LOWEST?Math.max(1,Math.floor(Math.min(free/R.fh+.4,free/LOWEST))):0,own=want>0 && (to-from<want || (w.side || w.crown) && high-to*R.fh>R.fh*.3);
+  const free=high-S.y0-(S.ground?0:.3),want=free>=lowest(look)?Math.max(1,Math.floor(Math.min(free/R.fh+.4,free/lowest(look)))):0,own=want>0 && (to-from<want || (w.side || w.crown) && high-to*R.fh>R.fh*.3);
   if (own) {R.fh=free/want;org=high-free;from=0;to=want;}
   const k0=Math.max(from,Math.ceil((y0-.15-org)/R.fh)),k1=Math.min(to,Math.floor((top-org+.2)/R.fh)),lo=Math.min(top,Math.max(y0,org+k0*R.fh)),hi=Math.max(lo,Math.min(top,org+k1*R.fh)),rows=k1-k0,all=to-from,out={fields,trims,lobby:null};
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
