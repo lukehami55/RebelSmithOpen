@@ -550,7 +550,8 @@ export function* regionSteps(tile,network,frontage,site) {
   const recreation=cut(site.recreation,solid),courts=union(...recreation.map(r=>r.region));
   let paved=clip.joined(solid,courts,inset);
   // What is left of a path beside another surface too thin to walk is let go: no sliver strips along a walk or a kerb.
-  walks.push(...flares(plan.lines));
+  const webs=flares(plan.lines,tile.bounds);
+  walks.push(...webs);
   let walk=dropSmall(clip.open(subtract(clean(fillet(union(...walks),.9)),paved,median.whole),.3),.6);
   // A drive or a lot stopped at such a strip runs on to the kerb: left as ground it was an open slit along the lowered kerb.
   const spare=front.length?clip.open(subtract(intersect(front,union(drives0,paved0)),walk,paved,beds,buffer),.01):[];
@@ -602,7 +603,7 @@ export function* regionSteps(tile,network,frontage,site) {
     }
   }
   // Squares, malls and forecourts are floors for people, laid with the walks.
-  const feet=footPaving(tile,{hard:seenHard,walk,cars:[lots,drives],streets:[street,road]});
+  const feet=footPaving(tile,{hard:seenHard,walk,cars:[lots,drives],streets:[street,road],webs});
   walk=feet.walk;
   const hard=seenHard?seenHard.all:[];
   tile.hard=seenHard;

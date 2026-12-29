@@ -5,28 +5,36 @@ import {lengthOf,pointAt,samples,slice} from '../../core/line.js';
 import {pixelReader} from '../ground/pixels.js';
 
 export const WIDTHS=[1.8,2.1,2.4,2.7,3,3.3,3.6,4.2,4.8,5.4,6];
-const STRETCH=36,OVER=12,STEP=2,ACROSS=8,FINE=.25,LEAST=5,STEPS=30,SHADE=30;
+const STRETCH=36,OVER=12,STEP=3,ACROSS=8,FINE=.5,LEAST=4,STEPS=30,SHADE=30;
 // An edge is a ramp a metre and a half long in the picture; grass lies so much darker that half the brightness is a little outside the slab.
 const BLUR=.5;
 const USUAL={college:2.4,medical:2.4,park:2.4,school:1.8};
 const mid=list=>list.sort((a,b)=>a-b)[list.length>>1];
+const SPOTS=Math.round(ACROSS/FINE),SIDE=7,row=new Float64Array(2*SPOTS+1),few=new Float64Array(SIDE);
+/** The middle one of the first or last few of the row. */
+function lawn(from) {
+  for (let i=0;i<SIDE;i++) {const q=row[from+i];let j=i;while (j>0 && few[j-1]>q) {few[j]=few[j-1];j--;}few[j]=q;}
+  return few[SIDE>>1];
+}
+/** Metres from the palest spot to where the row climbs over `half`, going `step`; -1 where it does not. */
+function edge(k,step,half) {
+  for (let j=k;j+step>=0 && j+step<row.length;j+=step) if (row[j+step]>half) return ((j-k)*step+(half-row[j])/(row[j+step]-row[j] || 1))*FINE;
+  return -1;
+}
 
 /** {width, dark} of the pale band across a line at one spot, or null where the sides are not green or the band does not lie on the line. */
 export function bandAt(read,{x,z,dx,dz}) {
-  const n=Math.round(ACROSS/FINE),v=[];
-  for (let j=-n;j<=n;j++) {const q=read(x-dz*j*FINE,z+dx*j*FINE);if (q===null) return null;v.push(q);}
-  // The palest metre near the line, and what lies some way out on either side.
+  const n=SPOTS;
+  for (let j=-n;j<=n;j++) {const q=read(x-dz*j*FINE,z+dx*j*FINE);if (q===null) return null;row[j+n]=q;}
+  // The palest spot near the line, and what lies some way out on either side.
   let low=Infinity,k=0;
-  for (let j=n-6;j<=n+6;j++) {const q=(v[j-1]+v[j]+v[j+1])/3;if (q<low) {low=q;k=j;}}
-  const side=(from,to)=>mid(v.slice(from,to)),left=side(0,Math.round(n*.45)),right=side(v.length-Math.round(n*.45),v.length);
-  const cross=(step,green)=>{
-    const half=(low+green)/2;
-    for (let j=k;j+step>=0 && j+step<v.length;j+=step) if (v[j+step]>half) return Math.abs(j+(half-v[j])/(v[j+step]-v[j] || 1)*step-k)*FINE;
-    return null;
-  };
-  if (left-low<STEPS || right-low<STEPS) return null;
-  const a=cross(-1,left),b=cross(1,right);
-  return a===null || b===null?null:{width:a+b,dark:low};
+  for (let j=n-3;j<=n+3;j++) {const q=(row[j-1]+2*row[j]+row[j+1])/4;if (q<low) {low=q;k=j;}}
+  const left=lawn(0);
+  if (left-low<STEPS) return null;
+  const right=lawn(row.length-SIDE);
+  if (right-low<STEPS) return null;
+  const a=edge(k,-1,(low+left)/2),b=edge(k,1,(low+right)/2);
+  return a<0 || b<0?null:{width:a+b,dark:low};
 }
 /** Concrete is pale in every channel, grass and shade in one at most: the least of the three, turned over. (The infrared picture is the blurred one.) */
 export const darkness=px=>(x,z)=>px.colour(x,z)?255-Math.min(px.r,px.g,px.b):null;
