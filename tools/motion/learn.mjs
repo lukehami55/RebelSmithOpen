@@ -2,7 +2,7 @@
 // Takes: Carnegie Mellon University Motion Capture Database (mocap.cs.cmu.edu), BVH conversion by B. Hahne; free for all uses, commercial
 // products included. What is kept is the average cycle of each group of takes as a short series of waves, not the takes.
 import fs from 'node:fs';
-import {CHANNELS as RAW,N,cyclesOf,mean} from './cycles.mjs';
+import {CHANNELS as RAW,N,climbsOf,cyclesOf,mean} from './cycles.mjs';
 const dir=process.argv[2],WAVES=10,D=180/Math.PI;
 const CHANNELS=RAW.filter(c=>!['ty','tz'].includes(c));
 // A wave that swaps sides every half cycle, or comes twice in one.
@@ -58,6 +58,14 @@ for (const m of Object.values(made)) {
   for (const o of m.row) {o.foot-=flat;o.hpitch-=head;o.ppitch-=pelvis;o.cpitch-=chest;}
 }
 made.sprint=sprint(made.run);
+// Up and down a stair, a foot a tread, told from the line of the stair: only steps from tread to tread, not those off the floor.
+const STAIRS=[...r('13',35,38),...r('14',21,23)];
+for (const [name,way,duty,early] of [['up',1,.63,-.02],['down',-1,.6,-.03]]) {
+  const all=STAIRS.flatMap(t=>climbsOf(`${dir}/${t}.bvh`,way)).filter(c=>c.time<2.1 && (way<0 || Math.hypot(c.row[0].ay+c.slope*c.row[0].az,c.row[0].az)<.86)),m=mean(all);
+  const row=shift(m.row,early),of=c=>row.reduce((a,o)=>a+o[c],0)/N,flat=Math.min(...row.slice(Math.round(.25*N),Math.round(.4*N)).map(o=>o.foot)),less={ppitch:of('ppitch')-(way>0?.09:.03),cpitch:of('cpitch')-(way>0?.13:.05),hpitch:of('hpitch'),foot:flat};
+  for (const o of row) for (const c in less) o[c]-=less[c];
+  made[name]={...m,duty,row};console.log(name,all.length,'steps, slope',(all.reduce((a,c)=>a+c.slope,0)/all.length).toFixed(2));
+}
 const fit=(row,c)=>{ // mean, then a cosine and a sine a wave
   const out=[row.reduce((a,o)=>a+o[c],0)/N];
   for (let h=1;h<=WAVES;h++) {let a=0,b=0;const skip=ODD.has(c)?h%2===0:EVEN.has(c)?h%2===1:false;

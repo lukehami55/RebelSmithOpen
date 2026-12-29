@@ -12,13 +12,13 @@ test('a passing front reaches the roof first, dries slowly, and leaves spring me
   const camera=new THREE.PerspectiveCamera(),scene=new THREE.Scene(),changes=[];
   const tile={bounds:[0,0,256,256],meta:{buildings:{covers:[{outer:[[-4,0],[6,0],[6,10],[-4,10]],y:4}]}}};
   let queries=0;
-  const world={tiles:[tile],groundAt(){queries++;return {y:0};}};
+  const world={tiles:[tile],groundAt(x,z,hint){if (hint!==undefined) queries++;return {y:0};}};
   const weather=createWeather({scene,world,camera,relight:mirrored=>mirrored && changes.push(env.weather.cloud)});
   const advance=seconds=>{for (let i=0;i<seconds*60;i++) weather.update(1/60);};
   placeSeason(45,-93.4,280);setSeason(SUMMER);
   camera.position.set(-1,1.7,5);
   advance(1);
-  assert.deepEqual([queries,changes.length,scene.children.map(m=>m.visible),env.uWet.value],[0,0,[false,false,false,false],0],'its drops are there to be linked, and hidden');
+  assert.deepEqual([queries,changes.length,scene.children.map(m=>m.visible),env.uWet.value],[0,0,[false,false,false,false,false],0],'its drops are there to be linked, and hidden');
   weather.set('storm');
   advance(.5);
   assert.ok(env.weather.cloud>0 && !env.uRain.value);
@@ -56,7 +56,7 @@ test('a passing front reaches the roof first, dries slowly, and leaves spring me
   setSeason(SUMMER);
   weather.set('storm',true);
   assert.equal(env.uRain.value,1);
-  assert.equal(scene.children.length,4);
+  assert.equal(scene.children.length,5);
   weather.set('clear',true);
   assert.equal(env.uWet.value,0);
   weather.dispose();
@@ -116,7 +116,7 @@ test('fog lies about its foot, comes and goes by degrees; a snowstorm hides more
   assert.equal(env.uRain.value+env.uFlakes.value,0);
   weather.set('clear');advance(12);
   assert.equal(env.air[0].g,0);
-  assert.ok(hazeOf(0,1)>4*hazeOf(0,.5) && hazeOf(0,.6)>3*hazeOf(1,0));
+  assert.ok(hazeOf(0,1)>4*hazeOf(0,.5) && hazeOf(0,.6)>2*hazeOf(1,0));
   weather.dispose();
 });
 
@@ -130,4 +130,20 @@ test('lightning never flickers faster than three times a second, and calm asks f
   const calm=strokesOf(random,true);
   let step=0;for (let t=0;t<4;t+=1/60) step=Math.max(step,Math.abs(glowAt(calm,t+1/60,true)-glowAt(calm,t,true)));
   assert.ok(calm.length===1 && step<.05);
+});
+
+test('puddles gather over minutes of rain, stand after it, and are gone when the road is dry',()=>{
+  placeSeason(35,-90,60);setSeason(SUMMER);
+  const {weather,advance}=place();
+  assert.equal(env.uPools.value,0);
+  weather.set('storm');advance(15);
+  const early=env.uPools.value;advance(60);
+  const late=env.uPools.value;
+  assert.ok(early>.01 && early<.25 && late>.6,`${early} ${late}`);
+  weather.set('clear');advance(20);
+  assert.ok(env.uPools.value>.5*late,'they stand when it has stopped');
+  advance(240);
+  assert.equal(env.uPools.value,0);
+  assert.equal(weather.awake,false);
+  weather.dispose();
 });

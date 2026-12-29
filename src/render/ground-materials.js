@@ -81,7 +81,7 @@ uniform mediump sampler2DArray cover;
 uniform vec4 coverBox; // west, north, 1/width, 1/height
 uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
 uniform float coverMarks; // texels across, 0 where the cover has no marks layer
-uniform float roadFilm,roadRain,roadMirror,roadNight;
+uniform float roadFilm,roadRain,roadMirror,roadNight,roadPools;
 uniform vec3 uCrop;uniform vec4 uRest,uWild;uniform float uDay; // the season's grass and fields (environment.js)
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
@@ -104,6 +104,11 @@ ${LAWN_GLSL}${UNEVEN('gNoise')}
 float washed(vec2 n){return smoothstep(.47,.72,gNoise(n*.052+61.)*.72+gNoise(n*.31+11.)*.28);}
 /** Its colour: sand and road grit, browner where earth and rotten leaves are in it. */
 vec3 washedTone(vec2 n){return mix(mix(pal[5],pal[6],.3),pal[4],.08+.42*gNoise(n*.23+83.))*(.8+.28*gNoise(n*2.7+4.));}
+// The small unevenness of paving that water finds, 0..1 about .5; px: metres a pixel covers.
+float wetLie(vec2 n,float px){
+  return mix(gNoise(n*.23+17.),.5,smoothstep(1.2,4.,px))*.5+mix(gNoise(n*.83+5.),.5,smoothstep(.35,1.2,px))*.3+(px<.35?mix(gNoise(n*2.9+3.),.5,smoothstep(.1,.35,px)):.5)*.2;}
+/** Where it stands deep enough to be a mirror: a few hollows, more of them and wider ones the longer it has rained. */
+float wetPool(float lie,float px){float brim=mix(.93,.695,roadPools);return smoothstep(brim,brim+.028+.1*min(1.,px),lie);}
 vec4 coverAt(vec2 w,float layer){return texture(cover,vec3((w-coverBox.xy)*coverBox.zw,layer));}
 ${LAWNS?SCANS:`// Two rotated scales of a layer, mixed by slow noise, hide the repeat. Gradients
 // are explicit so a layer can be skipped where it does not show.
@@ -161,7 +166,7 @@ const STONY=kind=>/* glsl */`
       vec4 stone=textureGrad(stoneGrain,turn*n,${BREADTH}*turn*gDx,${BREADTH}*turn*gDy);
       // Here fines have filled it, there it stands open, and most of all along the edge, where nothing rolls. What the wheels have polished
       // the lane sheet knows (lane-sheet.js).
-      float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.62':STANDS('age')}*mix(.62,1.12,.6*open+.4*gNoise(n*6.1+3.))*(1.-smoothstep(180.,300.,range))*(1.-.6*min(1.,roadFilm));
+      float open=smoothstep(.25,.75,gNoise(n*.37+13.)*.55+gNoise(n*1.3+5.)*.45),rough=${kind==='driveAsphalt'?'.62':STANDS('age')}*mix(.62,1.12,.6*open+.4*gNoise(n*6.1+3.))*(1.-smoothstep(180.,300.,range))*(1.-.25*min(1.,roadFilm));
       ${kind==='street'?'rough*=1.+.3*step(0.,seasonEdge)*exp(-2.2*max(0.,seasonEdge));':''}
       ${kind==='driveAsphalt'?'':'if (vFinish>2.5 && vFinish<3.5) rough*=.27;else if (vFinish>6.5) rough*=.9;'}
       float wide=max(length(gDx),length(gDy));
@@ -521,16 +526,19 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
       float lateral=abs(seasonEdge-1.83+(drift-.5)*.14);
       float track=(1.-smoothstep(.13,.41,abs(lateral-.78)))*(1.-smoothstep(.14,.65,max(length(gDx),length(gDy))));
       // Still water stands in the slow hollows; between them the stone shows through a film, and dries first where it is highest.
-      float basin=drift+.17*gutter+.14*track+.1*(gNoise(w*.31+17.)-.5);
-      float pool=smoothstep(.54,.66,basin+.12*film),damp=smoothstep(.2,.46,basin+.2*film);
-      roadSheen=film*(.12+.3*damp+.58*pool)*(1.-smoothstep(170.,420.,range));
-      float shade=1.-.10*film-.23*roadSheen;
+      // The film between the hollows lies on every stone and is no mirror: it throws long soft streaks (street-mirror.js reads half of
+      // what is told here as film and the other half as water that stands).
+      float px=max(length(gDx),length(gDy)),lie=wetLie(n,px),pool=wetPool(lie+.13*gutter+.055*track,px)*min(1.,film*1.6);
+      roadSheen=mix(.5*film*mix(.72,1.,smoothstep(.3,.62,lie+.1*track)),1.,pool)*(1.-smoothstep(170.,420.,range));
+      // Water between the stones takes the light in: old pale asphalt darkens most.
+      float shade=1.-.08*film-.05*pool;
       #ifdef SEASON_LEAN
-        shade*=1.-.5*film*(1.-.5*roadNight);
+        // By night the light comes from lamps and goes on past the eye: wet asphalt is all but black between its streaks.
+        shade*=1.-film*mix(.36,.56,smoothstep(.1,.7,age))*(1.+.36*roadNight);
       #endif
       near*=shade;
       flatColor*=shade;
-      slope.xy*=1.-film*(.55+.18*track-.2*roadRain);
+      slope.xy*=(1.-.3*film)*(1.-pool);
     }`},
   lot:{range:[90,300],body:/* glsl */`
     vec4 C=coverAt(w,2.);
@@ -948,8 +956,9 @@ export function groundProgram(program,kind) {
     ${STONED.has(kind)?stonePale('*(1.-min(1.,roadFilm))',`
       if (localBox.w>0. && length(vViewPosition)<68.) low*=mix(vec3(1.),localTint(localBlock(vGround,normalize(ray))),1.-smoothstep(42.,68.,length(vViewPosition)));`):''}
     ${kind==='street'?'':`if (roadFilm>.004) {
-      float basin=gFbm((vGround.xz*uAnchor.xy+uAnchor.zw)*.21);
-      roadSheen=roadFilm*(1.-snowShelter(vGround))*(${slab?'.1+.45':'.16+.8'}*smoothstep(.47,.62,basin))*(1.-smoothstep(120.,300.,length(vViewPosition)));
+      // Concrete drinks: it goes dark and stays dull where asphalt shines. Along a gutter the water runs.
+      float px=max(length(gDx),length(gDy)),lie=wetLie(vGround.xz*uAnchor.xy+uAnchor.zw,px),film=roadFilm*(1.-snowShelter(vGround));
+      roadSheen=mix(${slab?'.24':'.46'}*film*mix(.6,1.,smoothstep(.3,.62,lie)),1.,wetPool(lie${kind==='gutter'?'+.12':slab?'-.035':''},px)*min(1.,film*1.6))*(1.-smoothstep(120.,300.,length(vViewPosition)));
     }`}
     if (roadSheen>.001) {
       // Return the sky on the reflected bearing. Limit the lobe where
@@ -958,11 +967,11 @@ export function groundProgram(program,kind) {
       vec3 ray=(vec4(reflect(-eye,normal),0.)*viewMatrix).xyz;
       // A drop briefly tips a ring of normals. Integrate out rings
       // smaller than a pixel rather than sparkling down the street.
-      float ripplesAt=0.,closeRain=roadRain*(1.-smoothstep(.017,.08,max(length(gDx),length(gDy))));
+      float ripplesAt=0.,closeRain=roadRain*smoothstep(.5,.75,roadSheen)*(1.-smoothstep(.007,.035,max(length(gDx),length(gDy))));
       if (closeRain>.01) {
-        vec2 cell=(vGround.xz*uAnchor.xy+uAnchor.zw)*2.25;
+        vec2 cell=(vGround.xz*uAnchor.xy+uAnchor.zw)*4.6;
         vec2 id=floor(cell);
-        float seed=gHash(id),age=fract(dropTime*1.7+seed);
+        float seed=gHash(id),age=fract(dropTime*2.1+seed);
         vec2 r=fract(cell)-.5-.39*(vec2(gHash(id+seed),gHash(id+6.))-.5);
         float radius=length(r);
         float wave=(radius-age*.32)*29.;
@@ -988,7 +997,7 @@ export function groundProgram(program,kind) {
         vec2 hit=localBlock(vGround,ray);
         reflection*=mix(vec3(1.),localTint(hit),skyWeight*(1.-smoothstep(42.,68.,length(vViewPosition))));
       }
-      float film=roadSheen*min(.74,.02+.98*pow4(graze)*graze)*smoothstep(-.15,.04,ray.y);
+      float film=(.84*roadSheen+.32*max(0.,roadSheen-.5))*min(.74,.02+.98*pow4(graze)*graze)*smoothstep(-.15,.04,ray.y);
       outgoingLight=mix(outgoingLight,reflection,film);
       roadSheen=0.;
       }
@@ -1005,7 +1014,7 @@ export function createGroundMaterials(textures) {
   const cache=new Map(),edges=WORN?new EdgeMap():null;
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
   blank.needsUpdate=true;
-  const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},stoneGrain:{value:textures.stones},...(LEAVES?{leafScan:{value:textures.leaf},leafLie:{value:textures.leafLie}}:{}),pal:{value:NAMES.map(()=>new THREE.Vector3())},...(edges?{edges:{value:edges.texture}}:{})};
+  const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadPools:env.uPools,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},stoneGrain:{value:textures.stones},...(LEAVES?{leafScan:{value:textures.leaf},leafLie:{value:textures.leafLie}}:{}),pal:{value:NAMES.map(()=>new THREE.Vector3())},...(edges?{edges:{value:edges.texture}}:{})};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
       coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
