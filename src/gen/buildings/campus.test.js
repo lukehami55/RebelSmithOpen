@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import {campusAge,campusStoreys,campusUse,mirrored,openSides,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkEnd,walkSide} from './campus.js';
 import {bindTowers} from '../../data/building-footprints.js';
 import {oneMass} from './masses.js';
-import {frame,inside} from './poly.js';
+import {area,frame,inside} from './poly.js';
+import {readParts} from './parts-read.js';
+import {exposedWalls,raise,settleParts} from './parts-walls.js';
+import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
 import {campusRows,campusWall} from './campus-kit.js';
 import {WALL} from './style.js';
@@ -59,7 +62,16 @@ test('storeys are ones people could stand in',()=>{
   assert.equal(campusStoreys('class','mid',12.9,9).n,3);
   assert.equal(campusStoreys('rec','new',12,1).n,1);
   // A count on the map wins, over a low wing's roof and with a floor in the attic too.
-  assert.equal(campusStoreys('lab','new',5.5,5,19.7).n,5);assert.ok(campusStoreys('lab','new',15,5,21.7).fh>4);assert.equal(campusStoreys('hall','old',11.8,5).n,4);assert.ok(Math.abs(campusStoreys('class','mid',25.9,5).fh-5)<.01);
+  assert.equal(campusStoreys('lab','new',5.5,5,19.7).n,1);assert.ok(Math.abs(campusStoreys('lab','new',5.5,5,19.7).fh-3.76)<.01);assert.ok(campusStoreys('lab','new',15,5,21.7).fh>4);assert.equal(campusStoreys('hall','old',11.8,5).n,4);assert.ok(Math.abs(campusStoreys('class','mid',25.9,5).fh-5)<.01);
+});
+
+test('no storey is under 2.7 metres, whatever the map counts',()=>{
+  for (const use of ['hall','class','lab','library','rec']) for (const age of ['old','mid','new']) for (let h=3.7;h<40;h+=.7) for (const said of [0,1,2,3,5,9,14]) for (const top of [0,h*2.4]) {
+    const q=campusStoreys(use,age,h,said,top);
+    assert.ok(q.n===1 || (q.h-.9)/q.n>2.69,`${use} ${age} ${h.toFixed(1)} m, ${said} floors: ${q.n}`);
+    const R=campusRows({age,floors:q.n,fh:q.fh ?? 3.05,tall:q.tall},h);
+    assert.ok(R.n===1 || R.fh>2.69,`${use} ${age} ${h.toFixed(1)} m, ${said} floors: rows of ${R.fh}`);
+  }
 });
 
 const looks=[];
@@ -85,6 +97,34 @@ test('floors line up over masses of different heights',()=>{
     if (q.style!=null && q.o===0) assert.ok(Math.abs(q.lo/R.fh-Math.round(q.lo/R.fh))<1e-6);
 });
 
+test('one side of a mass has one set of storeys, and none over the eave of an arched or gabled end',()=>{
+  const F=frame(0,0,0),box=(x,z,w,d)=>[[x,z],[x+w,z],[x+w,z+d],[x,z+d]],part=(id,outer,o)=>({id,outer,holes:[],box:[outer[0][0],outer[0][1],outer[2][0],outer[2][1]],area:Math.abs(area(outer)),height:0,minHeight:0,levels:0,minLevel:0,roofHeight:0,roofDirection:null,kind:'',facadeColor:'',roofColor:'',facadeMaterial:'',roofMaterial:'',name:'',part:true,...o});
+  // A hand's breadth: a stretch over a lower roof starts at that roof.
+  let split=0,ends=0;
+  for (const roofShape of ['round','gabled','flat']) for (const height of [9,13.5,19]) for (const wing of [3.2,5,7.4]) {
+    const parts=[part('hall',box(0,0,44,24),{height,roofShape,roofHeight:roofShape==='flat'?0:4}),part('wing',box(-8,4,8,9),{height:wing}),part('back',box(10,24,14,6),{height:wing})],outer=box(-8,0,52,30);
+    const list=settleParts(raise(readParts({...part('b',outer,{part:false}),kind:'university',hasParts:true,parts},F).solids)),walls=exposedWalls(list);
+    campusSides(list,walls);
+    for (const look of looks.filter((l,i)=>/^(class|hall|library|lab)$/.test(l.use) && i%5===0)) {
+      const sides=new Map();
+      for (const w of walls) for (const q of w.spans) {
+        const s=list[w.solid],y1=Math.min(q.t0,q.t1),y0=Math.max(q.b0,q.b1);
+        if (q.plain || s.id!=='hall' || y1-y0<2.4) continue;
+        const l=campusWall(look,{len:q.s1-q.s0,y0,y1,body:height,role:'side',ground:q.ground,crown:Math.abs(y1-s.top.eave)<.12,main:false,door:null,long:44,glassAt:null,side:q.side,gabled:Boolean(q.caps)}),k=[w.solid,Math.round(w.edge.nx),Math.round(w.edge.nz)].join();
+        ends+=Boolean(q.caps);
+        for (const f of l.fields) if (f.style!=null) assert.ok(f.hi<=s.top.eave+.01,`${roofShape} ${height}: window up to ${f.hi} over ${s.top.eave}`);
+        if (!sides.has(k)) sides.set(k,[]);
+        sides.get(k).push(l.fields.filter(f=>f.style!=null && f.style!==3 && f.hi-f.lo>1.4).map(f=>{const n=Math.max(1,Math.round((f.hi-f.lo)/f.fh));return {lo:f.lo,hi:f.hi,lines:Array.from({length:n+1},(_,i)=>f.lo+(f.hi-f.lo)*i/n)};}));
+      }
+      for (const all of sides.values()) {
+        split+=all.length>1;const fs=all.flat();
+        for (const a of fs) for (const b of fs) for (const y of a.lines) if (y>b.lo+.25 && y<b.hi-.25) assert.ok(b.lines.some(z=>Math.abs(z-y)<.16),`${look.use} ${look.age} ${roofShape} ${height} ${wing}: ${y} not in ${b.lines}`);
+      }
+    }
+  }
+  assert.ok(split>50 && ends>50,`${split} ${ends}`);
+});
+
 test('a walk that ends at a wall marks the door; one that passes by does not',()=>{
   const ring=[[0,0],[0,20],[40,20],[40,0]].reverse(),signed=ring.reduce((t,p,i)=>{const q=ring[(i+1)%4];return t+p[0]*q[1]-q[0]*p[1];},0),r=signed>0?ring:ring.slice().reverse();
   const way=[r,r.slice().reverse()].map(q=>walkEnd(q,[{points:[[26,45],[26,21]]},{points:[[-5,24],[60,24]]}])).find(Boolean);
@@ -101,6 +141,17 @@ const survey=(w,d,roof,step=1.5)=>{
   const ring=[[0,0],[w,0],[w,d],[0,d]],f=frame(0,0,0),local=ring.map(p=>f.local(...p)),us=local.map(p=>p[0]),vs=local.map(p=>p[1]);
   return {obs:{good:true,ground:100,ridge:12,tree:0,cells:{x0:0,z0:0,step,cols,rows,y}},reg:{ring,local,frame:f,box:[Math.min(...us),Math.min(...vs),Math.max(...us),Math.max(...vs)]},b:{area:w*d}};
 };
+test('a walk that turns along the wall it came to, and three that meet at a round corner, lead to doors',()=>{
+  const ring=[[0,0],[60,0],[60,24],[0,24]],turn=walkEnd(ring,[{points:[[16,70],[16,29],[50,29]]}]);
+  assert.ok(turn && Math.abs(turn.x-16)<.01 && turn.nz>.99,JSON.stringify(turn));
+  // One that runs round the corner of a hall does not arrive.
+  assert.equal(walkEnd(ring,[{points:[[-30,29],[64,29],[64,-30]]}]),null);
+  const round=[[0,0],[40,0],[40,20],[37.1,27.1],[30,30],[0,30]],at=[37.5,31],meet=walkEnd(round,[[60,40],[30,60],[70,20]].map(q=>({points:[q,at]})));
+  assert.ok(meet && meet.nx>.3 && meet.nz>.3,JSON.stringify(meet));
+  // Side walks that join one which passes the hall do not.
+  assert.equal(walkEnd(ring,[{points:[[-40,29],[10,29],[45,29],[110,29]]},{points:[[10,29],[-30,60]]},{points:[[10,29],[50,60]]}]),null);
+});
+
 test('an arched roof is told from a gable and a flat one, alone and with low wings about it',()=>{
   const arch=(t,h,r)=>h+r*Math.max(0,1-t*t);
   const whole=survey(60,30,(x,z)=>arch((z-15)/15,5,7)),v=vaultOf(whole.obs,whole.reg);

@@ -299,9 +299,41 @@ function frontSpan(p,list,walls) {
   }
   return best;
 }
+/**
+ * The stretches of one side of a mass share its storeys: each is told how far the whole side runs. Where the roof rises over a wall, as an arch or
+ * a gable, the pieces its slope cuts that wall into are one stretch up to the eave; caps: what stands over it, plain wall.
+ */
+export function campusSides(list,walls) {
+  const sides=new Map();
+  for (const w of walls) {
+    const s=list[w.solid],{eave}=s.top,{nx,nz}=w.edge;
+    if (s.steps || s.seating || s.column || s.finial || s.skirt) continue;
+    if (s.top.kind!=='flat' && s.shape!=='skillion' && w.spans.some(q=>Math.max(q.t0,q.t1)>eave+.12)) {
+      const out=[];
+      for (const q of w.spans) {
+        const last=out[out.length-1];
+        if (Math.max(q.t0,q.t1)<eave+.12) out.push(q);
+        // Over the roof of a lower wing there may be no wall left under the eave.
+        else if (Math.abs(q.b0-q.b1)>.06 || Math.min(q.t0,q.t1)<eave-.06 || eave-q.b0<2.4) out.push({...q,plain:true});
+        else if (last?.caps && Math.abs(last.s1-q.s0)<.05 && Math.abs(last.b0-q.b0)<.06 && last.ground===q.ground) {last.s1=q.s1;last.caps.push(q);}
+        else out.push({...q,t0:eave,t1:eave,caps:[q]});
+      }
+      w.spans=out;
+    }
+    const key=[w.solid,w.hole,Math.round(nx*12),Math.round(nz*12)].join();
+    let side=sides.get(key);
+    if (!side) sides.set(key,side={y0:Infinity,y1:0,ground:false,len:0});
+    for (const q of w.spans) {
+      const y0=Math.max(q.b0,q.b1),y1=Math.min(q.t0,q.t1);
+      if (y1-y0<2.4 || q.plain) continue;
+      side.y0=Math.min(side.y0,y0);side.y1=Math.max(side.y1,y1);side.ground||=q.ground;side.len+=q.s1-q.s0;q.side=side;
+    }
+  }
+}
 const campusDecks=(list,floor,style)=>list.flatMap((s,i)=>s.top.kind!=='flat' || s.finial || s.column || s.seating?[]:openDeck(list,i).map(q=>({...q,area:s.area,y:floor+s.y1-deckRim(s,style)})));
 export function buildParts(sink,p,tile,ctx) {
   const {floor,base,g,parts}=partFloor(p,tile),{seed}=p,{finish:fin,style}=parts,list=settled(parts,tile,floor),walls=exposedWalls(list),frame=makeFrame(p.reg.cx,p.reg.cz,parts.angle);
+  if (parts.use==='campus') campusSides(list,walls);
   const doors=doorsOf(p,list,walls),budget={panes:1400,columns:170},stone=fin.brick?fin.trim:mix(fin.wall.colour,[.74,.72,.67],.25),slabs=[];
   if (parts.approach) formalGrounds(sink,p,walls,tile,stone,doors,floor);
   const crowned=s=>s.shape!=='skillion' && !s.steps;
@@ -362,6 +394,7 @@ export function buildParts(sink,p,tile,ctx) {
       const reveal=deckReturn(list,e,q,style);
       if (reveal) panel(sink,e,q.s0,q.s1,y0-reveal,y0-reveal,y0,y0,{code:WALL.concrete,colour:scale(wall.colour,.72)},{floor,seed});
       if (s.steps || drums.has(s) && q.b0>1) {panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,o.wall,{floor,seed});continue;}
+      if (q.plain) {panel(sink,e,q.s0,q.s1,floor+q.b0,floor+q.b1,floor+q.t0,floor+q.t1,o.wall,{floor,seed});continue;}
       if (!level) {
         // Uneven below or above: the level middle is dressed, the rest is plain.
         const lo=floor+Math.max(q.b0,q.b1),hi=floor+Math.min(q.t0,q.t1);
@@ -377,6 +410,7 @@ export function buildParts(sink,p,tile,ctx) {
         o.u0=k/n*N+(q.s0/e.len)*N/n;o.u1=k/n*N+(q.s1/e.len)*N/n;
       }
       dress(sink,{...o,y1:o.crown?eave:y1},s);
+      for (const c of q.caps ?? []) panel(sink,e,c.s0,c.s1,eave,eave,floor+c.t0,floor+c.t1,o.wall,{floor,seed});
       if (!o.crown) continue;
       if (s.top.kind==='flat' && y1>eave+.05) panel(sink,e,q.s0,q.s1,eave,eave,y1,y1,o.wall,{floor,seed});
     }
@@ -638,6 +672,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
   const shops=shopRows(p,parts,walls,list),fronts=p.mall && storeFronts(p,walls.flatMap(w=>w.hole?[]:w.spans.filter(q=>q.ground).map(q=>({...w.edge,...facing(p,w.edge),key:q,len:q.s1-q.s0,at:(t,d)=>w.edge.at(t+q.s0,d)}))));
   if (fronts) for (const [k,e] of fronts) fronts.set(k,e.key);
   const shed=parts.use==='shed' && !p.wharf && !p.storage?shedScheme(p,skinOf(p)):null;
+  if (parts.use==='campus') campusSides(list,walls);
   const campus=parts.use==='campus'?{doors:doorsOf(p,list,walls),main:frontSpan(p,list,walls)?.q}:null;
   for (const w of walls) {
     const s=list[w.solid],e=w.edge;
@@ -661,14 +696,14 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
       }
       const reveal=deckReturn(list,e,q,parts.style);
       if (reveal) polygon(b,[e.F(q.s0,y0-reveal),e.F(q.s1,y0-reveal),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
-      if (campus && !s.steps && !s.column && !s.finial) {
+      if (campus && !s.steps && !s.column && !s.finial && !q.plain) {
         if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
         const crown=s.shape!=='skillion' && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12;
-        farCampusWall(sink,e,q.s0,floor,campusSpan(p,{e,s0:q.s0,s1:q.s1,y0,y1:crown?Math.min(y1,floor+s.top.eave):y1,floor,ground:q.ground,crown,doors:campus.doors.get(w)},{role:facing(p,e).role,body:parts.body,main:q===campus.main}),farWall);
-        if (Math.abs(q.t0-q.t1)>.06) polygon(b,[e.F(q.s0,y1),e.F(q.s1,y1),e.F(q.s1,floor+q.t1),e.F(q.s0,floor+q.t0)],colour,null,PLAIN);
+        farCampusWall(sink,e,q.s0,floor,campusSpan(p,{e,s0:q.s0,s1:q.s1,y0,y1:crown?Math.min(y1,floor+s.top.eave):y1,floor,ground:q.ground,crown,q,doors:campus.doors.get(w)},{role:facing(p,e).role,body:parts.body,main:q===campus.main}),farWall);
+        for (const c of q.caps ?? [q]) if (Math.max(c.t0,c.t1)+floor>y1+.06) polygon(b,[e.F(c.s0,y1),e.F(c.s1,y1),e.F(c.s1,floor+c.t1),e.F(c.s0,floor+c.t0)],colour,null,PLAIN);
         continue;
       }
-      const hall=parts.use==='school' && schoolHall(p,s,parts.body,facing(p,e).role,len),plain=hall || skin && !kindLook || s.seating || s.steps || s.column || s.finial || H<2.6 || len<2 && !s.round;
+      const hall=parts.use==='school' && schoolHall(p,s,parts.body,facing(p,e).role,len),plain=hall || skin && !kindLook || q.plain || s.seating || s.steps || s.column || s.finial || H<2.6 || len<2 && !s.round;
       if (plain) {polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,floor+q.t1),e.F(q.s0,floor+q.t0)],colour,null,PLAIN);continue;}
       if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
       else if (Math.abs(q.b0-q.b1)>.06) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
