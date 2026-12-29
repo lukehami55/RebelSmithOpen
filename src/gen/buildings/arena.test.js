@@ -30,7 +30,7 @@ test('the entrance stands where a walk arrives, before the wall; the dock on ano
   assert.ok(hall?.front && hall.why==='walk',hall?.why);
   assert.ok(hall.front.nz>.95 && Math.abs(hall.front.x)<8,'on the side of the walk');
   assert.ok(!inside(hall.front.x+hall.front.nx*hall.front.out,hall.front.z+hall.front.nz*hall.front.out,OUT));
-  assert.ok(hall.dock && hall.dock.nz<0,'goods at the back');
+  assert.ok(hall.dock && Math.abs(hall.dock.nz)<.1,'goods neither at the entrance nor on the street');
   const street=stadiumParts([solid(OUT,20)],p,tiled({roads:[{id:'r',cls:'residential',points:[[-200,-75],[200,-75]]}]}));
   assert.ok(street.why==='street' && street.front.nz<-.95,'no walk: it looks at the street');
 });

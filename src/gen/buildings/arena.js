@@ -8,6 +8,7 @@ import {FINISH,WALL,mix,rgb,scale} from './style.js';
 import {groundAt} from './site.js';
 import {walkEnd} from './campus.js';
 import {ringEdges} from './flat.js';
+import {openRuns,sideAt,sidesOf} from './arena-sides.js';
 import {fromRing,intersect,polygonRegion,toPolygons} from '../ground/clip.js';
 
 const METAL=[.6,.61,.62],DARK=[.05,.055,.06],PRECAST=[.5,.485,.45],BRICK=['#8a4f3c','#7c4636','#94604a'].map(rgb),GLASS=[.06,.08,.09],LEAN=2.2;
@@ -61,15 +62,15 @@ export function solidOver(s,ring,y1) {
   return {...s,id:`${s.id}-hall`,ring:r,holes:[],area:Math.abs(area(r)),span:Math.min(o.w,o.d),length:Math.max(o.w,o.d),box:boxOf(r),y1,shape:'flat',rh:0,seating:null};
 }
 
-/** {look:'glass'|'concrete'|'brick',front:{x,z,nx,nz,w,out},why,dock,tint} for a closed arena, or null. */
+/** {look:'glass'|'concrete'|'brick',front:{x,z,nx,nz,w,out},why,dock,doors,walks,sides} for a closed arena, or null. */
 export function planHall(p,solids,tile) {
   const b=p.b,line=b.outer ?? solids.reduce((a,s)=>s.area>a.area?s:a).ring,ring=area(line)>0?line:line.slice().reverse(),A=Math.abs(area(ring)),seed=p.f?.seed ?? 0,year=p.f?.year || 0,o=orientedBox(ring),square=ring.reduce((t,q,i)=>{const n=ring[(i+1)%ring.length],l=Math.hypot(n[0]-q[0],n[1]-q[1]);return t+(Math.abs(Math.sin(2*(Math.atan2(n[1]-q[1],n[0]-q[0])-o.angle)))<.2?l:-l*5);},0)>0,roll=(seed>>>3)%10;
   // Unknown years: drawn in curves the outline is of the last decades, in straight sides and blunt corners of the sixties to the eighties.
   const bend=r=>{let curve=0,round=0;r.forEach((q,i)=>{const n=r.length,a=r[(i+n-1)%n],c=r[(i+1)%n],l=Math.hypot(c[0]-q[0],c[1]-q[1]),t=Math.atan2(c[1]-q[1],c[0]-q[0])-Math.atan2(q[1]-a[1],q[0]-a[0]);round+=l;if (l<16 && Math.abs(Math.atan2(Math.sin(t),Math.cos(t)))<.5) curve+=l;});return curve/round;};
   const bent=Math.max(...[ring,...solids.filter(s=>s.area>1500 && !/-hall$/.test(s.id)).map(s=>s.ring)].map(bend));
-  const look=year?year<1962?'brick':year<1990?roll<7?'concrete':'brick':roll<7?'glass':'brick':square?roll<5?'brick':'glass':bent>.3?roll<9?'glass':'concrete':'concrete';
+  const edges=ringEdges(ring),way=walkEnd(ring,tile.vectors.paths),ends=way?[way,...way.more]:[],sides=sidesOf(edges,ring,tile.vectors,ends),runs=openRuns(sides,ends);
+  const look=year?year<1962?'brick':year<1990?roll<7?'concrete':'brick':roll<7?'glass':'brick':runs.some(r=>r.bent && !r.round && r.len>40)?'glass':square?roll<5?'brick':'glass':bent>.3?roll<9?'glass':'concrete':'concrete';
   const others=(tile.vectors.nearBuildings ?? []).filter(q=>q.id!==b.id && q.area>30),roads=(tile.vectors.roads ?? []).filter(r=>!r.bridge && !r.tunnel && r.points?.length>1),W=Math.max(14,Math.min(32,Math.sqrt(A)*.26));
-  const edges=ringEdges(ring);
   // An entrance is a block of its own before the wall: how far that has to stand out, and whether there is room for it.
   const fits=(x,z,nx,nz,w)=>{
     let out=0;
@@ -81,9 +82,10 @@ export function planHall(p,solids,tile) {
   // The wall's own direction, evened out over the width of the piece where the outline is round.
   const facing=(x,z)=>{let u=0,v=0;for (const e of edges) {const m=e.at(e.len/2),d=Math.hypot(m[0]-x,m[1]-z);if (d<e.len/2+9) {u+=e.nx*Math.min(e.len,24);v+=e.nz*Math.min(e.len,24);}}const l=Math.hypot(u,v);return l>1?[u/l,v/l]:null;};
   const road=(x,z)=>{let d=1e3;for (const r of roads) for (let i=1;i<r.points.length;i++) {const [ax,az]=r.points[i-1],u=r.points[i][0]-ax,v=r.points[i][1]-az,t=Math.max(0,Math.min(1,((x-ax)*u+(z-az)*v)/(u*u+v*v || 1)));d=Math.min(d,Math.hypot(ax+u*t-x,az+v*t-z)*(/service|track|unknown/.test(r.cls)?1.5:1));}return d;};
-  const way=walkEnd(ring,tile.vectors.paths),list=[];
-  if (way) for (const q of [way,...way.more]) list.push({x:q.x,z:q.z,why:'walk'});
-  // No walk ends here: the wall nearest a street and the hall itself, the longer the better.
+  const list=ends.map(q=>({x:q.x,z:q.z,why:'walk'}));
+  // No walk ends here: the middle of the side that shows itself most to the street.
+  for (const r of runs) if (r.len>20) list.push({x:r.mid.x,z:r.mid.z,why:'street'});
+  // Nor has the map such a side: the wall nearest a street and the hall itself, the longer the better.
   const main=solids.filter(s=>s.area>1500).sort((a,c)=>c.y1-a.y1)[0]?.ring ?? ring,off=(x,z)=>inside(x,z,main)?0:edgeDistance(x,z,main);
   for (const q of edges.filter(e=>e.len>3).map(e=>{const [x,z]=e.at(e.len/2);return {x,z,why:'street',cost:road(x+e.nx*6,z+e.nz*6)+off(x,z)*.8-Math.min(e.len,50)*.5};}).sort((a,c)=>a.cost-c.cost).slice(0,8)) list.push(q);
   // A front looks out over open ground, not into the nook of a wing.
@@ -91,18 +93,35 @@ export function planHall(p,solids,tile) {
   let front=null,why='';
   for (const w of [W,W*.7]) for (const q of list) {const n=!front && facing(q.x,q.z);if (n && open(q.x,q.z,...n)) {front=fits(q.x,q.z,...n,w);why=q.why;}}
   // Goods come in at the back: the longest wall that looks the other way.
-  const back=front && edges.filter(e=>e.len>13 && e.nx*front.nx+e.nz*front.nz<-.3).sort((a,c)=>c.len-a.len).map(e=>{const [x,z]=e.at(e.len/2);return fits(x,z,e.nx,e.nz,12);}).find(q=>q && q.out<4);
-  return {look,bent,front,why,dock:back || null,brick:BRICK[seed%BRICK.length],top:Math.max(...solids.map(s=>s.y1)),heights:solids.filter(s=>s.area>300).map(s=>s.seating?.low ?? s.y1)};
+  const yard=e=>{const q=sideAt(sides,...e.at(e.len/2),e.nx,e.nz);return Math.min(e.len,40)/40-(q?q.score*1.5+(q.run?1:0):0);};
+  const back=front && edges.filter(e=>e.len>13 && e.nx*front.nx+e.nz*front.nz<.3).sort((a,c)=>yard(c)-yard(a)).map(e=>{const [x,z]=e.at(e.len/2);return fits(x,z,e.nx,e.nz,12);}).find(q=>q && q.out<4);
+  // Every other side that people come to has doors of its own: where its walks end, else in its middle.
+  const doors=[],walks=[],strip=(x,z,nx,nz,h,d)=>[[-h,-.4],[h,-.4],[h,d],[-h,d]].map(([s,o])=>[x+nz*s+nx*o,z-nx*s+nz*o]),off2=(q,l)=>Math.min(...l.map(o=>Math.hypot(o.x-q.x,o.z-q.z)));
+  for (const r of runs) if (r.len>18) for (const q of [...r.ends,r.mid,r.early,r.late]) {
+    if (doors.length>5 || q.nook || q.clear<7 || front && off2(q,[front])<front.w/2+11 || back && off2(q,[back])<14 || doors.length && off2(q,doors)<46) continue;
+    const n=facing(q.x,q.z);
+    if (n && [-3.4,0,3.4].every(s=>!inside(q.x+n[1]*s+n[0]*2,q.z-n[0]*s+n[1]*2,ring) && inside(q.x+n[1]*s-n[0]*2.5,q.z-n[0]*s-n[1]*2.5,ring))) doors.push({x:q.x,z:q.z,nx:n[0],nz:n[1],walk:q.walk,ended:r.ends.includes(q)});
+  }
+  // Paving from the doors to the walk along the street, and all the way along a side that shows itself where no lawn is seen.
+  const near=q=>sideAt(sides,q.x,q.z,q.nx,q.nz,14)?.walk ?? Infinity;
+  if (front && why==='street' && near(front)<32) walks.push(strip(front.x,front.z,front.nx,front.nz,front.w*.45,near(front)+.6));
+  for (const d of doors) if (!d.ended && d.walk<32) walks.push(strip(d.x,d.z,d.nx,d.nz,3.6,d.walk+.6));
+  const bare=(x,z)=>{const n=tile.imagery?.ndvi?.(x,z);return n!=null && n<.14;};
+  for (const q of sides.list) if (q.run?.tall && !q.nook && q.walk<20 && [.3,.6,.85].every(t=>bare(q.x+q.nx*q.walk*t,q.z+q.nz*q.walk*t))) walks.push(strip(q.x,q.z,q.nx,q.nz,q.w/2+.5,q.walk+.6));
+  /** How the foot of a wall is made: 2 glass nearly to its top, 1 glass on the ground floor, 0 closed, seen from the street, -1 closed, a yard before it. */
+  const foot=(x,z,nx,nz)=>{const q=sideAt(sides,x,z,nx,nz),to=front?nx*front.nx+nz*front.nz:0,by=front?Math.hypot(x-front.x,z-front.z):1e3;return !q?0:q.run?q.run.tall && !(q.run.round && !(to>.55)) || to>.55 && by<60?2:1:to>.55 && by<front.w?2:q.score<.1?-1:0;};
+  return {look,bent,front,why,doors,walks,foot,dock:back || null,brick:BRICK[seed%BRICK.length],top:Math.max(...solids.map(s=>s.y1)),heights:solids.filter(s=>s.area>300).map(s=>s.seating?.low ?? s.y1)};
 }
 
 /** One stretch of wall. */
 export function hallWall(sink,v,hall) {
   const {e,s0,s1,y0,y1,seed,floor}=v,len=s1-s0,H=y1-y0,o={floor,seed},f=hall.front,toward=f?e.nx*f.nx+e.nz*f.nz:0,T={finish:FINISH.metal},high=v.s.y1>=hall.top-.5,bays=w=>Math.max(1,Math.round(len/w));
+  const foot=v.ground?hall.foot(...e.at((s0+s1)/2),e.nx,e.nz):0;
   const metal={code:WALL.panel,colour:METAL},cast={code:WALL.concrete,colour:PRECAST};
   if (H<2.4 || len<1.2) {panel(sink,e,s0,s1,y0,y0,y1,y1,hall.look==='glass'?metal:cast,o);return;}
   if (hall.look==='concrete') {
     // Ribs from the ground to a deep eave that leans out over a ribbon of glass.
-    const lip=high && H>6?Math.min(3.6,H*.24):.9,under=y1-lip,band=high && H>9?2.4:0,open=v.ground && toward>.3?Math.min(4.4,(under-y0)*.5):0;
+    const lip=high && H>6?Math.min(3.6,H*.24):.9,under=y1-lip,band=high && H>9?2.4:0,open=foot>0?Math.min(foot>1?6.4:4.4,(under-y0)*.5):0;
     if (open) grid(sink,e,s0,s1,y0,y0+open,{floorH:open,bay:len/bays(3),style:3+32,colour:GLASS,seed});
     panel(sink,e,s0,s1,y0+open,y0+open,under-band,under-band,cast,o);
     if (band) grid(sink,e,s0,s1,under-band,under,{floorH:band,bay:len/bays(1.6),style:3+32,colour:GLASS,seed});
@@ -118,15 +137,16 @@ export function hallWall(sink,v,hall) {
   }
   if (hall.look==='brick') {
     // Brick between piers, metal above it.
-    const band=high && H>7?Math.min(4.2,H*.3):.7,wall={code:WALL.brick,colour:hall.brick},n=bays(7.4);
-    panel(sink,e,s0,s1,y0,y0,y1-band,y1-band,wall,o);
+    const band=high && H>7?Math.min(4.2,H*.3):.7,wall={code:WALL.brick,colour:hall.brick},n=bays(7.4),open=foot>0?Math.min(foot>1?8:4.2,(y1-band-y0)*(foot>1?.75:.6)):0;
+    if (open) {grid(sink,e,s0,s1,y0,y0+open,{floorH:open/Math.max(1,Math.round(open/4)),bay:len/bays(1.85),style:3+32,colour:GLASS,seed});trim(sink,e,s0,s1,y0+open-.1,y0+open+.35,0,.24,scale(PRECAST,1.02));}
+    panel(sink,e,s0,s1,y0+open,y0+open,y1-band,y1-band,wall,o);
     panel(sink,e,s0,s1,y1-band,y1-band,y1,y1,{code:WALL.panel,colour:mix(METAL,[.6,.53,.42],.6)},o);
     for (let i=0;i<=n;i++) {const s=s0+len*i/n;trim(sink,e,Math.max(s0,s-.32),Math.min(s1,s+.32),y0-.4,y1-band,0,.34,scale(PRECAST,1.02),{skip:'bd'});}
     trim(sink,e,s0,s1,y1-band-.2,y1-band+.15,0,.22,scale(METAL,.6),T);trim(sink,e,s0-.05,s1+.05,y1-.5,y1+.12,0,.3,METAL,T);
     return;
   }
   // Glass where people come, metal panels elsewhere over a base of precast.
-  const face=v.ground && toward>.55,g=face?Math.min(H-1,Math.max(4.2,H*.7)):0,base=v.ground && !face?Math.min(3.6,H*.4):0;
+  const face=foot>0,g=foot>1?Math.min(H-1,Math.max(4.2,H*.7)):face?Math.min(4.6,H*.5):0,base=v.ground && !face?Math.min(3.6,H*.4):0;
   if (g) {
     grid(sink,e,s0,s1,y0,y0+g,{floorH:g/Math.max(1,Math.round(g/4)),bay:len/bays(1.7),style:3+32,colour:GLASS,seed});
     for (let i=0,n=bays(5.1);i<=n;i++) {const s=s0+len*i/n;trim(sink,e,Math.max(s0,s-.14),Math.min(s1,s+.14),y0,y0+g+.4,0,.7,[.7,.71,.71],T);}
@@ -134,7 +154,7 @@ export function hallWall(sink,v,hall) {
   if (base) panel(sink,e,s0,s1,y0,y0,y0+base,y0+base,cast,o);
   panel(sink,e,s0,s1,y0+g+base,y0+g+base,y1,y1,metal,o);
   // Joints: long courses, and a ribbon of windows on the sides that see the street.
-  if (!face && toward>-.4 && y1-y0-base>4.5) grid(sink,e,s0,s1,y0+base+.5,y0+base+2,{floorH:1.5,bay:len/bays(2.2),style:3+32,colour:GLASS,seed});
+  if (foot===0 && (v.ground || toward>-.4) && y1-y0-base>4.5) grid(sink,e,s0,s1,y0+base+.5,y0+base+2,{floorH:1.5,bay:len/bays(2.2),style:3+32,colour:GLASS,seed});
   for (let y=y0+g+base+3;y<y1-1.6;y+=3) trim(sink,e,s0,s1,y,y+.1,0,.07,scale(METAL,.62),T);
   if (base) trim(sink,e,s0,s1,y0+base-.1,y0+base+.2,0,.16,scale(METAL,.7),T);
   trim(sink,e,s0-.05,s1+.05,y1-.9,y1+.15,0,.6,[.7,.71,.71],{...T,shadow:true});
@@ -145,6 +165,23 @@ export function hallFittings(sink,p,hall,floor,far,tile) {
   const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),x=k=>far?[0,0,0,0]:[k,0],M=x(FINISH.metal),C=x(FINISH.concrete),P=x(FINISH.paint);
   const frame=q=>(s,y,d)=>[q.x+q.nz*s+q.nx*d,y,q.z-q.nx*s+q.nz*d],low=(q,w,d)=>Math.min(...[-.5,0,.5].map(s=>{const r=frame(q)(s*w,0,d);return tile?groundAt(tile,r[0],r[2]):floor;}));
   const solid=(F,s,d0,d1,y0,y1)=>{if (far) return;const r=[F(-s,0,d1),F(s,0,d1),F(s,0,d0),F(-s,0,d0)].map(q=>[q[0],q[2]]);sink.colliders.push({type:'prism',ring:area(r)>0?r:r.reverse(),y0,y1,kind:'building'});};
+  const skins=hall.look==='concrete'?scale(PRECAST,1.1):[.68,.69,.7];
+  /** Pairs of doors between white posts, under a rail; steps down where the floor lies above the ground. */
+  const doorway=(F,o,n,w,y,g,reach)=>{
+    const near=sink.near('bldgTrim',150),mx=[FINISH.metal,150],D=n*1.15;
+    polygon(b,[F(-D,y+.02,o+.05),F(D,y+.02,o+.05),F(D,y+2.75,o+.05),F(-D,y+2.75,o+.05)],DARK,null,x(FINISH.glass));
+    box(b,F,-D,D,y+2.7,y+2.95,o,o+.2,skins,M,'b');
+    for (let i=0;i<=n*2;i++) box(near,F,-D+i*1.15-(i%2?.03:.08),-D+i*1.15+(i%2?.03:.08),y,y+2.7,o+.04,o+(i%2?.12:.2),skins,mx,'bud');
+    for (let i=0;i<n;i++) for (const s of [-.18,.18]) box(near,F,-D+(i*2+1)*1.15+s-.02,-D+(i*2+1)*1.15+s+.02,y+.8,y+1.6,o+.12,o+.17,METAL,mx,'b');
+    const m=Math.round((y-g)/.16);
+    for (let i=0;i<m;i++) {const d=o+reach+(m-i)*.34,h=g+(y-g)*(i+1)/(m+1);box(b,F,-w,w,g-.5,h,o,d,scale(PRECAST,1.05),C,'b');const r=[F(-w,0,d),F(w,0,d),F(w,0,o),F(-w,0,o)].map(q=>[q[0],q[2]]);sink.colliders.push({type:'prism',ring:area(r)>0?r:r.reverse(),y0:g-.5,y1:h,kind:'step'});}
+  };
+  for (const q of hall.doors ?? []) {
+    const F=frame(q),o=.95,g=low(q,7,o+1),y=Math.max(g,Math.min(floor,g+1.2)),tone=hall.look==='brick'?[.05,.11,.24]:[.14,.15,.16];
+    box(b,F,-3.9,3.9,g-.6,y+3.35,-1.5,o-.02,skins,C,'b');box(b,F,-4.3,4.3,y+3.35,y+3.75,-.4,o+2.3,tone,M,'');
+    if (!far) doorway(F,o,3,3.9,y,g,1.4);
+    solid(F,3.9,-1,o,g-1,y+3.4);
+  }
   const f=hall.front;
   if (f) {
     const F=frame(f),w=f.w/2,o=f.out,g=low(f,f.w,o+1),hs=[...hall.heights].sort((a,c)=>a-c),wall=hs[0],H=hall.look==='concrete'?Math.max(5.4,Math.min(7.5,wall*.5)):Math.max(7.5,Math.min(17,hall.look==='brick'?wall+1.5:wall*.9)),y=Math.max(g,Math.min(floor,g+1.2)),top=y+H,glass=hall.look==='concrete'?DARK:METAL,skin=hall.look==='concrete'?scale(PRECAST,1.1):[.68,.69,.7];
@@ -166,16 +203,8 @@ export function hallFittings(sink,p,hall,floor,far,tile) {
         box(b,F,-cw*.8,cw*.8,cy+th,cy+th+big*1.5,o+.12,o+.42,tone,P,'d');
         lettering(sink,F,0,cy+th+big*.28,big,name,ink,cw*1.5,o+.47);
       }
-      // Pairs of doors between white posts, under a rail.
-      const n=Math.max(3,Math.round(f.w*.62/2.3)),near=sink.near('bldgTrim',150),mx=[FINISH.metal,150],D=n*1.15;
-      polygon(b,[F(-D,y+.02,o+.05),F(D,y+.02,o+.05),F(D,y+2.75,o+.05),F(-D,y+2.75,o+.05)],DARK,null,x(FINISH.glass));
-      box(b,F,-D,D,y+2.7,y+2.95,o,o+.2,skin,M,'b');
-      for (let i=0;i<=n*2;i++) box(near,F,-D+i*1.15-(i%2?.03:.08),-D+i*1.15+(i%2?.03:.08),y,y+2.7,o+.04,o+(i%2?.12:.2),skin,mx,'bud');
-      for (let i=0;i<n;i++) for (const s of [-.18,.18]) box(near,F,-D+(i*2+1)*1.15+s-.02,-D+(i*2+1)*1.15+s+.02,y+.8,y+1.6,o+.12,o+.17,METAL,mx,'b');
+      doorway(F,o,Math.max(3,Math.round(f.w*.62/2.3)),cw,y,g,5);
     }
-    // Steps, where the floor lies above the forecourt.
-    const n=Math.round((y-g)/.16);
-    for (let i=0;i<n && !far;i++) {const d=o+5+(n-i)*.34,h=g+(y-g)*(i+1)/(n+1);box(b,F,-cw,cw,g-.5,h,o,d,scale(PRECAST,1.05),C,'b');const r=[F(-cw,0,d),F(cw,0,d),F(cw,0,o),F(-cw,0,o)].map(q=>[q[0],q[2]]);sink.colliders.push({type:'prism',ring:area(r)>0?r:r.reverse(),y0:g-.5,y1:h,kind:'step'});}
     solid(F,w+.5,o-1.5,o,g-1,top);solid(F,cw,o,o+4.6,cy,cy+th);
   }
   const d=hall.dock;
