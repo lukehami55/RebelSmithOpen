@@ -122,6 +122,9 @@ export function hornLoop(rate) {
   return d;
 }
 
+/** What the graph of audio.js is built on. */
+export const LOOPS={pink:rate=>pink(rate,7.3),rotor:rotorLoop,horn:hornLoop,on:rate=>motorLoop(rate)};
+
 const E=Math.exp,S=(f,t)=>Math.sin(TAU*f*t);
 // kind: [seconds, (t, noise, low, high, variantPitch) => sample, (t) => Hz above which it is dull by then]. Measured against recordings of real
 // blasts: nearly all of one lies below 500 Hz, and what is bright is over in a few hundredths of a second.
