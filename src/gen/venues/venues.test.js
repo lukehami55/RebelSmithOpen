@@ -123,6 +123,20 @@ test('the player walks from the field up every flight to the back of a stand, al
     assert.ok(walker.state.y>111,`stopped at ${walker.state.y.toFixed(1)}, z ${walker.state.z.toFixed(1)}`);
   }
 });
+test('where one end of a section is deeper than the other, the steps still reach the back rail: nobody falls out behind the last row',()=>{
+  const inside=([x,z],r)=>r.reduce((c,[a,b],i)=>{const [d,e]=r[(i+1)%r.length];return (b>z)!==(e>z) && x<(d-a)*(z-b)/(e-b)+a?!c:c;},false);
+  const tile=world([stand('s',[[80,90],[180,90],[180,82],[150,74],[118,81],[80,70]])]),sink=new Sink();buildVenues(sink,tile);
+  const rails=sink.colliders.filter(c=>c.kind==='building' && c.ring?.length===4 && size(c.ring)<5 && c.y1-c.y0>1.55 && Math.max(...c.ring.map(q=>q[1]))<84),treads=sink.colliders.filter(c=>c.kind==='step');
+  let looked=0;
+  for (const c of rails) {
+    // The long sides of a back rail run along the stand; its inner one lies toward the field.
+    const l=c.ring.map((q,i)=>[q,c.ring[(i+1)%4]]).filter(([p,q])=>Math.abs(p[0]-q[0])>3).sort((p,q)=>q[0][1]+q[1][1]-p[0][1]-p[1][1])[0];
+    if (!l) continue;
+    for (const f of [.1,.3,.5,.7,.9]) {looked++;const q=[l[0][0]+(l[1][0]-l[0][0])*f,l[0][1]+(l[1][1]-l[0][1])*f+.15];assert.ok(treads.some(t=>inside(q,t.ring)),`no step before the rail at ${q.map(v=>v.toFixed(1))}`);}
+  }
+  assert.ok(looked>=20,String(looked));
+});
+
 test('a flat roof carries on over its neighbours: one height, not a new one at every section',()=>{
   const tile=world([stand('n',rect(80,60,180,94))]),r=readVenue(venuesOf(tile)[0],survey(tile,(x,z)=>x>80 && x<180 && z>60 && z<94?14+((Math.floor(x/9)%2)?.6:0):0)),roofs=r.strips.filter(s=>s.kind==='roof');
   assert.equal(roofs.length,1,JSON.stringify(roofs.map(s=>s.list.length)));

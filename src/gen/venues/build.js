@@ -261,12 +261,11 @@ function rows(w,k,q,on,end,tone,aisle,clear) {
     }
   }
 }
-/** What feet stand on: a step for every row, two where the rake is steep. Open below, so that the concourse under it stays free. */
+/** What feet stand on: a step for every row out to the rail, two where the rake is steep, wedges where one side is deeper. Open below, so that the concourse under it stays free. */
 function steps(w,k,q,clear,first) {
-  const {a,b}=q,L=Math.min(a.L,b.L),most=Math.max(a.L,b.L),grade=Math.max(...[a,b].flatMap(r=>[1,2,3,4].map(i=>(r.p[i].y-r.p[i-1].y)/(r.p[i].s-r.p[i-1].s || 1)))),deep=Math.max(.3,Math.min(1.6,.37/Math.max(.05,grade))),m=Math.ceil(most/deep);
+  const {a,b}=q,most=Math.max(a.L,b.L),grade=Math.max(...[a,b].flatMap(r=>[1,2,3,4].map(i=>(r.p[i].y-r.p[i-1].y)/(r.p[i].s-r.p[i-1].s || 1)))),deep=Math.max(.3,Math.min(1.6,.37/Math.max(.05,grade))),m=Math.ceil(most/deep);
   for (let i=0;i<m;i++) {
     const s=i*deep,e=Math.min(most,s+deep);
-    if (s>L+(most-L)*.6) break;
     // Room for the treads of a flight at either side.
     const W=Math.hypot(...[0,1].map(i=>w.spot(k,0,a.d0+s)[i]-w.spot(k,1,b.d0+s)[i])),end=(j,r)=>{const f=first && w.flights.get(j%w.n);return f && (r===a || f.beside) && s<Math.min(r.L,(r===a?f.beside?.b:w.by[j%w.n][0].a)?.L ?? r.L)?Math.min(.3,(f.beside?.8:1)/W):0;},l=end(k,a),r=1-end(k+1,b);
     for (const [u,v] of e<=clear?[[l,.32],[.68,r]]:[[l,r]]) {
@@ -324,7 +323,7 @@ function back(w,k,q) {
       rails(w,P(t0),P(t1),H>2.5?1.35:1.05,true);
     } else wallIn(w,k,da+.05,db+.05,ya-.2,yb-.2,ya+1.1,yb+1.1,w.small?STEEL:CONCRETE,w.small?M:C,true,t0,t1);
     if (!w.light && (H<3 || w.small)) wallIn(w,k,da+.3,db+.3,w.small?ya-.5:g-.5,w.small?yb-.5:g-.5,ya+1.1,yb+1.1,w.small?STEEL:w.skin.colour,w.small?M:C,false,t0,t1);
-    sink.colliders.push({type:'prism',ring:ring(t0,t1),y0:Math.min(ya,yb)-.5,y1:Math.min(ya,yb)+1.1,kind:'building'});
+    sink.colliders.push({type:'prism',ring:ring(t0,t1),y0:Math.min(ya,yb)-.5,y1:Math.max(ya,yb)+1.1,kind:'building'});
   }
   if (over) gate(w,k,e,g,'over');
   if (w.small) {(w.light?frame:posts)(w,k,q,g);return;}
