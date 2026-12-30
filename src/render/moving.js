@@ -184,6 +184,13 @@ export class Moving {
       aside.copy(l.shadow.map,m.rows,m.n,true,this.lean);
       const some=this.gather(k,m,l.shadow,scene);
       this.stats.drawn[k]=some.length;
+      if (this.refused) {
+        // Someone found no room: he is drawn into the map with the town, now, and is missing in no frame.
+        l.shadow.needsUpdate=true;
+        render([l],casters.still(watch.movers.size?o=>watch.movers.has(o) && watch.over(o,k):null));
+        l.shadow.needsUpdate=false;
+        if (m.whole) aside.copy(l.shadow.map,[0,0,m.whole,m.whole,0,0],1,false,this.lean);
+      }
       if (!some.length) continue;
       if (!m.whole) aside.copy(l.shadow.map,m.rows,m.n,false,this.lean);
       // three's own drawing of this one map, with the movers alone and what it holds left as it is.
@@ -245,12 +252,14 @@ export class Moving {
       this.wasCount=met;
     }
     let some=[],n=0,last=null;
+    this.refused=false;
     for (let i=0;i<met;i++) {
       const b=balls[i];
       if (!texelsOf(e,size,half,b.x,b.y,b.z,b.r,box)) continue;
       const w=wants[n] ??={x:0,y:0,w:0,h:0,object:null};
       w.x=box[0];w.y=box[1];w.w=box[2];w.h=box[3];w.object=b.object;n++;
-      if (last?.object===b.object) last.n++;else some.push(last={object:b.object,n:1});
+      const area=box[2]*box[3];
+      if (last?.object===b.object) last.n+=area;else some.push(last={object:b.object,n:area});
     }
     // The highest first: so they lie close on the shelf, a bus among cars too.
     const list=this.sorted;
@@ -275,7 +284,7 @@ export class Moving {
       this.stats.full++;
       const most=some.reduce((a,b)=>b.n>a.n?b:a);
       some=some.filter(q=>q!==most);
-      this.watch.stand(most.object);
+      if (this.watch.stand(most.object,k)) this.refused=true;
     }
   }
   /** The same texels as squares of BLOCK, side by side in one strip where they touch. False: no room. */

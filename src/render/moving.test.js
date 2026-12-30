@@ -226,6 +226,29 @@ test('a thing for which there is no room is not lost: it stands with the town an
   assert.ok(s.held[1].has('swarm') && s.held[1].has('walker'));
   const n=s.drawn[1];
   for (let i=0;i<48;i++) {swarm.instanceMatrix.needsUpdate=true;swarm.position.x=i;s.frame(0);}
-  assert.ok(s.held[1].get('swarm')>=36 && s.drawn[1]-n<=48+5,'no oftener than every twelfth frame');
+  assert.ok(s.held[1].get('swarm')>=36,'as it was at most twelve frames ago');
+  assert.ok(s.drawn[1]-n<=48+4+4,`no oftener than every twelfth frame, and once more when it is tried again: ${s.drawn[1]-n}`);
+  // It is tried again now and then, and is missing in no frame while there is no room.
+  for (let i=0;i<300;i++) {swarm.instanceMatrix.needsUpdate=true;s.frame(0);assert.ok(s.held[1].has('swarm') && s.held[2].has('swarm') && s.held[1].has('house') && s.held[1].has('walker'),`frame ${i}`);}
+  // Once there is, it is laid over again and never late.
+  swarm.count=6;
+  for (let i=0;i<500;i++) {swarm.instanceMatrix.needsUpdate=true;swarm.position.x=i*.01;s.frame(0);}
+  for (let i=0;i<30;i++) {swarm.position.x=i;s.frame(0);assert.equal(s.held[1].get('swarm'),i);}
   s.end();lays.on=false;
+});
+
+test('a skinned giant is bounded bone by bone: however he turns, his corners lie in the balls, and they are far less than one round all of him',()=>{
+  const n=9,g=new T.CylinderGeometry(1,1,40,10,40),count=g.attributes.position.count,index=[],weight=[],bones=[];
+  for (let i=0;i<n;i++) {const b=new T.Bone();b.position.y=i?5:-20;bones[i-1]?.add(b);bones.push(b);}
+  for (let i=0;i<count;i++) {const at=(g.attributes.position.getY(i)+20)/5,k=Math.min(n-2,Math.floor(at));index.push(k,k+1,0,0);weight.push(1-(at-k),at-k,0,0);}
+  g.setAttribute('skinIndex',new T.Uint16BufferAttribute(index,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(weight,4));
+  const giant=new T.SkinnedMesh(g,new T.MeshBasicMaterial()),group=new T.Group();giant.add(bones[0]);giant.bind(new T.Skeleton(bones));group.add(giant);
+  group.scale.setScalar(2);group.position.set(100,7,-30);
+  const v=new T.Vector3();
+  for (const bend of [0,.3,.7]) {
+    bones.forEach((b,i)=>b.rotation.set(bend*Math.sin(i),0,bend*Math.cos(i*2)));group.updateMatrixWorld(true);
+    const balls=[];around(giant,(x,y,z,r)=>balls.push([x,y,z,r]));
+    for (let i=0;i<count;i++) {giant.getVertexPosition(i,v).applyMatrix4(giant.matrixWorld);assert.ok(balls.some(b=>Math.hypot(v.x-b[0],v.y-b[1],v.z-b[2])<=b[3]),`corner ${i} at bend ${bend}`);}
+    assert.ok(balls.every(b=>b[3]<16),'a limb each');
+  }
 });
