@@ -240,17 +240,24 @@ vec3 vegSky(vec3 n) {
 // the viewer, occlusion by depth in the crown, and a floor so nothing goes black.
 /** How light the leaves of trees and bushes are, near and far alike: the one number to set when the camera's exposure changes. It scales all
  *  they send to the eye, so colour, glints and the depth of a crown stay as they are. */
-export const LEAF_LIGHT=1.19;
-/** How much paler a green leaf is than its colour: in the light of the sky, in the sun. */
-const FRESH=['.05','.0'];
+export const LEAF_LIGHT=1;
+/** A fresh green leaf: how much paler it is than its colour, in the light of the sky and in the sun, and how much lighter than leaves that are not. */
+const FRESH=['.05','.0','1.19'];
 export const LIGHT=`
 vec3 vegThrough=vec3(0.);
+// Whether a leaf is fresh and green (1), or turning, dry, silver, or of a country where what nobody waters is straw (0). Needles, waxy and set close: half.
+uniform vec4 uRest;
+float vegNeedly=0.,vegIsFresh=0.;
+// What comes through a leaf against what comes off it; asked once a pixel, when its colour is known.
+vec3 vegFilter(vec3 c) {
 #ifdef VEG_GROWN
-// (What comes through a leaf against what comes off it, as measured on 850 summer leaves of broad-leaved trees: rather more red and green, hardly any blue.)
-const vec3 vegFilter=vec3(1.22,1.29,.2);
+  vegIsFresh=clamp((c.g-max(c.r,c.b))/max(c.g,1e-4)*7.-.84,0.,1.)*(1.-.5*vegNeedly)*(1.-smoothstep(.5,1.,uRest.w));
+  // (Fresh: as measured on 850 summer leaves of broad-leaved trees, rather more red and green and hardly any blue.)
+  return mix(vec3(.81,.86,.54),vec3(1.22,1.29,.2),vegIsFresh);
 #else
-const vec3 vegFilter=vec3(1.34,1.16,.58);
+  return vec3(1.34,1.16,.58);
 #endif
+}
 float vegAo=1.;
 float vegLeaf=0.;
 // Of grown trees: how deep a leaf lies among those about it (0 the first the light comes to, 1 the last), how it lies to the eye, and how far
@@ -276,15 +283,12 @@ vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
 uniform float uNight;
 // How much of its colour a leaf keeps, in the light of the sky, in what it lets through (TONES.leafhue, core/look.js) and where the sun is on it (sunhue).
-// A summer leaf keeps nearly all: vegColour has it as measured already, and to pale it here again made woods grey. What turns, is dry or silver stays as it was;
-// needles, waxy and set close, give up half of that.
-float vegNeedly=0.;
-float vegFresh(vec3 c) {return clamp((c.g-max(c.r,c.b))/max(c.g,1e-4)*7.-.84,0.,1.)*(1.-.5*vegNeedly);}
-${[['vegPale',tone.leafhue],['vegSunned',tone.sunhue]].map(([name,hue])=>`vec3 ${name}(vec3 c) {return ${hue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),mix(${(1-hue).toFixed(3)},${name==='vegPale'?FRESH[0]:FRESH[1]},vegFresh(c))*vegLeaf)`};}`).join('\n')}
+// A summer leaf keeps nearly all: vegColour has it as measured already, and to pale it here again made woods grey. The others stay as they were (vegIsFresh).
+${[['vegPale',tone.leafhue],['vegSunned',tone.sunhue]].map(([name,hue])=>`vec3 ${name}(vec3 c) {return ${hue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),mix(${(1-hue).toFixed(3)},${name==='vegPale'?FRESH[0]:FRESH[1]},vegIsFresh)*vegLeaf)`};}`).join('\n')}
 // Evergreens and shrubs are lighter beside the road in photographs than one number for all leaves makes them (code: vegSeason's class).
 float vegLight=1.;
 float vegKind(float code) {vegNeedly=step(0.,code)*step(code,.999);return code<0.?1.:code<1.?float(${tone.needle}):code>=9.?float(${tone.brush}):1.;}
-float vegBright() {return mix(mix(${tone.bark.toFixed(2)},1.,step(.01,vegSticks)),float(${LEAF_LIGHT*tone.leaf})*vegLight,vegLeaf);}
+float vegBright() {return mix(mix(${tone.bark.toFixed(2)},1.,step(.01,vegSticks)),float(${LEAF_LIGHT*tone.leaf})*vegLight*mix(1.,${FRESH[2]},vegIsFresh),vegLeaf);}
 void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,
     const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight) {
   float nl=dot(geometryNormal,directLight.direction);

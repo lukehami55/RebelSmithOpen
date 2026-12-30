@@ -14,7 +14,7 @@ export function createVegetationUniforms() {
   const sky=[[.8,.85,.9],[.8,.85,.9],[1.3,1.45,1.7],[.35,.36,.3],[.8,.85,.9],[.8,.85,.9]];
   return {uEye:{value:new THREE.Vector3()},uTime:{value:0},uWind:{value:new THREE.Vector2(.8,.45)},
     uPixel:env.uPixel,uSun:{value:new THREE.Vector3(.5,.7,.4).normalize()},uMinAmbient:{value:new THREE.Vector3(.16,.18,.2)},
-    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uCrop:env.uCrop,uDay:env.uDay,uMoss:env.uMoss,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
+    uAutumn:env.uAutumn,uLeaf:env.uLeaf,uBloom:env.uBloom,uCrop:env.uCrop,uDay:env.uDay,uMoss:env.uMoss,uRest:env.uRest,uNight:env.uNight,uHorizon:{value:new THREE.Vector2(520,640)},uFarLimit:{value:new THREE.Vector2(2500,3000)},uSky:{value:sky.map(c=>new THREE.Vector3(...c))}};
 }
 
 // Leaf edges as multisample coverage. The alpha left in the canvas is harmless: black stands behind it (render/view.js).
@@ -327,7 +327,7 @@ vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
 vegSticks=vegTwig*vLeaf.a;
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
-vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.28,vNeedle.x)':'vegSurface.b'});
+vegThrough=diffuseColor.rgb*vegFilter(diffuseColor.rgb)*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.34,vNeedle.x)':'vegSurface.b'});
 ${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
 vegFine_=mix(1.,smoothstep(3.,30.,vegFeet*2.),vLeaf.a);
 vegMany=max(vegFine_,.5*smoothstep(.2,.85,vTone.z));

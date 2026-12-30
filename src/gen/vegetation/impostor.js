@@ -159,7 +159,7 @@ if (vSeason.z>=1. && (vSeason.y>0. || vSeason.x<.999 || uBloom>0. || uLeaf<1.)) 
   vegLeaf*=1.-vegTwig;
 }
 #endif
-vegThrough=diffuseColor.rgb*vegFilter*(.75*vegLeaf);`;
+vegThrough=diffuseColor.rgb*vegFilter(diffuseColor.rgb)*(.75*vegLeaf);`;
 const BARE_CROWN=`// What is left when the leaves are down. The cover is the share of the sky that wood and twigs hide, as many frames as see it, no outline.
 if (vegBare<=.003) discard;
 vec4 vegN=vegNormal/vegBare;
