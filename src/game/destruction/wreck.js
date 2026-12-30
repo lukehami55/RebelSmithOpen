@@ -349,6 +349,14 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
         if (!handle.baked) release(handle);
         handles.delete(handle);handle.gone=true;
       }};
+    // Their flight is in the shader: while it lasts all of it is within the box (render/watch.js).
+    const falls=push=>{
+      if (handle.done) return false;
+      const {min:a,max:b}=handle.box;
+      push((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2,Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)/2);
+      return true;
+    };
+    for (const m of meshes) m.astir=falls;
     handles.add(handle);
     onDirty(handle.box);
     return handle;

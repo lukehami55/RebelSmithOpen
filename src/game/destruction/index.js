@@ -28,6 +28,7 @@ import {note,noting} from '../../world/undo.js';
 import {createUndo} from './undo.js';
 import {PAVED} from '../fx/marks.js';
 import {createBridges,deckAt} from './bridges.js';
+import {lays} from '../../render/moving.js';
 
 const SHELL=/^(building|porch|deck|post|tank|roof|canopy|steps)$/,FIXED=/^(wall|pier|abutment|rock|poolwall|span)$/;
 // The deck of a bridge, which no house owns, takes blows as a wall does.
@@ -934,9 +935,9 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     for (let i=timers.length-1;i>=0;i--) {const t=timers[i];if (!t) continue;t.t+=dt;const t0=performance.now(),done=t.f(t.t),d=performance.now()-t0;if (d>12) slow.push(`timer ${d.toFixed(0)}`);if (done) {const k=timers.indexOf(t);if (k>=0) timers.splice(k,1);}}
     {const t0=performance.now();wreck.update(dt);bodies.update(dt);trees.update(dt);const d=performance.now()-t0;if (d>12) slow.push(`pieces ${d.toFixed(0)}`);}
     fire.update(dt);build.update(dt);
-    // Pieces in the air: the outer shadow maps that show them follow them every sixth frame (render/sun.js), whatever else happens.
+    // Pieces in the air are movers by themselves (render/watch.js). Where nothing is laid over the outer shadow maps, those that show them follow them every sixth frame (render/sun.js).
     // (Marked 'moving' for tools that replay the old rule, which had no such refresh.)
-    if (++beat%6===0 && source.castersNear) {
+    if (!lays.on && ++beat%6===0 && source.castersNear) {
       const flying=bodies.list.filter(o=>!o.rest);
       for (const s of [...[...wreck.handles].filter(h=>!h.done && wreck.clock<h.until-.8).map(h=>sphereOf(h.box)),flying.length && reachOf(flying,1)]) if (s) source.castersNear(...s,'moving');
     }

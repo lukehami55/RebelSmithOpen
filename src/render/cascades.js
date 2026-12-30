@@ -1,6 +1,8 @@
 // Where the sun's shadow maps lie, for whoever draws many casters at once and can leave out what a map does not reach.
 // An instanced kind is one draw whatever it holds: without this, every parked car of the town goes into the map of the
 // forty metres about the player.
+import {servedBy} from './caster-change.js';
+
 const held={list:[],right:null,top:null,toward:null,version:0};
 
 /** list: [{light,half,x,y,w,behind}] as createSun keeps them; right, top: the maps' axes; toward: the sun (w along it). */
@@ -45,6 +47,16 @@ export function anyIn(k,spheres,n,step) {
 }
 /** Where the maps' middles are, to see how far they have moved: [x,y] of the widest. */
 export function cascadeAt() {const c=held.list.at(-1);return c?[c.x,c.y]:[NaN,NaN];}
+
+/** Do the maps before map k answer alone for all a sphere can shadow (caster-change.js)? Then nothing of it is ever read from map k. */
+const ask=[0,0,0,0],axes={right:null,top:null,direction:null};
+export function servedBefore(k,x,y,z,r) {
+  const {list,right,top,toward}=held;
+  if (!right || !toward) return false;
+  ask[0]=x;ask[1]=y;ask[2]=z;ask[3]=r;axes.right=right;axes.top=top;axes.direction=toward;
+  for (let i=0;i<k;i++) if (servedBy(list[i],ask,axes,list[k].texel)) return true;
+  return false;
+}
 
 const at0=[0,0];
 /** The middle of the finest. */

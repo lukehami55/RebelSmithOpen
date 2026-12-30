@@ -24,6 +24,7 @@ import {roadAhead} from './road-ahead.js';
 import {StreamStats,coverage} from './stream-stats.js';
 import {syncMoorings} from '../render/water-occupancy.js';
 import {installRides} from '../gen/recreation/ride-view.js';
+import {tell} from '../render/casters.js';
 
 export const TILE=256;
 /** What a loading screen says while `world.broken`. */
@@ -75,7 +76,7 @@ export class World {
     this.making=6; // seconds of work in a tile, here and now
     this.easy=false;
     this.planned=0;
-    this.root=new THREE.Group();
+    this.root=tell(new THREE.Group());
     this.root.matrixAutoUpdate=false;
     this.scene.add(this.root);
     this.openLanes=new Map(); // tile key -> lanes and walks with points there, whose ground has not arrived

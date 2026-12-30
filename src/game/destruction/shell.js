@@ -4,6 +4,7 @@ import {panesNear} from '../../gen/buildings/facade-windows.js';
 import * as THREE from 'three';
 import {carving,collapse,lift,touchingTriangles} from '../../world/destruction.js';
 import {islands} from '../../world/support.js';
+import {tell} from '../../render/casters.js';
 
 const CHUNK=64; // triangles to a box, so that rays and bodies pass over most of a patch
 const SMALL=/^bldg(Detail|Sign)$|^recBuild$/;
@@ -40,7 +41,7 @@ function createPatch({id,key,material,layout,materialObject,like,solid,world,par
       mesh=new THREE.Mesh(g,materialObject);
       Object.assign(mesh,{castShadow:like?.castShadow ?? true,receiveShadow:true,matrixAutoUpdate:false,renderOrder:like?.renderOrder ?? 0,name:'patch '+material,customDepthMaterial:like?.customDepthMaterial});
       mesh.userData.packet=packet;
-      parent.add(mesh);
+      parent.add(tell(mesh)); // (index.js dirty)
     }
     g.setDrawRange(0,count);
   }

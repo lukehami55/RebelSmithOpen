@@ -13,6 +13,7 @@ import {etaOf,gapToBox,outOfView} from './arrival.js';
 import {STANDIN,sizeInPicture} from './entry.js';
 import {inSight,topsOf} from './sight.js';
 import {installingKeys,restAfter} from './scheduler.js';
+import {tell} from '../render/casters.js';
 
 const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900,COMING=4; // MELT: ms
 /** Has a tile taken the far country's place whole? */
@@ -107,7 +108,7 @@ export class Horizon {
     this.unseen=new Set(); // asked for behind the first view
     this.queue=[];
     this.uncelled=false; // tools: every cell drawn (set dirty after changing it)
-    this.root=new THREE.Group();
+    this.root=tell(new THREE.Group());
     this.root.matrixAutoUpdate=false;
     scene.add(this.root);
     // r: finished 256 m tile; g: finished 1024 m patch (hides the far ring beneath)
