@@ -713,7 +713,7 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
       const low=Math.min(...[-1,0,1].map(k=>tile.height(...f.at(s+k*hw,deep))))-.2;
       box(T,f.F,s-hw-.5,s+hw+.5,low,y-.02,0,deep+.55,scale(stone,.86),X,'b');
       drawFront(sink,f,s,front,{y:y-.02,floor,low});
-      write(floor+front.cap+.34,.38,2*hw-1.2,deep+.63);
+      if (!named) write(floor+front.cap+.34,.38,2*hw-1.2,deep+.63);
     } else {
       // A frontispiece: piers, a flat hood on brackets or a small gable, the name cut over the door.
       const hood=y+h+.95;
