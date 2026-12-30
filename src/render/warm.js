@@ -77,7 +77,8 @@ export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,toge
     seen.add(key);
     const m=standIn(o);
     if (m) list.push(m);
-    if (m && ours) Object.assign(m,{onAfterRender:(r,s,c,g,material)=>together.shelved(g,material),onAfterShadow:(r,o,c,s,g,material)=>together.shelved(g,material)});
+    if (m && ours) m.onAfterRender=(r,s,c,g,material)=>together.shelved(g,material);
+    if (m && together) m.onAfterShadow=(r,o,c,s,g,material)=>together.shelvedShade(ours?g:null,material);
     const g=o.geometry;
     if (m && g.isInstancedBufferGeometry && g.instanceCount===0) {counts.push(g);g.instanceCount=1;}
   });

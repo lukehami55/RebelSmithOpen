@@ -40,7 +40,7 @@ test('a few kinds at a time: each once, alone with the lights, and the scene is 
 test('a driver makes a program ready for each way the numbers lie, the blending of either weather, and the shelf a still mesh goes to',()=>{
   const form=(type,more=[])=>[{name:'position',size:3,normalized:false,type:Float32Array},{name:'normal',size:3,normalized:type!==Float32Array,type},...more],bytes=form(Int8Array),floats=form(Float32Array),odd=form(Int8Array,[{name:'aTag',size:1,normalized:false,type:Float32Array}]);
   const scene=new THREE.Scene(),wall=new THREE.MeshBasicMaterial(),leaf=neverWet(new THREE.MeshBasicMaterial({alphaToCoverage:true})),program={id:3,isReady:()=>true,getAttributes:()=>({position:{},normal:{}})};
-  const still=new THREE.Mesh(speck(bytes),wall),shelved=[],together={members:new Map([[still.geometry,{}]]),shelved:(g,m)=>shelved.push([g,m])};
+  const still=new THREE.Mesh(speck(bytes),wall),shelved=[],together={members:new Map([[still.geometry,{}]]),shelved:(g,m)=>shelved.push([g,m]),shelvedShade:(g,m)=>g && shelved.push([g,m])};
   scene.add(still,new THREE.Mesh(speck(floats),wall),new THREE.Mesh(speck(floats),wall),new THREE.Mesh(speck(floats),leaf));
   assert.notEqual(layoutOf(speck(bytes)),layoutOf(speck(floats)));
   assert.equal(layoutOf(speck(odd),program.getAttributes()),layoutOf(speck(bytes),program.getAttributes()),'what the program does not read makes no difference');
