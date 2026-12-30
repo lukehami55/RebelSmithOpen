@@ -18,9 +18,18 @@ export function pitchedCampus(p,tile) {
   if (!laid.has(p)) laid.set(p,layPitched(p,tile));
   return laid.get(p);
 }
+// The roof over a temple front starts at the eaves of the hall behind it, whatever the few returns from so small a piece made of it.
+export function templeRoof(p,pitch,edges) {
+  const e=edges[p.campus.way.i],[u,v]=p.reg.frame.local(...e.at(e.len/2,-.4)),size=s=>(s.rect[2]-s.rect[0])*(s.rect[3]-s.rect[1]),
+    hall=pitch.solids.filter(s=>s.walls && !s.decor).sort((a,b)=>size(b)-size(a))[0],i=pitch.solids.findIndex(s=>s!==hall && s.walls && !s.decor && within(s,u,v));
+  if (i<0 || pitch.solids[i].eave>hall.eave-.6) return;
+  const s=pitch.solids[i];pitch.solids[i]=solid({...s,eave:hall.eave,slope:Math.min(s.slope,.5)});
+  pitch.eave=Math.min(...pitch.solids.filter(q=>q.walls && !q.decor).map(q=>q.eave));
+}
 function layPitched(p,tile) {
   const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
   if (!pitch) return null;
+  if (p.campus.step) templeRoof(p,pitch,edges);
   const dormers=attic(p,pitch);
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
