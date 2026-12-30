@@ -138,6 +138,7 @@ ${TWIG_COVER}vec2 vegShed(float leafCover,float twigs,float foot,vec2 uv,float o
   if (on>=.999) return vec2(leafCover,0.);
   // From the tip inwards (v: 1 at the foot): what is left hangs by the bough. A patch at the tip of a bare one, whose twigs are finer than a
   // pixel, hung free in the sky.
+  uv.y-=floor(uv.y*.9999);// (each of the tufts of a bush by itself, model.js boughs)
   float n=mix(vegShedNoise(uv*4.+card*37.),1.-uv.y,.7),kept=smoothstep(n-.08,n+.08,on*1.16-.08);
   return vec2(leafCover*kept,vegTwigCover(twigs,foot)*(1.-kept));
 }
@@ -217,11 +218,11 @@ float vegFine(vec2 uv,float needles) {
 float vegEdge(vec2 uv,float salt) {
   vec2 x=dFdx(uv),y=dFdy(uv);
   float on=clamp((2.*abs(x.x*y.y-x.y*y.x)/max(dot(x,x)+dot(y,y),1e-12)-.56-.14*salt)*7.+.5,0.,1.);
-  return clamp((on*1.4-1.2+uv.y-.1*sin(uv.x*31.+salt*19.))*6.+.5,0.,1.);
+  return clamp((on*1.4-1.2+uv.y-floor(uv.y*.9999)-.1*sin(uv.x*31.+salt*19.))*6.+.5,0.,1.);
 }
 float vegLeafCover(float a,vec2 uv,float square,float needles,float salt) {
   float fine=vegFine(uv,needles);
-  return mix(vegCover(a,uv,0.),clamp((a*(1.2+.2*needles)+((salt-.5)*.3+vegGrain(uv,salt)*.5)*smoothstep(.04,.3,a)-.5)*mix(1.6,1.1,needles)+.5,0.,1.),fine)*mix(1.,vegEdge(uv,salt),square);
+  return mix(vegCover(a,uv,0.),clamp((a*(1.2+.2*needles)+((salt-.5)*.3+vegGrain(uv,salt)*.2)*smoothstep(.04,.3,a)-.5)*mix(1.6,1.1,needles)+.5,0.,1.),fine)*mix(1.,vegEdge(uv,salt),square);
 }
 `;
 
@@ -263,6 +264,10 @@ float vegGlint=1.;
 float vegGloss=1.;
 // How far the sun gets down to this place of a bark.
 float vegSunny=1.;
+// Of a far picture: how much of the sun this leaf has, against the leaves about it.
+float vegShine=1.;
+// How much more a crown lets through right before the sun.
+float vegGlow=4.;
 // The share of the pixel that is bare twigs: round sticks lying every way, lit alike on every side of the crown.
 float vegSticks=0.;
 vec3 vegIrradiance=vec3(0.);
@@ -293,13 +298,13 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   // it gives back what falls on the side one sees, and lets through what falls on the other. Seen far off, leaves lie every way: the mean of
   // that over all of them, a third more than were they to lie quite evenly, for they turn to the light (a: from the way the light goes on to
   // the way back to the eye).
-  float open=saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.2,1.,vegFine_)+.5);
+  float open=saturate(vegAo*1.15*(.6+.52*nl)),found=saturate((open-vegBury)/mix(.2,1.,vegFine_)+.5)*vegShine;
   float held=dot(vegFace,directLight.direction),ca=clamp(-dot(geometryViewDir,directLight.direction),-1.,1.),sa=sqrt(1.-ca*ca),b=abs(ca),a=sqrt(1.-b)*(1.5707-b*(.2121-.0743*b));if (ca<0.) a=PI-a; // (acos, to a hundredth)
   float same=mix(saturate(held),.2865*(sa-a*ca),vegMany),through=mix(saturate(-held),.2865*(sa+(PI-a)*ca),vegMany);
   lit=mix(lit,found*same,vegLeaf);
   // Light comes through where the sun is behind one or two leaves: at the rim of a crown, not in its depth, where there are many. It goes on much
   // the way it came, so a thin crown lights up when one looks through it right at a low sun.
-  back=found*through*mix(.2,1.,smoothstep(.5,.92,vegAo))*(1.-.65*vegBury)*(1.+4.*pow4(toward)*pow4(toward));
+  back=found*through*mix(.2,1.,smoothstep(.5,.92,vegAo))*(1.-.65*vegBury)*(1.+vegGlow*pow4(toward)*pow4(toward));
 #endif
   float rim=1.-abs(dot(geometryNormal,geometryViewDir));
   float sheen=.08*min(.2,vegThrough.g)*thin*lit*rim*rim;

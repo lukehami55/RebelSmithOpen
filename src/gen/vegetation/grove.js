@@ -86,8 +86,8 @@ function groveOf(list,models,{quads:QUADS,reference}) {
     retable(form,{grow,bough,gain}) {for (const i of of[form]) {const o=i*KIND_TEXELS*4;if (grow!==undefined) table[o+2]=grow;if (bough!==undefined) table[o+3]=bough;if (gain) table.set(gain,o+4);}kinds.needsUpdate=true;},
     dispose() {corners.dispose();orders.dispose();kinds.dispose();}};
 }
-/** Yaw and individual in one number. */
-export const withModel=(yaw,model)=>((yaw%TAU)+TAU)%TAU*.99999+model*TAU;
+/** Yaw and individual in one number: clear of both ends of the turn, or the rounding of a 32-bit number makes a tree at yaw 0 the one before it. */
+export const withModel=(yaw,model)=>((yaw%TAU)+TAU)%TAU*.9998+.0006+model*TAU;
 export const modelOf=turned=>Math.floor(turned/TAU);
 
 /** What a vertex shader needs to be such a tree: the names of the vertex attributes stand for what is looked up. */

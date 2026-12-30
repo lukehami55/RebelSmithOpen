@@ -82,6 +82,8 @@ export const BUSH_NAMES=Object.keys(BUSHES);
 export const LOW=new Set(BUSH_NAMES.filter(n=>/tuft|leaves|stalks/.test(BUSHES[n].make) || n==='flowers'));
 export const bushRoster=quality=>BUSH_NAMES.flatMap(form=>Array.from({length:quality==='high'?BUSHES[form].variants:2},(_,variant)=>({form,variant,bush:true})));
 
+/** Against its sprays, how long a tuft on the far card of a bush is. */
+const TUFT=1.2;
 /** One individual: {quads (in order of leaving), foot}. */
 export function growBush(form,variant=0) {
   const own=BUSHES[form],kind={...own,leaf:own.leaves?.[variant%own.leaves.length] ?? own.leaf},[H,R]=FORM_SIZE[form],seed=BUSH_NAMES.indexOf(form)*977+variant*131+5,random=rng(seed),out=new Quads();
@@ -89,11 +91,12 @@ export function growBush(form,variant=0) {
   else {
     const nodes=[],sprays=kind.make==='shell'?shell(nodes,kind,H,R,random):canes(nodes,kind,H,R,random),tree={nodes,foot:0,H,R,seed};
     thicken(nodes,kind);
+    gather(nodes,sprays,random);
     const shade=new Shade(H,R,Math.max(.09,R*.16),R*.7);
     for (const s of sprays) for (const e of kind.square>5?[-2*R,0,2*R]:[0]) shade.add(add(add(s.p,s.dir,s.l*.5),[e,0,0]),s.l*s.w*.5);
     twigs(out,nodes,kind,shade,random);
     leaves(out,sprays,kind,shade,random,R);
-    boughs(out,tree,kind,sprays,shade,random,{least:R*.3,over:0});
+    boughs(out,tree,kind,sprays,shade,random,{least:R*.3,over:0,tuft:kind.spray*TUFT});
     flower(out,sprays,kind,shade,H,random);
   }
   out.list.sort((a,b)=>a.rank-b.rank);
@@ -195,6 +198,45 @@ function thicken(nodes,kind) {
   nodes.forEach((o,i)=>{o.bears=bears[i];o.r=Math.max(.0014,kind.wood*(bears[i]/most)**.5);o.top=-1;});
 }
 
+/** Leaves go in this order, by shares of them; the first go last, when the far cards have come (model.js BOUGH_IN). */
+const STAYS=[.3,.5,.75,1],CORE=.55;
+/**
+ * No leaves in the air. Most of the twigs in a bush are too thin to be seen or are not drawn, so a shoot that stands out of it hung in the sky by
+ * itself, more so once those between had gone with the distance. From the stems outward every spray (three balls along it, as small as a tall
+ * plant's are drawn: materials.js vegShare) is drawn in as far as it takes to touch what stands already: first those that stay longest among themselves, then the rest, and none of these outstays the one it hangs on.
+ */
+export function gather(nodes,sprays,random) {
+  const n=sprays.length,order=Array.from({length:n},(_,i)=>i),at=new Float64Array(n*9),size=sprays.map(s=>Math.min(s.l*.11,s.w*.2)),near=new Float64Array(n).fill(1e9),by=new Int32Array(n).fill(-1),way=new Float64Array(n*3);
+  for (let i=n-1;i>0;i--) {const j=Math.floor(random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+  const lay=i=>{const {p,dir,l}=sprays[i];for (let k=0;k<9;k++) at[i*9+k]=p[k%3]+dir[k%3]*l*.8*(.26+.28*Math.floor(k/3));};
+  for (let i=0;i<n;i++) lay(i);
+  // Those that stand nowhere yet, or not touching: what is new at (x,y,z) may be nearer.
+  const spread=()=>{const m=[0,0,0];let s=0;for (let k=0;k<n*9;k++) m[k%3]+=at[k]/n/3;for (let k=0;k<n*9;k+=3) s+=Math.hypot(at[k]-m[0],at[k+1]-m[1],at[k+2]-m[2]);return s;},wide=spread();
+  let open=order.map((_,i)=>i);
+  const reach=(x,y,z,r,j)=>{for (const i of open) if (near[i]>0) for (let o=i*9;o<i*9+9;o+=3) {
+    const a=x-at[o],b=y-at[o+1],c=z-at[o+2],q=near[i]+r+size[i],d=a*a+b*b+c*c;
+    if (d<q*q) {near[i]=Math.sqrt(d)-r-size[i];by[i]=j;way[i*3]=a;way[i*3+1]=b;way[i*3+2]=c;}
+  }};
+  for (const o of nodes) if (o.cane && o.parent>=0 && o.r>=.02) for (const t of [.33,.67,1]) reach(...lerp(nodes[o.parent].p,o.p,t),o.r,-1);
+  for (const last of STAYS.map(k=>k*n)) for (;;) {
+    let i=-1;
+    for (const k of open) if (order[k]<last && (i<0 || near[k]<near[i])) {i=k;if (near[k]<=0) break;}
+    if (i<0) break;
+    const s=sprays[i],own=nodes[s.at],far=near[i];
+    if (far>0 && far<1e9) {
+      const w=[way[i*3],way[i*3+1],way[i*3+2]],p=add(s.p,w,far/len(w));
+      if (own.p===s.p) own.p=p;
+      s.low=Math.max(0,s.low+p[1]-s.p[1]);s.p=p;lay(i);
+    }
+    if (last>STAYS[0]*n && by[i]>=0) order[i]=Math.max(order[i],order[by[i]]);
+    open=open.filter(k=>k!==i);
+    for (let o=i*9;o<i*9+9;o+=3) reach(at[o],at[o+1],at[o+2],size[i],i);
+  }
+  // What the outline has lost its leaves give back.
+  const more=Math.min(1.2,(wide/spread())**3);
+  sprays.forEach((s,i)=>{s.order=order[i];s.l*=more;s.w*=more;});
+}
+
 function twigs(out,nodes,kind,shade,random) {
   const seen=new Map(),lit=i=>{let v=seen.get(i);if (v===undefined) seen.set(i,v=light(shade.see(nodes[i].p)[0]));return v;},layer=LAYER[kind.bark];
   for (const chain of chainsOf(nodes)) {
@@ -221,7 +263,8 @@ function flower(out,sprays,kind,shade,H,random) {
   if (!b) return;
   const all=sprays.map(s=>({s,tip:add(s.p,s.dir,s.l*.86)})).filter(({tip})=>tip[1]>H*(b.low ?? .3)),seen=q=>shade.see(q)[0];
   // On the outside first: that is where the light is.
-  const list=all.map(q=>({...q,sky:seen(q.tip)})).sort((p,q)=>q.sky+.25*random()-p.sky-.25*random()).slice(0,b.n);
+  // And on twigs that stay, if there are enough: a flower whose leaves have gone would hang there by itself.
+  const stay=all.filter(q=>q.s.order<CORE*sprays.length),list=(stay.length>=b.n?stay:all).map(q=>({...q,sky:seen(q.tip)})).sort((p,q)=>q.sky+.25*random()-p.sky-.25*random()).slice(0,b.n);
   list.forEach(({s,tip,sky},i)=>{
     const o=norm([tip[0],H*.4,tip[2]]),size=b.size*(.78+.4*random());
     if (b.at==='twig') bloomAt(out,b,s.p,s.dir,size,light(sky),stratum(i,.2)*.8);

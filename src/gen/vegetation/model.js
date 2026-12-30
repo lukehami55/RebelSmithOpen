@@ -165,8 +165,9 @@ function outer(sprays,shade,hidden=.18) {
 export function leaves(out,sprays,kind,shade,random,R) {
   const own=kind.make==='whorl'?.14:.42;
   const layer=LAYER['twig_'+kind.leaf],n=sprays.length,order=Array.from({length:n},(_,i)=>i);
-  // The order in which they leave is spread evenly over the crown.
-  for (let i=n-1;i>0;i--) {const j=Math.floor(random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+  // The order in which they leave is spread evenly over the crown (a bush has its own: bushes.js gather).
+  if (n && sprays[0].order!==undefined) sprays.forEach((s,i)=>{order[i]=s.order;});
+  else for (let i=n-1;i>0;i--) {const j=Math.floor(random()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
   // The few that make the leader of a conifer go last, or its top would come apart far off.
   const top=kind.make==='whorl'?Math.max(...sprays.map(s=>s.p[1]))*.8:Infinity;
   sprays.forEach((s,i)=>{
@@ -177,21 +178,21 @@ export function leaves(out,sprays,kind,shade,random,R) {
   });
 }
 /** A card with its light: which way it is open, tempered by the way it faces (own: how much; needles face every way at once). */
-function put(out,s,{layer,rank,flex,flags,near,tip,R,own=.42}) {
+function put(out,s,{layer,rank,flex,flags,near,tip,R,own=.42,tufts=0}) {
   const f=norm(cross(s.right,s.dir)),mid=[(near[1]+tip[1])/2,(near[2]+tip[2])/2,(near[3]+tip[3])/2],up=dot(f,add(mid,[0,1,0],.35))<0?-1:1,c=[];
   // A slim card shows the middle of its picture, not all of it squeezed: a leaf keeps its shape.
-  const half=.49*Math.min(1,s.w/s.l);
+  const half=.49*Math.min(1,s.w/s.l),wide=Math.max(1,Math.round(tufts*s.w/s.l));
   for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
     const p=add(add(s.p,s.dir,s.l*v),s.right,(u-.5)*s.w),g=v?tip:near,open=norm(add([g[1],g[2]+.12,g[3]],[p[0]/R,0,p[2]/R],.12));
     const n=norm(add(add(open,f,up*own),s.right,(u-.5)*own*1.2));
-    c.push({p,n,u:.5+(u*2-1)*half,v:1-(v*.976+.012),ao:light(g[0]),root:s.p});
+    c.push({p,n,u:tufts>1?wide*(.01+.98*u):.5+(u*2-1)*half,v:Math.max(1,tufts)*(1-(v*.976+.012)),ao:light(g[0]),root:s.p});
   }
   out.put(c,{layer,rank,flex,hold:2+Math.max(0,s.low),flags});
 }
 export const light=v=>clamp(.1+1.12*v**.85,0,1);
 
 /** The branches that a card each can stand for, far off: cut where a branch carries its share of the twigs. */
-export function boughs(out,tree,kind,sprays,shade,random,{least=.8,over=.2}={}) {
+export function boughs(out,tree,kind,sprays,shade,random,{least=.8,over=.2,tuft=0}={}) {
   const {nodes,R}=tree,share=sprays.length/kind.far,own=nodes.map(()=>[]),load=new Float64Array(nodes.length);
   sprays.forEach((s,i)=>{own[s.at].push(i);load[s.at]++;});
   for (let i=nodes.length-1;i>0;i--) if (nodes[i].parent>=0) load[nodes[i].parent]+=load[i];
@@ -226,7 +227,9 @@ export function boughs(out,tree,kind,sprays,shade,random,{least=.8,over=.2}={}) 
     for (const [way,half,mid] of [[norm(add([right[0]*Math.cos(turn),right[1]*Math.cos(turn),right[2]*Math.cos(turn)],third,Math.sin(turn))),Math.max(b1-b0,(c1-c0)*.8),(b0+b1)/2],
       [norm(add([-right[0]*Math.sin(turn),-right[1]*Math.sin(turn),-right[2]*Math.sin(turn)],third,Math.cos(turn))),Math.max(c1-c0,(b1-b0)*.8),(c0+c1)/2]]) {
       const p=add(add(m,axis,a0-long*.02),way,mid*.5),s={p,dir:axis,right:way,l:long*1.04,w:Math.max(long*.62,half*1.02),low:low+over};
-      put(out,s,{layer,rank:0,flex:.4+.3*random(),flags:FLAG.leaf|FLAG.square|FLAG.bough,near:shade.see(add(p,axis,s.l*.2)),tip:shade.see(add(p,axis,s.l*.85)),R});
+      // (tuft: how long the pieces are that a bush is made of. Its card repeats the picture at that size: a few tufts with sky between, not one smooth slab.)
+      const tufts=tuft && Math.min(3,Math.round(s.l/tuft));
+      put(out,s,{tufts,layer,rank:0,flex:.4+.3*random(),flags:FLAG.leaf|FLAG.square|FLAG.bough,near:shade.see(add(p,axis,s.l*.2)),tip:shade.see(add(p,axis,s.l*.85)),R});
       // Which of them would go first, were there fewer: none do (kept in rank 0), but the season needs them told apart.
       out.list.at(-1).order=stratum(k++,.3);
     }

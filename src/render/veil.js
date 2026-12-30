@@ -3,8 +3,10 @@
 // the whole scene's see-through things a second time for that, road paint and all (2.7 ms a frame, measured), and beside smoke and
 // fire no difference is to be seen. So only those are drawn again, at half size, and only while there is more than a car's exhaust.
 import * as THREE from 'three';
+import {dry,spareLeaves} from './leaf-mark.js';
 
 const FEW=16; // puffs: an exhaust, a little dust
+const NEAR=30,GONE=70; // metres, in the wet; trees change from 74 on (gen/vegetation/prototypes.js TIERS)
 /** Meshes of smoke and fire (instanced), each added by whoever makes it. */
 export const veils=new Set();
 export const veiled=()=>{
@@ -16,6 +18,15 @@ export const veiled=()=>{
 const flat=(value,format,type)=>{const t=new THREE.DataTexture(value,1,1,format,type);t.needsUpdate=true;return t;};
 /** Gives the ambient occlusion pass (n8ao) the cover of the smoke in the frame. */
 export function createVeil(ao,camera) {
+  // It told a tree's model, which has depth, from its far picture, which has none, and darkened the one by a sixth. Leaves carry the shade of
+  // their own crown, so they are left out (leaf-mark.js). In the wet they cannot say what they are: there it gives out before the first far
+  // picture. The pass lets go with the scene's fog; it is given this one instead.
+  const near={fog:true,fogExp:false,fogNear:NEAR,fogFar:GONE},material=ao.effectCompositerQuad.material;
+  material.fragmentShader=spareLeaves(material.fragmentShader);
+  for (const [name,value] of Object.entries(near)) {
+    const u=material.uniforms[name];let own=u.value;
+    Object.defineProperty(u,'value',{get:()=>dry()?own:value,set(v) {own=v;}});
+  }
   ao.autoDetectTransparency=false;
   ao.configuration.transparencyAware=false;
   let target=null;
