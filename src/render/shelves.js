@@ -73,6 +73,7 @@ export class Shelves {
     this.use=true; // are they drawn from (A/B in one page)?
     this.waiting=new Map(); // look -> members, all of one layout
     this.shelves=new Set();
+    this.specks=new Map(); // layout -> a shelf of three corners
     this.making=null;
     this.shed=[];
     this.ticks=0;this.more=false; // more: one was just done, so look at once whether another is due
@@ -225,6 +226,20 @@ export class Shelves {
     }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,shelf.index);
     return v;
+  }
+  /** Three corners in one spot from a shelf of such corners, with the program in use: a mesh is met first from its own buffers, and as it
+   *  moved to a shelf, a second into play, the driver had to make each program ready once more, for numbers that lie otherwise. */
+  speck(layout,program) {
+    const {gl,specks}=this;
+    let s=specks.get(layout);
+    if (!s) {
+      specks.set(layout,s={layout,corners:gl.createBuffer(),index:gl.createBuffer(),arrays:new Map()});
+      gl.bindVertexArray(null);
+      for (const [target,b,data] of [[gl.ELEMENT_ARRAY_BUFFER,s.index,new Uint32Array(3)],[gl.ARRAY_BUFFER,s.corners,new Uint8Array(3*layout.stride)]]) {gl.bindBuffer(target,b);gl.bufferData(target,data,gl.STATIC_DRAW);gl.bindBuffer(target,null);}
+    }
+    gl.bindVertexArray(this.arrays(s,program));
+    gl.drawElements(gl.TRIANGLES,3,gl.UNSIGNED_INT,0);
+    gl.bindVertexArray(null);gl.deleteVertexArray(s.arrays.get(program));s.arrays.clear();
   }
   /** What a draw of this shelf takes: set down with put(), drawn at once. */
   put(shelf,start,count) {

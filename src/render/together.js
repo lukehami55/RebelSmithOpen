@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import {Casters} from './casters.js';
 import {leanDraws} from './lean-draws.js';
 import {Moving,lays} from './moving.js';
-import {Shelves} from './shelves.js';
+import {Shelves,layoutOf} from './shelves.js';
 
 // (perf audit) ?together=0: every mesh drawn by three, as before.
 const ON=typeof location==='undefined' || new URLSearchParams(location.search).get('together')!=='0';
@@ -393,6 +393,13 @@ export class Together {
     this.lean.away();
     list.length=0;
     if (scene) {proxy.geometry=EMPTY;proxy.material=PLAIN;}
+  }
+  /** Behind the loading screen, right after three has drawn one of a look (render/warm.js): the same from a shelf, where it will soon lie. */
+  shelved(geometry,material) {
+    const layout=this.on && this.shelves.on?layoutOf(geometry):null,program=layout && this.renderer.properties.get(material).currentProgram;
+    if (!program) return;
+    this.shelves.speck(layout,program);
+    this.lean.away();
   }
   /** What lies on the shelves met so far. Grounds with a cover each are drawn one by one; those too far off for it to be read go together, in their turn. */
   unload(open,cover,unit,program,at) {

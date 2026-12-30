@@ -4,12 +4,15 @@
 import * as THREE from 'three';
 import {fixedGeometry} from './fixed-geometry.js';
 import {CORE,loosePiece} from './stuff.js';
+import {speck} from '../../render/warm.js';
 import {note,noting} from '../../world/undo.js';
 
 // A piece occupies six texels on one page: where it stood and when it sets off, where it lies and how long it flies, how it
 // lies, how it turns and rises, its section with how far it slides, and how it strikes. A section (sections.js) takes a place
 // among them: its pivot and when it starts, its axis, what draws it, how it is pushed. Keep the first page warm, add more on demand.
 export const EACH=6;
+/** The numbers of what is made here (createSolid), and of most of what tiles bring. */
+export const PLAIN=[['position',3,false,Float32Array],['normal',3,true,Int8Array],['color',3,true,Uint8Array]].map(([name,size,normalized,type])=>({name,size,normalized,type}));
 const COLS=384,ROWS=128,PER=COLS/EACH;
 // The outer face of a wall, a roof, a pane keeps the look it had while it stood: dust settles on it once it lies (over SETTLE s).
 // What was hidden in the wall (backs, broken edges, studs: the ruin's own material) is dusty from the start.
@@ -555,16 +558,17 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     return [lo,hi];
   }
 
-  /** Stand-ins for every look a fallen piece can have, moving and still, casting and not: compiled before they are needed. */
+  /** Stand-ins for every look a fallen piece can have, moving and still (which are nobody's pieces any more): compiled, and drawn once, before they are needed.
+   *  bases: materials, or [material, layout] with the numbers its pieces will have (destruction.js attributesOf). */
   function warmers(bases) {
-    const out=[],g=new THREE.BufferGeometry();
-    for (const [name,size] of [['position',3],['normal',3],['uv',2],['color',3],['aPiece',1]]) g.setAttribute(name,new THREE.BufferAttribute(new Float32Array(9*size),size));
-    for (const base of bases) {
+    const out=[];
+    for (const [base,layout=PLAIN] of bases.map(b=>[b].flat())) {
       if (!base?.isMaterial) continue;
-      for (const [look,cast] of [[variant(base),true],[variant(base),false],[still(base),true]]) {
+      const lies=speck(layout),flies=speck([...layout,{name:'aPiece',size:1,normalized:false,type:Float32Array}]);
+      for (const [look,g] of [[variant(base),flies],[still(base),lies]]) {
         const mesh=new THREE.Mesh(g,look);
-        Object.assign(mesh,{receiveShadow:true,castShadow:cast,frustumCulled:false});
-        if (look!==still(base)) mesh.customDepthMaterial=first.depth;
+        Object.assign(mesh,{receiveShadow:true,castShadow:true,frustumCulled:false});
+        if (g===flies) mesh.customDepthMaterial=first.depth;
         out.push(mesh);
       }
     }
@@ -579,7 +583,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     if (!meshes.length) return Promise.resolve();
     const temp=new THREE.Group();temp.add(...meshes);
     const done=renderer?.compileAsync?renderer.compileAsync(temp,camera,scene).catch(()=>{}):Promise.resolve();
-    return done.then(()=>{meshes[0].geometry.dispose();});
+    return done.then(()=>{for (const m of meshes) m.geometry.dispose();});
   }
   return {
     /** What waited to fall on from a floor stays: the floor is back (undo.js). */

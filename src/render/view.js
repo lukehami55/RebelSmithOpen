@@ -130,8 +130,9 @@ export function createView(canvas,settings,tier) {
       if (veil && !veil.warmed) veil.warm(renderer);
       const draw=renderer.render;
       renderer.render=(what,eye)=>{if (what!==scene && programs.length-n<most) renderer.compile(what,eye);};
-      soft.ahead=true;
-      try {composer.render();} finally {renderer.render=draw;soft.ahead=programs.length===n;}
+      const ahead=on=>{soft.ahead=on;if (veil) veil.ahead=on;};
+      ahead(true);
+      try {composer.render();} finally {renderer.render=draw;ahead(programs.length===n);}
       return programs.length-n;
     },
     /** Links the programs of root's objects as the frame will draw them (scene: lights, fog), and nothing else. */
@@ -142,7 +143,7 @@ export function createView(canvas,settings,tier) {
     },
     render() {
       renderer.info.reset();
-      if (composer) {composer.render();soft.ahead=false;}
+      if (composer) {composer.render();soft.ahead=false;if (veil) veil.ahead=false;}
       else renderer.render(scene,camera);
       scene.dispatchEvent(drawn);
       drawn.secondary=false;

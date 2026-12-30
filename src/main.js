@@ -13,6 +13,7 @@ import {createWaterMirror} from './render/water-mirror.js';
 import {createLocalSky} from './render/local-sky.js';
 import {createView} from './render/view.js';
 import {drawOnce} from './render/warm.js';
+import {otherwise} from './render/add-light.js';
 import {createFirstPicture} from './render/first-picture.js';
 import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
@@ -660,7 +661,7 @@ function rehearse(now) {
   piecedAt=now;
   piece(once);
 }
-const programOf=m=>renderer.properties.get(m).currentProgram?.id;
+const programOf=m=>renderer.properties.get(m).currentProgram;
 /** All stands where the first picture will find it. */
 function aim() {
   const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
@@ -679,7 +680,12 @@ function piece(once) {
   // (Not for ever: something whose look changes in every frame would always be new.)
   if (once) {prepare([scene]);if (prepareState().waiting && heldBack++<5) return false;heldBack=0;}
   let all=true;
-  if (once) {all=first.kinds((met,most)=>drawOnce(scene,()=>view.render(),met,most,programOf));if (all) oncedAt=performance.now();}
+  if (once) {
+    const kinds=()=>first.kinds((met,most)=>drawOnce(scene,()=>view.render(),met,most,programOf,world.together));
+    // Then leaves and wires as the first rain sets them (add-light.js), or the first dry hour.
+    all=kinds() && otherwise(kinds);
+    if (all) oncedAt=performance.now();
+  }
   else first.piece(()=>view.render());
   world.castersDirty=true;
   return all;

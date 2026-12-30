@@ -130,3 +130,15 @@ test('corners laid down in words are those laid down one number at a time',()=>{
     assert.deepEqual(words,could?plain:new Uint32Array(n*stride+8),`${Kind.name} ${size} ${off}`);
   }
 });
+
+test('three corners in one spot stand for a shelf: the same layout, drawn once, nothing kept but two small buffers',()=>{
+  const gl=card(),shelves=new Shelves({getContext:()=>gl},()=>true),program={getAttributes:()=>({position:{location:0,type:0},normal:{location:1,type:0},color:{location:2,type:0}})},all=Array.from({length:30},(_,k)=>mesh('a',600,k));
+  for (const m of all) shelves.offer(m);
+  run(shelves);
+  shelves.arrays(all[0].shelf,program);
+  const real=gl.pointers.splice(0);
+  const made=gl.buffers.size,layout=layoutOf(mesh('a',3,1).geometry);gl.draws.length=0;
+  shelves.speck(layout,program);shelves.speck(layout,{...program});
+  assert.deepEqual(gl.pointers,[...real,...real]);assert.deepEqual(gl.draws,[[3,0],[3,0]]);
+  assert.equal(gl.buffers.size,made+2);assert.equal(shelves.shelves.size,1);
+});

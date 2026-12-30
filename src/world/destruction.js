@@ -83,6 +83,12 @@ export function attributesOf(packet) {
   for (const [name,a] of Object.entries(packet.extra ?? {})) out.push({name,array:a.array,size:a.itemSize,normalized:Boolean(a.normalized)});
   return out;
 }
+/** The same without the numbers themselves: [{name,size,normalized,type}]; also of close detail at rest (core/fold.js). */
+export function formOf(packet) {
+  const f=packet.position?.length?null:packet.folded,form=({name,size,normalized,array})=>({name,size,normalized:Boolean(normalized),type:array.constructor});
+  if (!f?.shared) return packet.position?attributesOf(packet).map(form):[];
+  return [form({name:'position',size:3,array:f.corner}),...f.shared.map(({name,size,array})=>form(name[0]==='.'?{name:name.slice(1),size,array,normalized:f.extra[name.slice(1)]?.normalized}:{name,size,array,normalized:name!=='uv' && !(array instanceof Float32Array)}))];
+}
 /** A loose copy of some triangles: flat corners of `stride` numbers each, with the layout they came from. */
 export function lift(packet,triangles) {
   const layout=attributesOf(packet),stride=layout.reduce((s,a)=>s+a.size,0),data=new Float32Array(triangles.length*3*stride);
@@ -91,7 +97,7 @@ export function lift(packet,triangles) {
     const v=packet.index[t*3+k];
     for (const a of layout) for (let i=0;i<a.size;i++) data[o++]=a.array[v*a.size+i];
   }
-  return {material:packet.material,layout:layout.map(({name,size,normalized,array})=>({name,size,normalized,type:array.constructor})),stride,data,count:triangles.length*3};
+  return {material:packet.material,layout:formOf(packet),stride,data,count:triangles.length*3};
 }
 export function merge(pieces) {
   const total=pieces.reduce((s,p)=>s+p.count,0),first=pieces[0],data=new Float32Array(total*first.stride);

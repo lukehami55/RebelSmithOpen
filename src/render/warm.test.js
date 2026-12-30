@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {drawOnce} from './warm.js';
+import {drawOnce,layoutOf,speck} from './warm.js';
+import {neverWet,otherwise} from './add-light.js';
+import {env} from './environment.js';
 import {Many,createLedger,createRuns} from '../game/character/many.js';
 
 test('what is drawn as many runs in one call is stood in for by the same kind, not by a plain mesh',()=>{
@@ -28,9 +30,30 @@ test('a few kinds at a time: each once, alone with the lights, and the scene is 
   // Two materials of one program are one kind, unless they are set differently; without a program each is its own.
   const [a,b,c]=[0,1,2].map(()=>new THREE.MeshBasicMaterial()),few=new THREE.Scene();c.side=THREE.DoubleSide;
   few.add(...[a,b,c].map(m=>new THREE.Mesh(g,m)));
-  assert.equal(drawOnce(few,()=>{},new Set(),9,()=>7),2);assert.equal(drawOnce(few,()=>{},new Set(),9,()=>undefined),3);
+  assert.equal(drawOnce(few,()=>{},new Set(),9,()=>({id:7})),2);assert.equal(drawOnce(few,()=>{},new Set(),9,()=>undefined),3);
   // One that comes later is found; one that fails leaves nothing hidden.
   town.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial()));
   assert.throws(()=>drawOnce(scene,()=>{throw new Error('lost');},met,3));
   assert.equal(town.visible,true);
+});
+
+test('a driver makes a program ready for each way the numbers lie, the blending of either weather, and the shelf a still mesh goes to',()=>{
+  const form=(type,more=[])=>[{name:'position',size:3,normalized:false,type:Float32Array},{name:'normal',size:3,normalized:type!==Float32Array,type},...more],bytes=form(Int8Array),floats=form(Float32Array),odd=form(Int8Array,[{name:'aTag',size:1,normalized:false,type:Float32Array}]);
+  const scene=new THREE.Scene(),wall=new THREE.MeshBasicMaterial(),leaf=neverWet(new THREE.MeshBasicMaterial({alphaToCoverage:true})),program={id:3,isReady:()=>true,getAttributes:()=>({position:{},normal:{}})};
+  const still=new THREE.Mesh(speck(bytes),wall),shelved=[],together={members:new Map([[still.geometry,{}]]),shelved:(g,m)=>shelved.push([g,m])};
+  scene.add(still,new THREE.Mesh(speck(floats),wall),new THREE.Mesh(speck(floats),wall),new THREE.Mesh(speck(floats),leaf));
+  assert.notEqual(layoutOf(speck(bytes)),layoutOf(speck(floats)));
+  assert.equal(layoutOf(speck(odd),program.getAttributes()),layoutOf(speck(bytes),program.getAttributes()),'what the program does not read makes no difference');
+  const met=new Set(),drawn=[],was=env.uWet.value;
+  const all=()=>{drawn.length=0;while (drawOnce(scene,()=>{for (const m of scene.children.at(-1).children) {drawn.push([m.material,m.material.blending]);m.onAfterShadow(null,m,null,null,m.geometry,'shade');m.onAfterRender(null,scene,null,m.geometry,m.material);}},met,2,m=>m===leaf?null:program,together)) ;return drawn.length;};
+  try {
+    env.uWet.value=0;
+    assert.equal(all(),3);assert.deepEqual(shelved,[[still.geometry,'shade'],[still.geometry,wall]]);
+    assert.equal(all(),0);
+    assert.equal(otherwise(all),1);assert.deepEqual(drawn,[[leaf,THREE.CustomBlending]]);assert.equal(leaf.blending,THREE.NormalBlending);
+    assert.equal(otherwise(all),0);
+    env.uWet.value=1;
+    assert.equal(all(),0,'the rain finds nothing new');
+    assert.throws(()=>otherwise(()=>{throw new Error('lost');}));assert.equal(leaf.blending,THREE.CustomBlending);
+  } finally {env.uWet.value=was;}
 });
