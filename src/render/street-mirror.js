@@ -8,7 +8,7 @@ import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 import {carried} from './light-field.js';
 import {env} from './environment.js';
 
-export const STEPS=26,STREAK='12.';
+export const STEPS=24,STREAK='12.';
 /** How far the stones tip the film, in radians (the spread of their slopes), and how many ways of it are read. */
 export const TIP=.095,WAYS=10;
 const SHADER=/* glsl */`
@@ -56,21 +56,31 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
   float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   float hitAt=-1.,before=0.,behind=-1.;
   bool under=false;
+  int looks=0;bool grazed=false;
+  float in_=2.5/max(1.,length(way.xy/texelSize));
   for (int i=0;i<${STEPS};i++) {
-    float t=(float(i)+.7)/${STEPS}.*all;
+    // Short steps at first: near its foot a thing may be no taller than the corner of a bumper.
+    float t=(float(i)+.7)/${STEPS}.;t*=(.4+.6*t)*all;
     vec3 q=a+way*t;
     float ray=1./q.z,there=smDist(q.xy);
     bool past=there<ray*.997-.03;
+    if (!past) grazed=false;
     if (past && !under) {
       // Where exactly it went under: at a face it met, or at an edge it passes behind. Told by the spot itself, so that neighbours agree.
       float lo=before,hi=t;
-      for (int m=0;m<5;m++) {float c=(lo+hi)*.5;vec3 o=a+way*c;if (smDist(o.xy)<1./o.z*.997-.03) hi=c;else lo=c;}
+      if (!grazed) for (int m=0;m<5;m++) {float c=(lo+hi)*.5;vec3 o=a+way*c;if (smDist(o.xy)<1./o.z*.997-.03) hi=c;else lo=c;}
+      // (And a little way in: on the very edge half of what is read is still the road before it, and one column in three would call it a road.)
+      // Only low over the road: there one ray also goes in half a metre behind the edge of a bumper or a sill and its neighbour a whole one, and both
+      // have met the car. Higher up, among twigs, the edge itself is what tells.
       vec3 o=a+way*hi;
+      float low=1.-smoothstep(.7,1.1,dot(smAt(o.xy,1./o.z)-p,smUp));
+      o+=way*in_*low;
       // A road that climbs meets the ray too, and is no thing that stands on it: it says itself that it is wet.
       if (texture2D(inputBuffer,o.xy).a>.93) {
-        if (1./o.z-smDist(o.xy)<.4+.035/o.z) {hitAt=hi;break;}
+        // How deep it is behind what is seen there says whether it met that.
+        if (1./o.z-smDist(o.xy)<.4+.035/o.z+3.*low) {hitAt=hi;break;}
         if (behind<0.) behind=hi;
-      }
+      } else if (looks<2 && low>0.) {looks++;grazed=true;past=false;} // (it may only have grazed the edge of a tire: once or twice more, a step on)
     }
     under=past;before=t;
   }
@@ -96,18 +106,24 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
   vec3 thrown=vec3(0.);
   float stands=4000.,met=hitAt>=0.?hitAt:behind;
   if (met>=0.) {vec3 q=a+way*met;stands=max(.4,dot(smAt(q.xy,1./q.z)-p,level));}
-  float all_=0.,part=0.;
+  // From the highest way down: what stands on the street and hides the way above hides the gap beneath it too. A look under a car
+  // ends at its underside; it does not go on to the bright end of the road, between one wheel and the next.
+  float all_=0.,part=0.,open_=1.;
+  vec3 shade=vec3(0.);
   for (int i=0;i<${WAYS};i++) {
-    float x=(float(i)+.5)/${WAYS}.*2.-1.,tip=(1.35*x+.9*x*x*x)*${TIP},to=low_+tip,e=low_+2.*tip;
+    float x=1.-(float(i)+.5)/${WAYS}.*2.,tip=(1.35*x+.9*x*x*x)*${TIP},to=low_+tip,e=low_+2.*tip;
     if (to<.003 || e<.003) continue;
     float w=sin(to),f=w*min(.8,.02+.98*pow(1.-w,5.));
     vec3 to_=level+across*(fract(float(i)*.618+.31)-.5)*${(TIP*5).toFixed(3)}*face+smUp*tan(min(e,1.35)),q=p+to_*stands,got=vec3(0.);
-    float gone=met<0.?1.:0.;
+    float gone=met<0.?1.:0.,under_=0.;
     if (gone<1.) {
       // As high as this it may stand no more (a kerb, a car): then what is seen is what lies far behind it.
       vec2 s=smSee(q);
       gone=q.z>-.05 || any(greaterThan(abs(s-.5),vec2(.5)))?1.:smoothstep(.1,.4,(smDist(s)+q.z)/-q.z);
+      under_=gone*(1.-open_)*(1.-smoothstep(.5,.9,dot(to_,smUp)*stands));
       if (gone<1.) got=texture2D(smSoft,s).rgb*(1.-gone);
+      if (gone<.5) shade=got/(1.-gone)*.5;
+      got+=shade*under_;gone-=under_;open_=gone;
     }
     if (gone>0.) {
       q=p+to_*4000.;
