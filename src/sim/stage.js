@@ -32,12 +32,13 @@ function onLine(key,{x,z}) {
   return false;
 }
 
-/** reflects: false leaves the water to mirror the sky and the far shore only, as the lower tiers do: the town is not drawn a second time for it.
+/** facades: the far town has its houses' own outlines, windows and roofs by day (world/horizon.js), for a place that is looked at from on high.
+ *  reflects: false leaves the water to mirror the sky and the far shore only, as the lower tiers do: the town is not drawn a second time for it.
  *  restShadows: none are drawn while the sun and moon are too faint to cast one (sun.js).
  *  rest(): while true the grass rests, unseen and unread (the sandbox's long flights, whose eye crosses its blades faster than they can be followed);
  *  while a number, it is unseen and read for that many ms a frame (a picture that has cut far away).
  *  grass: the grass's own tier, when a game wants less of it than of the rest (by default the settings'). */
-export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity,restShadows=false,reflects=true,grass:grassQuality=settings.quality}) {
+export async function createStage({canvas,settings,tier,base,radius=0,rest=null,initialRadius=Infinity,restShadows=false,reflects=true,grass:grassQuality=settings.quality,facades=false}) {
   const view=createView(canvas,settings,tier),{renderer,scene,camera}=view,time={value:0};
   const {world,sky,textures,prototypes}=await loadWorld({scene,renderer,base,quality:settings.quality,radius:radius || tier.radius});
   const sun=createSun(scene,sky.light.direction,tier.shadows,undefined,undefined,{rests:restShadows});
@@ -60,7 +61,8 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   const localSky=createLocalSky(world,settings.quality!=='low');
   const signals=stageSignals(world);
   const fullRadius=world.radius;
-  const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
+  const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants,facades});
+  world.facades=facades;
   const lamps=createLamps({scene,instancer,world,renderer,sky:reflects?sky:null});
   const grass=createGrass({quality:grassQuality,world:{
     heightAt:(x,z)=>world.groundAt(x,z)?.y ?? 0,
@@ -113,7 +115,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       const need=world.needed(0,0),done=[...need].filter(k=>world.tiles.has(k)).length,stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
       // Cover the skyline around the start and keep the old reach for long
       // shots. Horizon continues streaming beyond this during the fade.
-      const reach=Math.min(2400,Math.max(1250,Math.hypot(target.x,target.z)+256));
+      const reach=facades?3000:Math.min(2400,Math.max(1250,Math.hypot(target.x,target.z)+256));
       const far=horizon.needed(0,0,reach),farDone=[...far].filter(k=>horizon.patches.has(k) || (horizon.failed.get(k) ?? 0)>2).length;
       const elapsed=(now-startedAt)/1000,dead=world.broken || stuck>need.size*.6;
       const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && [...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || !onLine(k,target));

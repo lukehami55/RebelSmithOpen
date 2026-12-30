@@ -8,14 +8,30 @@ const CLOSE=13; // closer than this a click means a spot, not a region
 const START='<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"><path d="M22 55 10 37H4L13 3h27L31 37h-5z" fill="#0b0c0e" stroke="#76ff03" stroke-width="2.5"/><circle cx="22" cy="20" r="7" fill="#76ff03"/></svg>';
 const TARGET='<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"><path d="M22 55 10 37H4L13 3h27L31 37h-5z" fill="#0b0c0e" stroke="#ff5a4f" stroke-width="2.5"/><circle cx="22" cy="20" r="11" fill="#fff"/><circle cx="22" cy="20" r="7.5" fill="#d3202a"/><circle cx="22" cy="20" r="3.4" fill="#fff"/></svg>';
 
-/** {container, onPick(lat,lon) a spot was clicked, onMove(which,lat,lon) a pin was dragged, onNear() clicked too far out} */
-export async function createSetupMap({container,onPick,onMove,onNear,route=false,onIdle}) {
+// A horned head, and the four ways it can be moved.
+const FOE='<svg viewBox="0 0 64 78" width="64" height="78" aria-hidden="true"><path d="M32 77 19 58H7L16 4h45L52 58H45z" fill="#0b0c0e" stroke="#ff5a4f" stroke-width="3"/><path d="M19 13c0 9 3 13 8 15 3-2 11-2 14 0 5-2 9-6 10-15 5 10 2 18-5 22 0 9-4 16-12 19-8-3-12-10-12-19-6-4-8-12-3-22z" fill="#ff5a4f"/><path d="m25 35 7 4-1 3c-3 0-5-2-6-7zm18 0-7 4 1 3c3 0 5-2 6-7z" fill="#0b0c0e"/></svg>';
+
+/** {container, panel: what stands over it, onPick(lat,lon) a spot was clicked, onMove(which,lat,lon) a pin was dragged, onDrag the same while it
+ *  is, onNear() clicked too far out, foe: the second pin is where the monster starts} */
+export async function createSetupMap({container,panel=null,onPick,onMove,onDrag,onNear,route=false,foe=false,onIdle}) {
   const gl=await mapLibre();
-  const map=new gl.Map({container,style:style(),center:[-96.2,38.4],zoom:3.55,...mapLimits,maxZoom:19.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
-    renderWorldCopies:false,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors · OpenFreeMap'},fadeDuration:120});
+  const map=new gl.Map({container,style:style(),...mapLimits,maxBounds:[[-175,-5],[-10,66]],minZoom:2.6,maxZoom:19.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
+    renderWorldCopies:false,attributionControl:false,fadeDuration:120});
+  /** The panel covers a side of it: what is flown to stands in the middle of the rest. */
+  function clear() {
+    const b=container.getBoundingClientRect(),p=panel?.getBoundingClientRect();
+    if (!p || !b.width) return;
+    const beside=p.width<b.width*.75;
+    map.setPadding({top:0,left:0,right:beside?b.right-p.left:0,bottom:beside?0:b.bottom-p.top});
+    container.style.setProperty('--low',beside?'0px':`${b.bottom-p.top}px`);
+  }
+  clear();
+  map.fitBounds([[-125.2,24],[-66.4,49.8]],{animate:false,padding:18});
+  map.on('resize',clear);
+  map.addControl(new gl.AttributionControl({compact:true,customAttribution:'© OpenStreetMap contributors · OpenFreeMap'}),'bottom-left');
   map.touchZoomRotate.disableRotation();
   if (onIdle) map.on('idle',onIdle);
-  map.addControl(new gl.NavigationControl({showCompass:false}),'bottom-right');
+  map.addControl(new gl.NavigationControl({showCompass:false}),'bottom-left');
   map.getCanvas().style.cursor='crosshair';
   const pins={};
   let courses=[],pickCourse=null;
@@ -32,18 +48,23 @@ export async function createSetupMap({container,onPick,onMove,onNear,route=false
     map.addSource('layout',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'layout',type:'line',source:'layout',paint:{'line-width':3,'line-color':'#76ff03'}});
   }
-  for (const [which,svg] of [['start',START],['target',TARGET]]) {
+  for (const [which,svg] of [['start',START],['target',foe?FOE:TARGET]]) {
     const node=document.createElement('div');
     node.className=`pin pin-${which}`;node.innerHTML=svg;
-    node.setAttribute('aria-label',which==='start'?'Start pin':route?'Finish pin':'Target pin');
+    node.setAttribute('aria-label',which==='start'?foe?'Building to protect':'Start pin':foe?'Where the monster starts':route?'Finish pin':'Target pin');
     const marker=new gl.Marker({element:node,anchor:'bottom',draggable:true});
+    if (onDrag) marker.on('drag',()=>{const p=marker.getLngLat();onDrag(which,p.lat,p.lng);});
     marker.on('dragend',()=>{const p=marker.getLngLat();onMove(which,p.lat,p.lng);});
     node.addEventListener('click',event=>event.stopPropagation());
     pins[which]={marker,on:false};
   }
-  let drawn=false,line=[];
+  let drawn=false,line=[],area=[];
+  const shape=()=>({type:'Feature',properties:{},geometry:{type:'MultiPolygon',coordinates:area}});
   const data=()=>({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:line}});
   map.on('load',()=>{
+    map.addSource('area',{type:'geojson',data:shape()});
+    map.addLayer({id:'area',type:'fill',source:'area',paint:{'fill-color':'#76ff03','fill-opacity':.42}});
+    map.addLayer({id:'area-edge',type:'line',source:'area',paint:{'line-color':'#76ff03','line-width':3}});
     map.addSource('line',{type:'geojson',data:data()});
     if (route) map.addLayer({id:'outline',type:'line',source:'line',paint:{'line-color':'#11171a','line-width':7}});
     map.addLayer({id:'line',type:'line',source:'line',paint:{'line-color':'#76ff03',...route?{'line-width':4}:{'line-width':2.5,'line-dasharray':[2,2]}}});
@@ -92,6 +113,14 @@ export async function createSetupMap({container,onPick,onMove,onNear,route=false
     link(a,b,path) {
       line=route?path ?? []:a && b?[[a.lon,a.lat],[b.lon,b.lat]]:[];
       if (drawn) map.getSource('line').setData(data());
+    },
+    /** What is meant by the pin, drawn as it stands: rings of [lon,lat], or none. */
+    area(rings=[]) {area=rings.map(r=>[[...r,r[0]]]);if (drawn) map.getSource('area').setData(shape());},
+    /** All of these in what the panel leaves free, and the pins that stand on them. */
+    frame(points) {
+      const bounds=new gl.LngLatBounds(),low=container.clientHeight<640;
+      for (const p of points) bounds.extend(p);
+      map.fitBounds(bounds,{padding:{top:low?84:104,left:60,right:60,bottom:low?70:110},maxZoom:16.4,duration:900});
     },
     fly(p,zoom) {map.flyTo({center:[p.lon,p.lat],zoom,speed:1.7,curve:1.4});},
     centre() {const c=map.getCenter();return {lat:c.lat,lon:c.lng,zoom:map.getZoom()};},

@@ -29,7 +29,7 @@ const shots={golf:{type:'shot',x:.53,y:-.025,speed:62,motion:[.2,7,61.6],depth:3
 try {
   await page.goto(`${root}simulator.html?projectile=${named}&qa=1`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.sim?.setup.map,null,{timeout:60000});
-  check('opens on the setup screen with its ball',await page.evaluate(()=>!document.querySelector('.setup').hidden && document.querySelector('.setup .kicker').textContent===window.sim.ball.name));
+  check('opens on the setup screen with its ball',await page.evaluate(()=>!document.querySelector('.setup').hidden && document.querySelector('.setup h1').textContent.includes(window.sim.ball.name)));
   check('nothing is asked of the tracker yet',(await posts()).length===0);
   check('no test shot button under a launcher',await page.evaluate(()=>![...document.querySelectorAll('.key')].some(b=>/test/i.test(b.textContent))));
   await send(shots[projectile]);

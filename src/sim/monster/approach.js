@@ -3,7 +3,8 @@
 import {lengthOf,roundCorners,samples,tidy} from '../../core/line.js';
 
 export const CELL=8;
-/** Half the raster, metres: it starts at REACH from the pin and stops STOP short of it. */
+/** Half the raster, metres: it starts at REACH from the pin and stops STOP short of it, or BEFORE the wall of the building it is after. */
+export const BEFORE=27;
 const HALF=840,REACH=760,STOP=46,N=Math.ceil(HALF*2/CELL);
 /** What a metre costs: the widest street 1, open land a little more, houses much more, a tower next to never. */
 const OPEN=1.9,WATER=1.75,LOW=3.4,MID=6.5,TALL=15,SUPER=70;
@@ -87,7 +88,38 @@ function flood(cost) {
   return {far,from};
 }
 
+/** A shed is nothing to protect: metres high, square metres. NEXT: how near a building a click beside it may be. */
+const PROUD=3.2,ROOM=45,NEXT=45;
+export const areaOf=ring=>{let a=0;for (let i=0,j=ring.length-1;i<ring.length;j=i++) a+=ring[j][0]*ring[i][1]-ring[i][0]*ring[j][1];return Math.abs(a)/2;};
+/** A place well inside a footprint, whatever its shape: its middle where that is inside, else the middle of its widest stretch. */
+export function insideOf(ring) {
+  let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity,a=0,cx=0,cz=0;
+  for (const [x,z] of ring) {x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}
+  const [ox,oz]=ring[0];
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {const ax=ring[j][0]-ox,az=ring[j][1]-oz,bx=ring[i][0]-ox,bz=ring[i][1]-oz,k=ax*bz-bx*az;a+=k;cx+=(ax+bx)*k;cz+=(az+bz)*k;}
+  const wall=(x,z)=>gapOf(ring,x,z)>0?0:edgeOf(ring,x,z),middle=a?[ox+cx/3/a,oz+cz/3/a]:[(x0+x1)/2,(z0+z1)/2];
+  let best=middle,most=wall(...middle);
+  if (most>3) return middle;
+  for (let i=1;i<16;i++) for (let j=1;j<16;j++) {const x=x0+(x1-x0)*i/16,z=z0+(z1-z0)*j/16,d=wall(x,z);if (d>most) {most=d;best=[x,z];}}
+  return best;
+}
+/** The building meant by a click at (x,z): the one it is on (the tallest there), else the nearest, larger ones a little sooner. */
+export function pickBuilding(buildings,x=0,z=0) {
+  let best=null,least=Infinity;
+  for (const b of buildings) {
+    const area=areaOf(b.outer);
+    if (b.height<PROUD || area<ROOM) continue;
+    const gap=gapOf(b.outer,x,z);
+    if (gap>NEXT) continue;
+    const score=gap?gap-Math.min(8,Math.sqrt(area)*.12):-1000-b.height;
+    if (score<least) {least=score;best=b;}
+  }
+  return best;
+}
+
 /**
+ * features.rings: the footprint of what it is after, about the middle of the raster, where that is a building and not a bare place.
+ * features.start: where the player wants it to come from, [x,z]; it is taken as near to that as there can be a round (startCell).
  * {path:[[x,z],...] from where it comes to a little short of the pin, length, from:'water'|'street'|'land'}.
  * Its start is as far out as the stage allows; of all the ways in, one that is easy, long enough to fight along and good to look at.
  */
@@ -112,10 +144,27 @@ export function inTheWay(path,buildings=[]) {
   return count;
 }
 
+/** Metres from the middle of the raster to the nearest start there may be, and from the building's farthest wall; how far about the place asked for open ground is looked for. */
+const CLOSEST=300,ROOMY=200,ABOUT=72;
+/** The cell a start asked for is taken at: no nearer and no farther out than a round can be, and on open ground beside a house rather than in it. */
+export function startCell(at_,cost,rings=null) {
+  const wide=(rings ?? []).flat().reduce((m,p)=>Math.max(m,Math.hypot(...p)),0),least=Math.min(REACH-40,Math.max(CLOSEST,wide+ROOMY)),[x,z]=Math.hypot(...at_)<1?[0,1]:at_,out=Math.hypot(x,z),k=Math.max(least,Math.min(REACH,out))/out;
+  const X=x*k,Z=z*k;
+  let best=-1,score=Infinity;
+  for (let dz=-ABOUT;dz<=ABOUT;dz+=CELL) for (let dx=-ABOUT;dx<=ABOUT;dx+=CELL) {
+    const i=at(X+dx),j=at(Z+dz),r=Math.hypot(X+dx,Z+dz);
+    if (i<1 || j<1 || i>=N-1 || j>=N-1 || r<least-CELL || r>REACH+CELL) continue;
+    const s=Math.hypot(dx,dz)+(cost[j*N+i]>2.2?400:0)+cost[j*N+i];
+    if (s<score) {score=s;best=j*N+i;}
+  }
+  return best;
+}
+
 function planWith(features,bold) {
-  const {cost,wet}=terrain(features,bold),{far,from}=flood(cost);
+  const {rings=null,start=null}=features,{cost,wet}=terrain(features,bold),{far,from}=flood(cost);
   let best=null;
-  for (const radius of [REACH,REACH-90]) for (let k=0;k<72;k++) {
+  if (start) {const c=startCell(start,cost,rings);best={c,sea:wet[c]?1:0};}
+  else for (const radius of [REACH,REACH-90]) for (let k=0;k<72;k++) {
     const a=k/72*Math.PI*2,x=Math.sin(a)*radius,z=Math.cos(a)*radius,c=at(z)*N+at(x);
     if (!Number.isFinite(far[c])) continue;
     // How much of the last stretch out there is water: it wades ashore.
@@ -132,11 +181,60 @@ function planWith(features,bold) {
   let line=tidy(cells,CELL*.9);
   for (let pass=0;pass<2;pass++) line=tidy(line,CELL*.9);
   line=roundCorners(line,46,6);
-  // It stops where it can reach the place.
-  const path=[];
-  for (const p of line) {if (Math.hypot(p[0],p[1])<STOP && path.length>1) break;path.push(p);}
+  // It stops where it can reach the place: before the wall of a building, however far that is from its middle.
+  const path=[],there=rings?([x,z])=>rings.some(r=>gapOf(r,x,z)<BEFORE):([x,z])=>Math.hypot(x,z)<STOP;
+  if (rings) line=fine(line);
+  for (const p of line) {if (there(p) && path.length>1) break;path.push(p);}
+  const kept=centred(path,features.buildings);
+  path.splice(0,path.length,...kept);
   const first=best.c,onStreet=cost[first]<1.5 && !wet[first];
   return {path,length:lengthOf(path),from:afloat?'water':onStreet?'street':'land'};
+}
+
+/** Half of what it takes up between walls with its arms drawn in, metres; walls lower than that it does not mind; how far it looks for them; how far aside it goes for them. */
+const SHOULDERS=18,WALL=17,LOOK=36,ASIDE=10;
+/**
+ * The same way in the middle of what is open to either side of it: a street on the raster runs up to half a cell and a lane off its middle, and one
+ * shoulder went along inside the walls. Its last stretch stays as it was, for it ends where it can reach the place.
+ */
+export function centred(path,buildings=[]) {
+  const walls=[];
+  let [x0,z0,x1,z1]=[Infinity,Infinity,-Infinity,-Infinity];
+  for (const [x,z] of path) {x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z);}
+  for (const b of buildings) if (b.height>WALL) for (let i=0,j=b.outer.length-1;i<b.outer.length;j=i++) {
+    const [ax,az]=b.outer[j],[bx,bz]=b.outer[i];
+    if (Math.max(ax,bx)>x0-LOOK && Math.min(ax,bx)<x1+LOOK && Math.max(az,bz)>z0-LOOK && Math.min(az,bz)<z1+LOOK) walls.push([ax,az,bx,bz]);
+  }
+  if (!walls.length || path.length<4) return path;
+  let line=fine(path);
+  for (let pass=0;pass<3;pass++) {
+    const n=line.length,side=line.map((p,i)=>{const a=line[Math.max(0,i-2)],b=line[Math.min(n-1,i+2)],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz) || 1;return [dz/l,-dx/l];});
+    const move=line.map(([x,z],i)=>{
+      const [ux,uz]=side[i];
+      let left=LOOK,right=LOOK;
+      for (const [ax,az,bx,bz] of walls) {
+        const ex=bx-ax,ez=bz-az,d=ux*ez-uz*ex;
+        if (Math.abs(d)<1e-9) continue;
+        const t=((ax-x)*ez-(az-z)*ex)/d,q=((ax-x)*uz-(az-z)*ux)/d;
+        if (q<-.02 || q>1.02) continue;
+        if (t>=0) left=Math.min(left,t);else right=Math.min(right,-t);
+      }
+      const near=Math.min(left,right);
+      if (near>=SHOULDERS) return 0;
+      const go=Math.min(Math.abs(left-right)/2,SHOULDERS-near);
+      return left>right?go:-go;
+    });
+    // It drifts over, it does not step aside; and it ends where it did.
+    const REACH_=4,even=move.map((_,i)=>{let s=0,w=0;for (let k=-REACH_;k<=REACH_;k++) if (move[i+k]!==undefined) {const v=1-Math.abs(k)/(REACH_+1);s+=move[i+k]*v;w+=v;}return s/w;});
+    line=line.map(([x,z],i)=>{const k=Math.min(1,(n-1-i)/6),go=Math.max(-ASIDE,Math.min(ASIDE,even[i]))*k;return [x+side[i][0]*go,z+side[i][1]*go];});
+  }
+  return line;
+}
+/** No stretch longer than a few metres, so that it can stop where it should. */
+function fine(line) {
+  const out=[line[0]];
+  for (let i=1;i<line.length;i++) {const [ax,az]=line[i-1],[bx,bz]=line[i],n=Math.max(1,Math.ceil(Math.hypot(bx-ax,bz-az)/6));for (let k=1;k<=n;k++) out.push([ax+(bx-ax)*k/n,az+(bz-az)*k/n]);}
+  return out;
 }
 
 /** The way as it is walked: where it is after s metres, and which way it faces. */
@@ -171,8 +269,14 @@ export function approachOf(stations,ring,r,x,z,wide=8.5) {
   }
   return {gap,s};
 }
+/** Metres from a point to the nearest wall of a footprint, inside it or out. */
+function edgeOf(ring,x,z) {
+  let best=Infinity;
+  for (let i=0,j=ring.length-1;i<ring.length;j=i++) {const [ax,az]=ring[j],[bx,bz]=ring[i],ux=bx-ax,uz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*ux+(z-az)*uz)/(ux*ux+uz*uz || 1)));best=Math.min(best,Math.hypot(x-ax-ux*t,z-az-uz*t));}
+  return best;
+}
 /** Metres from a point to a footprint, 0 inside it. */
-function gapOf(ring,x,z) {
+export function gapOf(ring,x,z) {
   let best=Infinity,inside=false;
   for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
     const [ax,az]=ring[j],[bx,bz]=ring[i],ux=bx-ax,uz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*ux+(z-az)*uz)/(ux*ux+uz*uz || 1)));

@@ -2,6 +2,8 @@
 // its feet, claws, tail and breath touch is handed to the town (wrecking.js). How it moves is the creature's own (creature/).
 import {ringGap} from '../../world/destruction.js';
 import {DRY} from './creature/material.js';
+import {UNDER} from './emerge.js';
+import {worthOf} from './wrecking.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k),turnTo=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 const SUNK=54,RISEN=3; // metres it is under when it starts from water; how far before its road it stands up in it
@@ -9,7 +11,7 @@ export const GATE=62; // metres it comes before its road begins: out from behind
 
 export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,hooks}) {
   const at={x:0,y:0,z:0,yaw:0,dx:0,dz:1},look={x:0,y:0,z:0};
-  let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0,gate=GATE,deep=false,foam=0,told=null,hurls=1;
+  let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0,gate=GATE,deep=false,foam=0,told=null,hurls=1,lying=0,settle=0;
   const height=(x,z)=>{
     // It wades, and it does not climb what it has knocked down: the ground itself, never under a river's bed by more than its knees.
     const g=ground(x,z)?.y ?? at.y,w=view.waterAt(x,z);
@@ -36,7 +38,7 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     if (plan?.fall && Math.hypot(plan.target.x-e.x,plan.target.z-e.z)<plan.target.r+e.r+9) plan.fall.release();
     hooks.strike(e);
   };
-  creature.onLand=e=>{landing=e;hooks.land(e);};
+  creature.onLand=e=>{landing=e;lying=settle=0;hooks.land(e);};
 
   /** It finishes one movement before it begins the next: what it was told waits for that a moment. */
   function tell(name,opts={}) {told=creature.act(name,opts)?null:{name,opts,left:2};}
@@ -58,7 +60,8 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
       if (Math.abs(off)<least) goal=b+Math.sign(off || 1)*least;
       want=goal;
       plan={name,target:target ?? null,fall:null,t:0,next:2.3,blows:0,side:target?Math.sign(turnTo(goal,bearing(target))) || 1:1};
-      if (target) {const dx=target.x-at.x,dz=target.z-at.z,l=Math.hypot(dx,dz) || 1,cross=-plan.side;plan.fall=wrecking.prepare(target,{dx:dx/l*.6+dz/l*cross*.8,dz:dz/l*.6-dx/l*cross*.8,y:target.base+Math.min(target.height*.62,30),r:7,h:12,speed:12,by:'claw'});}
+      // A house falls to the first blow; of a tower the claws tear out what they strike, and the tail brings down what is left.
+      if (target && !wrecking.great(target)) {const dx=target.x-at.x,dz=target.z-at.z,l=Math.hypot(dx,dz) || 1,cross=-plan.side;plan.fall=wrecking.prepare(target,{dx:dx/l*.6+dz/l*cross*.8,dz:dz/l*.6-dx/l*cross*.8,y:target.base+Math.min(target.height*.62,30),r:7,h:12,speed:12,by:'claw'});}
     } else if (name==='lunge') {want=null;plan={name,t:0};}
     else if (name==='hurl') {
       // It turns a little aside to wrench something loose, and comes round with it.
@@ -143,7 +146,11 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
       plan.t+=dt;
       if (plan.name==='swipe' && plan.t>plan.next && !creature.action && plan.blows<3) {
         // It waits for the tower to be ready to fall before it strikes it.
-        if (!plan.fall || plan.fall.ready || plan.t>7 || plan.blows) {
+        if (plan.blows===2 && plan.target && !plan.fall && !wrecking.gone(plan.target)) {
+          const e=plan.target,dx=e.x-at.x,dz=e.z-at.z,l=Math.hypot(dx,dz) || 1,cross=plan.side;
+          plan.fall=wrecking.prepare(e,{dx:dx/l*.6+dz/l*cross*.8,dz:dz/l*.6-dx/l*cross*.8,y:e.base+10,r:7,h:14,speed:12,by:'tail'});plan.wait=plan.t+2.4;
+        }
+        if (!plan.fall || plan.fall.ready || plan.t>7 && !(plan.wait>plan.t) || plan.blows===1) {
           const side=plan.blows%2?-plan.side:plan.side;
           creature.act(plan.blows===2?'tail':'swipe',{side:arm(side)});
           plan.blows++;plan.next=plan.t+3.1;
@@ -155,17 +162,31 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     if (round.state==='walk') s=Math.max(s,round.s);
     const p=along(s);
     const heading=want ?? p.yaw,gap=turnTo(at.yaw,heading),rate=clamp(gap*1.5,-.95,.95);
-    turn+=(rate-turn)*Math.min(1,dt*3.2);
+    // What it leans against gives way before it goes on, and that comes before every other fall.
+    if (wrecking.held) destruct.work(3);
+    turn+=((wrecking.held?rate*.3:rate)-turn)*Math.min(1,dt*3.2);
     at.yaw+=turn*dt;
     at.x=p.x;at.z=p.z;at.dx=p.dx;at.dz=p.dz;at.y=height(p.x,p.z);
     const e=eye();
     look.x=e.x;look.y=e.y;look.z=e.z;
     creature.update(dt,{x:at.x,z:at.z,yaw:at.yaw,ground:height,look:walking && Math.abs(turnTo(at.yaw,bearing(e)))<1.2?look:null});
     walked+=Math.abs(s-before);
-    if (round.state==='walk' || round.state==='reveal') wrecking.limbs(creature.volumes(),at,dt);
+    if (creature.object.visible && !landing) wrecking.limbs(creature.volumes(),at,dt);
+    // Down, it settles into what it fell on until nothing of that stands in it.
+    else if (landing && (lying+=dt)<6 && (settle-=dt)<=0) {settle=.12;wrecking.graze(creature.volumes(),at);}
+    narrow(dt);
     if (walked-trodden>5) {trodden=walked;wrecking.trample(at.x+at.dx*5,at.z+at.dz*5,6.5,at.dx,at.dz);wrecking.bridge(at.x+at.dx*11,at.z+at.dz*11,9,at.dx,at.dz);}
     breathe(dt);
     wade(dt);
+  }
+  /** Between close walls it draws its arms in before its chest: how near the walls are to either side of it, here and a few steps on. */
+  let feel=0;
+  function narrow(dt) {
+    if ((feel-=dt)>0) return;
+    feel=.2;
+    const c=Math.cos(at.yaw),q=Math.sin(at.yaw),room=[34,34];
+    for (const on of [0,9,20]) {const p=along(s+on);[1,-1].forEach((e,i)=>{for (const up of [24,38]) {const h=view.raycast(p.x,at.y+up,p.z,c*e,0,-q*e,34);if (h) room[i]=Math.min(room[i],h.t);}});}
+    creature.tight=room.map(d=>smooth(clamp((26-d)/7,0,1)));
   }
   /** The water it stands in or comes up out of breaks white about it, and runs off it as it rises. */
   function wade(dt) {
@@ -175,29 +196,33 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     if (!w || w.y-at.y<2 || (foam-=dt)>0) return;
     foam=.05;
     const under=w.y-at.y,r=under>44?5:under>18?11:8,R=Math.random,rising=deep && s<-RISEN;
-    for (let k=0;k<(rising?4:1);k++) {
+    for (let k=0;k<(rising?8:1);k++) {
       const a=R()*6.283,v=2+R()*4;
       effects.smoke({x:at.x+Math.cos(a)*r,y:w.y+.4,z:at.z+Math.sin(a)*r,vx:Math.cos(a)*v,vy:rising?2+R()*6:.6,vz:Math.sin(a)*v,size:1.5,sizeEnd:5+R()*4,r:.8,g:.84,b:.86,alpha:.36,life:1.2+R()*1.2,drag:1.3,spin:R()-.5,wind:.3,fadeIn:.06});
     }
-    if (rising) for (const c of creature.volumes()) if (R()<.2 && c.ay>w.y+2) effects.smoke({x:(c.ax+c.bx)/2+(R()-.5)*c.r*2,y:Math.min(c.ay,c.by),z:(c.az+c.bz)/2+(R()-.5)*c.r*2,vx:0,vy:-9-R()*5,vz:0,size:.7,sizeEnd:2.4,r:.82,g:.87,b:.9,alpha:.4,life:.9+R()*.5,drag:.1,lift:-9,wind:.2,fadeIn:.05});
+    if (rising) for (const c of creature.volumes()) if (R()<.36 && c.ay>w.y+2) effects.smoke({x:(c.ax+c.bx)/2+(R()-.5)*c.r*2,y:Math.min(c.ay,c.by),z:(c.az+c.bz)/2+(R()-.5)*c.r*2,vx:0,vy:-9-R()*5,vz:0,size:.7,sizeEnd:2.4,r:.82,g:.87,b:.9,alpha:.4,life:.9+R()*.5,drag:.1,lift:-9,wind:.2,fadeIn:.05});
   }
   return {
     at,act,leave,stagger,update,creature,along,
-    begin(chosen,fight) {
+    /** under: it has not come yet. In water it starts as far back as that goes; on land it stands under the place where its road begins. */
+    begin(chosen,fight,{under=false}={}) {
       way=chosen;round=fight;gate=GATE;
       // From water: as far back as the water goes, so that it comes up out of it and not down the other bank.
       const depth=d=>{const p=along(d),w=view.waterAt(p.x,p.z);return w?w.y-(ground(p.x,p.z)?.y ?? w.y):0;};
       let far=0;
       while (far<GATE && depth(-far-4)>.5) far+=4;
       deep=far>=20;if (deep) gate=Math.min(GATE,far);
-      s=-gate;foam=0;turn=walked=trodden=fire=clock=0;want=plan=landing=told=null;
+      s=under && deep?-gate:0;foam=0;turn=walked=trodden=fire=clock=0;want=plan=landing=told=null;
       const p=along(s);
       creature.reset();
+      creature.sink=under && !deep?UNDER:0;
       Object.assign(at,{x:p.x,z:p.z,y:height(p.x,p.z),yaw:p.yaw,dx:p.dx,dz:p.dz});
       creature.place(p.x,p.z,p.yaw);
     },
     /** Walks on without the round: the reveal. */
     come(dt,speed) {s=Math.min(0,s+speed*gate/GATE*dt);},
+    /** It comes up out of water, and from how far back. */
+    get deep() {return deep;},get gate() {return gate;},
     get s() {return s;},get landing() {return landing;},get plan() {return plan;},
     get body() {return creature.volumes();},
     get heading() {return bearing(eye());},
@@ -208,8 +233,8 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     reel() {leave();creature.stop();tell('reel');want=bearing(eye());},
     /** Beaten, it tips the way it would fall: toward it, as far as still shows its face. */
     lean(yaw) {const b=bearing(eye());want=b+clamp(turnTo(b,yaw)*.6,-1.5,1.5);},
-    /** The order it shows its ways in: first the one that has something to break here. */
-    get opener() {return wrecking.beside({...at,...along(14)},creature.reach+9,9)?['swipe','breath','lunge']:['breath','lunge','swipe'];},
+    /** The order it shows its ways in: it throws first, then does what has something to break here. */
+    get opener() {return wrecking.beside({...at,...along(14)},creature.reach+9,9)?['hurl','swipe','breath','lunge']:['hurl','breath','lunge','swipe'];},
     topple(yaw) {leave();landing=null;creature.act('topple',{yaw});},
     /** The ways it could fall from here, each with what stands under it: {yaw,cost}. */
     falls(length=64,width=12) {
@@ -220,7 +245,7 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
         for (const e of wrecking.about(at.x+sx*length/2,at.z+cz*length/2,length*.62)) {
           let gap=Infinity;
           for (let d=6;d<=length;d+=6) gap=Math.min(gap,ringGap(e.ring,at.x+sx*d,at.z+cz*d));
-          if (gap<width) cost+=e.value*(e.mark<2?4:1);
+          if (gap<width) cost+=worthOf(e);
         }
         costs.push({yaw,cost});
       }

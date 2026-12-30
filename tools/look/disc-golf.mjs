@@ -17,8 +17,7 @@ await page.addInitScript(()=>{
 const ready=()=>page.waitForFunction(()=>window.sim.state==='ready',null,{timeout:160000,polling:200});
 try {
   const root=session.url.replace(/index\.html$/,'');
-  await page.goto(root+'simulator.html?projectile=frisbee&qa&quality=low&radius=170');
-  await page.getByRole('link',{name:'Disc golf'}).click();
+  await page.goto(root+'simulator.html?mode=disc-golf&projectile=frisbee&qa&quality=low&radius=170');
   await page.waitForSelector('.disc-options button');
   await page.fill('#place','O\'Brien Park');
   await page.locator('.suggest li').filter({hasText:'Generated layout'}).first().click();
@@ -32,7 +31,7 @@ try {
   await page.waitForTimeout(1700);
   await shot('preview');
   assert.equal(await page.locator('.tee-pin').count(),3);
-  await page.getByRole('button',{name:'Start round'}).click();
+  await page.getByRole('button',{name:'Play',exact:true}).click();
   console.log('waiting for tee');
   await ready();
   await shot('tee');

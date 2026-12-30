@@ -132,6 +132,8 @@ export function createLane(scene,topAt) {
     /** Where it would strike, for a sign on the picture; null when none is shown. */
     get strike() {const l=lanes[shown];return l && {x:arrow.position.x+Math.sin(l.yaw)*REACH,y:arrow.position.y+9,z:arrow.position.z+Math.cos(l.yaw)*REACH};},
     get good() {return lanes[shown]?.good ?? true;},
+    /** Whether what is to be protected lies under the way that is shown. */
+    get kept() {return Boolean(lanes[shown]?.kept);},
     /** Buildings under the way that is shown; undefined when none is. */
     get under() {return lanes[shown]?.under;},
     update(dt) {

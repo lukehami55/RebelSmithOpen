@@ -6,7 +6,7 @@ import {createWreck} from './wreck.js';
 import {createHeap} from './heap.js';
 import {poseOf} from './piece-pose.js';
 import {rng} from '../../core/rng.js';
-import {openJournal} from '../../world/undo.js';
+import {markPart,openJournal} from '../../world/undo.js';
 
 const make=()=>{
   const heap=createHeap(),wreck=createWreck(new THREE.Scene(),{heap}),ruin=new THREE.MeshStandardMaterial(),random=rng(5);
@@ -47,7 +47,7 @@ test('what is still on its way to the floor falls on when it gets there',()=>{
   assert.ok(top(w.corners())<2.5 && w.h.baked,'nothing hangs: '+top(w.corners()));
 });
 test('undo puts it back on its floor',()=>{
-  const log=openJournal();
+  const log=openJournal();markPart(true); // as after a mark with something broken at it
   try {
     const w=make();
     w.run(6);

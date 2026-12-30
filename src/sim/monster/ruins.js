@@ -54,7 +54,8 @@ export function createHeapMaterial() {
   return material;
 }
 
-const broken=(w,h,d,seed)=>{
+/** A slab with its edges bitten off. */
+export const broken=(w,h,d,seed)=>{
   const R=rng(seed),g=new THREE.BoxGeometry(w,h,d,3,1,2).toNonIndexed(),p=g.attributes.position,memo=new Map();
   for (let i=0;i<p.count;i++) {
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=`${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}`;let o=memo.get(k);

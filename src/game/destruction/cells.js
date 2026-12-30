@@ -94,6 +94,22 @@ export function hit(S,x,y,z,radius,amount,falloff=(d,r)=>Math.max(0,1-d/r)) {
   }
   return broke;
 }
+/** Bays that limbs go into: capsules {ax,ay,az,bx,by,bz,r}. One that is entered by less than `skin` metres stays: that is a wall scraped, not a room broken open. */
+export function reached(S,limbs,skin=1.1) {
+  const out=new Set(),step=Math.max(1.5,Math.min(S.du,S.dv,S.h)*.5);
+  for (const c of limbs) {
+    const r=c.r-Math.min(skin,c.r*.4),n=Math.max(1,Math.ceil(Math.hypot(c.bx-c.ax,c.by-c.ay,c.bz-c.az)/step));
+    for (let s=0;s<=n;s++) {
+      const x=c.ax+(c.bx-c.ax)*s/n,y=c.ay+(c.by-c.ay)*s/n,z=c.az+(c.bz-c.az)*s/n,[gu,gv]=gridOf(S,x,z),gk=(y-S.base)/S.h,ru=r/S.du,rv=r/S.dv,rk=r/S.h;
+      for (let k=Math.max(0,Math.floor(gk-rk));k<=Math.min(S.nk-1,Math.floor(gk+rk));k++) for (let j=Math.max(0,Math.floor(gv-rv));j<=Math.min(S.nv-1,Math.floor(gv+rv));j++) for (let i=Math.max(0,Math.floor(gu-ru));i<=Math.min(S.nu-1,Math.floor(gu+ru));i++) {
+        const q=index(S,i,j,k);
+        if (!S.occ[q] || S.down[q] || out.has(q)) continue;
+        if (Math.hypot(Math.max(0,i-gu,gu-i-1)*S.du,Math.max(0,j-gv,gv-j-1)*S.dv,Math.max(0,k-gk,gk-k-1)*S.h)<r) out.add(q);
+      }
+    }
+  }
+  return [...out];
+}
 /** What comes down now: [[bays] a wave]. `first`: bays already broken. Marks them down. */
 export function settle(S,first=[]) {
   const waves=first.length?[first]:[];
@@ -159,16 +175,18 @@ export function blocks(S,cells) {
 /** A block as solids to cut by: the body, and ragged bites along its sides where the building goes on. */
 export function solidsOf(S,b,{over=3.2,up=40,ragged=true}={}) {
   const random=rng((S.seed*7919+b.i0*31+b.j0*57+b.k0*101+b.k1*7)>>>0),out=[];
-  const U=[S.ux,0,S.uz],V=[-S.uz,0,S.ux],line=(axis,i)=>{ // one leaning plane for each line of the grid, whoever asks
+  // One leaning plane for each line of the grid, whoever asks. It leans by a share of a bay over the whole height: by an angle, a tower's
+  // lines ran metres into the next bays up there, past the box they are cut in, and a strip of wall was left hanging beside the breach.
+  const U=[S.ux,0,S.uz],V=[-S.uz,0,S.ux],line=(axis,i)=>{
     const r=rng((S.seed*13+axis*977+i*131)>>>0),n=axis?S.nv:S.nu,d=axis?S.dv:S.du,o=axis?S.v0:S.u0;
-    return {at:o+i*d+(i>0 && i<n?(r()-.5)*Math.min(.7,d*.16):0),lean:i>0 && i<n?(r()-.5)*.13:0,out:i<=0 || i>=n};
+    return {at:o+i*d+(i>0 && i<n?(r()-.5)*Math.min(.7,d*.16):0),lean:i>0 && i<n?(r()-.5)*Math.min(.13,.2*d/Math.max(1,S.roof-S.base)):0,out:i<=0 || i>=n};
   };
   const a0=line(0,b.i0),a1=line(0,b.i1+1),c0=line(1,b.j0),c1=line(1,b.j1+1),y0=b.k0?S.base+b.k0*S.h-.14:S.base-1.2,y1=b.k1>=S.nk-1?S.roof+up:S.base+(b.k1+1)*S.h-.14,mid=S.base;
   const plane=(D,l,sign)=>{const n=[D[0]*sign,-l.lean*sign,D[2]*sign],m=Math.hypot(...n),d=(l.at-l.lean*mid)*sign+(l.out?over:0);return [n[0]/m,n[1]/m,n[2]/m,d/m];};
   const planes=[plane(U,a1,1),plane(U,a0,-1),plane(V,c1,1),plane(V,c0,-1),[0,1,0,y1],[0,-1,0,-y0]];
-  const ends=[[a0.at-(a0.out?over:.6),a1.at+(a1.out?over:.6)],[c0.at-(c0.out?over:.6),c1.at+(c1.out?over:.6)]],box=[Infinity,y0,Infinity,-Infinity,y1,-Infinity];
+  const past=l=>l.out?over:.6+Math.abs(l.lean)*(y1-mid),ends=[[a0.at-past(a0),a1.at+past(a1)],[c0.at-past(c0),c1.at+past(c1)]],box=[Infinity,y0,Infinity,-Infinity,y1,-Infinity];
   for (const u of ends[0]) for (const v of ends[1]) {const x=u*S.ux-v*S.uz,z=u*S.uz+v*S.ux;box[0]=Math.min(box[0],x-.5);box[3]=Math.max(box[3],x+.5);box[2]=Math.min(box[2],z-.5);box[5]=Math.max(box[5],z+.5);}
-  planes.box=box;
+  planes.box=box;planes.wide=.9; // broken edges of a bay that went before lie on these planes and stick out of them (shell.js)
   out.push(planes);
   if (!ragged) return out;
   const top=Math.min(y1,S.roof+2),bite=(u,v,y,hu,hv,hy)=>{

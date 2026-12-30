@@ -8,11 +8,12 @@ const G=9.81,hash=(a,b,c=0)=>{let h=Math.imul(a+7,374761393)^Math.imul(b+13,6682
 
 /**
  * A section: {p pivot, axis (unit), k 1/s and th0 rad (it goes over by itself: th0*(cosh(kt)-1)), w rad/s (as it was pushed),
- * acc m/s2, start s}. How far it has turned after t seconds, and how fast it turns.
+ * acc m/s2, start s, free s: from then on nothing holds it any more and it only turns on as it turned}. How far it has turned after t
+ * seconds, and how fast it turns. (Without `free` the sum runs away: a front that fell for five seconds spun like a drill and threw what broke off it for miles.)
  */
-export const turned=(s,t)=>s.th0*(Math.cosh(s.k*t)-1)+s.w/s.k*Math.sinh(s.k*t);
-const turning=(s,t)=>s.th0*s.k*Math.sinh(s.k*t)+s.w*Math.cosh(s.k*t);
-export const section=(p,axis,{k=.01,th0=0,w=0,acc=[0,0,0],start=0,bend=Infinity,jag=0,hinge=false}={})=>({p,axis,k:Math.max(.01,k),th0,w,acc,start,bend,jag,hinge});
+export const turned=(s,t)=>{const m=Math.min(t,s.free);return s.th0*(Math.cosh(s.k*m)-1)+s.w/s.k*Math.sinh(s.k*m)+(t-m)*turning(s,m);};
+const turning=(s,t)=>{const m=Math.min(t,s.free);return s.th0*s.k*Math.sinh(s.k*m)+s.w*Math.cosh(s.k*m);};
+export const section=(p,axis,{k=.01,th0=0,w=0,acc=[0,0,0],start=0,bend=Infinity,jag=0,hinge=false,free=3.2/Math.max(.01,k)}={})=>({p,axis,k:Math.max(.01,k),th0,w,acc,start,bend,jag,hinge,free});
 
 /** Where a point of it is after t seconds, and how fast it goes there: into out [x,y,z,vx,vy,vz]. */
 export function carried(s,[x,y,z],t,out=[]) {
@@ -97,7 +98,7 @@ export function fallingTower(clusters,b,hit,span,random,{lean=null,rate=5.4}={})
   }
   const ox=hit.x-b.x,oz=hit.z-b.z,l=Math.hypot(ox,oz) || 1,dx=lean?lean.dx:ox/l,dz=lean?lean.dz:oz/l;
   for (const list of at.values()) {
-    const m=middle(list),far=Math.hypot(m[0]-hit.x,m[2]-hit.z),i=out.push(section([m[0],hit.y,m[2]],[dz,0,-dx],{k:.5,th0:.01,w:lean?.05+.22*lean.by:.012+.03*random(),acc:[0,-rate,0],start:parts>1?Math.min(.5,far/span*.4):.02}))-1;
+    const m=middle(list),far=Math.hypot(m[0]-hit.x,m[2]-hit.z),i=out.push(section([m[0],hit.y,m[2]],[dz,0,-dx],{k:.5,free:3,th0:.01,w:lean?.05+.22*lean.by:.012+.03*random(),acc:[0,-rate,0],start:parts>1?Math.min(.5,far/span*.4):.02}))-1;
     for (const c of list) c.sec=i;
   }
   return out;
@@ -109,7 +110,7 @@ export function fallingBays(clusters,groupOf,away,random) {
   for (const c of clusters) {c.sec=-1;const g=groupOf(c);if (g!==null) add(at,g,c);}
   for (const [g,list] of at) {
     if (list.length<3) continue;
-    const m=middle(list),[ox,oz]=away(m,g),low=Math.min(...list.map(c=>c.c[1])),i=out.push(section([m[0]-ox*1.5,low,m[2]-oz*1.5],[oz,0,-ox],{k:1.6,th0:.03,w:.05+.22*random(),acc:[0,-G*(.7+.12*random()),0],start:0}))-1;
+    const m=middle(list),[ox,oz]=away(m,g),low=Math.min(...list.map(c=>c.c[1])),i=out.push(section([m[0]-ox*1.5,low,m[2]-oz*1.5],[oz,0,-ox],{k:1.6,free:1,th0:.03,w:.05+.22*random(),acc:[0,-G*(.7+.12*random()),0],start:0}))-1;
     out[i].group=g;
     for (const c of list) c.sec=i;
   }

@@ -1,13 +1,15 @@
 // Save the City end to end, with the launcher's own messages and a player of a chosen skill.
 // node tools/look/monster.mjs --at 44.9778,-93.265 [--name "City Hall"] [--player usual|slow|weak|wild|expert|pile|none]
-//   [--quality high] [--hour 18.6] [--out work/monster] [--until reveal|play|end|replay|retry] [--still 4] [--sheet 0.15 --from 3.6 --frames 24]
-//   [--when shell|fire|swipe|buckle|hurl|air|charge|reel|falling|ruin|card|replay] (starts the sheet there) [--hp 4] (what the giant has left when play begins)
+//   [--from lat,lon] (the start of its way dragged there) [--minutes n] (not what its way takes) [--skip] (a throw ends the way there) [--tour 12] (seconds of the flight before PLAY; --tour 0 for none)
+//   [--quality high] [--hour 18.6] [--out work/monster] [--until choose|board|play|end|replay|retry] [--still 4] [--sheet 0.15 --from 3.6 --frames 24]
+//   [--when choose|board|shell|fire|swipe|buckle|hurl|air|charge|reel|falling|ruin|card|replay] (starts the sheet there) [--hp 4] (what the giant has left when play begins)
 //   [--part 1] (the part it is in then, 0 to 2) [--at-s 300] (how far it has come) [--seed 1] (the same chances every run)
-//   [--trace] (every frame's cost by part, to out/trace.json) [--noshots] (no pictures: they stop the frames being timed) [--ctrace a,b] (Chrome's trace from a to b s of play) [--q '&radius=640'] (more of the address) [--lane n] (the last throw only while that way is shown)
+//   [--trace] (every frame's cost by part, to out/trace.json) [--noshots] (no pictures: they stop the frames being timed) [--cover] (says what fills each picture from the charge on) [--ctrace a,b] (Chrome's trace from a to b s of play) [--q '&radius=640'] (more of the address) [--lane n] (the last throw only while that way is shown)
 import {mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {arg,flag,launch} from './lib.mjs';
 import {cacheAlso} from './cache-also.mjs';
+import {cover} from './cover.mjs';
 
 const out=arg('out','work/monster'),at=arg('at','44.9772,-93.2654').split(',').map(Number),name=arg('name',flag('at')?'':'City Hall'),kind=arg('player','usual'),until=arg('until','end'),still=Number(arg('still',0)),sheet=Number(arg('sheet',0));
 await mkdir(out,{recursive:true});
@@ -61,20 +63,53 @@ try {
   await page.waitForFunction(()=>window.monster?.setup.map,null,{timeout:60000});
   await page.evaluate(([[lat,lon],name])=>{const {setup}=window.monster;setup.map.fly({lat,lon},15.3);setup.set('start',lat,lon);if (name) setup.pins.start.name=name;},[at,name]);
   await page.waitForSelector('.play:enabled,.setup .bad',{timeout:60000});
-  console.log('way',await page.locator('.setup .status').textContent());
+  if (arg('from','')) {
+    // As a hand does it: the pin is taken hold of and let go of there.
+    await page.waitForTimeout(1500);
+    const pin=await page.locator('.pin-target').boundingBox(),[x,y]=await page.evaluate(([lat,lon])=>window.monster.setup.map.project({lat,lon}),arg('from','').split(',').map(Number)),was=await page.locator('.setup-fact b').textContent();
+    await shoot('map');
+    await page.mouse.move(pin.x+pin.width/2,pin.y+pin.height*.4);await page.mouse.down();
+    for (let k=1;k<=10;k++) {await page.mouse.move(pin.x+pin.width/2+(x-pin.x-pin.width/2)*k/10,pin.y+pin.height*.4+(y-pin.y-pin.height)*k/10);await page.waitForTimeout(60);}
+    await shoot('dragging');await page.mouse.up();
+    await page.waitForSelector('.play:enabled,.setup .bad',{timeout:60000});
+    const got=await page.evaluate(()=>window.monster.setup.path[0]);
+    console.log('dragged',was,'->',await page.locator('.setup-fact b').textContent(),'start',got);
+    assert.ok(Math.hypot((got[1]-Number(arg('from').split(',')[0]))*111320,(got[0]-Number(arg('from').split(',')[1]))*84000)<130,'the start is where it was put');
+  }
+  console.log('way',await page.locator('.setup-fact').textContent(),await page.locator('.setup .status').textContent());
+  assert.match(await page.locator('.setup-fact b').textContent(),/^About \d+ min$/);
+  // Every picture of the cards is there: a missing one is a failure, not a gap.
+  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.rs-card img')].filter(i=>!i.complete || !i.naturalWidth).map(i=>i.src)),[]);
   assert.ok(await page.locator('.play').isEnabled());
   await page.waitForTimeout(sheet?0:2500);
   await shoot('setup');
   await page.evaluate(name=>{if (name) window.monster.setup.pins.start.name=name;},name);
   const t0=Date.now();
   await page.click('.play');
-  for (let k=1;!['reveal','playing','setup'].includes(await state()) && k<400;k++) {
+  for (let k=1;!['choose','setup'].includes(await state()) && k<400;k++) {
     if (k%20===0) console.log('loading',((Date.now()-t0)/1000).toFixed(0)+' s',await page.evaluate(()=>{const {stage}=window.monster,p=document.querySelector('.arrival');return `${window.monster.state} ${p?.textContent.trim().replace(/\s+/g,' ').slice(0,120)} tiles ${stage?.world.tiles?.size} fresh ${stage?.world.fresh}`;}));
     await page.waitForTimeout(1000);
   }
   assert.notEqual(await state(),'setup',await page.locator('.setup .status').textContent());
-  console.log('loaded',((Date.now()-t0)/1000).toFixed(1)+' s',await page.evaluate(()=>{const {fight,way}=window.monster;return {way:Math.round(way.length),town:fight.town.length,stands:fight.stand.stands.map(s=>[Math.round(s.x),Math.round(s.y),Math.round(s.z),+s.sight.toFixed(2)]),street:fight.stand.street && +fight.stand.street.score.toFixed(2)};}));
+  console.log('loaded',((Date.now()-t0)/1000).toFixed(1)+' s',await page.evaluate(()=>{const {fight,way}=window.monster;return {way:Math.round(way.length),town:fight.town.length,stands:fight.stand.stands.map(s=>[Math.round(s.x),Math.round(s.y),Math.round(s.z),+s.sight.toFixed(2)]),kept:fight.wrecking.kept.map(e=>[Math.round(e.height),Math.round(e.area)]),water:fight.giant.deep,rim:+fight.emerge.rim.toFixed(1),...fight.boarding.facts};}));
   assert.deepEqual(await page.evaluate(()=>window.posts),[]);
+  await page.waitForFunction(()=>document.querySelector('.arrival').hidden,null,{timeout:10000});
+  assert.ok(await page.locator('.flyover').isVisible());
+  await shoot('choose');
+  const strip=async()=>{ // a strip of frames, one every --sheet seconds
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+300));
+    for (let k=0;k<Number(arg('frames',24));k++) {await page.clock.runFor(sheet*1000);await page.screenshot({path:`${out}/f${String(k).padStart(3,'0')}.jpg`,quality:88});}
+    throw Object.assign(new Error('done'),{done:true});
+  };
+  if (sheet && arg('when','')==='choose') {if (arg('from',0)) await page.clock.runFor(Number(arg('from',0))*1000);await strip();}
+  if (until==='choose') {for (let t=0;t<Number(arg('tour',12));t+=6) {await page.waitForTimeout(6000);await shoot('tour');}throw Object.assign(new Error('done'),{done:true});}
+  if (!sheet) await page.waitForTimeout(Math.min(4000,Number(arg('tour',12))*1000));
+  if (arg('minutes','')) await page.evaluate(minutes=>window.monster.start({minutes}),Number(arg('minutes')));
+  else await page.locator('.flyover .rs-play').click();
+  assert.equal(await state(),'boarding');
+  assert.deepEqual(await page.evaluate(()=>window.posts),['tracker:connect']);
+  if (sheet && arg('when','')==='board') {if (arg('from',0)) await page.clock.runFor(Number(arg('from',0))*1000);await strip();}
+  if (flag('skip')) {await page.waitForTimeout(1500);await page.evaluate(()=>window.send({type:'shot',x:.5,y:.5,speed:12}));assert.equal(await state(),'starting');}
   await page.evaluate(player,kind);
   await page.evaluate(lane=>{window.lane=lane;},Number(arg('lane',-1))); // --lane n: throws only while that way is shown
   // --trace: every frame of play, what it was spent on: CPU by part, GPU, what was made new, the smoke. Written to out/trace.json.
@@ -93,7 +128,7 @@ try {
     s.draw=(...a)=>{const q=X?gl.createQuery():null;if (q) gl.beginQuery(X.TIME_ELAPSED_EXT,q);const t=performance.now();const r=draw(...a);cur.draw=performance.now()-t;if (q) {gl.endQuery(X.TIME_ELAPSED_EXT);pending.push([cur,q]);}cur.calls=info.render.calls;cur.tris=info.render.triangles;return r;};
     wrap(f,'update','fight');wrap(s,'update','stream');wrap(s.world,'update','world');wrap(m.sound,'update','sound');wrap(s.view,'render','render');wrap(s.horizon,'update','horizon');wrap(s.fleet,'update','fleet');wrap(s.grass,'update','grass');
     for (const k of ['destruct','effects','wrecking','cars','giant','hurled','litter','stand','birds','shells','lane','creature']) wrap(f[k],'update',k);
-    wrap(f.destruct,'work','work');wrap(f,'replay','fight');
+    wrap(f.destruct,'work','work');wrap(f,'replay','fight');wrap(m.view?.solids,'update','solids');wrap(f.emerge,'show','emerge');wrap(f.boarding,'update','boarding');
     new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>24) {const row=rows.findLast(r=>r.t*1000<=e.startTime+e.duration && r.t*1000>=e.startTime-2);(row ?? {}).loaf={d:Math.round(e.duration),block:Math.round(e.blockingDuration),render:Math.round(e.startTime+e.duration-e.renderStart),scripts:[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,4).map(q=>`${q.invoker}|${q.sourceFunctionName}|${(q.sourceURL ?? '').split('/').pop()}:${q.sourceCharPosition} ${Math.round(q.duration)}`)};}}).observe({type:'long-animation-frame',buffered:false});
   });
   // Every frame's time, by what was going on, for the table at the end.
@@ -105,7 +140,7 @@ try {
     window.linked=[];const owner=({renderer,scene},q)=>{const names=new Set();scene.traverse(o=>{for (const m of [o.material,o.customDepthMaterial].flat()) if (m && (renderer.properties.get(m).currentProgram===q || [...renderer.properties.get(m).programs?.values() ?? []].includes(q))) names.add(`${o.parent?.name}/${o.name}:${o.type}:${m.name}`);});return [...names].join(' | ');};let known=null;setInterval(()=>{const m=window.monster,all=m.stage?.renderer.info.programs;if (!all || m.state!=='playing' && m.state!=='ending') return;if (known) for (const q of all) if (!known.has(q)) window.linked.push(`${m.fight.round.clock.toFixed(1)} s ${q.name} ${owner(m.stage,q)} ${q.cacheKey.slice(-160)}`);known=new Set(all);},200);
     window.stops=[];new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>150) {const m=window.monster,r=m.fight.round;window.stops.push(`${Math.round(e.duration)} ms at ${r?.clock.toFixed(1)} s (${m.state} ${r?.act?.name ?? r?.state}): `+[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,2).map(q=>`${q.invoker} ${q.sourceFunctionName} ${Math.round(q.duration)}`).join(', ')+` render ${Math.round(e.startTime+e.duration-e.renderStart)} programs ${m.stage.renderer.info.programs.length} geometries ${m.stage.renderer.info.memory.geometries} textures ${m.stage.renderer.info.memory.textures}${m.fight.stand.riding?' riding':''}`);}}).observe({type:'long-animation-frame'});});
   if (!sheet && (arg('hp',0) || arg('at-s',0))) {
-    await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:60000});
+    await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:90000});
     await page.evaluate(([hp,far,part])=>{const r=window.monster.fight.round;if (hp) Object.assign(r,{hp,temper:part});if (far) r.s=far;},[Number(arg('hp',0)),Number(arg('at-s',0)),Number(arg('part',2))]);
   }
   if (sheet) {
@@ -121,7 +156,9 @@ try {
     for (let k=0;k<Number(arg('frames',24));k++) {await page.clock.runFor(sheet*1000);await page.screenshot({path:`${out}/f${String(k).padStart(3,'0')}.jpg`,quality:88});}
     throw Object.assign(new Error('done'),{done:true});
   }
-  const seen=new Set(),began=Date.now();let landedAt=0;
+  // --cover: at every picture of play from the first charge on, what fills most of it.
+  const covering=async label=>{if (flag('cover') && /charge|fall|strike|lying|replay|end/.test(label)) for (const q of await page.evaluate(`(${cover})(window.monster.stage)`)) console.log('cover',label,JSON.stringify(q));};
+  const seen=new Set(),began=Date.now(),window_={};let landedAt=0;
   const sees=()=>{
     const m=window.monster,c=m.stage.camera,v=m.view,parts=m.fight.creature.volumes(),e=c.position,P=new c.position.constructor();
     let all=0,shown=0,head=false;const block={};
@@ -134,15 +171,15 @@ try {
     }
     return {head,body:+(shown/all).toFixed(2),cam:[Math.round(e.x),Math.round(e.y-(v.groundAt(e.x,e.z)?.y ?? 0)),Math.round(e.z)],cut:m.fight.rescue,block};
   };
-  let lastStill=0,tracing=null,traced=false,profiling=null,profiled=false,profAt=0;
-  const mark=async(label,when)=>{if (when && !seen.has(label)) {seen.add(label);await shoot(label);}};
+  let opening=null,lastStill=0,tracing=null,traced=false,profiling=null,profiled=false,profAt=0;
+  const mark=async(label,when)=>{if (when && !seen.has(label)) {seen.add(label);await shoot(label);await covering(label);}};
   for (;;) {
     const s=await page.evaluate(()=>{const m=window.monster,r=m.fight.round;return {state:m.state,act:r?.act?.name,stage:r?.act?.stage,t:r?.act?.t,hp:r?.hp,s:r?.s,round:r?.state,clock:r?.clock,firing:m.fight.creature.firing,landed:Boolean(m.fight.giant.landing),flying:m.fight.shells.flying,lane:r?.lane};});
-    if (s.state==='reveal') {await mark('reveal-a',Date.now()-began>2500);await mark('reveal-b',Date.now()-began>6500);await mark('reveal-c',Date.now()-began>9500);}
-    if (s.state==='playing' && until==='reveal') break;
+    if (s.state==='boarding' && Date.now()-(window_.at ?? 0)>1500) {window_.at=Date.now();await shoot(`board-${await page.evaluate(()=>window.monster.fight.boarding.phase || 'out')}`);}
+    if (s.state==='playing' && !seen.has('play')) {seen.add('play');console.log('play after',((Date.now()-began)/1000).toFixed(1)+' s',await page.evaluate(()=>({throws:window.monster.fight.round.throws,posts:window.posts})));}
     // --ctrace a,b: the browser's own trace, every process, from a to b seconds of play (a<0: before it begins), to out/ctrace.json.
     if (flag('ctrace')) {
-      const [a,b]=arg('ctrace','-3,8').split(',').map(Number),t=s.state==='playing'?s.clock:s.state==='reveal'?-1:-99;
+      const [a,b]=arg('ctrace','-3,8').split(',').map(Number),t=s.state==='playing'?s.clock:s.state==='boarding'?-1:-99;
       if (!tracing && !traced && t>=a) {tracing=await session.context.newCDPSession(page);await tracing.send('Tracing.start',{categories:'devtools.timeline,disabled-by-default-devtools.timeline,gpu,viz,cc,blink,v8,toplevel,disabled-by-default-gpu.service',transferMode:'ReturnAsStream'});}
       if (tracing && !traced && t>=b) {
         traced=true;const done=new Promise(r=>tracing.once('Tracing.tracingComplete',r));await tracing.send('Tracing.end');const {stream}=await done;let text='';
@@ -150,12 +187,15 @@ try {
         const {writeFile}=await import('node:fs/promises');await writeFile(`${out}/ctrace.json`,text);console.log('ctrace',text.length);
       }
     }
-    // --prof a,b: the JS sampled every 100 us from a to b seconds of play, to out/prof.cpuprofile (and the page's clock when it began).
+    // --prof a,b: the JS sampled every 100 us from a to b seconds of play (a<0: from PLAY), to out/prof.cpuprofile (and the page's clock when it began).
     if (flag('prof')) {
-      const [a,b]=arg('prof','200,300').split(',').map(Number),t=s.state==='playing'?s.clock:-99;
+      const [a,b]=arg('prof','200,300').split(',').map(Number),t=s.state==='playing'?s.clock:s.state==='boarding'?-1:-99;
       if (!profiling && !profiled && t>=a) {profiling=await session.context.newCDPSession(page);await profiling.send('Profiler.enable');await profiling.send('Profiler.setSamplingInterval',{interval:100});profAt=await page.evaluate(()=>performance.now());await profiling.send('Profiler.start');}
       if (profiling && !profiled && (t>=b || s.state==='finished' || s.round==='ruin' || landedAt && Date.now()-landedAt>4000)) {profiled=true;const {profile}=await profiling.send('Profiler.stop');const {writeFile}=await import('node:fs/promises');await writeFile(`${out}/prof.cpuprofile`,JSON.stringify({...profile,pageNowAtStart:profAt}));console.log('profile',profile.samples.length,'samples');}
     }
+    if (s.state==='playing' && until==='board' && !(profiling && !profiled)) break;
+    // What stands where it comes out of the ground is gone from the first moment, and is again at every try.
+    if (s.state==='playing' && opening===null) opening=await page.evaluate(()=>window.monster.fight.result.lost);
     await mark('walk',s.state==='playing' && !s.act);await mark('shell',s.flying && s.state==='playing');
     await mark(`${s.act}-open`,s.act && s.t>2.2 && s.stage==='open');await mark('fire',s.firing && s.stage==='fire');
     for (const k of [0,1,2]) await mark(`fall-way-${k}`,s.round==='reel' && s.lane===k);
@@ -170,7 +210,7 @@ try {
     if (until==='play' && s.clock>Number(arg('seconds',60))) break;
     await page.waitForTimeout(120);
   }
-  if (!['reveal','play','down'].includes(until)) {
+  if (!['board','play','down'].includes(until)) {
     await page.waitForTimeout(1700);await shoot('end');
     const r=await page.evaluate(()=>({...window.monster.fight.result,result:window.monster.fight.round.result,hp:window.monster.fight.round.hp,posts:window.posts}));
     console.log('result',r);
@@ -186,13 +226,16 @@ try {
     const before=await page.evaluate(()=>({loaded:performance.getEntriesByType('resource').length,gone:window.monster.fight.result.lost}));
     const t=Date.now();
     await page.getByRole('button',{name:'Try again'}).last().click();
-    await page.waitForFunction(()=>window.monster.state==='reveal',null,{timeout:20000});
+    await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:20000});
     console.log('retry',Date.now()-t,'ms',before,await page.evaluate(()=>({loaded:performance.getEntriesByType('resource').length,gone:window.monster.fight.result.lost})));
-    assert.equal(await page.evaluate(()=>window.monster.fight.result.lost),0);
+    assert.ok(await page.evaluate(()=>window.monster.fight.result.lost)<=opening,'the town as it was at the first start');
     console.log('broken bodies',broken,'left after the retry',await gone());
     await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:30000});
     await page.waitForTimeout(800);await shoot('again');
     await page.keyboard.press('Escape');assert.equal(await state(),'paused');await shoot('paused');
+    // The setup again, over the same town: nothing is loaded for it.
+    await page.getByRole('button',{name:'Setup'}).first().click();await page.waitForFunction(()=>window.monster.state==='setup',null,{timeout:20000});await page.waitForTimeout(900);assert.ok(await page.locator('.play').isEnabled());await shoot('setup-again');
+    const p=await page.evaluate(()=>window.posts);for (let i=0;i<p.length;i++) assert.equal(p[i],i%2?'tracker:pause':'tracker:connect');assert.equal(p.at(-1),'tracker:pause');
   }
 } catch (error) {if (!error.done) {console.error(error);process.exitCode=1;await shoot('error').catch(()=>{});}}
 finally {

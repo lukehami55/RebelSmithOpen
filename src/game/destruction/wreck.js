@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import {fixedGeometry} from './fixed-geometry.js';
 import {CORE,loosePiece} from './stuff.js';
-import {note,noting} from '../../world/undo.js';
+import {note,noted} from '../../world/undo.js';
 
 // A piece occupies six texels on one page: where it stood and when it sets off, where it lies and how long it flies, how it
 // lies, how it turns and rises, its section with how far it slides, and how it strikes. A section (sections.js) takes a place
@@ -33,7 +33,8 @@ void piecePose() {
     since=uClock-p.w;
     if (s>0.) {
       pieceOn=true;
-      pieceQ=pieceAxis(x.xyz,g.w*(cosh(x.w*s)-1.)+w.x/x.w*sinh(x.w*s));
+      float m=min(s,w.y); // it turns faster only until it hangs free
+      pieceQ=pieceAxis(x.xyz,g.w*(cosh(x.w*m)-1.)+w.x/x.w*sinh(x.w*m)+(s-m)*(g.w*x.w*sinh(x.w*m)+w.x*cosh(x.w*m)));
       pieceAt=p.xyz+pieceTurn(pieceQ,a.xyz-p.xyz)+g.xyz*s*s*.5;
     }
   }
@@ -218,7 +219,10 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     X.fromArray(c.axes[0]);Y.fromArray(c.axes[2]);
     if (held) {Q.setFromAxisAngle(E.fromArray(go.axis),go.turn);X.applyQuaternion(Q);Y.applyQuaternion(Q);}
     const side=(Y.dot(N)<0?-1:1)*(random()<(held?.05:.22)?-1:1);
-    M0.makeBasis(V.fromArray(c.axes[0]),Y.fromArray(c.axes[2]).multiplyScalar(side),Z.crossVectors(V,Y));
+    // Square first: the ways of a thing drawn wider than it is deep are not, and what is turned by them comes out stretched.
+    V.fromArray(c.axes[0]).normalize();Y.fromArray(c.axes[2]).multiplyScalar(side);Y.addScaledVector(V,-Y.dot(V)).normalize();
+    if (!Y.lengthSq()) Y.set(-V.y,V.x,0).normalize();
+    M0.makeBasis(V,Y,Z.crossVectors(V,Y));
     if (Math.abs(X.y)>.75) X.set(go.x-c.c[0]+random()-.5,0,go.z-c.c[2]+random()-.5);
     X.applyAxisAngle(E.set(0,1,0),(random()-.5)*(held?.5:1.6));
     X.addScaledVector(N,-X.dot(N)).normalize();
@@ -271,7 +275,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
       if (g.sec>=0) g.sec+=at+count;
     }
     yield;
-    sections.forEach((s,k)=>data.set([...s.p,s.start+planned+start, ...s.axis,s.k, ...s.acc,s.th0, s.w,0,0,0, -1,0,0,0, 0,0,0,0],(at+count+k)*EACH*4));
+    sections.forEach((s,k)=>data.set([...s.p,s.start+planned+start, ...s.axis,s.k, ...s.acc,s.th0, s.w,s.free,0,0, -1,0,0,0, 0,0,0,0],(at+count+k)*EACH*4));
     all.sort((p,q)=>p.go.start+p.c.c[1]*.05-q.go.start-q.c.c[1]*.05);
     let n=0;
     for (const o of all) {plan(data,o.k,o.c,o.go,ground,random,record);record.box.expandByPoint(E.fromArray(o.c.c));if (++n%40===0) yield;}
@@ -371,7 +375,7 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     }
     if (later) waiting.push({h,at:later+.01,f:()=>drop(h,ground,floorAt,random)});
     if (!go.length) return;
-    const first=h.at,moved=new Map(),old=noting()?{aloft:h.aloft,box:h.box.clone(),texels:[],corners:[]}:null,record={end:0,box:h.box,aloft:stay};
+    const first=h.at,moved=new Map(),old=noted()?{aloft:h.aloft,box:h.box.clone(),texels:[],corners:[]}:null,record={end:0,box:h.box,aloft:stay};
     for (const [a] of go) {const o=a.i*EACH*4;moved.set(a.i,data.slice(o,o+EACH*4));old?.texels.push([o,moved.get(a.i)]);}
     // The corners first, by the old plan; then the new one, lowest first.
     for (const mesh of h.meshes) {

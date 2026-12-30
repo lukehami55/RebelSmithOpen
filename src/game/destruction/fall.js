@@ -101,7 +101,7 @@ export function createFall(ctx) {
   const nearestOf=(sections,[x,y,z])=>{let best=Infinity,at=-1;sections.forEach((s,i)=>{if (s.hinge) return;const d=(s.p[0]-x)**2+(s.p[2]-z)**2+(s.p[1]-y)**2*.6;if (d<best) {best=d;at=i;}});return at;};
   /** A piece goes with its section until that strikes or breaks, and flies on from there with the speed it had. lay: how deep the heap will be. */
   function ride(s,c,k,ground,lay,wood,floorAt=null) {
-    const [px,,pz]=c.c,floor=floorAt?floorAt(px,pz):-Infinity,under=Math.max(ground(px,pz)+heap.depth(px,pz)*.7+(lay?lay(px,pz)*.55:0),floor),q=leaves(s,c,under),[x,y,z,vx,vy,vz]=q.at;
+    const [px,,pz]=c.c,floor=floorAt?floorAt(px,pz):-Infinity,under=Math.max(ground(px,pz)+heap.depth(px,pz)*.7+(lay?lay(px,pz)*.55:0),floor),q=leaves(s,c,under),[x,y,z,ux,vy,uz]=q.at,brisk=Math.min(1,16/Math.max(1,Math.hypot(ux,uz))),vx=ux*brisk,vz=uz*brisk; // the corner of a broad front turns fast: it breaks there, it is not slung away
     // The last of it to strike, and where: that is when the section is heard and throws up its dust (struck, below).
     if (!c.loose && (!s.strike || q.t>s.strike.t)) s.strike={t:q.t,x,y:under,z,n:(s.strike?.n ?? 0)+(c.area ?? 0)};else if (!c.loose) s.strike.n+=c.area ?? 0;
     // It keeps some of what it had: the rest goes into the breaking. What was high up strikes hard and sprays.
@@ -128,13 +128,17 @@ export function createFall(ctx) {
 
   // --- some bays ------------------------------------------------------------------------
   function bays(b,waves,how) {
+    ctx.keep(b);
     if (!standing(b.S)) {whole(b,how.x,how.y,how.z,how.weapon,how.push,Math.max(.15,waves.flat().length/b.S.total));return;}
     b.coming=(b.coming ?? 0)+1;
-    jobs.push(ctx.named?.('bays',coming(b,waves,how)) ?? coming(b,waves,how));
+    const job=coming(b,waves,how);
+    ctx.named?.('bays',job,b);
+    if (how.limb?.urgent && ctx.ahead) ctx.ahead(job); else jobs.push(job);
   }
-  function* coming(b,waves,{x,y,z,weapon,push}) {
+  /** limb: {dx,dz,speed, points [[x,y,z]], detail, dust}: something went through it there and drags along what it broke out (Save the City). */
+  function* coming(b,waves,{x,y,z,weapon,push,limb=null}) {
     if (b.gone) return;
-    const fine=push?.detail ?? 1;
+    const fine=(limb ?? push)?.detail ?? 1;
     yield* ctx.prepare(b);
     if (b.gone) return;
     const S=b.S,all=waves.flat(),wave=new Map(),tile=b.tile;
@@ -156,7 +160,8 @@ export function createFall(ctx) {
     const blockAt=c=>{const [u,v]=gridOf(S,c.c[0],c.c[2]),i=clamp(Math.floor(u),0,S.nu-1),j=clamp(Math.floor(v),0,S.nv-1),q=list.findIndex(q=>i>=q.i0 && i<=q.i1 && j>=q.j0 && j<=q.j1);return q;};
     // A high front does not go over in one: it parts every few storeys, the lowest first.
     const storeys=c=>S.nk<6?0:Math.min(63,Math.max(0,Math.floor((c.c[1]-S.base)/(S.h*4)+(hashPoint(Math.round(c.c[0]/3),Math.round(c.c[2]/3),4)%100/100-.5)*.5)));
-    const thrown=c=>weapon==='fire' || weapon==='car'?0:clamp(1-Math.hypot(c.c[0]-x,c.c[1]-y,c.c[2]-z)/9,0,1);
+    const spots=limb?.points ?? [[x,y,z]],off=c=>{let d=Infinity;for (const [px,py,pz] of spots) d=Math.min(d,Math.hypot(c.c[0]-px,c.c[1]-py,c.c[2]-pz));return d;};
+    const thrown=c=>weapon==='fire' || weapon==='car'?0:clamp(1-off(c)/9,0,1);
     const sections=push?[]:fallingBays(clusters,c=>thrown(c)>.45?null:waveAt(...c.c)*65536+Math.max(0,blockAt(c))*64+storeys(c),([mx,,mz])=>{const ox=mx-b.x,oz=mz-b.z,l=Math.hypot(ox,oz);return l>.5?[ox/l,oz/l]:[1,0];},random);
     for (const s of sections) s.start=.03+Math.floor(s.group/65536)*.3+s.group%64*.11+random()*.08;
     const handle=yield* wreck.addIn(clusters,{materialFor,ruin,ground,random,sections,owner:b.id,parent:groupOf(tile.key),core:BACKS[b.material] ?? BACKS.concrete,stuff:b.material,tones:tones(b),
@@ -165,11 +170,13 @@ export function createFall(ctx) {
       move(c,k) {
         if (c.loose && sections.length && thrown(c)<.45) c.sec=nearestOf(sections,c.c);
         if (c.sec>=0) return ride(sections[c.sec],c,k,ground,null,wood,(tx,tz)=>restAt(b,tx,tz,c.c[1]));
-        const [px,py,pz]=c.c,w=waveAt(px,py,pz),n=c.face?.n,wall=n && Math.abs(n[1])<.5,dx=px-x,dz=pz-z,d=Math.hypot(dx,py-y,dz) || 1,near=weapon==='fire' || weapon==='car'?0:clamp(1-d/9,0,1);
+        const [px,py,pz]=c.c,w=waveAt(px,py,pz),n=c.face?.n,wall=n && Math.abs(n[1])<.5,dx=px-x,dz=pz-z,d=Math.hypot(dx,py-y,dz) || 1,near=limb?thrown(c):weapon==='fire' || weapon==='car'?0:clamp(1-d/9,0,1);
         let tx=px+(k()-.5)*1.2,tz=pz+(k()-.5)*1.2;
         if (wall) {const out=k()<.6?1:-1,len=Math.min(6,(py-S.base)*(.15+.4*k()))+.2;tx+=n[0]*len*out;tz+=n[2]*len*out;}
         const kick=near*near*(wood?5.5:4)*(.4+.8*k());
         tx+=dx/d*kick;tz+=dz/d*kick;
+        // Broken out by a limb it is carried along with that, the farther the higher up it lets go.
+        if (limb) {const go=near*limb.speed*Math.min(1.7,Math.sqrt(Math.max(.2,py-S.base)/9))*(.25+.75*k());tx+=limb.dx*go;tz+=limb.dz*go;}
         if (push) {tx+=push.dx*Math.min(6,push.speed*.2)*k();tz+=push.dz*Math.min(6,push.speed*.2)*k();}
         return {x:tx,z:tz,start:w*.34+k()*(near>.3?.04:.14),vy:near*near*(.4+2.2*k()),spin:(wall?.35:.2)+near,lean:wall?1:.8,sink:.3,floor:restAt(b,tx,tz,py)};
       }});
@@ -182,8 +189,13 @@ export function createFall(ctx) {
     const last=1.2+Math.sqrt(2*S.h*Math.min(S.nk,6)/9.81)+waves.length*.34;
     rebuild(b);
     const ring=list.flatMap(q=>[[q.i0,q.j0],[q.i1+1,q.j1+1]]).map(([i,j])=>at(S,i,j)),rx=ring.map(p=>p[0]),rz=ring.map(p=>p[1]),hull=[[Math.min(...rx),Math.min(...rz)],[Math.max(...rx),Math.min(...rz)],[Math.max(...rx),Math.max(...rz)],[Math.min(...rx),Math.max(...rz)]];
-    const top=Math.min(b.roof,b.base+S.h*(Math.max(...list.map(q=>q.k1))+1)),dust=push?.dust; // push.dust: see whole()
-    if (dust===undefined) ctx.cloud(cx,b.base,cz,hull,b.material,last+1.5,top,clamp(Math.sqrt(reach*S.h*all.length/S.nu/S.nv)/10,.8,2.6));
+    const top=Math.min(b.roof,b.base+S.h*(Math.max(...list.map(q=>q.k1))+1)),dust=push?.dust,foot=b.base+S.h*Math.min(...list.map(q=>q.k0)); // push.dust: see whole()
+    if (limb) {
+      // Dust where it is broken, and at the foot of the wall once what fell from there is down.
+      const big=clamp(Math.sqrt(reach*S.h*all.length/S.nu/S.nv)/10,.8,2.2)*(limb.dust ?? 1),drop=Math.sqrt(2*Math.max(0,foot-b.base)/9.81);
+      ctx.cloud(cx,foot,cz,hull,b.material,1.1,Math.min(top,foot+S.h*3),big);
+      ctx.later(drop+.15,()=>ctx.cloud(cx,b.base,cz,hull,b.material,1.6+last*.4,b.base+4,big));
+    } else if (dust===undefined) ctx.cloud(cx,b.base,cz,hull,b.material,last+1.5,top,clamp(Math.sqrt(reach*S.h*all.length/S.nu/S.nv)/10,.8,2.6));
     else ctx.cloud(cx,b.base,cz,hull,b.material,(last+1.5)*(.4+.6*dust),b.base+(top-b.base)*dust,clamp(Math.sqrt(reach*S.h*all.length/S.nu/S.nv)/10,.8,2.6)*(.35+.65*dust));
     events.emit('collapse',{x:cx,y:b.base,z:cz,size:reach*1.4,height:S.h*(Math.max(...list.map(q=>q.k1))+1),ring:hull,material:b.material,part:true});
     timers.push({t:0,f:t=>{if (t<.25) return false;ctx.after(around,cx,cz,reach+3,{dx:0,dz:0,speed:1.5,weapon:'fall'});return true;}});
@@ -217,7 +229,7 @@ export function createFall(ctx) {
     }
     const made=[],material=b.colliders[0]?.material;
     for (const q of blocks(S,live)) {
-      const ring=[[q.i0,q.j0],[q.i1+1,q.j0],[q.i1+1,q.j1+1],[q.i0,q.j1+1]].map(([i,j])=>at(S,i,j)),top=q.k1>=S.nk-1?b.roof:b.base+(q.k1+1)*S.h;
+      const ring=[[q.i0,q.j0],[q.i1+1,q.j0],[q.i1+1,q.j1+1],[q.i0,q.j1+1]].map(([i,j])=>at(S,i,j)),crown=crownOf(S,q),top=crown>=S.nk-1?b.roof:b.base+(crown+1)*S.h;
       made.push({type:'prism',ring,y0:q.k0?b.base+q.k0*S.h-.3:b.base-1,y1:top,kind:'building',id:b.id,material,open:true});
     }
     tile.colliders.push(...made);tile.grid=null;
@@ -225,11 +237,15 @@ export function createFall(ctx) {
     b.colliders=[...b.colliders.filter(c=>!c.gone),...made];
   }
 
+  /** The highest storey of a block that stands: blocks() takes in the air over a lower wing, which is no body. */
+  const crownOf=(S,q)=>{for (let k=q.k1;k>q.k0;k--) for (let j=q.j0;j<=q.j1;j++) for (let i=q.i0;i<=q.i1;i++) {const c=cellAt(S,i,j,k);if (S.occ[c] && !S.down[c]) return k;}return q.k0;};
+
   // --- all of it --------------------------------------------------------------------------
   function whole(b,x,y,z,weapon,push=null,left=1) {
     if (b.gone) return;
+    ctx.keep(b);
     b.gone=true;
-    jobs.push(ctx.named?.('whole',falling(b,x,y,z,weapon,push,left)) ?? falling(b,x,y,z,weapon,push,left));
+    jobs.push(ctx.named?.('whole',falling(b,x,y,z,weapon,push,left),b) ?? falling(b,x,y,z,weapon,push,left));
   }
   function* falling(b,x,y,z,weapon,push,left) {
     // A collapse asks nothing of the building before its job runs: what still stands of it, if a blow already brought bays down
@@ -323,7 +339,7 @@ export function createFall(ctx) {
     else ctx.cloud(b.x,b.base,b.z,b.ring,b.material,(last+2.2+(tall?2.5:0))*(.4+.6*dust),b.base+(b.roof-b.base)*dust,clamp(Math.sqrt(span*b.height)/16,1,3)*(.35+.65*dust));
     effects.masonry(x,y,z,0,.4,0,Math.min(5,span*.3),b.material,null,Math.round(16*detail));
     timers.push({t:0,f:t=>{if (t<(tall?.5:.22)) return false;ctx.after(around,b.x,b.z,reach+3,{dx:0,dz:0,speed:1.5,weapon:'fall'});return true;}});
-    if (weapon!=='car') for (let k=0;k<Math.min(3,1+Math.round(span/12));k++) {
+    if (weapon!=='car' && weapon!=='limb') for (let k=0;k<Math.min(3,1+Math.round(span/12));k++) {
       const a=R()*6.283,d=span*.28*R(),fx=b.x+Math.cos(a)*d,fz=b.z+Math.sin(a)*d;
       timers.push({t:0,f:t=>{if (t<last+.5+k*.6) return false;ctx.rubbleFire(fx,(ground(fx,fz))+heap.depth(fx,fz)*.8,fz,wood);return true;}});
     }

@@ -59,6 +59,13 @@ export async function launch({gpu=arg('gpu','nvidia'),dist=arg('dist','work/dist
   const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[gpu]) && !a.software);
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11',...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
   const context=await browser.newContext({viewport:{width,height},...(video?{recordVideo:{dir:video,size:{width:1280,height:720}}}:{})});
+  // --fps n: no more frames than that, on a machine somebody else is using.
+  if (arg('fps',0)) await context.addInitScript(gap=>{
+    const next=window.requestAnimationFrame.bind(window);let last=-1e9,list=[],asked=false,id=0;
+    const run=now=>{if (now-last<gap-4) {next(run);return;}last=now;asked=false;const todo=list;list=[];for (const [,f] of todo) f(now);};
+    window.requestAnimationFrame=f=>{list.push([++id,f]);if (!asked) {asked=true;next(run);}return id;};
+    window.cancelAnimationFrame=n=>{list=list.filter(([k])=>k!==n);};
+  },1000/Number(arg('fps')));
   const held=cached?await cache(context):null;
   return {browser,context,url,held,async close() {await browser.close();await server?.close();}};
 }

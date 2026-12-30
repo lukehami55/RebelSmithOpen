@@ -1,6 +1,6 @@
 // The town as it stood at a moment, to go back to: what breaking changed in the tiles is put back where it lies, what it added is
 // taken away. mark() is cheap (the short lists only); the heavy arrays are noted as they are changed (world/undo.js).
-import {openJournal} from '../../world/undo.js';
+import {markPart,openJournal} from '../../world/undo.js';
 
 /** The short lists of a tile that breaking edits: bodies, plants, what is lit from a ceiling. */
 export function listsOf(tile) {
@@ -18,13 +18,14 @@ export function createUndo({source,ledger,heap,fire,trees,build,wreck,bodies,she
   const log=openJournal(),marks=new Set();
   // A tile that comes later was whole when it came, unless it had been here before.
   const add=tile=>{for (const m of marks) if (!m.lists.has(tile.key)) m.lists.set(tile.key,listsOf(tile));};
-  function clear() {log.length=0;marks.clear();}
+  const parts=()=>markPart([...marks].some(m=>!m.whole));
+  function clear() {log.length=0;marks.clear();parts();}
   function mark() {
     const m={at:log.length,whole:!ledger.events,lists:new Map(),heap:heap.copy(),groups:new Map(),
       handles:new Set(wreck.handles),bodies:new Set(bodies.list),trees:new Set(trees.list),fires:new Set(fire.fires)};
     for (const tile of source.tiles.values()) m.lists.set(tile.key,listsOf(tile));
     for (const [key,g] of groups) m.groups.set(key,new Set(g.children));
-    marks.add(m);
+    marks.add(m);parts();
     return m;
   }
   /** Everything as it was at the mark. The mark still stands: it can be gone back to again. */
@@ -39,6 +40,7 @@ export function createUndo({source,ledger,heap,fire,trees,build,wreck,bodies,she
       if (e.kind) kinds.add(e.kind);
     }
     for (const later of marks) if (later.at>m.at) marks.delete(later);
+    parts();
     for (const h of [...wreck.handles]) if (!m.handles.has(h)) h.remove();
     for (const o of [...bodies.list]) if (!m.bodies.has(o)) bodies.remove(o);
     bursts?.sift();

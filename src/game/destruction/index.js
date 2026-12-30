@@ -120,7 +120,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   const quick=[];
   function* swap(make,hold) {const made=yield* make;for (const f of hold) f();dirty(made?.box);}
   // A step of a long sum that ran over its share of a frame is noted (api.slow), so the next slice can be found.
-  const slow=[],label=new WeakMap();
+  const slow=[],label=new WeakMap(),about=new WeakMap();
   function step(list) {
     const t=performance.now(),{done,value}=list[0].next(),d=performance.now()-t;
     if (d>12) {slow.push(`${label.get(list[0]) ?? '?'} ${d.toFixed(0)}`);if (slow.length>40) slow.shift();}
@@ -130,12 +130,21 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   function turn(ms) {
     let waiting=0;
     for (const end=performance.now()+ms;jobs.length>waiting && performance.now()<end;) {
-      const at=step(jobs);
-      if (at==='done') jobs.shift();
+      const job=jobs[0],at=step(jobs);
+      if (at==='done') jobs.splice(jobs.indexOf(job),1);
       else if (at==='wait') {jobs.push(jobs.shift());waiting++;}
     }
   }
-  const named=(name,g)=>{label.set(g,name);return g;};
+  /** of: the building it is about, where it is about one alone. */
+  const named=(name,g,of=null)=>{label.set(g,name);if (of) about.set(g,of);return g;};
+  /** A sum that cannot wait its turn (something is already in there): before all others, after those about the same building. */
+  function ahead(job=null,b=about.get(job)) {
+    const mine=jobs.filter(j=>b && about.get(j)===b),rest=jobs.filter(j=>!mine.includes(j));
+    let i=0;
+    rest.forEach((j,k)=>{if (!about.has(j)) i=k+1;}); // one that may be about this building too
+    rest.splice(i,0,...mine,...job?[job]:[]);
+    jobs.splice(0,jobs.length,...rest);
+  }
   function drop(tile,c) {if (!c.gone) {c.gone=true;if (tile) ledger.collider(tile,c);}}
   /** Sound and dust of something landing, not too many at once. */
   function thud(matter,x,y,z,speed,heavy=1) {
@@ -169,14 +178,21 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     return fall.length;
   }
   const spot=new THREE.Vector3();
-  /** Pieces leave their places. how: {dx,dz,speed,up,weapon,at,burnt,fall}. */
+  /** Pieces leave their places. how: {dx,dz,speed,up,weapon,at,burnt,fall,unhurried}. unhurried: over the next frames, for a blow nobody times (a giant's foot on a long fence). */
   function breakNodes(list,how) {
+    const it=breaking(list,how);
+    if (how.unhurried) {quick.push(named('breaking',it));return list.length;}
+    let n;do n=it.next(); while (!n.done);
+    return n.value;
+  }
+  function* breaking(list,how) {
     list=list.filter(pieces.alive);
     if (!list.length) return 0;
     const {dx=0,dz=0,speed=4,weapon='blast',at=null,burnt=false,fall=false}=how;
     let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
     for (const n of list) {x0=Math.min(x0,n.x-n.r);x1=Math.max(x1,n.x+n.r);z0=Math.min(z0,n.z-n.r);z1=Math.max(z1,n.z+n.r);}
-    const cx=(x0+x1)/2,cz=(z0+z1)/2,reach=Math.hypot(x1-x0,z1-z0)/2,was=fall?null:before(cx,cz,reach),loose=new Map(),touched=new Set();
+    const cx=(x0+x1)/2,cz=(z0+z1)/2,reach=Math.hypot(x1-x0,z1-z0)/2,was=fall?null:yield* beforeIn(cx,cz,reach),loose=new Map(),touched=new Set();
+    if (how.unhurried && !(list=list.filter(pieces.alive)).length) return 0; // something else had it meanwhile
     for (const n of list) {
       touched.add(n.tile);
       if (n.type==='body') {n.body.held=false;bodies.wake(n.body,dx*speed*.3,0,dz*speed*.3);continue;}
@@ -447,7 +463,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   function damage(hit) {
     const c=hit.collider ?? null,l=Math.hypot(hit.dx ?? 0,hit.dz ?? 0) || 1,dx=(hit.dx ?? 0)/l,dz=(hit.dz ?? 0)/l,speed=hit.speed ?? 6,kind=c?kindOf(c):null;
     if (c?.gone || kind==='rubble' || kind==='car') return false;
-    const how={dx,dz,weapon:hit.weapon,speed:hit.weapon==='bullet'?2.5:Math.max(3,speed),at:{x:hit.x,y:hit.y,z:hit.z}};
+    const how={dx,dz,weapon:hit.weapon,speed:hit.weapon==='bullet'?2.5:Math.max(3,speed),at:{x:hit.x,y:hit.y,z:hit.z},unhurried:hit.unhurried};
     // The very piece that was struck, when the ray says which.
     const node=hit.hit?pieces.struck(hit.hit):null;
     if (node && hit.weapon!=='car') return hurtNode(node,hit.amount ?? 10,how);
@@ -813,7 +829,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   }
 
   const bridges=createBridges({world,source,shells,wreck,ledger,materialFor,ruin,groundCache:base=>build.groundCache(base),groupOf,dirty,effects,events,drop,tileOf});
-  const build=createBuildings({world,source,effects,events,shells,wreck,heap,ledger,ruin,heaps,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,named,random:R,detail,before,beforeIn,onCrush:(...a)=>crush(...a),
+  const build=createBuildings({world,source,effects,events,shells,wreck,heap,ledger,ruin,heaps,groupOf,materialFor,erase,dirty,tileOf,timers,jobs,named,ahead,random:R,detail,before,beforeIn,onCrush:(...a)=>crush(...a),
     after,
     release(x,y,z,reach) {
       const list=pieces.gather(x,z,reach+.4,y-reach,y+reach).filter(n=>!n.held || Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach).filter(n=>Math.hypot(n.x-x,(n.y0+n.y1)/2-y,n.z-z)<reach*1.05 && n.y0>(world.groundAt(n.x,n.z,n.y0+1)?.y ?? -1e9)+.4);
@@ -950,7 +966,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   }
   const api={
-    damage,blast,update,ram,nudge,reset,jets,shatter:breakNodes,slow,named:(n,g)=>named(n,g),ledger,wreck,bodies,bursts,trees,fire,pieces,heap,build,shells,
+    damage,blast,update,ram,nudge,reset,jets,shatter:breakNodes,slow,named:(n,g)=>named(n,g),/** What is being worked out about this building comes before all else. */hurry:b=>ahead(null,b),ledger,wreck,bodies,bursts,trees,fire,pieces,heap,build,shells,
     /** More of the long sums for up to ms, nothing else stepped (update() has had its own slice): while the sandbox holds a fall in slow motion. */
     work(ms) {
       const end=performance.now()+ms;

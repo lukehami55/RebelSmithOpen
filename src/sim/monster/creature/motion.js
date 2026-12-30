@@ -24,10 +24,10 @@ export function createMotion(rig,events) {
   for (const n of [...limbs,'move']) springs[n]=SPRINGS[kind(n)] && [0,1,2].map(()=>new Follow(...SPRINGS[kind(n)]));
   // the tail is slower the farther out, and least damped: it arrives last and swings through
   const tail=Array.from({length:TAIL},(_,k)=>[0,1].map(()=>new Follow(.72-.045*k,.46-.015*k,.1)));
-  const bob=new Follow(1.0,.5,0),surge=new Follow(.8,.6,0),guard=new Follow(1.05,.7,.4),palm=new Follow(1.3,.9,.4),high=new Follow(.9,.8,.3,HIPS),side=new Follow(.5,.8,.3),lungs=new Follow(1.2,.7,.3),eyes=[new Follow(5,.9,1),new Follow(5,.9,1)];
+  const bob=new Follow(1.0,.5,0),surge=new Follow(.8,.6,0),guard=new Follow(1.05,.7,.4),tuck=[new Follow(.55,.95,0),new Follow(.55,.95,0)],palm=new Follow(1.3,.9,.4),high=new Follow(.9,.8,.3,HIPS),side=new Follow(.5,.8,.3),lungs=new Follow(1.2,.7,.3),eyes=[new Follow(5,.9,1),new Follow(5,.9,1)];
   const look=[new Follow(.75,.8,.4),new Follow(.75,.8,.4)];
   const step={left:0,right:0},flesh=Object.entries(FLESH).map(([name,[f,z,most]])=>({i:rig.index[name],w:2*Math.PI*f,z,most,at:new Vector3(),v:new Vector3(),was:new Vector3(),fresh:true})),load=[new Follow(1.6,.8,0),new Follow(1.6,.8,0)];
-  let ground=(x,z)=>0,act=null,held=null,clock=0,breath=0,blink=3,pace=0,down=null,yawWas=0,vWas=0,lean=0,glance={x:0,y:0,next:2},hurt=0,air=0,worn=0;
+  let ground=(x,z)=>0,act=null,held=null,clock=0,tight=[0,0],breath=0,blink=3,pace=0,down=null,yawWas=0,vWas=0,lean=0,glance={x:0,y:0,next:2},hurt=0,air=0,worn=0;
 
   function landed(s,force) {bob.v-=3.6*force;surge.v-=Math.min(3,gait.speed*.4)*force;step[s>0?'left':'right']=1;springs.chest[0].v+=9*force;springs.head[0].v+=12*force;springs.jaw[0].v+=10*force;springs.spine1[2].v+=4*force*s;
     for (const n of ['armL','armR']) springs[n][0].v+=8*force;}
@@ -41,7 +41,7 @@ export function createMotion(rig,events) {
     for (const n in springs) springs[n].forEach((s,k)=>s.set(STAND[n]?.[k] ?? 0));
     for (const t of tail) t.forEach(s=>s.set(0));
     for (const f of flesh) f.fresh=true;
-    bob.set(0);surge.set(0);guard.set(0);high.set(at.y+HIPS-2.1);side.set(0);lungs.set(0);look[0].set(0);look[1].set(0);
+    bob.set(0);surge.set(0);guard.set(0);tuck.forEach((t,k)=>t.set(tight[k]));high.set(at.y+HIPS-2.1);side.set(0);lungs.set(0);look[0].set(0);look[1].set(0);
     for (const n of ['L','R']) for (const f of HANDS) for (const p of 'abc') springs[f+p+n][2].set(0);
     update(1/60,{x,z,yaw});
   }
@@ -279,6 +279,14 @@ export function createMotion(rig,events) {
       rig.carry(goal,'chest',x,y,z);rig.way(pole,'chest',e*.75,-.65,-.1);
       rig.reach('arm'+m,'fore'+m,'hand'+m,goal,pole,Math.min(1,shut));
     }
+    // Between close walls the forearms are carried before it; a blow is still a blow.
+    const spare=down || act && /^(swipe|stomp|buckle|stagger|breath|roar|shield)$/.test(act.name)?0:1;
+    for (const [i,m,e] of [[0,'L',1],[1,'R',-1]]) {
+      const w=tuck[i].step(tight[i]*spare,dt)*(1-shut);
+      if (w<.01 || down) continue;
+      rig.carry(goal,'chest',e*(8.6+swing*e),29.5+swing*e*1.6,20.5+swing*e*2.2);rig.way(pole,'chest',e*.42,-.85,-.35);
+      rig.reach('arm'+m,'fore'+m,'hand'+m,goal,pole,Math.min(.94,w));
+    }
     plant(palm.step(down?0:T('plant')[0],dt));
     tailClear();
     soften(dt);
@@ -462,7 +470,7 @@ export function createMotion(rig,events) {
     get action() {return down?(down.stage==='rising'?'rise':'topple'):act?.name ?? null;},
     get progress() {return down?(down.stage==='falling'?clamp(down.t/3.4,0,.99):down.stage==='lying'?1:clamp(down.t/6.4,0,1)):act?clamp(act.t/act.length,0,1):0;},
     get act() {return act;},get down() {return down;},get air() {return air;},
-    set hurt(v) {hurt=v;},
+    set hurt(v) {hurt=v;},set tight(v) {tight=v;},
     /** Blowing: 0 none, below 0 drawing breath, 0..1 the stream. */
     get stream() {return act?.name==='breath' && !act.leaving?(act.t<act.in-.12?-smooth(0,act.in-.12,act.t):smooth(0,.25,act.t-act.in+.12)):0;},
     /** A blow: on top of whatever it does, the part gives, then what it hangs from. dir in the world. */

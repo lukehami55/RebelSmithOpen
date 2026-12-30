@@ -42,15 +42,16 @@ export function nearest(p,spots) {
 /**
  * What is thrown at. ray {o,d}: from the eye through the place the ball struck. town(o,d,far) -> distance to the first thing that
  * stands there. Returns {x,y,z,part,weak}: part null when it passes the monster by. One that strikes close beside an open spot is
- * helped a third of the way to it, and a hair's breadth past the body still counts; nothing else is.
+ * helped a third of the way to it, and a hair's breadth past the body still counts; nothing else is. aim: how large a spot counts as,
+ * by the level (round.js).
  */
-export function targetOf({o,d},volumes,spots,town) {
+export function targetOf({o,d},volumes,spots,town,aim=1) {
   const far=town(o,d,900),body=strike(o,d,volumes,0,far) ?? strike(o,d,volumes,1.4,far),t=body?.t ?? Math.min(far,900),p={x:o.x+d.x*t,y:o.y+d.y*t,z:o.z+d.z*t};
   // An open spot may stand a little proud of the body it is on, or be struck at its edge.
   const near=nearest(p,spots.filter(s=>s.state!=='armoured'));
-  if (near && near.k<2.1 && (body || near.k<1.3)) {
+  if (near && near.k<2.1*aim && (body || near.k<1.3*aim)) {
     const s=near.spot,k=near.k>1?.34:.2;
-    return {x:p.x+(s.x-p.x)*k,y:p.y+(s.y-p.y)*k,z:p.z+(s.z-p.z)*k,part:body?.part ?? s.id,weak:near.k*(1-k)<=1.12?s.id:null};
+    return {x:p.x+(s.x-p.x)*k,y:p.y+(s.y-p.y)*k,z:p.z+(s.z-p.z)*k,part:body?.part ?? s.id,weak:near.k*(1-k)<=1.12*aim?s.id:null};
   }
   return {...p,part:body?.part ?? null,weak:null};
 }

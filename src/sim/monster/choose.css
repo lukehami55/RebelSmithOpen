@@ -1,0 +1,15 @@
+/* The flight before the round: the town, what is to be protected, and Play. The measures are the setup's (../setup.css). */
+.flyover{position:fixed;inset:0;z-index:28;pointer-events:none;overflow:hidden;background:linear-gradient(transparent 62%,rgb(5 8 12 / .5));transition:opacity .5s}
+.fly-place{position:absolute;left:calc(var(--u)*44);bottom:calc(var(--u)*46);max-width:calc(100vw - var(--u)*500);text-shadow:0 2px 3px rgb(0 0 0 / .7),0 0 calc(var(--u)*26) rgb(0 0 0 / .55)}
+.fly-place span{display:block;font:italic 800 calc(var(--u)*27)/1 var(--display);text-transform:uppercase;color:#a9f53c}
+.fly-place b{display:block;margin-top:.1em;font:italic 800 calc(var(--u)*56)/.95 var(--display);text-transform:uppercase;color:#fff;overflow-wrap:anywhere}
+.flyover .rs-play{position:absolute;right:calc(var(--u)*44);bottom:calc(var(--u)*46);width:calc(var(--u)*340);height:calc(var(--u)*88);margin:0;pointer-events:auto}
+.flyover .rs-exit{pointer-events:auto;right:calc(var(--u)*36);top:calc(var(--u)*32)}
+.flyover.gone{opacity:0}
+.flyover.gone button{pointer-events:none}
+@media (prefers-reduced-motion:no-preference){.flyover{animation:fly-in .8s ease-out}}
+@keyframes fly-in{from{opacity:0}}
+@media (max-aspect-ratio:11/10){
+  .fly-place{bottom:calc(var(--u)*150);max-width:90vw}
+  .flyover .rs-play{right:50%;translate:50% 0;width:calc(var(--u)*600)}
+}

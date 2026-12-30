@@ -43,11 +43,11 @@ export function createArena(world) {
     }
     return false;
   }
-  /** The highest thing at a point, seen from above: ground, water or a roof. */
-  function topAt(x,z) {
+  /** The highest thing at a point, seen from above: ground, water or a roof. from: metres over the ground that is looked down from. */
+  function topAt(x,z,from=320) {
     const g=view.groundAt(x,z),w=view.waterAt(x,z);
     if (!g && !w) return null;
-    const floor=Math.max(g?.y ?? -Infinity,w?.y ?? -Infinity),roof=view.raycast(x,floor+320,z,0,-1,0,320.5,{posts:false,ground:false,sheer:false});
+    const floor=Math.max(g?.y ?? -Infinity,w?.y ?? -Infinity),roof=view.raycast(x,floor+from,z,0,-1,0,from+.5,{posts:false,ground:false,sheer:false});
     return {y:roof && roof.y>floor+.4?roof.y:floor,roof:Boolean(roof && roof.y>floor+1.5),water:Boolean(w && w.y>=floor-.01),known:Boolean(world.tileAt(x,z)),provisional:Boolean(g?.provisional && !w)};
   }
   function open(x,z) {

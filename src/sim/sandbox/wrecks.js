@@ -20,7 +20,7 @@ export function createWrecks({view,fleet,effects,sound}) {
       car.wear[local<-.35?0:1]=.95;car.wear[2]=Math.abs(side)>.35?-Math.sign(side):0;
       car.airborne=true;
       Q.setFromEuler(new THREE.Euler(car.pitch || 0,car.yaw || 0,car.roll || 0,'YXZ'));
-      const w={car,h:e.f.spec.height,x:car.x,y:car.y,z:car.z,vx:dx*go,vy:clamp(go*.42,2,8),vz:dz*go,q:Q.clone(),axis:new THREE.Vector3(dz,(r(1)-.5)*.6,-dx).normalize(),spin:(.5+go*.16)*(.7+r(2)*.6),age:0,lift:0,rest:false};
+      const w={car,from:e.f,h:e.f.spec.height,x:car.x,y:car.y,z:car.z,vx:dx*go,vy:clamp(go*.42,2,8),vz:dz*go,q:Q.clone(),axis:new THREE.Vector3(dz,(r(1)-.5)*.6,-dx).normalize(),spin:(.5+go*.16)*(.7+r(2)*.6),age:0,lift:0,rest:false};
       car.q=[w.q.x,w.q.y,w.q.z,w.q.w];
       list.push(w);
       if (list.length>70) {const o=list.findIndex(k=>k.rest);if (o>=0) fleet.remove(list.splice(o,1)[0].car);}

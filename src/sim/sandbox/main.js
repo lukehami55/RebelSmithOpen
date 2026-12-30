@@ -65,7 +65,7 @@ const tally=createTally();
 // The game's own arrival: the place assembles as a model while it is built, and its camera comes down to where the throw is from.
 const arriving=createArrival({onCancel:()=>toSetup()});
 document.body.append(arriving.root);
-const setup=createSetup({ball:{...base,name:'Destruction'},onPlay:open,target:false,title:'Pick a place'});
+const setup=createSetup({ball:base,onPlay:open,target:false,title:`Grow & Wreck / ${base.name}`,heading:'Select a place to wreck'});
 
 /** Throws are wanted whenever there is one to take, on screen and not paused. */
 function tell() {

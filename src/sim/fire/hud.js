@@ -1,7 +1,7 @@
 // What is on the picture while it is played: the homes as a row of marks, the wind, a bar that says how far along it is, and rings over
 // what is about to catch. Few words, read from across a room. And the sheets: pause, end, replay.
 import './hud.css';
-import {brand,el} from '../dom.js';
+import {brand,el,exitChoice} from '../dom.js';
 import {creditsLink} from '../../ui/dom.js';
 import {reduced} from '../../ui/dom.js';
 
@@ -22,7 +22,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
   const lead=el('p',{className:'lead'}),resume=button('Resume',onResume,true);
   const modal=el('section',{className:'sheet over',hidden:true,role:'dialog','aria-modal':'true','aria-labelledby':'fire-title'},
     el('div',{className:'card'},brand(),el('p',{className:'kicker',textContent:'Fire Brigade'}),el('h1',{id:'fire-title',textContent:'Paused'}),lead,
-      el('div',{className:'row'},resume,button('Start over',onRetry),button('New place',()=>onSetup())),creditsLink()));
+      el('div',{className:'row'},resume,button('Start over',onRetry),button('New place',()=>onSetup()),exitChoice()),creditsLink()));
 
   const title=el('h1',{id:'fire-verdict'}),count=el('b'),put=el('b'),hits=el('b'),grade=el('strong'),points=el('b'),detail=el('span'),row=el('div',{className:'fire-homes big'});
   const stat=(value,label)=>el('div',{},value,el('span',{textContent:label}));
@@ -31,7 +31,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
     el('div',{className:'fire-recap'},el('div',{className:'fire-mark'},brand().firstElementChild),title,row,
       el('div',{className:'fire-totals'},stat(count,'Buildings saved'),stat(put,'Fires put out'),stat(hits,'Throws that helped')),
       el('div',{className:'fire-rating'},grade,el('div',{},points,detail)),
-      el('div',{className:'fire-actions'},retry,replay,button('New place',()=>onSetup()))));
+      el('div',{className:'fire-actions'},retry,replay,button('New place',()=>onSetup()),exitChoice())));
   const film=el('section',{className:'fire-film',hidden:true},el('div',{},brand().firstElementChild,el('span',{textContent:'Best save'})),exit,progress);
   const cover=el('div',{className:'fire-cover',hidden:true},brand().firstElementChild);
   document.body.append(finish,film,cover,root,modal,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));

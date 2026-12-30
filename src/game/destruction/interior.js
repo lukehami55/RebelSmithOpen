@@ -228,11 +228,23 @@ export function* interiorOf(b,S,shell,ground) {
     const u=(F.box[0]+F.box[2])/2,v=(F.box[1]+F.box[3])/2,hu=Math.min(6,(F.box[2]-F.box[0])*.16),hv=Math.min(4.5,(F.box[3]-F.box[1])*.16),P=(a,c,y)=>[(u+a)*S.ux-(v+c)*S.uz,y,(u+a)*S.uz+(v+c)*S.ux],tone=[.2,.195,.19];
     // Only in a middle that is built: the middle of a stadium is its field, that of a block round a court its court.
     if (![[0,0],[-hu,-hv],[hu,-hv],[hu,hv],[-hu,hv]].every(([a,c])=>inside(...P(a,c,b.base+1)))) return out;
-    for (let k=0;k<S.nk;k++) for (const [a0,c0,a1,c1] of [[-hu,-hv,hu,-hv],[hu,-hv,hu,hv],[hu,hv,-hu,hv],[-hu,hv,-hu,-hv]]) out.quad(P(a0,c0,levels[k]),P(a0,c0,levels[k]+S.h),P(a1,c1,levels[k]+S.h),P(a1,c1,levels[k]),tone,0,.25);
+    for (let k=0;k<S.nk;k++) {
+      // Bare walls with the edge of a floor and a way in at every storey: where everything round it has gone it stands there to be looked at.
+      const shade=.86+R()*.26;
+      for (const [a0,c0,a1,c1] of [[-hu,-hv,hu,-hv],[hu,-hv,hu,hv],[hu,hv,-hu,hv],[-hu,hv,-hu,-hv]]) {
+        const y=levels[k],len=Math.hypot(a1-a0,c1-c0),ea=(a1-a0)/len,ec=(c1-c0)/len,face=(s0,s1,h0,h1,d,col,thick=0)=>{const q=(s,h)=>P(a0+ea*s+ec*d,c0+ec*s-ea*d,h);out.quad(q(s0,h0),q(s0,h1),q(s1,h1),q(s1,h0),col,0,thick);};
+        face(0,len,y,y+S.h,0,tone.map(v=>v*shade*(ea?1:.86)),.25);
+        if (k) face(-.1,len+.1,y-slab,y,.1,[.3,.29,.27]);
+        const doors=len>7?2:1,room=len/doors,wide=Math.min(ea?1.3:.95,room*.5);
+        if (S.h>2.5) for (let q=0;q<doors;q++) {const m=room*(q+.5);face(m-wide/2,m+wide/2,y+.02,y+2.15,.03,[.035,.035,.04]);}
+      }
+    }
   }
   return out;
 }
 
+/** Marks a broken edge (aTag): it goes with what it is the edge of. */
+export const EDGED=-1;
 /** Broken edges: the wall's own layers between its faces, and what it was built on sticking out. rims: from carve(). */
 export function rimsOf(rims,matter,random,{tank=false,room=1}={}) {
   const out=sheet(),key=tank?'tank':matter,[a,m,c]=EDGE[key] ?? EDGE.concrete,th=THICK[key] ?? .2;
@@ -247,12 +259,12 @@ export function rimsOf(rims,matter,random,{tank=false,room=1}={}) {
     for (let s=0;s<3;s++) {
       const d0=cut[s]*t,d1=cut[s+1]*t,tone=cols[s].map(v=>v*k*(e.room?.6:.8)),A=off(P,d0),B=off(Q,d0),C=off(Q,d1*(s===2?1:jb)),D=off(P,d1*(s===2?1:ja));
       if (e.room && s!==1) continue; // a floor or a partition: its middle shows enough
-      out.quad(A,B,C,D,tone,0,0);
+      out.quad(A,B,C,D,tone,EDGED,0);
     }
     // Into the hole: across the edge, in the wall's plane.
     if (stubs>40*room || tank) continue;
     const E=[(Q[0]-P[0])/len,(Q[1]-P[1])/len,(Q[2]-P[2])/len],I=[N[1]*E[2]-N[2]*E[1],N[2]*E[0]-N[0]*E[2],N[0]*E[1]-N[1]*E[0]],at=random(),mid=[0,1,2].map(i=>P[i]+(Q[i]-P[i])*at-N[i]*t*.5),sign=random()<.5?1:-1;
-    const stub=(dir,l,w,h,col)=>{stubs++;const side=[N[1]*dir[2]-N[2]*dir[1],N[2]*dir[0]-N[0]*dir[2],N[0]*dir[1]-N[1]*dir[0]];out.box(mid.map((q,i)=>q+dir[i]*l*.6),dir,side,N,l,w,h,col.map(v=>v*(.6+random()*.4)));};
+    const stub=(dir,l,w,h,col)=>{stubs++;const side=[N[1]*dir[2]-N[2]*dir[1],N[2]*dir[0]-N[0]*dir[2],N[0]*dir[1]-N[1]*dir[0]];out.box(mid.map((q,i)=>q+dir[i]*l*.6),dir,side,N,l,w,h,col.map(v=>v*(.6+random()*.4)),EDGED);};
     if (matter==='wood' && Math.abs(N[1])<.6 && Math.abs(E[1])<.75 && random()<len*1.6) stub([I[0]*.05,(I[1]>0?1:-1)*sign,I[2]*.05],.1+random()*.3,.02,.045,[.47,.35,.21]);
     else if (matter==='wood' && e.room && random()<len*.9) stub(I.map(v=>v*sign),.1+random()*.35,.02,.09,[.42,.31,.19]);
     else if ((matter==='concrete' || matter==='glass') && random()<len*1.1) stub(I.map((v,i)=>(v*sign+N[i]*(random()-.5)*.7+E[i]*(random()-.5)*.6)),.12+random()*.4,.011,.011,[.22,.12,.08]);

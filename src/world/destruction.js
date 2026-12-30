@@ -136,11 +136,13 @@ export function* carving(piece,solids,{rims=true,tag=-1,every=400}={}) {
       if (out) continue;
       if (all) {into.fan(poly);return;}
       let keep=poly;
+      const through=[]; // the planes that parted it: along one it only ends at (cut there before) there is no new edge
       for (const p of planes) {
         const d=keep.map(v=>v[0]*p[0]+v[1]*p[1]+v[2]*p[2]-p[3]);
         if (d.every(v=>v<=EPS)) continue;
         if (d.every(v=>v>=-EPS)) {split(keep,s+1);keep=null;break;}
         const a=[],b=[];
+        through.push(p);
         for (let k=0;k<keep.length;k++) {
           const u=d[k],w=d[(k+1)%keep.length],P=keep[k],Q=keep[(k+1)%keep.length];
           (u<=0?a:b).push(P);
@@ -154,7 +156,7 @@ export function* carving(piece,solids,{rims=true,tag=-1,every=400}={}) {
       into.fan(keep);
       if (rims) for (let k=0;k<keep.length;k++) {
         const P=keep[k],Q=keep[(k+1)%keep.length];
-        for (const p of planes) {
+        for (const p of through) {
           if (Math.abs(P[0]*p[0]+P[1]*p[1]+P[2]*p[2]-p[3])>2e-3 || Math.abs(Q[0]*p[0]+Q[1]*p[1]+Q[2]*p[2]-p[3])>2e-3) continue;
           for (const [t,u] of bare(P,Q,solids,s)) edges.push([P[0]+(Q[0]-P[0])*t,P[1]+(Q[1]-P[1])*t,P[2]+(Q[2]-P[2])*t,P[0]+(Q[0]-P[0])*u,P[1]+(Q[1]-P[1])*u,P[2]+(Q[2]-P[2])*u,n[0],n[1],n[2],tag<0?0:P[tag]]);
           break;
@@ -184,14 +186,15 @@ export function* carving(piece,solids,{rims=true,tag=-1,every=400}={}) {
   const make=r=>({...piece,data:r.list,count:r.n/S});
   return {inside:make(into),outside:make(rest),rims:edges};
 }
-/** The stretches of an edge that no other solid swallows, as shares of its length. */
+/** The stretches of an edge that no other solid swallows, as shares of its length. One that only meets it there swallows it too: between two
+ *  blocks of bays that go at once there is no edge. */
 function bare(P,Q,solids,own) {
   let list=[[0,1]];
   for (let i=0;i<solids.length && list.length;i++) {
     if (i===own) continue;
     let lo=0,hi=1;
     for (const p of solids[i]) {
-      const a=p[0]*P[0]+p[1]*P[1]+p[2]*P[2]-p[3]+1e-3,b=p[0]*Q[0]+p[1]*Q[1]+p[2]*Q[2]-p[3]+1e-3;
+      const a=p[0]*P[0]+p[1]*P[1]+p[2]*P[2]-p[3]-2e-3,b=p[0]*Q[0]+p[1]*Q[1]+p[2]*Q[2]-p[3]-2e-3;
       if (a>=0 && b>=0) {hi=-1;break;}
       if (a>=0) lo=Math.max(lo,a/(a-b)); else if (b>=0) hi=Math.min(hi,a/(a-b));
     }

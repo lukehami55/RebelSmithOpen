@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRound,gradeOf,judge,lanesOf,savedOf,shareOf,verdictOf,windowOf} from './round.js';
+import {createRound,minutesFor,gradeOf,judge,lanesOf,minutesOf,savedOf,shareOf,verdictOf,windowOf} from './round.js';
 import {aimOf,arc,flightOf,meets,powerOf,strike,targetOf} from './throw.js';
 import {lob} from './hurled.js';
 
 const seeded=s=>()=>(s=(s*16807)%2147483647)/2147483647;
 /** A whole round: one throw every `every` s at `speed`, which strikes the body with chance `body` and an open spot with chance `spot`. */
-function play({every,speed,body,spot,seed=7,length=700}) {
-  const random=seeded(seed),log=[],round=createRound({length,random,emit:(type,e)=>log.push({type,...e,at:round.clock})});
+const TIMES=[2,3,5,8];
+function play({every,speed,body,spot,seed=7,length=700,minutes=5}) {
+  const random=seeded(seed),log=[],round=createRound({length,random,minutes,emit:(type,e)=>log.push({type,...e,at:round.clock})});
   round.start();
   let next=every;
   const flying=[];
-  for (let t=0;t<900 && !/over|topple|ruin/.test(round.state);t+=1/30) {
+  for (let t=0;t<1500 && !/over|topple|ruin/.test(round.state);t+=1/30) {
     if (round.state==='reel' && !round.lanes) round.sway(3);
     round.update(1/30);
     for (const f of flying) f.t-=1/30;
@@ -50,7 +51,7 @@ test('one who hardly hits it loses the landmark in under seven minutes',()=>{
 });
 test('each way in is shown before any comes twice, and stays open long enough to throw at',()=>{
   const {log}=play({every:8,speed:10,body:.1,spot:0}),acts=log.filter(e=>e.type==='act');
-  assert.deepEqual(acts.slice(0,3).map(a=>a.name),['breath','lunge','swipe']);
+  assert.deepEqual(acts.slice(0,4).map(a=>a.name),['hurl','breath','lunge','swipe']);
   assert.ok(acts.every(a=>a.seconds>=5));
   for (let i=4;i<acts.length;i++) assert.notEqual(acts[i].name,acts[i-1].name);
 });
@@ -117,6 +118,10 @@ test('there is always a way worth waiting for, and it alone is green',()=>{
   const clear=judge([{under:0,cost:0},{under:3,cost:90},{under:1,cost:30}]),none=judge([{under:1,cost:20},{under:2,cost:100},{under:2,cost:60}]);
   for (const lanes of [clear,none]) {assert.deepEqual(lanes.map(l=>l.good),[true,false,false]);assert.equal(lanes[0].fell,1);assert.equal(lanes[1].fell,0);assert.ok(lanes[2].fell>0 && lanes[2].fell<.8);}
   assert.ok(judge([{under:1,cost:5},{under:1,cost:5}]).every(l=>l.good && l.fell===1));
+  // Where the building it is about stands is never the way, and does not make the rest look better than they are.
+  const kept=judge([{under:1,cost:20},{under:1,cost:1e8,kept:true},{under:2,cost:60}]);
+  assert.deepEqual(kept.map(l=>l.good),[true,false,false]);assert.deepEqual(kept.map(l=>l.fell),[1,0,0]);
+  assert.equal(verdictOf({won:false,saved:.9,crushed:true}),'Building lost');
 });
 
 // --- the throw ---
@@ -162,10 +167,10 @@ test('help is small: beside an open spot it counts, well off it does not, and a 
 });
 
 // --- its three parts ---
-test('each part is a fight of its own: it shows its ways in, then it throws, then it charges',()=>{
+test('each part is a fight of its own: it throws from the first and shows its ways in, then it throws more, then it charges',()=>{
   const {log}=play({every:7,speed:12,body:.9,spot:.6}),at=n=>log.find(e=>e.type==='temper' && e.n===n)?.at,names=(from,to)=>log.filter(e=>e.type==='act' && e.at>from && e.at<to).map(e=>e.name);
   assert.ok(at(1)>40 && at(2)>at(1)+45,`${at(1)} ${at(2)}`);
-  assert.ok(!names(0,at(1)).some(n=>/hurl|charge/.test(n)));
+  assert.equal(names(0,at(1))[0],'hurl');assert.ok(!names(0,at(1)).includes('charge'));
   assert.equal(names(at(1),at(2))[0],'hurl');assert.ok(!names(at(1),at(2)).includes('charge'));
   assert.equal(names(at(2),1e9)[0],'charge');assert.ok(!names(at(2),1e9).includes('hurl'));
 });
@@ -178,7 +183,7 @@ test('the first way in is the one the place has something for',()=>{
 test('a piece thrown leaves its claw, and strikes home only when nobody stops it',()=>{
   for (const stop of [false,true]) {
     const log=[],round=createRound({length:700,emit:(type,e)=>log.push({type,...e})});
-    round.start();round.hp=70;while (round.temper<1) {round.update(.05);round.hit({part:'chest'});}
+    round.start();round.hp=70;while (round.temper<1) {round.update(.05);round.hit({part:'chest'});}log.length=0;
     while (round.act?.name!=='hurl') round.update(.05);
     while (round.act?.stage!=='air') round.update(.05);
     const before=round.hp;
@@ -192,20 +197,54 @@ test('on a short road it takes its time',()=>{
   assert.ok(speed(450)<speed(800)*.7);
 });
 test('it does nothing that cannot be seen from where the player is, and leaves nothing out for it',()=>{
-  const seen=[],round=createRound({length:1500,fit:name=>name==='lunge'?-1:round.clock>14 || name!=='breath',emit:(type,e)=>{if (type==='act') seen.push(e);}});
+  const seen=[],round=createRound({length:800,fit:name=>name==='lunge'?-1:round.clock>24 || name!=='breath',emit:(type,e)=>{if (type==='act') seen.push(e);}});
   round.start();
   for (let t=0;t<60;t+=.05) round.update(.05);
-  assert.equal(seen[0].name,'lunge');assert.equal(seen[0].side,-1);
-  assert.deepEqual(new Set(seen.slice(0,3).map(e=>e.name)),new Set(['breath','lunge','swipe']));
+  assert.equal(seen[0].name,'hurl');assert.equal(seen[1].name,'lunge');assert.equal(seen[1].side,-1);
+  assert.deepEqual(new Set(seen.slice(0,4).map(e=>e.name)),new Set(['hurl','breath','lunge','swipe']));
   // Nothing shows for long: it walks on, and in the end does what shows most of it.
-  const blind=[],hid=createRound({length:1500,fit:()=>false,emit:(type,e)=>{if (type==='act') blind.push(e);}});
+  const blind=[],hid=createRound({length:800,fit:()=>false,emit:(type,e)=>{if (type==='act') blind.push(e);}});
   hid.start();
   for (let t=0;t<12;t+=.05) hid.update(.05);
   assert.equal(blind.length,1);assert.notEqual(blind[0].name,'lunge');
 });
-test('left alone it is there in six minutes',()=>{
-  const round=createRound({length:700});
-  round.start();
-  while (round.state!=='ruin' && round.clock<900) round.update(1/20);
-  assert.ok(round.clock>150 && round.clock<360,String(round.clock));
+// --- the time it takes ---
+const share=(minutes,who,length)=>{let won=0,at=0;for (let n=1;n<=24;n++) {const {round}=play({...who,minutes,length,seed:n*7919});if (round.state==='topple') {won++;at+=round.clock/minutes/60;}}return {won:won/24,at:at/won};};
+test('whatever time is chosen, it can take as much as makes a fight of that time',()=>{
+  const child={every:9,speed:4.5,body:.55,spot:.22},usual={every:8,speed:10,body:.75,spot:.4},good={every:7,speed:14,body:.85,spot:.6},poor={every:9,speed:10,body:.2,spot:.06};
+  for (const minutes of TIMES) for (const length of [600,900]) {
+    const of=who=>share(minutes,who,length),[c,u,g,p]=[child,usual,good,poor].map(of),say=`${minutes} min, ${length} m: ${JSON.stringify([c,u,g,p])}`;
+    assert.ok(c.won>=.6,say);assert.ok(u.won>=.95 && u.at>.55 && u.at<.95,say);assert.ok(g.won===1 && g.at>.45 && g.at<=u.at,say);assert.ok(p.won<=.35,say);
+  }
+});
+test('one who is behind is helped, one who is ahead is not, and nobody who does not try',()=>{
+  const after=(hp,hits)=>{const r=createRound({length:800,minutes:5});r.start();for (let t=0;t<150;t+=.05) {if (Math.abs(t%8)<.05) {r.thrown();if (hits) r.hits++;}r.hp=hp;r.update(.05);}return r.aim;};
+  assert.ok(after(95,true)>1.2);assert.ok(after(20,true)<.95);assert.ok(after(95,false)<1.1);
+});
+test('the shorter the time the sooner it walks on; a spot is always open long enough to throw at',()=>{
+  const of=minutes=>{const {log,round}=play({every:7,speed:12,body:.5,spot:.3,minutes,length:800});return {rate:log.filter(e=>e.type==='act').length/round.clock,least:Math.min(...log.filter(e=>e.type==='open').map(e=>e.seconds))};},all=TIMES.map(of);
+  assert.ok(all[0].rate<all[3].rate);assert.ok(all.every(l=>l.least>=4.2),JSON.stringify(all));
+});
+test('a time nobody knows is the usual one',()=>{assert.equal(minutesOf('odd'),5);assert.equal(createRound({length:700,minutes:undefined}).minutes,5);});
+test('a spot is larger to one who is helped and smaller to one who is ahead',()=>{
+  const ray=x=>({o:{x,y:5,z:0},d:{x:0,y:0,z:1}}),body=[{part:'chest',ax:0,ay:0,az:100,bx:0,by:10,bz:100,r:8}],spot={id:'chest',x:0,y:5,z:92,r:3,state:'open'},none=()=>Infinity;
+  const widest=aim=>{let x=0;while (targetOf(ray(x),body,[spot],none,aim).weak) x+=.05;return x;};
+  assert.ok(widest(1.35)>widest(1)*1.15);assert.ok(widest(.78)<widest(1)*.9);
+});
+test('a longer road takes longer, within what a round can be, and whatever road it is makes a fight',()=>{
+  let last=0;
+  for (let length=150;length<1600;length+=50) {const m=minutesFor(length);assert.ok(m>=last && m>=2 && m<=8,`${length} m: ${m}`);last=m;}
+  assert.equal(minutesFor(760),5);
+  const usual={every:8,speed:10,body:.75,spot:.4},poor={every:9,speed:10,body:.2,spot:.06};
+  for (const length of [230,380,560,760,980]) {const minutes=minutesFor(length),u=share(minutes,usual,length),p=share(minutes,poor,length),say=`${length} m, ${minutes} min: ${JSON.stringify([u,p])}`;assert.ok(u.won>=.95 && u.at>.5 && u.at<.97,say);assert.ok(p.won<=.35,say);}
+});
+test('left alone it is there when its time is up, however long its road',()=>{
+  for (const [minutes,length] of [...[3,5,8].flatMap(m=>[450,700,1000].map(l=>[m,l])),...[200,300,1300].map(l=>[minutesFor(l),l])]) {
+    const round=createRound({length,minutes,random:seeded(5)});let fastest=0,held=0;
+    round.start();
+    // A house on its way holds it up now and then.
+    while (round.state!=='ruin' && round.clock<900) {held=Math.floor(round.clock/9)%6===0?.12:1;round.update(1/20,held);fastest=Math.max(fastest,round.speed);if (round.clock<minutes*60-1) assert.ok(round.left>0);}
+    assert.ok(Math.abs(round.clock-minutes*60)<6,`${minutes} min, ${length} m: ${round.clock.toFixed(1)} s`);
+    assert.ok(fastest<17,`${minutes} min, ${length} m: ${fastest.toFixed(1)} m/s`);
+  }
 });
