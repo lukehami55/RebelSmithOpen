@@ -711,7 +711,7 @@ function piece(once) {
 function finish(now) {
   if (!warmed) {
     game.fleet.prime?.();prepareWith(view,scene,camera,calm);
-    warmed={at:now,spent:0,all:0,made:'',sent:false,once:false,lone:0,done:false};
+    warmed={at:now,spent:0,all:0,made:'',sent:false,again:false,once:false,lone:0,done:false};
     for (const k in way) way[k]=0;
   }
   // A driver that never reports must not keep the player waiting; one that is slow, but gets on, may take its time: all at once it would
@@ -727,6 +727,7 @@ function finish(now) {
   // One of the long ones is through: what draws with it is looked for again.
   if (lone<warmed.lone) warmed.once=false;
   warmed.lone=lone;
+  if (!warmed.again) {warmed.again=true;view.again();}
   if (!warmed.sent && !(warmed.sent=view.send(14))) {way.send++;return false;}
   if (!arriveAt) return true;
   way.programs=renderer.info.programs.length;
