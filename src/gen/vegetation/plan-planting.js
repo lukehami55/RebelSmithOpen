@@ -268,12 +268,14 @@ function edgeKinds(region) {
   if (thorny(region)) return {thick:.8,wall:()=>[['thornbrush',1]],skirt:()=>[['thornbrush',3],['bunchgrass',3],['yucca',.2]]};
   if (region.biome==='california') return {thick:.5,wall:()=>[['privet',3],['thicket',1]],skirt:()=>[['privet',2],['sagebrush',2],['bunchgrass',3]]};
   if (high) return {thick:.5,wall:()=>[...young,['thicket',1.4],['whips',.8]],skirt:()=>[['bunchgrass',4],['sagebrush',region.elevation<2700?1.6:0],['shrub',2],['seedgrass',2]]};
-  if (rainy(region)) return {thick:.92,wall:p=>[['mantle',3],['redshoots',p>.5?2.4:.6],...young.map(([k,w])=>[k,w*.5]),['bramble',p<.45?4:1.2]],skirt:p=>[['bramble',p<.55?7:2.5],['fern',3],['privet',1.6],['shrub',1],['seedgrass',1]]};
+  if (rainy(region)) return {thick:.92,hem:p=>[['fern',4],['bramble',p<.55?4:2],['seedgrass',1.4],['privet',.6]],wall:p=>[['mantle',3],['redshoots',p>.5?2.4:.6],...young.map(([k,w])=>[k,w*.5]),['bramble',p<.45?4:1.2]],skirt:p=>[['bramble',p<.55?7:2.5],['fern',3],['privet',1.6],['shrub',1],['seedgrass',1]]};
   const saw=sawy(region),warm=region.lat<37,vines=smothered(region);
-  return {thick:.95,kudzu:vines,wall:(p,bank)=>[['mantle',4],['redshoots',p>.5?3.4:1.3],['vine',p>.62?3.4:p<.3?1.6:.3],['whips',.5],['cane',warm && bank?4:0],...young],
+  return {thick:.95,kudzu:vines,hem:(p,bank)=>bank?[['seedgrass',3],['bunchgrass',2],[ferny(region)?'fern':'bramble',2],['goldenrod',1]]:[['bramble',p<.45?4:1.8],['goldenrod',p>.4 && p<.62?4:1.7],[saw?'palmetto':'greenbrier',1.5],[ferny(region)?'fern':'seedgrass',1.5],['seedgrass',1.2],['shrub',1.1],['lace',.5]],wall:(p,bank)=>[['mantle',4],['redshoots',p>.5?3.4:1.3],['vine',p>.62?3.4:p<.3?1.6:.3],['whips',.5],['cane',warm && bank?4:0],...young],
     skirt:p=>[...(saw?[['palmetto',7],['fern',1]]:[['sumac',p>.56?2.6:.15],['bramble',p<.45?4.6:1.6],['goldenrod',p>.4 && p<.62?2.6:.9],['lace',.5]]),['thicket',1.7],['greenbrier',1.1],['shrub',1.3],['seedgrass',2],['bunchgrass',.7],['sapling',.5]]};
 }
 
+/** The foot of a wood the survey met no brush at: how high it is grown up (metres) and how deep. */
+const HEM=[.95,3];
 // The edge of a wood is one closed face from the crowns to the grass: with the light from the side the outer trees keep their limbs, and
 // shoots, saplings, brambles and vines fill what is beneath them. One row of high growth just inside the line the photograph shows, a broken
 // row of low growth before it; the woods behind need neither. Belts nobody mows round (hedgerows, creeks, fences, rail banks) are edge all through.
@@ -325,9 +327,21 @@ function woodEdge(tile,{site,canopy:photo},dry,put) {
     put(piece,px,pz,{yaw:random()*6.28,sx:size*(.9+.25*random()),sy:size*(.8+.42*random()),sz:size*(.9+.25*random()),shade:.8+.24*random(),tint:drowned?[.92,.96,.74]:dull(random)});
   },anchor);
   lattice(tile.bounds,1.8,87,(x,z,random)=>{
-    if (random()>.24+.8*patches(tile,x,z,5,229)) return;
-    const laser=seen(x,z);
-    if (laser!==null && laser<.15) return;
+    const sown=random(),patch=patches(tile,x,z,5,229),laser=seen(x,z);
+    if (laser!==null && laser<.15) {
+      // The survey counts what stands lower than a metre as ground. A wood it met no brush before is not swept to its trunks for that: weeds,
+      // brambles and fern close its foot down to the mown grass, two steps deep, no higher than the beams can have missed.
+      const k=canopy.grid.index(x,z);
+      if (!kinds.hem || !canopy.seg.mask[k] || canopy.depth?.[k]>7 || sown>.5+.6*patch) return;
+      const rim=edge(x,z,7,.5);
+      if (!rim || onVerge(x,z,.45) || !site.free(x,z,.5,1)) return;
+      const ox=x+rim.ox*HEM[1],oz=z+rim.oz*HEM[1];
+      if (rim.d>HEM[1] && !onVerge(ox,oz,.45)) return;
+      const piece=weighted(random,kinds.hem(patches(tile,x,z,11,239),site.bankAt(x,z))),[H,R]=FORM_SIZE[piece],up=HEM[0]*(.55+.6*random())/H,wide=Math.max(up,Math.min(1.15,(.55+.35*random())/R));
+      put(piece,x,z,{yaw:random()*6.28,sx:wide*(.9+.3*random()),sy:up,sz:wide,shade:.84+.18*random(),tint:dull(random),...(piece!=='shrub'?{}:rainy(tile.region)?{green:true}:{wild:true})});
+      return;
+    }
+    if (sown>.24+.8*patch) return;
     const rim=edge(x,z,laser===null?1.1:6,1.5);
     if (!rim || !site.free(x,z,.8,1.5) || onVerge(x,z,.5)) return;
     const piece=random()<.02?'deadfall':weighted(random,kinds.skirt(patches(tile,x,z,11,239))),size=(.6+.6*random())*(piece==='bramble' && rainy(tile.region)?1.45:1);

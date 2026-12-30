@@ -165,7 +165,7 @@ export function planTrees(tile,{site,canopy,crowns,measured}) {
       // (Where the survey looked beneath such a crown and met nothing lower than a man's reach, its limbs hang above that; so do those over a verge.)
       const side=outer && tile.verge?.at(...at),above=outer && (side && side.d-size.radius*.7<side.clear || seen(at[0]+(rim?.ox ?? 0)*size.radius*.6,at[1]+(rim?.oz ?? 0)*size.radius*.6)===0);
       const mast=(lawn || tended) && !outer?clearTrunk({form:size.form,height:size.height,seed:tree.seed,hang,base:source==='photo'?null:crownBase,yard:!grounds && !lawn}):null;
-      const usual=mast ?? (outer?Math.max(above?1.8+1.5*tree.seed:0,size.height*(.01+.08*tree.seed)):lawn || hang!=null && !wooded && !cramped && !managed?Math.min(1.9+1.2*tree.seed,size.height*.3):cramped || managed?Math.min(2.2+.8*tree.seed,size.height*.3):
+      const usual=mast ?? (outer?Math.max(above?(side && side.d-size.radius*.7<side.clear?1.6+1.2*tree.seed:1.1+.9*tree.seed):0,size.height*(.01+.08*tree.seed)):lawn || hang!=null && !wooded && !cramped && !managed?Math.min(1.9+1.2*tree.seed,size.height*.3):cramped || managed?Math.min(2.2+.8*tree.seed,size.height*.3):
         thorny && (native || sown) && size.height<9?size.height*(.02+.08*tree.seed):wooded && !wet?size.height*(.16+.16*tree.seed):0),
         base=mast ?? (hang!=null?Math.min(Math.max(1.4,hang-.3),Math.max(usual,outer?0:size.height*.19)):outer?Math.min(crownBase ?? Infinity,usual):crownBase ?? usual);
       tree.limb=Math.min(size.height*.43,base);
