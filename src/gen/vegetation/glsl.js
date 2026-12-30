@@ -240,12 +240,14 @@ vec3 vegSky(vec3 n) {
 // the viewer, occlusion by depth in the crown, and a floor so nothing goes black.
 /** How light the leaves of trees and bushes are, near and far alike: the one number to set when the camera's exposure changes. It scales all
  *  they send to the eye, so colour, glints and the depth of a crown stay as they are. */
-export const LEAF_LIGHT=1;
+export const LEAF_LIGHT=1.19;
+/** How much paler a green leaf is than its colour: in the light of the sky, in the sun. */
+const FRESH=['.05','.0'];
 export const LIGHT=`
 vec3 vegThrough=vec3(0.);
 #ifdef VEG_GROWN
-// (What comes through a leaf is yellower than what comes off it, but a warm green, not lemon.)
-const vec3 vegFilter=vec3(.81,.86,.54);
+// (What comes through a leaf against what comes off it, as measured on 850 summer leaves of broad-leaved trees: rather more red and green, hardly any blue.)
+const vec3 vegFilter=vec3(1.22,1.29,.2);
 #else
 const vec3 vegFilter=vec3(1.34,1.16,.58);
 #endif
@@ -274,7 +276,9 @@ vec3 vegIrradiance=vec3(0.);
 uniform vec3 uMinAmbient;
 uniform float uNight;
 // How much of its colour a leaf keeps, in the light of the sky, in what it lets through (TONES.leafhue, core/look.js) and where the sun is on it (sunhue).
-${[['vegPale',tone.leafhue],['vegSunned',tone.sunhue]].map(([name,hue])=>`vec3 ${name}(vec3 c) {return ${hue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),${(1-hue).toFixed(3)}*vegLeaf)`};}`).join('\n')}
+// A summer leaf keeps nearly all: vegColour has it as measured already, and to pale it here again made woods grey. What turns, is dry or silver stays as it was.
+float vegFresh(vec3 c) {return clamp((c.g-max(c.r,c.b))/max(c.g,1e-4)*7.-.84,0.,1.);}
+${[['vegPale',tone.leafhue],['vegSunned',tone.sunhue]].map(([name,hue])=>`vec3 ${name}(vec3 c) {return ${hue===1?'c':`mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),mix(${(1-hue).toFixed(3)},${name==='vegPale'?FRESH[0]:FRESH[1]},vegFresh(c))*vegLeaf)`};}`).join('\n')}
 // Evergreens and shrubs are lighter beside the road in photographs than one number for all leaves makes them (code: vegSeason's class).
 float vegLight=1.;
 float vegKind(float code) {return code<0.?1.:code<1.?float(${tone.needle}):code>=9.?float(${tone.brush}):1.;}
@@ -315,7 +319,7 @@ void RE_Direct_Veg(const in IncidentLight directLight,const in vec3 geometryPosi
   float half_=saturate(dot(vegFace,midway)),shine=pow(half_,18.);
   float wax=vegGloss*(.09*shine+.16*shine*shine*shine*shine)*(1.+5.*pow4(1.-saturate(dot(geometryViewDir,midway))))*found*saturate(held*4.)*vegLeaf;
   // On a card for many twigs one leaf in nine or so has it, not the card as a whole; finer than the pixel, all of them a little.
-  wax=mix(wax,.012*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
+  wax=mix(wax*.45*min(vegGlint,3.),.003*vegGloss*vegGlint*found*smoothstep(-.4,.6,-ca),vegMany);
   sheen=mix(sheen,wax,vegLeaf);
   vec3 light=vegSunned(material.diffuseColor*(lit*mix(.1+.9*vegAo,1.,vegLeaf)))+vegPale(vegThrough*back);
 #else
@@ -352,7 +356,7 @@ ${look.has('deep')?`  // A trunk stands before one half of the sky; the crown's 
   sky*=mix(1.,1.9-1.75*vegBury,vegLeaf);
   // (Two unit vectors can give a hair more than one, a root of less than nothing is no number, and the glow spreads one such pixel to a black square.)
   // The skin of an outer leaf mirrors the sky: one that is held so, one in nine on a card for many.
-  float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix(.03+.4*pow(saturate(1.-abs(dot(vegFace,geometryViewDir))),5.),.05*vegGlint,vegMany);
+  float skin=vegLeaf*vegGloss*(1.-deep)*(1.-deep)*mix((.03+.4*pow(saturate(1.-abs(dot(vegFace,geometryViewDir))),5.))*.45*min(vegGlint,3.),.012*vegGlint,vegMany);
   reflectedLight.indirectDiffuse+=sky*(RECIPROCAL_PI*skin*vegBright());
   sky*=mix(vec3(1.),own,deep);
 #else
@@ -398,7 +402,7 @@ vec3 vegColour(vec3 texel,vec3 tint,float leaf,float ao,float patchy) {
   float green=clamp((leafy.g-max(leafy.r,leafy.b))/max(leafy.g,.0001)*4.,0.,1.);
 #ifdef VEG_GROWN
   // Leaves photographed one by one (sprays.js): one gives back about .08 red, .108 green, .047 blue as cameras see whole streets of them; what a crown gives back less than one leaf is its shade (LIGHT).
-  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.92,.66,green))*mix(vec3(.78,.77,.78),vec3(.83,.745,.86),green);
+  leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.92,.75,green))*mix(vec3(.78,.77,.78),vec3(.83,.745,.86),green);
 #else
   leafy=mix(vec3(dot(leafy,vec3(.2126,.7152,.0722))),leafy,mix(.86,.6,green))*mix(vec3(.7,.69,.72),vec3(.69,.69,.74),green);
 #endif

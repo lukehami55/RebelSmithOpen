@@ -327,10 +327,10 @@ vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
 vegSticks=vegTwig*vLeaf.a;
 ${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
-vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.42,vNeedle.x)':'vegSurface.b'});
+vegThrough=diffuseColor.rgb*vegFilter*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.28,vNeedle.x)':'vegSurface.b'});
 ${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
 vegFine_=mix(1.,smoothstep(3.,30.,vegFeet*2.),vLeaf.a);
-vegMany=max(vegFine_,smoothstep(.2,.85,vTone.z));
+vegMany=max(vegFine_,.5*smoothstep(.2,.85,vTone.z));
 vegGlint=mix(9.*pow(fract(vegSurface.b*7.3),8.),1.,max(vNeedle.x,smoothstep(1.5,9.,vegFeet*2.)));
 // Needles stand close and every way: dark, green, without glitter, and light and shade lie on them in masses.
 float vegPin=vNeedle.x*vLeaf.a;
