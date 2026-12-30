@@ -47,7 +47,7 @@ function stage(quality='high') {
   const house=tell(mesh('house')),walker=mesh('walker'),car=mesh('car'),undo=[moves(walker,push=>push(walker.position.x,1,walker.position.z,2.2)),moves(car,push=>push(car.position.x,1,car.position.z,3),{wide:true})];
   house.geometry=new T.BoxGeometry(8,6,8);
   const lights=sun.cascades.map(c=>c.light),held=lights.map(()=>new Map());
-  const renderer={clear() {held[now].clear();},getRenderTarget:()=>null,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,setRenderTarget() {}};
+  const shadowMap={autoUpdate:true,needsUpdate:false},renderer={shadowMap,clear() {held[now].clear();},getRenderTarget:()=>null,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,setRenderTarget() {}};
   let now=0;
   const moving=new Moving(renderer,null);
   // The card's part as a list: what is put aside is who was there.
@@ -56,6 +56,7 @@ function stage(quality='high') {
   moving.aside={copy(target,rows,n,back) {if (!n) return;const m=held[target.k];if (back) held[target.k]=new Map(kept[target.k]);else {kept=kept.slice();kept[target.k]=[...m];}}};
   const drawn=[0,0,0];
   const render=(some,walked)=>{
+    if (!shadowMap.autoUpdate && !shadowMap.needsUpdate) return; // as three does
     for (const l of some) {
       const {shadow}=l;
       if (!shadow.autoUpdate && !shadow.needsUpdate) continue;
@@ -68,9 +69,14 @@ function stage(quality='high') {
     }
   };
   const forward=new T.Vector3(0,0,-1);
-  return {scene,sun,house,walker,car,held,drawn,moving,undo,mesh,frame(x) {
+  return {scene,sun,house,walker,car,held,drawn,moving,undo,mesh,lights,frame(x,mirror=false) {
     scene.updateMatrixWorld();
     sun.update(new T.Vector3(x,1,0),forward);
+    if (mirror) {
+      shadowMap.autoUpdate=false;casters.of(scene,camera,null);
+      if (lays.on) moving.draw(render,lights,casters,scene);else render(lights,casters.every());
+      casters.done();shadowMap.autoUpdate=true;
+    }
     casters.of(scene,camera,null);
     if (lays.on) moving.draw(render,lights,casters,scene);else render(lights,casters.every());
     casters.done();
@@ -99,6 +105,32 @@ test('what moves is where it is in every map it is drawn into, in every frame, a
       assert.ok(Math.abs(s.held[2].get('van')-van.position.x)<=.26,'one far away is never a dot of the picture behind');
     } else assert.ok(late>100,`as before: ${late} of 120 frames late`);
     gone();s.end();
+  }
+  lays.on=false;
+});
+
+test('the water\'s mirror, drawn before the picture, takes no order for a shadow map away',()=>{
+  // As before anything was laid over; with a shelf; and with a clean copy of the whole middle map, as on Apple's cards.
+  for (const [on,whole] of [[false],[true],[true,true]]) {
+    lays.on=on;
+    const [plain,wet]=[false,true].map(mirror=>{
+      const s=stage(),told=[];
+      if (whole) {
+        const own=s.moving.shelfOf.bind(s.moving);
+        s.moving.shelfOf=(k,shadow)=>{if (k!==1) return own(k,shadow);s.moving.maps[1].whole=shadow.mapSize.x;return s.moving.aside;};
+      }
+      for (let i=0;i<8;i++) s.frame(0);
+      for (let i=0;i<200;i++) {
+        const x=i*.6; // a drive of a hundred and twenty metres
+        s.walker.position.x=x;s.car.position.x=x+6;s.house.position.x=i*.01;
+        s.frame(x,mirror);
+        told.push([[...s.drawn],s.lights.map(l=>[...l.shadow.matrix.elements]),s.held.map(h=>[...h].sort())]);
+      }
+      s.end();
+      return told;
+    });
+    assert.deepEqual(wet,plain);
+    assert.ok(plain.at(-1)[0][1]>12);
   }
   lays.on=false;
 });

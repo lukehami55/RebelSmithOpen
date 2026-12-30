@@ -152,6 +152,11 @@ export class Moving {
    * of them to give. False where there is nothing to lay over, and all is drawn as three does.
    */
   draw(render,lights,casters,scene) {
+    // The scene seen another way before the picture is drawn (the water's mirror): three draws no shadow map for it, and what was ordered
+    // for this frame must stay ordered. To lay the movers over then would take the order for done: with water in sight no outer map was
+    // ever drawn anew, and trees by the road threw no shade until the water was out of the look.
+    const {shadowMap}=this.renderer;
+    if (shadowMap?.autoUpdate===false && !shadowMap.needsUpdate) return;
     const inner=[],outer=[],fresh=[];
     for (const l of lights) {
       const k=l.shadow?mapOf(l.shadow.camera):-1;
