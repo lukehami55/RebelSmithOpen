@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {makeGrid} from './raster.js';
 import {atWoodEdge,brushCover,brushSeen,closedOn,rimAt} from './wood-edge.js';
 import {planPlanting} from './plan-planting.js';
+import {FORM_SIZE} from './species.js';
 
 const canopy=mask=>{
   const grid=makeGrid([0,0,60,60],.5),wood=new Uint8Array(grid.size),depth=new Float32Array(grid.size);
@@ -49,21 +50,32 @@ test('measured crowns and the gaps between them count as wood for the brush, a l
   assert.ok(!brushCover(c,[{...row[0],height:2.5}]).seg.mask.some(Boolean));
 });
 
+// A wood east of x=40 along a road; swept: the laser met the ground beneath it and nothing over that.
+const beside=(home,region={lat:40.4,lon:-80.1,biome:'midwest'},swept=false)=>{
+  const grid=makeGrid([-20,-20,148,148],.5),n=grid.size,depth=new Float32Array(n),wood=new Uint8Array(n);
+  for (let j=0,k=0;j<grid.height;j++) for (let i=0;i<grid.width;i++,k++) {depth[k]=Math.max(0,grid.x(i)-40);wood[k]=depth[k]>0?1:0;}
+  const c={grid,wood,depth,seg:{mask:wood,vegMean:new Float32Array(n),rough:new Float32Array(n),floor:.1},layers:{valid:new Uint8Array(n).fill(1),luma:new Float32Array(n),veg:new Float32Array(n),rgb:new Uint8Array(n*3)}};
+  const vectors={buildings:[],nearBuildings:[],zones:[],land:home?[{kind:'cemetery',outer:[[0,0],[128,0],[128,128],[0,128]]}]:[],roads:[{cls:'primary',points:[[30,-20],[30,148]]}],pitches:[],water:[],streams:[]};
+  const site={cutAt:()=>false,lawnAt:()=>false,cropAt:()=>false,bankAt:()=>false,kindAt:()=>0,roofAt:()=>home?10:16,free:()=>true};
+  return planPlanting({bounds:[0,0,128,128],origin:{},region,...(swept && {lidar:{vehicles:{bounds:[0,0,128,128],cols:128,rows:128,bare:new Uint8Array(16384).fill(3),brush:new Uint8Array(16384)}}}),vectors,surfaceAt:()=>'ground'},{site,canopy:c,crowns:[]});
+};
+
 test('a wood along a road is closed to the verge; mown yards beneath trees stay clear',()=>{
-  const plan=home=>{
-    const grid=makeGrid([-20,-20,148,148],.5),n=grid.size,depth=new Float32Array(n),wood=new Uint8Array(n);
-    for (let j=0,k=0;j<grid.height;j++) for (let i=0;i<grid.width;i++,k++) {depth[k]=Math.max(0,grid.x(i)-40);wood[k]=depth[k]>0?1:0;}
-    const c={grid,wood,depth,seg:{mask:wood,vegMean:new Float32Array(n),rough:new Float32Array(n),floor:.1},layers:{valid:new Uint8Array(n).fill(1),luma:new Float32Array(n),veg:new Float32Array(n),rgb:new Uint8Array(n*3)}};
-    const vectors={buildings:[],nearBuildings:[],zones:[],land:home?[{kind:'cemetery',outer:[[0,0],[128,0],[128,128],[0,128]]}]:[],roads:[{cls:'primary',points:[[30,-20],[30,148]]}],pitches:[],water:[],streams:[]};
-    const site={cutAt:()=>false,lawnAt:()=>false,cropAt:()=>false,bankAt:()=>false,kindAt:()=>0,roofAt:()=>home?10:16,free:()=>true};
-    return planPlanting({bounds:[0,0,128,128],origin:{},region:{lat:40.4,lon:-80.1,biome:'midwest'},vectors,surfaceAt:()=>'ground'},{site,canopy:c,crowns:[]});
-  };
-  const wall=plan(false).filter(p=>p.x>36 && p.x<48),high=wall.filter(p=>/mantle|redshoots|vine|young|whips/.test(p.piece));
+  const wall=beside(false).filter(p=>p.x>36 && p.x<48),high=wall.filter(p=>/mantle|redshoots|vine|young|whips/.test(p.piece));
   // No opening wider than two of them along its whole length.
   const at=high.map(p=>p.z).sort((a,b)=>a-b);
   assert.ok(at.length>25 && at.every((z,i)=>!i || z-at[i-1]<14),`${at.length}`);
   assert.ok(wall.length>high.length);
-  assert.equal(plan(true).filter(p=>/mantle|redshoots|vine/.test(p.piece)).length,0);
+  assert.equal(beside(true).filter(p=>/mantle|redshoots|vine/.test(p.piece)).length,0);
+});
+
+test('a wood the survey met no brush at has a green foot of low weeds, but not where the land is dry or kept',()=>{
+  const foot=beside(false,undefined,true).filter(p=>p.x>38 && p.x<45),at=foot.map(p=>p.z).sort((a,b)=>a-b);
+  assert.ok(at.length>40 && at.every((z,i)=>!i || z-at[i-1]<9),`${at.length}`);
+  // What stands a metre high the laser would have told from the ground: only a stray bush of the wood itself does.
+  assert.ok(foot.filter(p=>p.sy*FORM_SIZE[p.piece][0]<1.15).length>foot.length*.85,`${foot.filter(p=>!(p.sy*FORM_SIZE[p.piece][0]<1.15)).length} of ${foot.length}`);
+  assert.ok(beside(true,undefined,true).filter(p=>p.x>38 && p.x<45).length<foot.length/3);
+  assert.ok(beside(false,{lat:37.5,lon:-121,biome:'california'},true).filter(p=>p.x>38 && p.x<45).length<foot.length/3);
 });
 
 test('brush is where the laser met something over bare ground, unknown where no beam got down',()=>{
