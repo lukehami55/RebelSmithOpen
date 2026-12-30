@@ -207,6 +207,7 @@ function hallWall(sink,p,e,f,{floor,top,grade,open,seed}) {
   wallQuad(sink,e,0,e.len,floor,top,f.code,f.colour,seed,{top,floor});
   copingEdge(sink,e,top,f.trim);
   if (open<1.25 || e.len<3 || p.frontUses?.[e.i]==='closed') return;
+  blindBays(sink,p,e,f,{from:header+.55,top});
   if (e.i!==p.auditorium.edge) {
     if (e.len>8 && !touchesWall(p,e,e.len/2-1,e.len/2+1)) {
       const s=e.len/2,y=Math.max(floor-.5,grade(s)+.04);
@@ -226,6 +227,25 @@ function hallWall(sink,p,e,f,{floor,top,grade,open,seed}) {
   if (title) {
     const q=new Face(e).place(title,[region(s-w+.12,s+w-.12,header-.52,header-.02,{o:depth+.018})],{h:.36,min:.13});
     if (q) drawSign(sink,e.F,q,{ink:[.94,.88,.68]});
+  }
+}
+
+/** The closed wall of a hall over its lobby, as such halls were built: piers, a course over the lobby, and blind windows on their sills between. */
+function blindBays(sink,p,e,f,{from,top}) {
+  const T=sink.buf('bldgTrim'),high=top-.75-from;
+  if (high<2.4 || e.len<6) return;
+  const n=Math.max(1,Math.round((e.len-.8)/5.2)),bay=(e.len-.8)/n,rows=Math.max(1,Math.round(high/4.3)),tall=high/rows,pier=scale(f.colour,.9),deep=scale(f.colour,.62),clear=(a,b)=>!touchesWall(p,e,a,b);
+  if (clear(0,e.len)) box(T,e.F,0,e.len,from-.3,from-.05,0,.12,f.trim,STONE,'bd');
+  for (let i=0;i<=n;i++) {const s=.4+i*bay;if (clear(s-.34,s+.34)) box(T,e.F,s-.34,s+.34,from-.05,top-.55,0,.14,pier,PAINT,'b');}
+  for (let i=0;i<n;i++) {
+    const s=.4+(i+.5)*bay,w=Math.min(1.05,bay*.24);
+    if (!clear(s-w-.2,s+w+.2)) continue;
+    for (let k=0;k<rows;k++) {
+      const y=from+k*tall+tall*.24,h=tall*.56;
+      box(T,e.F,s-w,s+w,y,y+h,0,.025,deep,PAINT,'b');
+      box(T,e.F,s-w-.16,s+w+.16,y-.17,y,0,.13,f.trim,STONE,'b');
+      box(T,e.F,s-w-.16,s+w+.16,y+h,y+h+.24,0,.09,f.trim,STONE,'b');
+    }
   }
 }
 

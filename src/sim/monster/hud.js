@@ -1,10 +1,12 @@
-// What is read from across the room: how much the monster has left, how far it is from the place, and one short line at a time.
+// What is read from across the room: how much the monster has left, how soon it is at the place and how far from it, and one short line at a time.
 import '../chase/hud.css';
 import './hud.css';
-import {brand,el} from '../dom.js';
+import {brand,el,exitChoice} from '../dom.js';
 import {creditsLink,reduced} from '../../ui/dom.js';
 import {distanceText} from '../rules.js';
 import {gradeOf,verdictOf} from './round.js';
+
+const clockText=s=>{const n=Math.ceil(Math.max(0,s));return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;};
 
 const set=(node,text)=>{if (node.textContent!==text) node.textContent=text;},MPH=2.23694;
 const svg=(tag,attributes,...children)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for (const k in attributes) n.setAttribute(k,attributes[k]);n.append(...children);return n;};
@@ -22,12 +24,11 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
   const danger=el('div',{className:'city-danger'}),cut=el('div',{className:'city-cut'});
   let foe;
   const root=el('div',{className:'hud city',hidden:true},danger,ring,sign,foe=el('div',{className:'city-foe'},el('div',{},el('span',{textContent:'Monster'}),left),meter),goal,call);
-  const title=el('div',{className:'city-title',hidden:true},el('b',{textContent:'Save the City'}),el('span'));
   const button=(text,onclick,primary=false)=>el('button',{className:primary?'btn primary':'btn',onclick},el('span',{textContent:text}));
   const line=el('p',{className:'lead'}),resume=button('Resume',onResume,true);
   const modal=el('section',{className:'sheet over',hidden:true,role:'dialog','aria-modal':'true','aria-labelledby':'city-paused'},
     el('div',{className:'card'},brand(),el('p',{className:'kicker',textContent:'Save the City'}),el('h1',{id:'city-paused',textContent:'Paused'}),line,
-      el('div',{className:'row'},resume,button('Try again',onRetry),button('New place',()=>onSetup())),creditsLink()));
+      el('div',{className:'row'},resume,button('Try again',onRetry),button('Setup',()=>onSetup()),exitChoice()),creditsLink()));
   const verdict=el('h1',{id:'city-verdict'}),saved=el('b'),lost=el('b'),hit=el('b'),grade=el('strong'),rate=el('b'),detail=el('span');
   const stat=(value,label)=>el('div',{},value,el('span',{textContent:label}));
   const retry=button('Try again',onRetry,true),replay=button('Watch the fall',onReplay),exit=button('End replay',onExitReplay),progress=el('i');
@@ -37,8 +38,8 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
     el('div',{className:'chase-recap'},el('div',{className:'chase-mark'},brand().firstElementChild),verdict,
       el('div',{className:'chase-totals'},stat(saved,'Town standing'),stat(lost,'Buildings lost'),stat(hit,'Hardest hit')),
       el('div',{className:'chase-rating'},grade,el('div',{},rate,detail)),
-      el('div',{className:'chase-actions'},retry,replay,button('New place',()=>onSetup()))));
-  document.body.append(root,cut,title,finish,film,cover,modal,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
+      el('div',{className:'chase-actions'},retry,replay,button('Setup',()=>onSetup()),exitChoice())));
+  document.body.append(root,cut,finish,film,cover,modal,el('div',{className:'attribution',textContent:'© OpenStreetMap contributors, Overture Maps · USGS 3DEP & LiDAR · USDA NAIP'}));
   let until=0,spot=null,warming=null;
   // Every look the HUD takes in a round, as copies a hair from clear over the loading screen: the browser makes what it
   // paints them with there, not with a stall of a tenth of a second the first time each shows in play.
@@ -54,7 +55,7 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
       const g=r.querySelector('.city-ring');g.style.display='block';g.classList.add('new');g.style.transform=`translate(50vw,50vh) scale(${part})`;
       const c=r.querySelector('.city-call');c.className=`city-call ${['','hot','good high'][+part-1]}`;c.textContent='Hit it';
     });
-    copy(title);copy(cut);
+    copy(cut);
     // The card as it stands, but not the picture behind it greyed: that follows the card's own showing.
     for (const result of ['won','lost']) copy(finish,f=>{f.hidden=true;f.style.display='grid';f.dataset.result=result;});
     copy(film,f=>{f.hidden=true;f.style.display='block';});
@@ -69,13 +70,13 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
       if (!on) {warming?.remove();warming=null;}
       else if (!warming) document.body.append(warming=warmed());
     },
-    hide() {warming?.remove();warming=null;root.hidden=modal.hidden=finish.hidden=film.hidden=cover.hidden=title.hidden=true;document.body.classList.remove('city-bars');},
+    hide() {warming?.remove();warming=null;root.hidden=modal.hidden=finish.hidden=film.hidden=cover.hidden=true;},
     cover() {cover.hidden=false;},
     reveal() {cover.hidden=true;if (!reduced()) document.getElementById('scene').animate([{opacity:0},{opacity:1}],450);},
     /** The picture changes place: a blink of dark, so the eye takes it for a cut. */
     cut() {cut.animate([{opacity:1},{opacity:0}],{duration:reduced()?1:260,easing:'ease-out'});},
-    opening(name) {document.body.classList.add('city-bars');title.lastChild.textContent=`Keep it away from ${name}`;title.hidden=false;},
-    begin() {document.body.classList.remove('city-bars');title.hidden=true;root.hidden=false;},
+    /** The last thing to come: the bars, and the way to stop. */
+    begin() {root.hidden=false;if (!reduced()) for (const n of [foe,goal]) n.animate([{opacity:0},{opacity:1}],{duration:450,easing:'ease-out'});},
     /** One line at a time; seconds 0: until the next. */
     say(text,seconds=0,tone='') {
       if (call.textContent!==text) {call.className=`city-call ${tone}`;call.textContent=text;if (!reduced() && text) {call.style.animation='none';void call.offsetWidth;call.style.animation='';}}
@@ -83,7 +84,7 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
     },
     /** These lines are no longer true. */
     hush(...texts) {if (texts.includes(call.textContent)) this.say('');},
-    show({hp,metres,name},now) {
+    show({hp,metres,left,name},now) {
       if (now>until) {until=Infinity;set(call,'');}
       // One bar for each of its three parts, so that every hit is seen to count; the pips are the parts it has left.
       const value=Math.ceil(hp),part=hp>66?0:hp>33?1:2,lo=[66,33,0][part],share=Math.max(0,(hp-lo)/([100,66,33][part]-lo));
@@ -93,8 +94,8 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
         foe.dataset.part=String(part+1);
         fill.style.transform=loss.style.transform=`scaleX(${share.toFixed(3)})`;
       }
-      set(far,`${distanceText(metres)} away`);set(place,`from ${name}`);
-      goal.classList.toggle('near',metres<170);
+      set(far,clockText(left));set(place,`${distanceText(metres)} from ${name}`);
+      goal.classList.toggle('near',metres<170 || left<30);
       danger.style.opacity=metres<170?String(Math.min(.9,(170-metres)/150)):'0';
     },
     /** A blow told: the bar jumps. big: it struck where it was open. */
@@ -124,7 +125,7 @@ export function createHud({onPause,onResume,onRetry,onSetup,onReplay,onExitRepla
       grade.textContent=letter;grade.setAttribute('aria-label','Grade '+letter);
       rate.textContent=`${r.hits} of ${r.throws} on target`;
       detail.textContent=`${r.opens} in the open · ${minutes}:${String(seconds).padStart(2,'0')}`;
-      replay.hidden=!won;finish.hidden=false;
+      replay.hidden=!won && !r.crushed;finish.hidden=false;
       retry.focus({preventScroll:true});
     },
     replay() {finish.hidden=true;film.hidden=false;progress.style.transform='scaleX(0)';exit.focus();},

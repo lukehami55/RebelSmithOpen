@@ -63,6 +63,49 @@ const FAR_WINDOWS=/* glsl */`
     }
   }
   diffuseColor.a=1.;`;
+// The far town by day, where it is looked at from on high (facades): each wall's storeys and bays from its own measures (gen/horizon.js blocks),
+// none cut at a corner or a roof. What a building is like, punched, banded or all glass, follows from its height and colour. All of it settles to
+// its mean before a pane falls under a pixel.
+const FACADES=/* glsl */`
+  {
+    vec3 n=normalize(cross(dFdx(vFar),dFdy(vFar)));
+    bool home=diffuseColor.a<.75;
+    if (vFace.w>1. && abs(n.y)<.3) {
+      float wide=vFace.z,high=vFace.w-2.,up=high-vFace.y;
+      bool flats=home && high>12.; // many homes over each other: no cottage windows, which vanish on a tower's wall
+      float who=bHash(vec2(floor(vFace.w*10.+.5),dot(floor(diffuseColor.rgb*255.+.5),vec3(1.,3.,7.))));
+      vec2 px=max(vec2(fwidth(vFace.x),fwidth(vFace.y)),vec2(.001));
+      float kind=fract(who*7.7)+(high>45.?.22:0.),tall=home?3.:mix(3.4,4.1,fract(who*3.3)),head=home && !flats?.35:1.1;
+      bool shed=!home && high<9. && wide>26.;
+      vec2 count=max(vec2(1.),floor(vec2((wide-1.2)/(flats?mix(3.2,4.6,fract(who*5.1)):home?3.3:shed?6.:mix(2.6,4.4,fract(who*5.1)))+.5,(high-head)/tall+.35)));
+      vec2 at=vec2((vFace.x-.6)/max(.5,wide-1.2),up/max(1.,high-head))*count,w=px*count/vec2(max(.5,wide-1.2),max(1.,high-head)),id=floor(at);
+      float on=step(0.,at.x)*step(at.x,count.x)*step(0.,at.y)*step(at.y,count.y)*step(1.6,wide);
+      vec2 size=flats?(fract(who*7.7)<.55?vec2(.62,.58):vec2(.93,.52)):home?vec2(.36,.46):shed?vec2(.82,.2):kind<.42?vec2(.46,.54):kind<.74?vec2(.95,.5):vec2(.93,.82),mid=vec2(.5,shed?.72:.52);
+      if ((!home || flats) && !shed && id.y<.5 && count.y>1.5) {size=vec2(.88,.74);mid.y=.44;} // shops and lobbies
+      vec2 f=fract(at),c=clamp((size*.5-abs(f-mid))/w+.5,0.,1.);
+      c=mix(c,size,smoothstep(vec2(.35),vec2(.9),w));
+      float pane=c.x*c.y*on,fine=1.-smoothstep(.3,.9,max(w.x,w.y)),room=bHash(id+who*91.);
+      // The wall: its cap and the shadow under it, a course over the ground floor, dirt toward the foot.
+      vec3 wall=diffuseColor.rgb*(.93+.14*fract(who*13.))*(.88+.12*smoothstep(0.,9.,up));
+      if (!home || flats) {
+        float edge=max(px.y,.05);
+        wall*=1.+.14*(1.-smoothstep(.75-edge,.75+edge,vFace.y))-.2*smoothstep(.75-edge,.75+edge,vFace.y)*(1.-smoothstep(1.05-edge,1.05+edge,vFace.y));
+        if (kind>=.42 && !shed) wall*=1.-.13*smoothstep(.42,.5,abs(f.y-.5))*(1.-smoothstep(.2,.6,w.y));
+      }
+      vec3 glass=mix(vec3(.05,.062,.075),vec3(.13,.185,.235),kind>.74?.9:.3)*(.8+.45*smoothstep(0.,60.,up));
+      glass+=vec3(.2,.19,.17)*mix(.12,step(.72,room)*(.35+.4*fract(room*17.)),fine)*(kind>.74?.35:1.);
+      diffuseColor.rgb=mix(wall,glass,pane);
+      if (uNight>.02) {
+        float shift=tenantLight(bHash(floor(id*vec2(.33,1.))+who*7.),home),lit=step(mix(home?.95:.92,home?.48:.62,shift),room),mean=mix(.05,.45,tenantLight(.5,home));
+        totalEmissiveRadiance+=(home?vec3(1.,.68,.415):vec3(1.,.795,.60))*mix(mean,lit,fine)*pane*.18*uNight;
+      }
+    } else if (n.y>.7 && !home) {
+      // Felt laid in lengths, patched and streaked where the water stands.
+      vec2 q=vFar.xz*.16;float far=smoothstep(.25,.8,max(fwidth(q.x),fwidth(q.y)));
+      diffuseColor.rgb*=mix(.9+.2*bHash(floor(q*vec2(1.,.3))),1.,far);
+    }
+  }
+  diffuseColor.a=1.;`;
 const FAR_LAMPS=/* glsl */`
   if (uNight>.02) {
     vec2 at=vFar.xz/37.,id=floor(at);
@@ -98,8 +141,9 @@ const WALL=/* glsl */`
   }`;
 
 export class Horizon {
-  constructor({scene,world,ground,water,trees=null}) {
-    Object.assign(this,{scene,world,ground,water,trees});
+  /** facades: by day too the far houses have windows, each wall by its own measures (world.facades asks the workers for them). */
+  constructor({scene,world,ground,water,trees=null,facades=false}) {
+    Object.assign(this,{scene,world,ground,water,trees,facades});
     this.patches=new Map();
     this.pending=new Map(); // patch key -> worker (the distance workers, then the tile workers)
     this.failed=new Map();
@@ -146,13 +190,19 @@ export class Horizon {
   }
   /** whole: hidden tile by tile by its index alone, never cut at their line, and dark after dark. */
   plain(level,attribute,whole=false) {
+    const faced=this.facades && attribute==='color' && !whole;
     const material=new THREE.MeshLambertMaterial({vertexColors:attribute==='color',side:attribute==='shade'?THREE.DoubleSide:THREE.FrontSide,polygonOffset:attribute==='shade',polygonOffsetFactor:-1,polygonOffsetUnits:-2});
     material.onBeforeCompile=p=>{
       this.hide(p,level);
       if (attribute==='color') p.uniforms.uHour=env.uHour;
       p.uniforms.uNight=whole?{value:0}:env.uNight;
-      if (whole) p.uniforms.finished={value:this.none};
-      p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\nuniform float uNight;\n${attribute==='color'?BUILDING_HASH+WINDOW_LIGHT:''}`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:FAR_WINDOWS}`);
+      // A block that reaches over the line of a finished tile is not cut there (it stood open like a building without its corner): it goes and comes whole, by its index.
+      if (whole || faced) p.uniforms.finished={value:this.none};
+      p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\nuniform float uNight;\n${attribute==='color'?BUILDING_HASH+WINDOW_LIGHT:''}`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:faced?FACADES:FAR_WINDOWS}`);
+      if (faced) {
+        p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aFace;varying vec4 vFace;').replace('#include <begin_vertex>','#include <begin_vertex>\nvFace=aFace*.1;');
+        p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vFace;');
+      }
       if (attribute!=='shade') return;
       p.uniforms.pal=this.ground?.uniforms.pal ?? {value:null};
       p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 shade;varying vec3 vShade;').replace('#include <begin_vertex>','#include <begin_vertex>\nvShade=shade;');
@@ -160,7 +210,7 @@ export class Horizon {
         .replace('#include <lights_fragment_end>',stoneGloss('')).replace('#include <opaque_fragment>',`\n#if NUM_RECT_AREA_LIGHTS > 6\n${stonePale('')}\n#endif\n#include <opaque_fragment>`);
     };
     seasonal(material,attribute==='shade'?'road':whole?'thing':'roof');
-    material.customProgramCacheKey=()=>`far:${attribute}:${level}`;
+    material.customProgramCacheKey=()=>`far:${attribute}:${level}${faced?':faced':''}`;
     return material;
   }
   still(level) {
@@ -357,7 +407,7 @@ export class Horizon {
         part.mesh.visible=g.groups.length>0;
         continue;
       }
-      const open=part.ranges.filter(r=>!stands(this.world.tiles.get(r.key))),shown=open.map(r=>r.key).join(' ');
+      const under=p.level===1 && part.whole,open=part.ranges.filter(r=>!stands(this.world.tiles.get(r.key)) && !(under && hidden(r.near))),shown=open.map(r=>r.key).join(' ');
       if (shown===part.shown) continue;
       part.shown=shown;
       part.mesh.visible=open.length>0;
@@ -407,24 +457,25 @@ export class Horizon {
       groups.get(k).list.push(b);
     }
     const parts=[...groups.values()].map(({material,list})=>{
-      const total=list.reduce((n,b)=>n+b.position.length/3,0),position=new Float32Array(total*3),normal=new Int8Array(total*4),color=new Uint8Array(total*4),ranges=[];
+      const total=list.reduce((n,b)=>n+b.position.length/3,0),position=new Float32Array(total*3),normal=new Int8Array(total*4),color=new Uint8Array(total*4),lie=this.facades && material===shared.block?new Int16Array(total*4):null,ranges=[];
       let at=0;
       for (const b of list) {
         const n=b.position.length/3;
-        position.set(b.position,at*3);normal.set(b.normal,at*4);color.set(b.color,at*4);
-        ranges.push({key:`${b.tx},${b.tz}`,start:at,count:n});
+        position.set(b.position,at*3);normal.set(b.normal,at*4);color.set(b.color,at*4);if (lie && b.face) lie.set(b.face,at*4);
+        ranges.push({key:`${b.tx},${b.tz}`,near:`0:${Math.floor(b.tx*TILE/PATCH[0])},${Math.floor(b.tz*TILE/PATCH[0])}`,start:at,count:n});
         at+=n;
       }
       const g=new THREE.BufferGeometry();
       g.setAttribute('position',new THREE.BufferAttribute(position,3));
       g.setAttribute('normal',new THREE.BufferAttribute(normal,4,true));
       g.setAttribute('color',new THREE.BufferAttribute(color,4,true));
+      if (lie) g.setAttribute('aFace',new THREE.BufferAttribute(lie,4));
       // The index changes as tiles arrive: it stays.
       shed(g).setIndex(new THREE.BufferAttribute(new Uint32Array(total),1));
       const mesh=new THREE.Mesh(g,material);
       mesh.matrixAutoUpdate=false;
       group.add(mesh);
-      return {mesh,ranges,shown:null};
+      return {mesh,ranges,whole:Boolean(lie),shown:null};
     });
     // Ground, streets and water by the cell that hides them (gen/horizon.js byCell): only the open cells are drawn (paintCover).
     for (const [part,mesh] of [[terrain,ground],[ribbons,lanes],[water,sheet]]) if (mesh && part?.cells?.length && CELLED) {
@@ -454,7 +505,7 @@ export class Horizon {
    *  their programs are linked with the place, before play, and never first met in flight. */
   standIns() {
     const g=new THREE.BufferGeometry(),set=(name,size,T=Float32Array,n=false)=>g.setAttribute(name,new THREE.BufferAttribute(new T(3*size),size,n));
-    set('position',3);set('normal',4,Int8Array,true);set('color',4,Uint8Array,true);set('shade',3);set('aTone',4);
+    set('position',3);set('normal',4,Int8Array,true);set('color',4,Uint8Array,true);set('shade',3);set('aTone',4);if (this.facades) set('aFace',4,Int16Array);
     g.setIndex([0,1,2]);g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
     const group=new THREE.Group();
     group.name='far looks';group.visible=false;

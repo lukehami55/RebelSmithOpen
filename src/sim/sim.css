@@ -11,12 +11,8 @@ button,input{font:inherit;color:inherit}
 p,h1{margin:0}
 :focus-visible{outline:2px solid var(--neon);outline-offset:3px}
 .sheet{position:fixed;inset:0;z-index:30}
-.sheet.setup{display:grid;grid-template-columns:minmax(0,31rem) minmax(0,1fr);background:var(--black)}
-.sheet-main{position:relative;z-index:1;display:flex;flex-direction:column;gap:1.4rem;padding:2.2rem clamp(1.25rem,3vw,3rem) 1.8rem;min-width:0;overflow-y:auto;border-right:1px solid var(--graphite)}
-.sheet-side{position:relative;min-width:0;background:#14171b}
 .brand{display:flex;align-items:center;gap:.85rem}
 .brand img{height:2.75rem;width:auto;display:block}
-.brand span{font:600 .95rem/1 var(--text);color:var(--grey)}
 .kicker{color:var(--neon);font:italic 800 1.5rem/1 var(--display);text-transform:uppercase}
 h1{font:italic 800 clamp(2.8rem,4.6vw,4.2rem)/.92 var(--display);text-transform:uppercase;text-wrap:balance;overflow-wrap:anywhere}
 h1.small{font-size:clamp(1.9rem,3vw,2.7rem);line-height:1}
@@ -48,27 +44,6 @@ h1.small{font-size:clamp(1.9rem,3vw,2.7rem);line-height:1}
 .btn:disabled{opacity:.4;cursor:default}
 .btn:focus-visible{outline-offset:-4px;outline-color:var(--ice)}
 .btn.primary:focus-visible{outline-color:var(--black)}
-.btn.play{height:4.2rem;font-size:2rem}
-.pins{display:flex;flex-direction:column;gap:.5rem}
-.pinrow{display:flex;align-items:center;gap:1rem;padding:.8rem 1rem;text-align:left;background:var(--graphite);border:1px solid transparent;border-left:4px solid var(--gunmetal);border-radius:3px;cursor:pointer}
-.pinrow i{flex:none;width:1.1rem;height:1.1rem;border-radius:50%;border:3px solid var(--neon)}
-.pinrow.target i{border-color:var(--red)}
-.pinrow.set i{background:var(--neon)}
-.pinrow.target.set i{background:var(--red)}
-.pinrow span{min-width:0}
-.pinrow b,.pinrow small{display:block}
-.pinrow small{color:var(--grey);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pinrow[aria-pressed=true]{border-color:var(--gunmetal);border-left-color:var(--neon);background:#262b31}
-.pinrow.target[aria-pressed=true]{border-left-color:var(--red)}
-.sheet-side .map{position:absolute;inset:0}
-.map-note{position:absolute;left:1.2rem;top:1.2rem;max-width:min(34rem,calc(100% - 2.4rem));padding:.6rem 1.6rem .6rem 1.4rem;background:rgb(11 12 14 / .88);clip-path:var(--slant);font-size:.92rem;pointer-events:none}
-.pin{cursor:grab;filter:drop-shadow(0 6px 10px rgb(0 0 0 / .6))}
-.sheet-side .maplibregl-ctrl-group{background:var(--graphite);border-radius:3px}
-.sheet-side .maplibregl-ctrl-group button+button{border-top-color:var(--gunmetal)}
-.sheet-side .maplibregl-ctrl-icon{filter:invert(1)}
-.sheet-side .maplibregl-ctrl-attrib.maplibregl-compact{background:rgb(11 12 14 / .8);color:var(--grey);font-size:.7rem}
-.sheet-side .maplibregl-ctrl-attrib a{color:var(--grey)}
-.sheet-side .maplibregl-ctrl-attrib-button{filter:invert(.7)}
 .sheet.over{display:grid;place-items:center start;background:rgb(11 12 14 / .58)}
 .card{display:flex;flex-direction:column;gap:1.2rem;width:min(46rem,100%);min-height:100%;justify-content:center;padding:2.2rem clamp(1.25rem,5vw,5rem);background:linear-gradient(90deg,rgb(11 12 14 / .97) 68%,rgb(11 12 14 / 0))}
 .row{display:flex;flex-wrap:wrap;gap:.6rem}
@@ -167,7 +142,7 @@ h1.small{font-size:clamp(1.9rem,3vw,2.7rem);line-height:1}
 @media (max-width:760px){.sb-full-head span{display:none}.sb-full-bar{width:calc(100% - 20px)}.sb-full-bar .btn{flex:1 1 40%}}
 .attribution{position:fixed;left:.6rem;bottom:.35rem;z-index:5;font-size:.68rem;color:rgb(255 255 255 / .62);text-shadow:0 1px 2px rgb(0 0 0 / .6);pointer-events:none}
 @media (max-width:1200px){.say{top:calc(var(--u)*150)}}
-@media (max-width:900px){.sheet.setup{grid-template-columns:1fr;grid-template-rows:auto minmax(15rem,1fr)}.sheet-main{border-right:0}.stats{top:auto;bottom:calc(var(--u)*34 + 4rem)}}
+@media (max-width:900px){.stats{top:auto;bottom:calc(var(--u)*34 + 4rem)}}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
 .target-hud .say{max-width:34vw}
 .target-hud .say.rejected{background:#ffbf47;color:var(--black);text-shadow:none}

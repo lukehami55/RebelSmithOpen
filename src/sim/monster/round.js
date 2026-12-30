@@ -2,10 +2,22 @@
 // It knows neither the world nor the creature: main.js tells it what was hit and how long things took, and draws what it says. Pure.
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k;
 
-/** Its three parts: what it can take at the start of each, how it walks in them (m/s), and what it does. In the first it comes on
- *  and shows its three ways in; in the second it hurls pieces of the town, to be struck in the air; in the last it runs at the player. */
-export const TEMPER=[{from:100,pace:5.6,rest:4.6,acts:['breath','lunge','swipe']},{from:66,pace:6,rest:3.6,acts:['hurl','breath','hurl','swipe','hurl','lunge']},{from:33,pace:6.6,rest:2.6,acts:['charge','breath','charge','lunge']}];
-const BODY=1.65,OPEN=4.8,BROKEN=2.6,LAST=150,REELS=30;
+/** Its three parts: what it can take at the start of each, how long it rests in them, and what it does. It hurls pieces of the town from
+ *  the first, to be struck in the air. In the first part it comes on and shows its other ways in besides; in the second it hurls between
+ *  everything it does; in the last it runs at the player. */
+export const TEMPER=[{from:100,rest:4.6,acts:['hurl','breath','lunge','swipe']},{from:66,rest:3.6,acts:['hurl','breath','hurl','swipe','hurl','lunge']},{from:33,rest:2.6,acts:['charge','breath','charge','lunge']}];
+/** How long it takes to get there follows from its road: minutes from the first throw to the wall, if nothing brings it down. All else
+ *  follows from that: how fast it walks (its stops made up for as it goes, so that it is there on time), how often it stops, and how
+ *  much it can take. How the fight goes does the rest: for one who is behind a hit does more, the spots are larger and stay open
+ *  longer; for one well ahead less of all three. */
+export const USUAL=5;
+export const minutesOf=m=>Number(m)>=1 && Number(m)<=30?Number(m):USUAL;
+/** Metres it gets on in a minute, its stops and all; the shortest and the longest round there is. */
+const PACE=152,SHORTEST=2,LONGEST=8;
+export const minutesFor=length=>clamp(Math.round(length/PACE*2)/2,SHORTEST,LONGEST);
+/** Minutes a hit's worth was measured for; the pace, m/s from start to wall, that its rests are; the fastest it walks at all. */
+const MEASURED=4.9,EVEN=2.9,FASTEST=12.5;
+const BODY=1.65,OPEN=4.8,BROKEN=2.6,LAST=150,LASTLY=40,REELS=30;
 /** Seconds from the start of a hurl until the piece leaves its claw, and what is left of the act then. */
 export const HURL=3.5;
 /** The share of a hit at this many seconds between throws: the same minute is as good with one ball as with a pile of them. */
@@ -20,10 +32,11 @@ export const windowOf=interval=>clamp(interval*1.25+1.5,5,12);
  * fit(name): whether the player can see the way in that goes with an act from where they are; for a lunge which knee, 1 or -1. It does
  * something else otherwise, or walks on a little until it can be seen.
  */
-export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{},random=Math.random}) {
+export function createRound({length,minutes=USUAL,first=TEMPER[0].acts,fit=()=>true,emit=()=>{},random=Math.random}) {
+  const whole=minutesOf(minutes)*60,even=length/whole,rests=clamp((even/EVEN)**1.5,.7,2.4),restOf=n=>TEMPER[n].rest*rests;
   const r={state:'reveal',hp:100,temper:0,s:0,speed:0,clock:0,interval:7,act:null,spots:{chest:0,throat:0,kneeL:0,kneeR:0,back:0,rock:0},broken:new Set(),taught:new Set(),
     lane:0,laneClock:0,held:0,throws:0,hits:0,opens:0,chances:0,best:0,result:null};
-  let since=0,rest=0,last='',order=0,stun=0,sidestep=1,blind=0;
+  let since=0,rest=0,last='',order=0,stun=0,sidestep=1,blind=0,decided=null,walks=clamp(.5*rests**.4,.4,.75),ease=0; // walks: the share of its time it gets on in; ease -1…1: how much the player is helped
   const set=state=>{r.state=state;};
   let shown=null;
 
@@ -32,19 +45,19 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
   const shutAll=()=>{for (const id in r.spots) shut(id);};
 
   function begin(name,more={}) {
-    const seconds=windowOf(r.interval);
+    const seconds=windowOf(r.interval)*(1+(ease>0?.25:.15)*ease);
     r.act={name,stage:'open',t:0,seconds,...more};
     last=name;
     if (name==='breath') open('chest',seconds);
     else if (name==='swipe') open('back',seconds+1);
     else if (name==='lunge') {sidestep=Math.abs(r.fits)===1 && r.fits!==true?r.fits:-sidestep;r.act.side=sidestep;open(sidestep<0?'kneeR':'kneeL',seconds);}
-    else if (name==='hurl') {const left=clamp(seconds,7.5,9.5);r.act.seconds=left;open('rock',left);}
+    else if (name==='hurl') {const left=clamp(seconds,7.5,ease>0?9.5+1.5*ease:9.5);r.act.seconds=left;open('rock',left);}
     else if (name==='charge') {r.act.seconds=clamp(seconds,6,9);open('throat',r.act.seconds);}
     emit('act',{...r.act});
   }
   function end() {
     const a=r.act;
-    r.act=null;rest=TEMPER[r.temper].rest;
+    r.act=null;rest=restOf(r.temper);
     shutAll();
     if (a) emit('done',{name:a.name});
   }
@@ -70,7 +83,7 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
   }
   function stagger(seconds,e) {
     stun=seconds;
-    shutAll();r.act=null;rest=Math.max(1.2,TEMPER[r.temper].rest-seconds*.5);
+    shutAll();r.act=null;rest=Math.max(1.2,restOf(r.temper)-seconds*.5);
     emit('stagger',{...e,seconds});
   }
   function anger(n) {
@@ -86,12 +99,14 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
     r.speed=0;
     if (r.state==='reel') {reel(dt);return;}
     if (r.state!=='walk') return;
-    if (stun>0) {stun-=dt;return;}
+    ease+=(behind()*(behind()>0?trying():1)-ease)*Math.min(1,dt/10);
+    const want=pace(),got=v=>{walks=clamp(walks+(v/want-walks)*Math.min(1,dt/40),.22,1);};
+    if (stun>0) {stun-=dt;got(0);return;}
     const a=r.act;
     if (a) {
       a.t+=dt;
-      if (a.name==='lunge') r.speed=pace()*.62;
-      if (a.name==='charge') r.speed=a.t>1?pace()*1.3:0;
+      if (a.name==='lunge') r.speed=want*.62;
+      if (a.name==='charge') r.speed=a.t>1?want*1.3:0;
       if (a.name==='breath' && a.stage==='open' && a.t>=a.seconds) {a.stage='fire';a.t=0;a.seconds=3;shut('chest');emit('stage',{name:a.name,stage:'fire',seconds:3});}
       else if (a.name==='hurl' && a.stage==='open' && a.t>=HURL) {a.stage='air';emit('stage',{name:a.name,stage:'air',seconds:a.seconds-HURL});}
       else if (a.t>=a.seconds) {
@@ -100,23 +115,23 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
         end();
       }
     } else {
-      r.speed=pace();
-      if ((rest-=dt*(since>40?.5:1))<=0 && r.s<length-30) choose();
+      r.speed=want;
+      if ((rest-=dt*(since>40?.5:1))<=0 && r.s<length-30 && whole-r.clock>15) choose(); // nothing it could not end in time
     }
-    r.speed*=free;
+    r.speed*=free;got(r.speed);
     r.s=Math.min(length,r.s+r.speed*dt);
-    if (r.s>length-LAST && r.temper<2 && !r.act) anger(2);
+    if ((r.s>length-LAST || whole-r.clock<LASTLY) && r.temper<2 && !r.act && whole-r.clock>6) anger(2);
     if (r.s>=length) {shutAll();r.act=null;set('ruin');emit('ruin',{});}
   }
-  /** How far the fight lags behind the road, -1..1. It comes on faster against a player well ahead of it, and waits a little and
-   *  feels a hit more for one who is behind: a close finish for most, though not for one who hardly hits it. */
+  /** How far the fight lags behind the time, -1..1. It feels a hit more from one who is behind, and less from one well ahead: a close
+   *  finish for most, though not for one who hardly hits it. */
   const behind=()=>clamp((r.s/length*1.16-(1-r.hp/100))/.2,-1,1);
-  /** 0…1: whether they hit it now and then. For one who never does, or has stopped throwing, it does not wait. */
+  /** 0…1: whether they hit it now and then. One who never does, or has stopped throwing, is not helped. */
   const trying=()=>since>40?0:r.throws<4?1:clamp((r.hits/r.throws-.15)/.3,0,1);
+  /** As fast as it must walk, with the stops it makes, to be there when its time is up. The last of the way it does not stop. */
   function pace() {
-    const k=behind();
-    // A short road is walked more slowly: the fight is as long.
-    return TEMPER[r.temper].pace*clamp(length/800,.5,1.15)*(k>0?lerp(1,lerp(.95,.42,trying()),k):lerp(1,1.3,-k));
+    const way=length-r.s;
+    return clamp(way/Math.max(.8,whole-r.clock)/lerp(1,walks,clamp((way-30)/110,0,1)),whole-r.clock>5?even*.4:even,Math.max(FASTEST,even*1.6));
   }
   function reel(dt) {
     r.reeling+=dt;
@@ -130,8 +145,14 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
     if (r.state!=='reel') return;
     set('topple');emit('topple',{index:r.lane,struck});
   }
+  Object.defineProperties(r,{
+    /** Seconds until it is there: it stands still once the thing is decided. */
+    left:{get:()=>r.state==='ruin' || r.s>=length?0:Math.max(0,whole-(decided ?? r.clock))},
+    /** How large a spot is to a throw, and how much a near miss is helped. */
+    aim:{get:()=>1+(ease>0?.32:.14)*ease},
+  });
   return Object.assign(r,{
-    length,
+    length,minutes:whole/60,
     start() {set('walk');rest=2.2;},
     update,
     /** lanes: how many ways it may fall, best first is not asked: the game numbers them. */
@@ -153,7 +174,7 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
       }
       if (r.state!=='walk') return {damage:0,kind:'shrug',great:false};
       const roaring=r.act?.name==='roar',was=weak && r.spots[weak]>0?'open':weak && r.broken.has(weak)?'broken':'body';
-      const worth=(was==='open'?OPEN:was==='broken'?BROKEN:BODY)*power*shareOf(r.interval)*(roaring?.35:1)*(1+(behind()>0?2.4:.35)*behind()),floor=r.temper<2?TEMPER[r.temper+1].from:0,before=r.hp;
+      const worth=(was==='open'?OPEN:was==='broken'?BROKEN:BODY)*power*shareOf(r.interval)*(roaring?.35:1)*MEASURED/(whole/60)*rests**.35*(1+(behind()>0?2.4:.35)*behind()),floor=r.temper<2?TEMPER[r.temper+1].from:0,before=r.hp;
       r.hp=Math.max(floor,r.hp-worth);
       const damage=before-r.hp;
       r.hits++;r.best=Math.max(r.best,worth);
@@ -167,7 +188,7 @@ export function createRound({length,first=TEMPER[0].acts,fit=()=>true,emit=()=>{
       }
       emit('hit',out);
       if (r.hp<=0) {
-        shutAll();r.act=null;r.reeling=0;r.held=0;
+        shutAll();r.act=null;r.reeling=0;r.held=0;decided=r.clock;
         set('reel');emit('reel',{});
       } else if (r.hp<=floor) anger(r.temper+1);
       else if (was==='open') stagger(weak==='back'?3.2:4.2,{weak,side:weak==='kneeR'?-1:1});
@@ -195,7 +216,7 @@ export function gradeOf({won,hits=0,throws=0,opens=0,chances=0,fell=0,saved=0}) 
   return 'SABCD'.indexOf(letter)<'SABCD'.indexOf(most)?most:letter;
 }
 /** The card's headline. It speaks of the city only where the city's own share bears it out; else of the monster. */
-export const verdictOf=({won,saved=0})=>won?saved<HALF?'Monster stopped':'City saved':saved<HALF?'City lost':'It got through';
+export const verdictOf=({won,saved=0,crushed=false})=>crushed?'Building lost':won?saved<HALF?'Monster stopped':'City saved':saved<HALF?'City lost':'It got through';
 /** The share of a town that stands, by its buildings, as the number of those lost beside it on the card. By floor space two towers
  *  could be all of it: "2 % standing" with two buildings of nine gone. */
 export const savedOf=(lost,buildings)=>buildings?1-lost/buildings:1;
@@ -208,10 +229,10 @@ export function lanesOf(costs,apart=.85) {
   if (third) out.push(third);
   return out;
 }
-/** Which ways to take and which to wait out: good is the clear one, or the one that costs least where none is clear, so that there is
+/** Which ways to take and which to wait out. kept: what is to be protected lies there, and that is never good. Else good is the clear one, or the one that costs least where none is clear, so that there is
  *  always one to wait for. fell 0…1: how well it would be chosen, against what there was to choose from. */
 export function judge(lanes) {
-  const costs=lanes.map(l=>l.under?l.cost:0),best=Math.min(...costs),worst=Math.max(...costs);
-  lanes.forEach((l,i)=>{l.good=costs[i]<=best;l.fell=l.good?1:.8*(worst-costs[i])/(worst-best);});
+  const costs=lanes.map(l=>l.kept?Infinity:l.under?l.cost:0),best=Math.min(...costs),worst=Math.max(best,...costs.filter(Number.isFinite));
+  lanes.forEach((l,i)=>{l.good=!l.kept && costs[i]<=best;l.fell=l.good?1:l.kept?0:.8*(worst-costs[i])/(worst-best);});
   return lanes;
 }

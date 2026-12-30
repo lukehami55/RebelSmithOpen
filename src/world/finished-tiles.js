@@ -12,7 +12,7 @@ const FAST=12;
 export function packetKey(version,release,origin,key,options) {
   const {centerLat,centerLon,mPerDegLat,mPerDegLon,band,tile0}=origin;
   return JSON.stringify([version,release,centerLat,centerLon,mPerDegLat,mPerDegLon,band,tile0,key,
-    options.streets,options.roadlook,options.markets]);
+    options.streets,options.roadlook,options.markets,...(options.facades && key.includes(':')?['facades']:[])]);
 }
 
 /** Keys of the tiles within `reach` metres of the address, the ground a second visit loads. */

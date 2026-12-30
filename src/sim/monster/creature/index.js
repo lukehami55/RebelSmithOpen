@@ -62,11 +62,12 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
   scene.add(object,rocks.mesh);
 
   const api={
-    object,height,reach:REACH*K,stride:STRIDE*K,at:{x:0,y:0,z:0,yaw:0},hurt:0,fill:0,sea:DRY,mouth:{x:0,y:0,z:0,dx:0,dy:0,dz:1},
+    object,height,reach:REACH*K,stride:STRIDE*K,/** [left,right] 0..1: how far it draws an arm in before its chest, for want of room. */tight:[0,0],at:{x:0,y:0,z:0,yaw:0},hurt:0,fill:0,sea:DRY,/** Metres it still stands under the ground it comes out of. */sink:0,mouth:{x:0,y:0,z:0,dx:0,dy:0,dz:1},
     onStep:null,onStrike:null,onLand:null,
     place(x,z,yaw) {
       rocks.clear();
       motion.place(x/K,z/K,yaw,ground);
+      motion.origin.y-=api.sink/K;
       object.visible=true;
       after(1/60);
     },
@@ -76,12 +77,13 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       // long frames are walked through in short ones
       const n=Math.max(1,Math.ceil(Math.min(dt,.25)/.034)),h=Math.min(dt,.25)/n;
       const want={x:x/K,z:z/K,yaw,look:watched && {x:watched.x/K,y:watched.y/K,z:watched.z/K}};
-      motion.hurt=clamp(api.hurt,0,1);
+      motion.hurt=clamp(api.hurt,0,1);motion.tight=api.tight;
       for (let i=1;i<=n;i++) {
         const t=i/n;
         motion.update(h,n===1?want:{...want,x:last.x+(want.x-last.x)*t,z:last.z+(want.z-last.z)*t});
       }
       last.x=want.x;last.z=want.z;
+      motion.origin.y-=api.sink/K; // worked out anew from the ground every time
       after(dt);
     },
     act(name,opts={}) {
@@ -143,7 +145,7 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       return view?.warm?view.warm():Promise.resolve();
     },
     reset() {
-      motion.stop();rocks.clear();scar=0;api.hurt=0;api.fill=0;api.sea=DRY;wounds.length=0;
+      motion.stop();rocks.clear();scar=0;api.hurt=0;api.fill=0;api.sea=DRY;api.sink=0;api.tight=[0,0];wounds.length=0;
       for (const v of look.uScarLook.value) v.set(0,0);
       places.forEach((v,i)=>{v.state='armoured';open[i]=0;gone[i]=0;});
       motion.place(last.x,last.z,api.at.yaw,ground);

@@ -3,42 +3,47 @@ import {withinUsCoverage} from '../data/geography.js';
 import {outsideMessage} from '../data/lower48.js';
 import {addressAt,search,suggest,coverageNotice,resultDetail} from '../ui/places.js';
 import {FARTHEST,NEAREST,distanceText} from './rules.js';
-import {brand,el} from './dom.js';
-import {creditsLink} from '../ui/dom.js';
+import './setup.css';
+import {brand,el,exitButton,picture} from './dom.js';
+import {leave,takeWindow,whole} from './link.js';
 import {grade} from './lie.js';
 
 const metres=(a,b)=>Math.hypot((a.lat-b.lat)*111320,(a.lon-b.lon)*111320*Math.cos(a.lat*Math.PI/180));
 const PINS=[['start','Start','Where you hit from'],['target','Target','What you aim at']];
 
 /** target:false: one pin, the place itself; with plan as well, what is worked out from it is found before play. words, for a game
- *  of its own: {pin,hint,find,play,ask,wait}. */
-export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan=null,disc=null,words={}}) {
+ *  of its own: {pin,hint,find,play,ask,wait,note,fact,drag}. A plan may say what is meant by the pin: {path,summary,area: rings,name}, and
+ *  its own fact for the panel. foe: the plan's path starts at a pin of its own, which can be dragged: the plan is asked again with
+ *  from {lat,lon}, while it moves too. title: the game; heading: what to do here; extra: nodes between the pins and Play;
+ *  tabs: the frisbee's two games, in a browser (the launcher has cards for them). */
+export function createSetup({ball,onPlay,target=true,title,heading='Select a start and a target',plan=null,disc=null,foe=false,extra=[],tabs=false,words={}}) {
   const ROWS=plan && target?[['start','Start','Where the truck starts'],['target','Finish','Where the chase ends']]:target?PINS:[['start',words.pin ?? 'Place',words.hint ?? 'Where you throw from']];
   const pinName=()=>plan && active==='target'?'finish':active;
-  let routing=null,journey=null;
-  const pins={start:null,target:null},rows={},lookups={};
+  let routing=null,journey=null,held=false,dragged=false;
+  const pins={start:null,target:null,from:null},rows={},lookups={};
   let active='start',map=null,results=[],at=-1,timer=0,query=null,lookup=null;
-  const status=el('p',{className:'status',role:'status'}),play=el('button',{type:'button',className:'btn primary play',disabled:true},el('span',{textContent:'Play'}));
+  const status=el('p',{className:'status',role:'status'}),play=el('button',{type:'button',className:'rs-play play',disabled:true},el('span',{textContent:'Play'}));
   const input=el('input',{type:'text',id:'place',placeholder:'Golf course, stadium, park, address',autocomplete:'off',spellcheck:false,'aria-label':'Search for a place',role:'combobox','aria-expanded':'false','aria-controls':'found','aria-autocomplete':'list'});
   const list=el('ul',{className:'suggest',id:'found',role:'listbox',hidden:true}),go=el('button',{type:'submit',className:'btn'},el('span',{textContent:'Find'}));
-  if (disc) {input.placeholder='Course, park, city or coordinates';play.firstChild.textContent='Start round';}
-  if (plan) {input.placeholder='Street, address or city';play.firstChild.textContent='Start chase';}
+  if (disc) input.placeholder='Course, park, city or coordinates';
+  if (plan) input.placeholder='Street, address or city';
   if (words.find) input.placeholder=words.find;
   if (words.play) play.firstChild.textContent=words.play;
   const form=el('form',{className:'find'},el('div',{className:'field'},input,list),go);
-  const mapBox=el('div',{className:'map','aria-label':disc?'Course map. Choose a course or click open land to generate holes.':'Map. Click to drop the pins.'}),note=el('p',{className:'map-note'});
+  const mapBox=el('div',{className:'setup-map','aria-label':disc?'Course map. Choose a course or click open land to generate holes.':'Map. Click to drop the pins.'}),note=el('p',{className:'setup-note'});
+  const factValue=words.fact?el('b'):null,fact=factValue?el('div',{className:'setup-fact'},el('h2',{textContent:words.fact}),factValue):null;
   const say=(text,bad=false)=>{status.textContent=text;status.className='status'+(bad?' bad':'');};
   const estimate=target && !plan?el('div',{className:'status',hidden:true}):null;
   const practice=estimate?el('input',{type:'checkbox'}):null;
   const practiceRow=practice?el('label',{className:'practice-line'},practice,
-    el('span',{},el('b',{textContent:'Find a clear practice line'}),el('small',{textContent:'Try a short target near the start without moving your map pins.'}))):null;
+    el('b',{textContent:'Find a clear practice line'})):null;
+  if (practiceRow) practiceRow.title='Try a short target near the start without moving your map pins.';
   let survey=null;
   function describe() {
     if (!survey || !map || root.hidden) return;
     const info=map.survey(pins.start,pins.target);
     estimate.hidden=false;
-    estimate.replaceChildren(`Map estimate · ${info?.start ?? 'Surface unknown'} · ${survey.grade}`,
-      el('p',{className:info?.warning?'status bad':'status',textContent:info?.warning?`${info.warning}. Aim around it or move a pin.`:'Check the sight line at the start.'}));
+    estimate.replaceChildren([info?.start,survey.grade].filter(Boolean).join(' · '),info?.warning?el('p',{className:'status bad',textContent:`${info.warning}. Aim around it or move a pin.`}):'');
   }
   function preview(d,valid) {
     survey?.request.abort();
@@ -59,13 +64,17 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
       const r=rows[which],p=pins[which];
       r.row.setAttribute('aria-pressed',String(active===which));
       r.row.classList.toggle('set',Boolean(p));
-      r.value.textContent=p?p.name ?? `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`:active===which?'Click the map to drop this pin':'Not set';
+      r.value.textContent=p?p.name ?? `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`:'Not set';
       map?.put(which,p);
     }
     map?.link(pins.start,pins.target,journey?.path);
-    note.textContent=target?`Click the map to ${pins[active]?'move':'drop'} the ${pinName()} pin. Drag either pin to adjust it.`:'Click the map to drop the pin.';
+    if (plan) map?.area(journey?.area);
+    // Only what is still to be done.
+    note.textContent=pins[active]?foe && journey && !dragged?words.drag:'':target?`Click the map to drop the ${pinName()} pin`:words.note ?? 'Click the map to drop the pin';
     if (plan && !target) {
-      play.disabled=!journey;
+      play.disabled=!journey || Boolean(routing);
+      if (foe && !held) map?.put('target',journey && {lat:journey.path[0][1],lon:journey.path[0][0]});
+      if (fact) {factValue.textContent=journey?.fact ?? (routing?'…':'–');factValue.className=journey?'':'none';}
       if (!pins.start) say(words.ask);
       else if (journey) say(journey.summary);
       else if (!routing) findRoute();
@@ -74,7 +83,7 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     const both=target && pins.start && pins.target,d=both?metres(pins.start,pins.target):0,close=d<(plan?250:NEAREST),far=d>FARTHEST;
     if (plan) {
       play.disabled=!journey;
-      if (!both) say(pins.start?'Now drop the finish pin.':'Pick two streets. The truck will follow the road between them.');
+      if (!both) say('');
       else if (close || far) say(`Place the pins between ${distanceText(250)} and ${distanceText(FARTHEST)} apart.`,true);
       else if (journey) say(journey.summary);
       else if (!routing) findRoute();
@@ -85,16 +94,31 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     if (both) say(close?'The target is too close. Move one of the pins.':far?`The target is ${distanceText(d)} away. Keep it within ${distanceText(FARTHEST)}.`:`${distanceText(d)} to the target.`,close || far);
   }
   async function findRoute() {
-    const mine=routing=new AbortController();
+    const mine=routing=new AbortController(),{from}=pins;
     say(words.wait ?? 'Finding a route on connected roads…');
+    if (fact && !journey) factValue.textContent='…';
+    play.disabled=true;
     try {
       const found=await plan({...pins,signal:mine.signal});
       if (mine.signal.aborted) return;
-      journey=found;
+      const first=!journey;
+      routing=null;journey=found;
+      if (found.name) {lookups.start?.abort();pins.start.name=found.name;}
       refresh();
+      if (foe && first && !from) map?.frame([...found.path,...(found.area ?? []).flat()]);
+      if (held && pins.from!==from) findRoute(); // it has moved on meanwhile
     } catch (error) {
-      if (!mine.signal.aborted) say(error.message,true);
-    } finally {if (routing===mine) routing=null;}
+      if (mine.signal.aborted) return;
+      routing=null;say(error.message,true);
+      if (fact && !journey) {factValue.textContent='–';factValue.className='none';}
+    }
+  }
+  /** The start of the way is dragged: its time and its line follow. done: it was let go of. */
+  function pull(lat,lon,done) {
+    if (!pins.start) return;
+    pins.from={lat,lon};held=!done;dragged=true;
+    if (done) {routing?.abort();routing=null;}
+    if (!routing) findRoute();
   }
   function set(which,lat,lon) {
     if (!withinUsCoverage(lat,lon)) {
@@ -103,12 +127,13 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     }
     lookups[which]?.abort();
     routing?.abort();routing=journey=null;
+    if (which==='start') pins.from=null;
     const mine=lookups[which]=new AbortController(),pin=pins[which]={lat,lon,name:null};
     if (disc) {disc.pick(pin);return;}
     if (target && which==='start' && !pins.target) active='target';
     refresh();
     if (!target) {if (!plan) say('');}
-    else if (!pins.target) say(plan?'Now drop the finish pin.':'Now drop the target pin.');
+    else if (!pins.target) say('');
     addressAt(lat,lon,mine.signal).then(p=>{
       if (mine.signal.aborted || pins[which]!==pin || !p?.name) return;
       pin.name=p.name;
@@ -133,7 +158,7 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
     if (disc && p.routes) {disc.pick(p);return;}
     disc?.clear();
     map?.fly(p,p.exact || !p.kind || p.kind==='house' || p.kind==='other'?16.2:p.kind==='street'?15.5:p.kind==='city' || p.kind==='locality'?13.4:14.5);
-    say(target?`Click the map to drop the ${pinName()} pin.`:'Click the map to drop the pin.');
+    say('');
   };
   const show=(found,outside='')=>{
     list.dataset.notice=coverageNotice(outside);
@@ -189,12 +214,16 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
   };
   play.onclick=()=>{if (disc) {disc.start(onPlay);return;}if (!play.disabled) onPlay({start:{...pins.start},target:target?{...pins.target}:null,...(practice?.checked?{practice:true}:{})},journey?.route);};
 
-  const root=el('section',{className:'sheet setup'},
-    el('div',{className:'sheet-main'},brand(),
-      el('div',{},el('p',{className:'kicker',textContent:ball.name}),el('h1',{textContent:title})),
-      form,disc?.panel ?? el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),estimate?el('div',{},status,estimate,practiceRow):status,play,creditsLink()),
-    el('div',{className:'sheet-side'},mapBox,note));
-  if (ball.id==='frisbee') {
+  // One header, whoever shows the page: the launcher's own when it keeps one, and then no logo and no way out here.
+  const header=el('header',{},el('h1',{textContent:title}),picture('0 0 670 78','rs-rule','<path d="M24 74H512L556 2H668"/>'),whole()?exitButton('Exit',leave):null);
+  header.style.setProperty('--size',Math.min(48,Math.floor(470/(.42*title.length))));
+  const panel=el('div',{className:'rs-panel'},el('div',{className:'rs-inner'},header,el('h2',{textContent:heading}),
+    form,disc?.panel ?? el('div',{className:'pins',role:'group','aria-label':'Pins'},...ROWS.map(([which])=>rows[which].row)),...extra,fact,estimate?el('div',{},status,estimate,practiceRow):status,play));
+  const hosted=Boolean(globalThis.chrome?.webview),logo=hosted?null:brand().firstElementChild;
+  if (logo) logo.className='setup-logo';
+  const root=el('section',{className:'setup','aria-label':`${title} setup`},mapBox,logo,note,panel);
+  takeWindow();
+  if (tabs && !hosted) {
     const mode=el('div',{className:'disc-tabs'});
     for (const [key,label] of [['','Target practice'],['disc-golf','Disc golf']]) {
       const url=new URL(location.href);
@@ -202,15 +231,12 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
       if (key) url.searchParams.set('mode',key);else url.searchParams.delete('mode');
       mode.append(el('a',{href:url.href,textContent:label,'aria-current':Boolean(key)===Boolean(disc)?'page':'false'}));
     }
-    root.querySelector('.brand').after(mode);
-    root.classList.add('frisbee-setup');
+    header.after(mode);
   }
   document.body.append(root);
-  import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,route:Boolean(plan),onIdle:estimate?describe:null,onPick:(lat,lon)=>set(active,lat,lon),onMove:set,onNear:()=>say(target?`Zooming in. Click again to drop the ${pinName()} pin.`:'Zooming in. Click again to drop the pin.')})).then(made=>{map=made;disc?.init({map,say,note,play});refresh();},
+  import('./setup-map.js').then(m=>m.createSetupMap({container:mapBox,panel,route:Boolean(plan),foe,onIdle:estimate?describe:null,onPick:(lat,lon)=>set(active,lat,lon),onMove:(which,lat,lon)=>foe && which==='target'?pull(lat,lon,true):set(which,lat,lon),onDrag:foe?(which,lat,lon)=>{if (which==='target') pull(lat,lon,false);}:null,onNear:()=>say(target?`Zooming in. Click again to drop the ${pinName()} pin.`:words.near ?? 'Zooming in. Click again to drop the pin.')})).then(made=>{map=made;disc?.init({map,say,note,play});refresh();},
     error=>{note.textContent='The map could not load. Check the connection and reload.';console.warn(error);});
   refresh();
-  if (disc) say('Select a course or drop a pin to create a round.');
-  else if (!plan) say(target?'Find a place, then drop the start pin and the target pin.':'Find a place, then drop a pin on it.');
   return {
     show(on) {
       root.hidden=!on;
@@ -219,6 +245,9 @@ export function createSetup({ball,onPlay,target=true,title='Pick your shot',plan
       refresh();
     },
     say,set,
+    pull:(lat,lon)=>pull(lat,lon,true),
+    /** The way found, [lon,lat] from its start. */
+    get path() {return journey?.path;},
     get map() {return map;},
     get pins() {return pins;},
   };

@@ -10,7 +10,7 @@ export function poseOf(data,i,clock) {
   let at=[a[0],a[1],a[2]],part='stands';
   if (e[0]>=0) {
     const j=e[0],S=k=>data.subarray((j*EACH+k)*4,(j*EACH+k+1)*4),[p,x,g,w]=[S(0),S(1),S(2),S(3)],time=Math.min(clock,a[3])-p[3];
-    if (time>0) {const sec={p,axis:[...x.subarray(0,3)],k:x[3],acc:g,th0:g[3],w:w[0]};at=carried(sec,at,time).slice(0,3);q.setFromAxisAngle(new Vector3(...sec.axis),turned(sec,time));part='held';}
+    if (time>0) {const sec={p,axis:[...x.subarray(0,3)],k:x[3],acc:g,th0:g[3],w:w[0],free:w[1]};at=carried(sec,at,time).slice(0,3);q.setFromAxisAngle(new Vector3(...sec.axis),turned(sec,time));part='held';}
   }
   if (t<=0) return {at,q,part};
   const fly=Math.max(b[3],.01),u=Math.min(t,fly)/fly,f=u*fly,over=Math.max(0,t-fly),fall=Math.max(.08,Math.sqrt(Math.abs(h[1])*h[2]*.3)),k=over/fall,slid=1-Math.min(1,over/Math.max(Math.abs(e[3])%1,.01));

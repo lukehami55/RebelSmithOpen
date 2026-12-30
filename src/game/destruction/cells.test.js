@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {at,blocks,floorUnder,hit,index,makeCells,settle,solidsOf,standing} from './cells.js';
+import {at,blocks,floorUnder,hit,index,makeCells,reached,settle,solidsOf,standing} from './cells.js';
 import {carve,holeSolids,inRing} from '../../world/destruction.js';
 import {Sink} from '../../gen/buildings/mesh.js';
 import {buildVenues} from '../../gen/venues/build.js';
@@ -41,6 +41,18 @@ test('a tower loses a corner and stands',()=>{
   for (let n=0;n<2;n++) settle(S,hit(S,30,2,30,23,535,fall));
   assert.ok(standing(S)>before*.5 && standing(S)<before,`${standing(S)} of ${before}`);
   assert.ok(waves.length<30);
+});
+test('an arm through a tower takes the rooms it goes through and no others',()=>{
+  const ring=rect(36,36),S=makeCells({ring,base:0,roof:72,floors:20,material:'concrete',bodies:[{ring,y0:-1,y1:72}]});
+  // Along one wall, four metres in, thirty metres up.
+  const arm={ax:-6,ay:30,az:1,bx:20,by:32,bz:1,r:3.5},cells=reached(S,[arm]);
+  assert.ok(cells.length>=6 && cells.length<=24,`${cells.length}`);
+  for (const c of cells) {const k=Math.floor(c/(S.nu*S.nv)),r=c%(S.nu*S.nv),[x,z]=at(S,r%S.nu+.5,Math.floor(r/S.nu)+.5);assert.ok(z<7 && x<28 && k*S.h>20 && k*S.h<38,`${x},${z},${k}`);}
+  assert.deepEqual(reached(S,[{...arm,az:-4,bz:-4}]),[],'beside it');
+  assert.deepEqual(reached(S,[{...arm,ay:80,by:80}]),[],'over it');
+  for (const c of cells) {S.s[c]=0;S.down[c]=1;}
+  settle(S,cells);
+  assert.ok(standing(S)>S.total*.5,'the tower stands');
 });
 test('blows to every column at the foot bring all of it down',()=>{
   const ring=rect(18,18),S=makeCells({ring,base:0,roof:40,floors:12,material:'concrete',bodies:[{ring,y0:-1,y1:40}]});
@@ -103,6 +115,16 @@ test('the openings a blast breaks are the ones that have glass',()=>{
   assert.deepEqual(names(BLIND),['door','doorLite','garage','service','dock']);
   assert.equal(OPEN.hung,HUNG);
   assert.deepEqual(names(Object.keys(ACROSS).map(Number)),['pair','triple','slider','patio','casement']);
+});
+
+test('the bays of a tower cut out of it leave no strip of wall between them, up to its roof',()=>{
+  const ring=[[0,0],[30,0],[30,24],[0,24]],S=makeCells({ring,base:0,roof:160,floors:44,material:'concrete',bodies:[{ring,y0:-1,y1:160}],seed:5}),cuts=[];
+  for (let j=0;j<S.nv;j++) for (let i=0;i<S.nu;i++) cuts.push(solidsOf(S,{i0:i,i1:i,j0:j,j1:j,k0:0,k1:S.nk-1})[0]);
+  const inBox=(b,p)=>p.every((v,i)=>v>=b[i] && v<=b[i+3]);
+  for (const y of [3,60,120,159]) for (let x=.1;x<30;x+=.35) for (let z=.1;z<24;z+=.35) {
+    assert.ok(inRing(ring,x,z));
+    assert.ok(cuts.some(q=>inBox(q.box,[x,y,z]) && q.every(p=>p[0]*x+p[1]*y+p[2]*z<=p[3]+1e-6)),`${x.toFixed(2)},${y},${z.toFixed(2)}`);
+  }
 });
 
 // --- which bays a building fills: as it was asked before, point by point and storey by storey ---

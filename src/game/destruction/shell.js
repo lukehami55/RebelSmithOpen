@@ -4,9 +4,13 @@ import {panesNear} from '../../gen/buildings/facade-windows.js';
 import * as THREE from 'three';
 import {carving,collapse,lift,touchingTriangles} from '../../world/destruction.js';
 import {islands} from '../../world/support.js';
+import {note,noted} from '../../world/undo.js';
+import {EDGED} from './interior.js';
 import {tell} from '../../render/casters.js';
 
 const CHUNK=64; // triangles to a box, so that rays and bodies pass over most of a patch
+// Solids a little wider: a broken edge lies on the very plane between two bays, and outside the second as it was outside the first.
+const widened=solids=>solids.map(q=>{const w=q.wide ?? .04,o=q.map(p=>[p[0],p[1],p[2],p[3]+w]);if (q.box) o.box=q.box.map((v,i)=>i<3?v-w:v+w);return o;});
 const SMALL=/^bldg(Detail|Sign)$|^recBuild$/;
 
 /** Kept triangles of one material of one thing. `packet` looks like any tile's packet, with room to grow. */
@@ -58,6 +62,8 @@ function createPatch({id,key,material,layout,materialObject,like,solid,world,par
     const g=mesh.geometry,q=packet.bounds;
     g.boundingBox.min.set(q[0],q[1],q[2]);g.boundingBox.max.set(q[3],q[4],q[5]);g.boundingBox.getBoundingSphere(g.boundingSphere);
   }
+  /** As it was before the last pieces were laid to it. */
+  function trim(was) {count=packet.parts[0].count=was;if (body.count) body.count=was;mesh?.geometry.setDrawRange(0,was);}
   const touch=(name,from,n)=>{const a=mesh.geometry.attributes[name],l=layout.find(q=>q.name===name);if (!a) return;a.addUpdateRange(from*l.size,n*l.size);a.needsUpdate=true;};
   return {
     packet,layout,stride,id,key,body,
@@ -65,6 +71,7 @@ function createPatch({id,key,material,layout,materialObject,like,solid,world,par
     get count() {return count;},
     append(piece) {
       if (!piece.count) return;
+      if (noted()) {const was=count;note({run() {trim(was);}});}
       if (!mesh || count+piece.count>cap) grow(count+piece.count);
       const D=piece.data,S=piece.stride;
       let at=0;
@@ -89,6 +96,14 @@ function createPatch({id,key,material,layout,materialObject,like,solid,world,par
       if (!list.length) return;
       const ix=mesh.geometry.index,p=packet.position;
       let lo=Infinity,hi=0;
+      if (noted()) {
+        const was=new Uint32Array(list.length*4),at=new Float32Array(list.length*9);
+        list.forEach((t,k)=>{was[k*4]=t;for (let i=0;i<3;i++) was[k*4+1+i]=packet.index[t*3+i];at.set(p.subarray(t*9,t*9+9),k*9);});
+        note({run() {
+          for (let k=0;k<was.length/4;k++) {const t=was[k*4];for (let i=0;i<3;i++) packet.index[t*3+i]=was[k*4+1+i];packet.position.set(at.subarray(k*9,k*9+9),t*9);}
+          const g=mesh?.geometry;if (g) for (const a of [g.index,g.attributes.position]) {a.clearUpdateRanges();a.needsUpdate=true;}
+        }});
+      }
       for (const t of list) {
         const q=t*3;
         packet.index[q+1]=packet.index[q+2]=packet.index[q];
@@ -98,6 +113,8 @@ function createPatch({id,key,material,layout,materialObject,like,solid,world,par
       }
       ix.addUpdateRange(lo,hi-lo);ix.needsUpdate=true;
     },
+    /** Out of the picture and out of the way, or back: for what may be given back. */
+    hide(on) {if (on) {mesh?.parent?.remove(mesh);body.count=0;} else {if (mesh) parent.add(mesh);body.count=count;}},
     dispose() {mesh?.parent?.remove(mesh);mesh?.geometry.dispose();body.count=0;mesh=null;count=0;packet.parts[0].count=0;},
   };
 }
@@ -141,7 +158,7 @@ export function createShells(world) {
    * -> generator returning {fallen, rims, solid, tone, apply()}. match: for things without an id; decks: and whatever lies on a bridge.
    */
   function* cutting(tile,id,solids,{match=/^bldg/,decks=false,onGone=null,only=null}={}) {
-    const box=union(solids),jobs=[],fallen=[],inner=[],rims=[],tone=[0,0,0];
+    const box=union(solids),wide=widened(solids),reach=union(wide),jobs=[],fallen=[],inner=[],rims=[],tone=[0,0,0];
     let toned=0,solid=0;
     for (const mesh of [...tile.group.children]) {
       const packet=mesh.userData.packet;
@@ -153,9 +170,16 @@ export function createShells(world) {
       if (b && (b[0]>box[3] || b[3]<box[0] || b[1]>box[4] || b[4]<box[1] || b[2]>box[5] || b[5]<box[2])) continue;
       const mine=id===null?packet.patch?ownTriangles(packet,packet.owner):null:ownTriangles(packet,id);
       if (id!==null && !mine?.length) continue;
-      const list=touchingTriangles(packet,box,mine);
+      const room=packet.material==='ruin';
+      let list=touchingTriangles(packet,box,mine);
+      if (room && packet.extra?.aTag) {
+        // The broken edges of what went before go with what they were the edges of; they hung in the air as a cage of thin strips.
+        const tag=packet.extra.aTag.array,edge=t=>tag[packet.index[t*3]*2]===EDGED,edges=touchingTriangles(packet,reach,mine).filter(edge);
+        list=list.filter(t=>!edge(t));
+        if (edges.length) {const r=yield* carving(lift(packet,edges),wide,{rims:false,every:90});if (r.inside.count) {inner.push(r.inside);jobs.push({mesh,packet,gone:edges,kept:r.outside});}}
+      }
       if (!list.length) continue;
-      const room=packet.material==='ruin',small=packet.fade || SMALL.test(packet.material);
+      const small=packet.fade || SMALL.test(packet.material);
       const all=lift(packet,list);
       if (small) { // whole fittings, by their middle
         const gone=list.filter((t,k)=>{const S=all.stride,d=all.data,o=k*3*S;return inside(solids,(d[o]+d[o+S]+d[o+S*2])/3,(d[o+1]+d[o+S+1]+d[o+S*2+1])/3,(d[o+2]+d[o+S+2]+d[o+S*2+2])/3);});
@@ -271,7 +295,12 @@ export function createShells(world) {
       for (const p of patches.values()) if (p.key===tile.key && p.id===id) {const list=ownTriangles(p.packet,id);if (list.length) out.push(lift(p.packet,list));}
       return out;
     },
-    drop(tile,id) {for (const [name,p] of patches) if (p.key===tile.key && p.id===id) {p.dispose();patches.delete(name);}},
+    drop(tile,id) {
+      for (const [name,p] of patches) if (p.key===tile.key && p.id===id) {
+        patches.delete(name);
+        if (noted()) {p.hide(true);note({run() {patches.set(name,p);p.hide(false);}});} else p.dispose();
+      }
+    },
     /** Not solid while the ground beneath is read, as if it were gone; still in the picture. */
     hush(tile,id,on) {for (const p of patches.values()) if (p.key===tile.key && p.id===id) p.body.count=on?0:p.packet.parts[0].count;},
     /** Both at once. */

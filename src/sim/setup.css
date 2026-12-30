@@ -1,0 +1,104 @@
+/* The setup of every game here, as RebelSmith's own setup screens stand: one dark cut-corner panel on the right with the game's name, the rule
+   that climbs to the way out, and Play; the map fills the window behind it. The measures are those of a picture of 1440 by 810. */
+.setup,.flyover{--u:min(calc(100vw/1440),calc(100vh/810));--lime:#8fe61a;--line:#4a5562}
+.setup{position:fixed;inset:0;z-index:30;background:#14171b;overflow:hidden}
+.setup .setup-map{position:absolute;inset:0}
+.setup::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent 46%,rgb(5 8 12 / .5) 82%)}
+.setup-logo{position:absolute;z-index:1;left:calc(var(--u)*30);top:calc(var(--u)*28);height:max(26px,calc(var(--u)*40));width:auto;pointer-events:none;filter:drop-shadow(0 2px 6px rgb(0 0 0 / .6))}
+.setup-note{position:absolute;z-index:1;left:calc((100% - var(--u)*705)/2);translate:-50% 0;bottom:max(44px,calc(var(--u)*58));width:max-content;max-width:calc(100% - var(--u)*760);padding:.42em 1.2em .46em;background:rgb(11 16 22 / .9);clip-path:var(--slant);font:italic 800 max(15px,calc(var(--u)*24))/1.1 var(--display);text-transform:uppercase;text-align:center;color:#fff;pointer-events:none}
+.setup-note:empty{display:none}
+
+.rs-panel{position:absolute;z-index:2;right:calc(var(--u)*35);top:50%;translate:0 -50%;width:calc(var(--u)*670);padding:max(1px,calc(var(--u)*2));
+  --cut:polygon(calc(var(--u)*22) 0,calc(100% - var(--u)*26) 0,100% calc(var(--u)*26),100% calc(100% - var(--u)*22),calc(100% - var(--u)*22) 100%,calc(var(--u)*22) 100%,0 calc(100% - var(--u)*22),0 calc(var(--u)*22));
+  clip-path:var(--cut);background:linear-gradient(#3b4552,#232a33)}
+.rs-inner{clip-path:var(--cut);max-height:calc(100vh - var(--u)*44);overflow:hidden auto;scrollbar-width:none;background:linear-gradient(168deg,#141b23,#0b1016 58%);padding:0 calc(var(--u)*24) calc(var(--u)*26)}
+.rs-inner header{position:relative;height:calc(var(--u)*92);margin:0 calc(var(--u)*-24)}
+.rs-inner h1{position:absolute;left:calc(var(--u)*28);bottom:calc(var(--u)*22);font:italic 800 calc(var(--u)*var(--size,48))/1 var(--display);color:#fff;white-space:nowrap;letter-spacing:.005em}
+.rs-rule{position:absolute;left:0;bottom:calc(var(--u)*8);height:calc(var(--u)*78);width:calc(var(--u)*670)}
+.rs-rule svg{display:block;width:100%;height:100%;overflow:visible}
+.rs-rule path{fill:none;stroke:var(--lime);stroke-width:2.4}
+.rs-exit{position:absolute;right:calc(var(--u)*24);top:calc(var(--u)*22);width:max(36px,calc(var(--u)*46));height:max(36px,calc(var(--u)*46));padding:0;display:grid;place-items:center;cursor:pointer;
+  background:#1b232c;border:max(1px,calc(var(--u)*1.5)) solid #46515d;border-radius:calc(var(--u)*6)}
+.rs-exit svg{width:62%;height:62%}
+.rs-exit path{fill:none;stroke:#f2f5f8;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.rs-exit:hover{background:#2a343f;border-color:#8893a0}
+.rs-inner h2{margin:calc(var(--u)*12) 0 calc(var(--u)*10);font:italic 800 calc(var(--u)*29)/1 var(--display);text-transform:uppercase;color:#fff;padding-left:calc(var(--u)*17);position:relative}
+.rs-inner h2::before{content:"";position:absolute;left:calc(var(--u)*4);top:4%;height:88%;width:calc(var(--u)*3.6);background:var(--lime);transform:skewX(-17deg)}
+
+.setup .find{gap:calc(var(--u)*12)}
+.setup .field input{height:calc(var(--u)*58);padding:0 calc(var(--u)*18);background:#0d141c;border:max(1px,calc(var(--u)*1.5)) solid var(--line);border-radius:calc(var(--u)*5);font-size:max(14px,calc(var(--u)*20));color:#fff}
+.setup .field input:focus{border-color:var(--lime)}
+.setup .field input::placeholder{color:#94a0ac;opacity:1}
+.setup .find .btn{height:auto;padding:0 calc(var(--u)*30);font-size:calc(var(--u)*28);border-radius:calc(var(--u)*5);clip-path:none;background:#26303a;border:max(1px,calc(var(--u)*1.5)) solid var(--line)}
+.setup .find .btn:hover:enabled{background:#33404c;border-color:#8893a0}
+.setup .suggest{font-size:max(14px,calc(var(--u)*18))}
+/* The list opens over what is under it, and the panel cuts what sticks out of it. */
+.setup .suggest{max-height:calc(var(--u)*330)}
+.setup .pins{display:grid;gap:calc(var(--u)*10);margin-top:calc(var(--u)*12)}
+.setup .pinrow{display:flex;align-items:center;gap:calc(var(--u)*16);min-height:calc(var(--u)*60);padding:calc(var(--u)*6) calc(var(--u)*18);text-align:left;cursor:pointer;background:#0d141c;border:max(1px,calc(var(--u)*1.5)) solid var(--line);border-radius:calc(var(--u)*5)}
+.setup .pinrow[aria-pressed=true]:not(:only-child){box-shadow:inset 0 0 0 max(1px,calc(var(--u)*1.5)) var(--lime);border-color:var(--lime)}
+.setup .pinrow i{flex:none;width:calc(var(--u)*18);height:calc(var(--u)*18);border-radius:50%;border:calc(var(--u)*3.4) solid var(--lime)}
+.setup .pinrow.target i{border-color:var(--red)}
+.setup .pinrow.set i{background:var(--lime)}
+.setup .pinrow.target.set i{background:var(--red)}
+.setup .pinrow span{display:flex;align-items:baseline;gap:calc(var(--u)*14);min-width:0;flex:1}
+.setup .pinrow b{flex:none;min-width:calc(var(--u)*88);font:italic 800 calc(var(--u)*27)/1 var(--display);text-transform:uppercase;color:#fff}
+.setup .pinrow small{min-width:0;font:500 max(13px,calc(var(--u)*20))/1.25 var(--text);color:#c7d1da;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* One pin: what it stands on is all there is to say. */
+.setup .pinrow:only-child b{display:none}
+.setup .pinrow.set:only-child small{font:italic 800 calc(var(--u)*30)/1.1 var(--display);text-transform:uppercase;color:#fff}
+.setup-fact{display:flex;align-items:baseline;justify-content:space-between;margin-top:calc(var(--u)*16);padding-top:calc(var(--u)*13);border-top:max(1px,calc(var(--u)*1.5)) solid #2b3540}
+.rs-inner .setup-fact h2{margin:0}
+.setup-fact b{font:italic 800 calc(var(--u)*42)/1 var(--display);text-transform:uppercase;color:#a9f53c;white-space:nowrap}
+.setup-fact b.none{color:#7d8894}
+.setup .status{min-height:1.35em;margin-top:calc(var(--u)*14);font-size:max(13px,calc(var(--u)*19));line-height:1.35;color:#c7d1da}
+.setup .status:empty{min-height:0;margin:0}
+.setup .practice-line{margin-top:calc(var(--u)*12);font-size:max(13px,calc(var(--u)*18))}
+.setup .practice-line b{font-weight:600}
+.rs-play{display:block;width:100%;height:calc(var(--u)*80);margin-top:calc(var(--u)*20);border:0;cursor:pointer;color:#0a0f0a;font:italic 800 calc(var(--u)*58)/1 var(--display);text-transform:uppercase;
+  background:linear-gradient(#c8ff39,#94e00b);clip-path:polygon(calc(var(--u)*12) 0,100% 0,100% calc(100% - var(--u)*12),calc(100% - var(--u)*12) 100%,0 100%,0 calc(var(--u)*12));touch-action:manipulation}
+.rs-play:hover:enabled{background:linear-gradient(#d8ff6e,#a6f01c)}
+.rs-play:disabled{opacity:.42;cursor:default}
+.setup :focus-visible,.flyover :focus-visible{outline:max(2px,calc(var(--u)*2.5)) solid #fff;outline-offset:calc(var(--u)*-6)}
+.setup .field input:focus-visible{outline:none}
+
+/* A row of picture cards of which one is chosen. */
+.rs-row{display:grid;gap:calc(var(--u)*12)}
+.rs-row.of-1{--tall:176;grid-template-columns:1fr}
+.rs-row.of-2{--tall:170;grid-template-columns:1fr 1fr}
+.rs-row.of-3{--tall:160;grid-template-columns:repeat(3,1fr)}
+.rs-row.of-4{--tall:150;grid-template-columns:repeat(4,1fr)}
+.rs-card{position:relative;height:calc(var(--u)*var(--tall));padding:0;border:0;overflow:hidden;cursor:pointer;background:#0d141c;border-radius:calc(var(--u)*5);touch-action:manipulation}
+.rs-card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%;filter:brightness(.72) saturate(.9);transition:filter .16s}
+.rs-card::before{content:"";position:absolute;inset:45% 0 0;z-index:1;background:linear-gradient(transparent,rgb(6 10 15 / .88))}
+.rs-card::after{content:"";position:absolute;inset:0;z-index:2;border-radius:inherit;box-shadow:inset 0 0 0 max(1px,calc(var(--u)*1.5)) var(--line)}
+.rs-card b{position:absolute;left:0;right:0;bottom:calc(var(--u)*10);z-index:2;text-align:center;font:italic 800 calc(var(--u)*27)/1 var(--display);text-transform:uppercase;color:#fff;text-shadow:0 1px 3px #000}
+.rs-card:hover img{filter:brightness(.88)}
+.rs-card[aria-checked=true] img{filter:none}
+.rs-card[aria-checked=true]::after{box-shadow:inset 0 0 0 max(2px,calc(var(--u)*3)) var(--lime)}
+.rs-tick{position:absolute;left:calc(var(--u)*9);top:calc(var(--u)*9);z-index:3;width:calc(var(--u)*25);height:calc(var(--u)*25);display:none}
+.rs-card[aria-checked=true] .rs-tick{display:block}
+.rs-tick svg{display:block;width:100%;height:100%}
+.rs-tick circle{fill:var(--lime)}
+.rs-tick path{fill:none;stroke:#0b1016;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+
+/* The map's own controls stand clear of the panel. */
+.setup .pin{cursor:grab;filter:drop-shadow(0 6px 10px rgb(0 0 0 / .6))}
+.setup .pin:active{cursor:grabbing}
+.setup .maplibregl-ctrl-bottom-left{bottom:var(--low,0px);display:flex;flex-direction:column;align-items:flex-start}
+.setup .maplibregl-ctrl-group{background:var(--graphite);border-radius:3px}
+.setup .maplibregl-ctrl-group button+button{border-top-color:var(--gunmetal)}
+.setup .maplibregl-ctrl-icon{filter:invert(1)}
+.setup .maplibregl-ctrl-attrib.maplibregl-compact{background:rgb(11 12 14 / .8);color:var(--grey);font-size:.7rem}
+.setup .maplibregl-ctrl-attrib a{color:var(--grey)}
+.setup .maplibregl-ctrl-attrib-button{filter:invert(.7)}
+
+/* A tall or a narrow window: the panel below, the map above it. */
+@media (max-aspect-ratio:11/10){
+  .setup,.flyover{--u:min(calc(100vw/700),calc(100vh/1150))}
+  .setup::after{background:none}
+  .rs-panel{right:50%;top:auto;bottom:calc(var(--u)*18);translate:50% 0}
+  .rs-inner{max-height:62vh}
+  .setup-logo{left:calc(var(--u)*24);top:calc(var(--u)*20)}
+  .setup-note{left:50%;top:calc(var(--u)*84);bottom:auto;max-width:94%}
+}

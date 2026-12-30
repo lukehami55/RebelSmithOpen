@@ -179,7 +179,7 @@ export class World {
     // The visit's name: what a worker settles for it (imagery-store.js) is kept under it, so no worker's reset can undo another's.
     const visit=`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
     this.schoolCells=new SchoolCells(assetBase);
-    const settings={type:'reset',assetBase,visit,schoolEpoch:this.epoch,markets,home,streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()};
+    const settings={type:'reset',assetBase,visit,schoolEpoch:this.epoch,markets,home,facades:Boolean(this.facades),streets:new URLSearchParams(location.search).get('streets'),roadlook:roadLookParam()};
     for (const worker of [...this.workers,...this.distance,...this.scouts]) worker.postMessage(settings);
     this.net.postMessage({type:'open',origin});
     this.homes.clear();

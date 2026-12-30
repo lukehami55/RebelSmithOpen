@@ -52,7 +52,7 @@ let course=null,scores=[];
 const discOptions=disc?{sample,onNext:nextHole}:null;
 const hud=createHud({ball,onAim:aimBy,onMenu:pause,onResume:resume,onRestart:newRound,onSetup:toSetup,
   discOptions,charge:CLICK?createCharge({sample,word:ball.ground?'shoot':'throw',onShot:receive}):null,onQuiet() {if (state==='ready') ready();}});
-const setup=createSetup(disc?{ball,onPlay:beginCourse,target:false,title:'Choose a course',disc:coursePicker()}:{ball,onPlay:open});
+const setup=createSetup(disc?{ball,tabs:true,onPlay:beginCourse,target:false,title:'Disc Golf',heading:'Select a course',disc:coursePicker()}:{ball,tabs:ball.id==='frisbee',onPlay:open,title:`Target Trek / ${ball.name}`});
 const arriving=createArrival({onCancel:toSetup});
 document.body.append(arriving.root);
 

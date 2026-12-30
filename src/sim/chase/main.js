@@ -23,7 +23,7 @@ const params=new URLSearchParams(location.search),settings=loadSettings(params);
 const canvas=document.getElementById('scene'),sound=createSound({enabled:settings.sound!=='off'});
 const link=createLink(receive),arriving=createArrival({onCancel:toSetup});
 document.body.append(arriving.root);
-const setup=createSetup({ball:{name:'Getaway'},title:'Pick your route',plan,onPlay:open});
+const setup=createSetup({ball:{name:'Getaway'},title:'Getaway',heading:'Select a route',plan,onPlay:open});
 const hud=createHud({hosted:link.hosted,onPause:pause,onResume:resume,onRetry:retry,onSetup:toSetup,onReplay:replay,onExitReplay:endReplay});
 let state='setup',building,stage,arena,source,visuals,impacts,game,pins,route;
 let visit=0,last=0,start=null,placedAt=0,pose=null,glide=0,elapsed=0,thrown=false,waiting=0;

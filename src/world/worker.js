@@ -255,7 +255,7 @@ async function horizon(job) {
       postMessage({type:'horizon',epoch:job.epoch,key:job.key,patch:kept},transferables(kept));
       return;
     }
-    const patch=await loadHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]));
+    const patch=await loadHorizon({...job,facades:options.facades},source,AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]));
     if (patch.nearly) owed.add(job);
     cache.deliverPatch(source.map.releaseName,job.origin,options,{type:'horizon',epoch:job.epoch,key:job.key,patch},transferables(patch),turns.player);
   } catch (error) {
@@ -353,5 +353,5 @@ self.onmessage=({data})=>{
   else if (data.type==='cancel') {const id=data.mend?`mend ${data.key}`:data.key;jobs.get(id)?.abort();jobs.delete(id);}
   else if (data.type==='reset') {
     schools=data.schoolEpoch==null?null:visitSchools(data.schoolEpoch);
-    assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true,home:data.home ?? null};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
+    assetBase=data.assetBase ?? assetBase;options={streets:data.streets,roadlook:data.roadlook,canopyCheck:data.canopyCheck,markets:data.markets===true,home:data.home ?? null,facades:data.facades===true};setRoadLook(data.roadlook);setVisit(data.visit,photoScout);reset();}
 };

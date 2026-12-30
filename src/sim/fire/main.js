@@ -30,7 +30,7 @@ const canvas=document.getElementById('scene'),sound=createSound({enabled:setting
 const link=createLink(receive),arriving=createArrival({onCancel:()=>toSetup()});
 document.body.append(arriving.root);
 const pointer=!link.hosted || clicking(params)?createPointer({canvas,onShot:receive}):null;
-const setup=createSetup({ball:{name:'Fire Brigade'},title:'Pick a block',target:false,onPlay:open});
+const setup=createSetup({ball:{name:'Fire Brigade'},title:'Fire Brigade',heading:'Select a block',target:false,onPlay:open});
 const hud=createHud({onPause:pause,onResume:resume,onRetry:retry,onSetup:()=>toSetup(),onReplay:replay,onExitReplay:endReplay,charge:pointer});
 
 // setup: choosing a place; loading: it is being built; arrival: the eye comes down to the bucket; playing; after: the other crews

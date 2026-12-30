@@ -1,8 +1,8 @@
 // The approach is worked out beside the page, so the map under the pin stays smooth.
 let worker=null,connected=null,serial=0;
 
-/** -> {path:[[lat,lon],...], length, from}. net: the world's own line to the services, once there is one. */
-export function askApproach(place,signal,net=null) {
+/** from: where the player wants it to start, or null. -> {path:[[lat,lon],...], length, from}. net: the world's own line to the services, once there is one. */
+export function askApproach(place,signal,net=null,from=null) {
   signal.throwIfAborted();
   worker ??= new Worker(new URL('./approach-worker.js',import.meta.url),{type:'module'});
   if (net && connected!==net) {
@@ -19,6 +19,6 @@ export function askApproach(place,signal,net=null) {
     function failed() {job.terminate();worker=null;connected=null;no(new Error('The map could not open. Reload and try again.'));}
     function cancel() {job.postMessage({type:'cancel',id});no(signal.reason);}
     job.addEventListener('message',reply);job.addEventListener('error',failed);signal.addEventListener('abort',cancel,{once:true});
-    job.postMessage({type:'plan',id,place});
+    job.postMessage({type:'plan',id,place,from});
   });
 }

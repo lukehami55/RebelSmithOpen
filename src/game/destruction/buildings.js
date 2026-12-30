@@ -2,11 +2,11 @@
 // down with what they carried, porches and canopies on their posts, charring, and drums that topple. The sums are done
 // a slice a frame (ctx.jobs), in the order the blows came.
 import {POWDERED} from '../fx/marks.js';
-import {note,noting} from '../../world/undo.js';
+import {note,noted,noting} from '../../world/undo.js';
 import {inRing,keyOf,lift,merge,ringArea,ringGap,holeSolids} from '../../world/destruction.js';
 import {panels,panelsIn} from './panels.js';
 import {CORE as BACKS} from './stuff.js';
-import {makeCells,hit as hitCells,settle,standing} from './cells.js';
+import {makeCells,hit as hitCells,reached,settle,standing} from './cells.js';
 import {interiorOf,rimsOf,isTank,THICK} from './interior.js';
 import {createFall,POWDER} from './fall.js';
 import {hashPoint,rng} from '../../core/rng.js';
@@ -31,8 +31,9 @@ export const byMaterial=pieces=>{
 
 export function createBuildings(ctx) {
   const {world,source,effects,events,shells,wreck,ledger,ruin,groupOf,materialFor,dirty,tileOf,random:R,detail}=ctx,state=new Map(),dusts=[],leaks=[],r=(a,b)=>a+R()*(b-a);
-  let holes=0;
-  const fall=createFall({...ctx,cloud:(...a)=>cloud(...a),prepare,markOpen,state,get holes() {return holes;},set holes(v) {holes=v;}});
+  // A game may hold a building safe for a while (Save the City, the one it is about): its windows go, nothing else of it does.
+  let holes=0,spare=null;
+  const fall=createFall({...ctx,cloud:(...a)=>cloud(...a),prepare,markOpen,state,keep,get holes() {return holes;},set holes(v) {holes=v;}});
 
   /** The building a collider belongs to, with its health. */
   function buildingOf(c) {
@@ -41,21 +42,35 @@ export function createBuildings(ctx) {
     if (!tile) return null;
     const id=keyOf(c);
     let b=state.get(id);
-    if (b && b.tile===tile) return b;
+    if (b && b.tile===tile && !b.stale) return b;
     const s=(tile.meta?.buildings?.structures ?? []).find(q=>q.id===id);
     let ring=s?.ring ?? c.ring,base=s?.base ?? c.y0+1,roof=s?.roof ?? c.y1,box=s?.box;
     if (!ring) ring=Array.from({length:10},(_,k)=>[c.x+Math.cos(k/10*6.283)*c.r,c.z+Math.sin(k/10*6.283)*c.r]);
     const mine=tile.colliders.filter(q=>keyOf(q)===id && !q.gone);
     if (!box) box=mine.reduce((o,q)=>{for (const [x,z] of q.ring ?? [[q.x-q.r,q.z-q.r],[q.x+q.r,q.z+q.r]]) {o[0]=Math.min(o[0],x);o[2]=Math.min(o[2],z);o[3]=Math.max(o[3],x);o[5]=Math.max(o[5],z);}o[1]=Math.min(o[1],q.y0);o[4]=Math.max(o[4],q.y1);return o;},[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity]);
-    const area=ringArea(ring),height=Math.max(2,roof-base),material=s?.material ?? c.material ?? (area<280 && height<9?'wood':'concrete'),floors=s?.floors ?? Math.max(1,Math.round(height/3.2));
+    // A tower over its lower storeys stands and falls with them: its structure may name the lower part's roof only.
+    const crown=mine.reduce((y,q)=>(q.kind ?? 'building')==='building' && !q.steeple && q.ring && ringArea(q.ring)>60?Math.max(y,q.y1):y,-Infinity),tower=crown>roof+6;
+    if (tower) {roof=crown;box=[...box];box[4]=Math.max(box[4],crown);}
+    const area=ringArea(ring),height=Math.max(2,roof-base),material=s?.material ?? c.material ?? (area<280 && height<9?'wood':'concrete'),floors=tower && height/(s?.floors ?? 1)>5?Math.round(height/3.7):s?.floors ?? Math.max(1,Math.round(height/3.2));
     const hp=560*Math.pow(clamp(area,12,9000)/150,.62)*Math.pow(height/5,.5)*(TOUGH[material] ?? 1),old=b,kind=s?.kind ?? 'building';
     const round=isTank({kind}) || kind==='wreck' || !mine.some(q=>q.ring && (q.kind ?? 'building')==='building');
     // A drum or a tower stands by its shaft, not by the breadth of its tank.
     const shaft=round?Math.max(1,...mine.filter(q=>q.type==='cylinder' && (q.kind ?? 'building')==='building').map(q=>q.y0<base+2?q.r:q.r*.8)):0,strong=round?160*Math.pow(shaft,1.2)*(TOUGH[material] ?? 1)*Math.sqrt(height/20):hp;
     b={id,tile,ring,base,roof,box,area,height,material,floors,kind,round,hp:old?.hp ?? strong,full:strong,holes:old?.holes ?? [],cuts:old?.cuts ?? [],windows:s?.windows ?? null,broken:old?.broken ?? new Set(),burning:old?.burning ?? 0,chars:old?.chars ?? [],
-      colliders:mine,colours:s?.colours ?? null,name:s?.name ?? '',x:(box[0]+box[3])/2,z:(box[2]+box[5])/2,gone:false,S:old?.S,inner:undefined,mounds:old?.mounds ?? []};
+      colliders:mine,colours:s?.colours ?? null,name:s?.name ?? '',x:(box[0]+box[3])/2,z:(box[2]+box[5])/2,gone:false,S:old?.S,inner:old?.stale?old.inner:undefined,mounds:old?.mounds ?? []};
     state.set(id,b);
     return b;
+  }
+  /** With a journal open (world/undo.js): how it is now, to be that again. Its bays are worked out anew then, from what stands. */
+  function keep(b) {
+    if (!noted()) return;
+    const {id,hp,level,inner}=b,lists=['holes','cuts','chars','mounds'].map(k=>[k,b[k].slice()]);
+    note({run() {
+      const q=state.get(id) ?? b;
+      for (const [k,list] of lists) q[k]=list.slice();
+      Object.assign(q,{hp,level,inner,S:undefined,panes:undefined,gone:false,coming:0,readied:false,stale:true});
+      state.set(id,q);
+    }});
   }
   /** Its bays: made the first time it matters. Drums and wrecks have none. */
   function cellsOf(b) {
@@ -68,6 +83,7 @@ export function createBuildings(ctx) {
   /** Shell triangles to see in a hole: the walls' backs, floors, rooms. Once. */
   function* prepare(b) {
     if (b.inner!==undefined || b.gone) return;
+    if (noted()) note({run() {const q=state.get(b.id) ?? b;q.inner=undefined;q.readied=false;}});
     b.inner=null;
     const S=cellsOf(b),shell=[],tile=b.tile;
     for (const mesh of tile.group.children) {
@@ -106,6 +122,7 @@ export function createBuildings(ctx) {
     if (!flat && !b.round) y=Math.max(y,b.base+ry*.72);
     const depth=b.round?Math.max(rx,ry)*.95:flat?.95:th+1.1,out=b.round?Math.max(rx,ry)*.7:.9;
     const hole=holeSolids(x,y,z,nx,ny,nz,rx,ry,depth,rng(seed),b.round?'metal':b.material,out);
+    keep(b);
     holes++;
     b.holes.push({x,y,z,nx,ny,nz,rx,ry,seed,depth});
     b.cuts.push(hole.solids);
@@ -241,6 +258,7 @@ export function createBuildings(ctx) {
    */
   function hurt(b,amount,{x,y,z,nx=0,ny=0,nz=0,weapon='rocket',size=0,reach=0,direct=false,power=amount,radius=3,push=null}) {
     if (b.gone) return false;
+    if (spare?.(b)) {if (reach) windows(b,x,y,z,reach);return false;}
     b.hp-=amount;
     if (reach) windows(b,x,y,z,reach);
     if (size && direct) {
@@ -270,9 +288,29 @@ export function createBuildings(ctx) {
     if (b.hp<=0) b.hp=b.round?b.hp:b.full*.04;
     return false;
   }
+  /**
+   * A limb that nothing stops goes into it: every bay it reaches is broken out, what stood on those comes after them, and what is beside
+   * them is the weaker for it. limbs: capsules {ax,ay,az,bx,by,bz,r}; how: {dx,dz,speed,detail,dust,urgent: before any other sum}. Returns how many bays went at the
+   * blow; -1: a drum, all of it.
+   */
+  function carve(b,limbs,{dx=0,dz=0,speed=8,detail=1,dust=1,urgent=false}={}) {
+    if (b.gone || spare?.(b)) return 0;
+    const S=cellsOf(b),m=limbs[limbs.length>>1],x=(m.ax+m.bx)/2,y=clamp((m.ay+m.by)/2,b.base+.5,b.roof),z=(m.az+m.bz)/2;
+    if (!S) {if (!b.round) return 0;keep(b);fall.drum(b,{x:b.x-dx*b.height,y,z:b.z-dz*b.height,weapon:'limb'});return -1;}
+    const first=reached(S,limbs);
+    if (!first.length) return 0;
+    for (const c of first) {S.s[c]=0;S.down[c]=1;}
+    first.push(...hitCells(S,x,y,z,Math.max(5,m.r+4),S.hp*.4));
+    // What it broke out flies from behind the limb.
+    const points=limbs.flatMap(c=>[0,.5,1].map(k=>[c.ax+(c.bx-c.ax)*k-dx*2,c.ay+(c.by-c.ay)*k,c.az+(c.bz-c.az)*k-dz*2]));
+    fall.bays(b,settle(S,first),{x:x-dx*3,y,z:z-dz*3,weapon:'limb',limb:{dx,dz,speed,points,detail,dust,urgent}});
+    return first.length;
+  }
+  /** Its rooms and floors made ahead of a limb that will be there soon. */
+  function ready(b) {if (b.inner===undefined && !b.gone && !b.readied) {b.readied=true;cellsOf(b);const g=prepare(b);ctx.jobs.push(ctx.named?.('rooms',g,b) ?? g);}}
   /** Fire eats a bay: what it carries comes down when it has burned through. */
   function burn(b,x,y,z,k) {
-    if (b.gone || !/wood|brick/.test(b.material)) return;
+    if (b.gone || !/wood|brick/.test(b.material) || spare?.(b)) return;
     const S=cellsOf(b);
     if (!S) return;
     const waves=settle(S,hitCells(S,x,y+1.2,z,3.2,(b.material==='wood'?9:4)*k,()=>1));
@@ -283,7 +321,7 @@ export function createBuildings(ctx) {
 
   /** Everything of a building comes down. Nothing is worked out here: it stands until its job has its pieces ready (fall.js whole). */
   function collapse(b,x,y,z,weapon,push=null) {
-    if (b.gone) return;
+    if (b.gone || spare?.(b)) return;
     fall.whole(b,x,y,z,weapon,push,null);
   }
 
@@ -293,7 +331,7 @@ export function createBuildings(ctx) {
    */
   function breakWing(c,how) {
     const b=buildingOf(c);
-    if (!b) return 0;
+    if (!b || spare?.(b)) return 0;
     if (c.kind==='post' && b.round) return fall.leg(b,c,how);
     return fall.wing(b,c,how);
   }
@@ -361,8 +399,10 @@ export function createBuildings(ctx) {
     for (const b of state.values()) if (b.tile.key===tile.key && b.cuts.length && packet.parts?.some(p=>p.id===b.id)) for (const solids of b.cuts) shells.cut(tile,b.id,solids,{only:packet}).apply();
   }
   return {
-    buildingOf,cellsOf,open,hurt,burn,windows,collapse,breakWing,char,reapply,nearCut,cloud,wallNormal,facing,state,groundCache:fall.groundCache,restAt:fall.restAt,
+    buildingOf,cellsOf,open,hurt,carve,ready,burn,windows,collapse,breakWing,char,reapply,nearCut,cloud,wallNormal,facing,state,groundCache:fall.groundCache,restAt:fall.restAt,
     get holes() {return holes;},
+    /** test(b): which building nothing brings down for now; null for none. */
+    set spare(test) {spare=test;},
     fallen:fall.fallen,afterDraw:fall.afterDraw,
     update(dt) {
       fall.update(dt);

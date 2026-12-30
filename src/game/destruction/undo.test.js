@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {collapse} from '../../world/destruction.js';
-import {note,noteTriangles,noting,openJournal} from '../../world/undo.js';
+import {note,noted,noteTriangles,noting,openJournal} from '../../world/undo.js';
 import {hideRow} from './bodies.js';
 import {createHeap} from './heap.js';
 import {createUndo,listsOf,putLists} from './undo.js';
@@ -49,16 +49,18 @@ test('a town broken and broken again goes back to how it stood',()=>{
 });
 
 test('a later mark takes back only what came after it',()=>{
-  const t=town();
-  t.undo.mark();
+  const t=town(),start=t.undo.mark();
+  assert.ok(!noted(),'back to a whole town the rubble is thrown away: nothing of it is remembered');
   collapse(t.p,[0]);const old=t.handle();t.ledger.events=1;
   const fall=t.undo.mark(),depth=t.heap.depth(0,0);
+  assert.ok(noted(),'from here on it is');
   collapse(t.p,[1]);const late=t.handle();t.heap.add(0,0,2);
   t.undo.back(fall);
   assert.deepEqual([...t.p.index],[0,0,0,2,1,3,4,5,6]);
   assert.deepEqual([old.gone,late.gone],[false,true]);
   assert.equal(t.heap.depth(0,0),depth);
   assert.equal(t.ledger.events,1,'the first fall still counts');
+  assert.ok(noted());t.undo.back(start);assert.ok(!noted());
   openJournal(false);
 });
 

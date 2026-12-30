@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {panels} from './panels.js';
-import {carried,fallingHouse,fallingTower,leaves,section,turned} from './sections.js';
+import {carried,fallingBays,fallingHouse,fallingTower,leaves,section,turned} from './sections.js';
 import {createHeap} from './heap.js';
 import {createWreck} from './wreck.js';
 import {poseOf} from './piece-pose.js';
@@ -47,6 +47,15 @@ test('what stands over the blow in a tall one sinks as one',()=>{
   const at=high.map(c=>carried(list[0],c.c,1).slice(0,3)),far=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
   for (let i=1;i<at.length;i++) assert.ok(Math.abs(far(at[i],at[0])-far(high[i].c,high[0].c))<1e-6,'keeps its shape');
   assert.ok(Math.abs(turned(list[0],2))<.15,'hardly leans');
+});
+test('a front that breaks off high up tumbles as it comes down; it does not spin like a drill',()=>{
+  const clusters=panels([sheet([0,140,8],[18,0,0],[0,14,0])],{cell:2.4,seed:2}),list=fallingBays(clusters,()=>0,()=>[0,1],()=>1);
+  assert.equal(list.length,1);
+  for (const c of clusters) {
+    const q=leaves(list[0],c,0),[,,,vx,vy,vz]=q.at;
+    assert.ok(q.t>5 && q.at[1]<2,'all the way down: '+q.at[1]);
+    assert.ok(Math.abs(q.turn)<9 && Math.hypot(vx,vz)<22 && Math.abs(vy)<75,`${q.turn} ${vx} ${vy} ${vz}`);
+  }
 });
 test('on its way a piece never jumps: from the wall to the air to the ground to its rest',()=>{
   const wreck=createWreck(new THREE.Scene(),{heap:createHeap()}),base=new THREE.MeshStandardMaterial(),clusters=panels(house(),{cell:1.4,seed:2}),random=rng(4),sections=fallingHouse(clusters,b,{x:12,y:1,z:4},()=>0,()=>false,random);
