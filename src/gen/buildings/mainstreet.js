@@ -166,6 +166,11 @@ export function nameWalls(p,walls,cornerShop,n) {
       const pins=new Set(shops.filter(q=>q.t)),held=fillShops(p,e,shops,new Map(shops.flatMap((q,i)=>q.t?[[i,q.t]]:[])),new Set([...on].filter(([,i])=>i!==e.i).map(([t])=>t)));
       shops.forEach((q,i)=>{q.t=held.get(i) ?? null;q.pin=pins.has(q);});
     }
+    // A mapped shop right at the corner of the second street has the bay round it here, where nobody mapped stands.
+    if (w.fill && e.role==='front') for (const q of shops) for (const piece of q.pieces ?? []) {
+      const v=walls.find(o=>o.e.i===piece.edge.i),t=v && bays(v).at(piece.end?0:-1).t;
+      if (t && !t.trade && (!q.t || q.t.trade) && !shops.some(o=>o.t?.text===t.text)) q.t=t;
+    }
     const c=w.fill && from.get(e.i);
     if (c) {
       const end=c.piece.end?0:1,q=shops.at(-end),mapped=t=>t && !t.trade && t.text!==c.t?.text;

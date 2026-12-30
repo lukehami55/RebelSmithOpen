@@ -54,7 +54,7 @@ test('a shop on a corner has glass on its second street too, and nothing there l
 const signsOf=(g,id)=>g.meta.signs.filter(s=>s.id===`b:${id}` && s.kind!=='blade').map(({text,c})=>{const [x,z]=[0,2].map(k=>(c[0][k]+c[2][k])/2);return {text,wall:Math.abs(c[0][0]-c[1][0])>Math.abs(c[0][2]-c[1][2])?'front':'side',at:Math.abs(c[0][0]-c[1][0])>Math.abs(c[0][2]-c[1][2])?-x:-z};});
 
 test('a mapped shop beside a corner keeps its bay, its door and its sign, and no name stands twice on a side',()=>{
-  let kept=0,turned=0;
+  let kept=0,turned=0,round=0;
   for (const [i,id] of IDS.entries()) for (const wide of [9,16]) {
     // A shop with its pin on the front, others with theirs at the second street, the first right at the corner; all of it a narrow lot or a wide block.
     const t=town(id,{cls:'secondary',levels:1+i%3,height:4.6+3.4*(i%3),wide}),pin=(name,x,z)=>({id:name,name,brand:'',category:'clothing_store',kinds:['clothing_store'],confidence:.95,x,z});
@@ -71,10 +71,12 @@ test('a mapped shop beside a corner keeps its bay, its door and its sign, and no
     for (const w of ['front','side']) {const names=S.filter(s=>s.wall===w).map(s=>s.text);assert.equal(new Set(names).size,names.length,where);}
     // Every shop on the side has a door of its own there.
     const doors=east(g,2).filter(q=>q[1]-q[0]>.8 && q[1]-q[0]<1.7 && q[3]-q[2]>1.9 && q[2]<100.7);
-    for (const q of side) {const at=S.find(s=>s.text===q.name && s.wall==='side').at;assert.ok(doors.some(d=>Math.abs((d[0]+d[1])/2+at)<4.4),`${q.name} has no door: ${where} ${JSON.stringify(doors)}`);}
+    for (const q of side) {const at=S.find(s=>s.text===q.name && s.wall==='side').at;if (S.some(s=>s.text===q.name && s.wall==='front')) continue;assert.ok(doors.some(d=>Math.abs((d[0]+d[1])/2+at)<4.4),`${q.name} has no door: ${where} ${JSON.stringify(doors)}`);}
+    // The bay at the corner is no invented shop's while a mapped one stands round it.
+    if (!(i%2)) {const q=S.filter(s=>s.wall==='front').sort((a,b)=>a.at-b.at)[0];assert.ok(['Fern Cafe','Gold Bank'].includes(q.text),where);if (q.text==='Gold Bank') round++;}
     if (i%2 && S.some(s=>s.text===S.find(q=>q.wall==='front' && q.at<8)?.text && s.wall==='side')) turned++;
   }
-  assert.ok(kept>100 && turned>3,`${kept} ${turned}`);
+  assert.ok(kept>100 && turned>3 && round>8,`${kept} ${turned} ${round}`);
 });
 
 test('a low shop under a deep cornice still has room for its name',()=>{
