@@ -57,3 +57,16 @@ test('a driver makes a program ready for each way the numbers lie, the blending 
     assert.throws(()=>otherwise(()=>{throw new Error('lost');}));assert.equal(leaf.blending,THREE.CustomBlending);
   } finally {env.uWet.value=was;}
 });
+
+test('what waits for a program the driver is still linking is passed over and met later; drawn all the same where all goes at once',()=>{
+  const scene=new THREE.Scene(),[wall,car]=[0,1].map(()=>new THREE.MeshBasicMaterial()),g=new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(9),3));
+  let linked=false;
+  const programs=new Map([[wall,{id:1,isReady:()=>true,getAttributes:()=>({})}],[car,{id:2,isReady:()=>linked,getAttributes:()=>({})}]]),programOf=m=>programs.get(m),met=new Set();
+  scene.add(new THREE.Mesh(g,wall),new THREE.Mesh(g,car));
+  const drawn=most=>{let list=[];drawOnce(scene,()=>{list=scene.children.at(-1).children.map(m=>m.material);},met,most,programOf);return list;};
+  assert.deepEqual(drawn(9),[wall]);assert.deepEqual(drawn(9),[]);
+  linked=true;
+  assert.deepEqual(drawn(9),[car]);assert.deepEqual(drawn(9),[]);
+  linked=false;met.clear();
+  assert.equal(drawn(Infinity).length,2);
+});

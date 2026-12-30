@@ -73,6 +73,8 @@ const SECOND={police:[.72,.73,.74],ambulance:[.5,.03,.03],bus:[.03,.12,.32]};
 export function vehicleMaterial(uniforms,band,{wheel=false,skin=null,inside=false,motorcycle=false,family=null,parked=band,atlas=null}={}) {
   const m=new THREE.MeshStandardMaterial({roughness:1,metalness:1,envMapIntensity:1});
   m.defines={...m.defines,...(wheel?{WHEEL:1}:{}),...(skin?{SKIN:1}:{}),...(skin && inside?{INTERIOR:1}:{})};
+  // The street in the paint and the cabin behind the glass: Direct3D's compiler works on these for 5 to 30 s, on all others for 1 to 3.
+  if (skin) m.userData.slowLink=true;
   if (atlas) {m.map=atlas;m.defines.PARK_ATLAS=1;}
   const uStanding={value:new THREE.Vector4(...parked)};
   const uBand={value:new THREE.Vector4(...band)},{dispose,...own}=skin ?? {};

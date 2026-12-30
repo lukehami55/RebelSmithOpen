@@ -61,6 +61,7 @@ function standIn(o) {
 /** Draws one of everything the scene holds, seen or not, along with whatever render() draws. Nobody may be looking.
  *  met, most: only that many of the kinds that are not in met yet, and nothing else of the scene but its lights: all kinds in one frame kept
  *  the card busy for one to three seconds, and the loading picture stood. Returns how many it drew; 0: every kind has been, nothing was drawn.
+ *  Then what waits for a program the driver is still linking is passed over, to be met another time: drawn now, the page would wait for it.
  *  programOf(material): its program, if it has one: what the driver makes ready is a program and how it is set, whoever's material it is
  *  (each tile has its own ground).
  *  together: the still town's (render/together.js); what is drawn by it is drawn once from a shelf as well. */
@@ -72,6 +73,7 @@ export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,toge
     if (met && o.isLight) {let top=o;while (top.parent && top.parent!==scene) top=top.parent;lit.add(top);}
     if (list.length>=most) return;
     if (!o.material || !o.geometry?.attributes?.position) return;
+    if (most<Infinity && [o.material].flat().some(m=>programOf?.(m)?.isReady?.()===false)) return;
     const ours=Boolean(together?.members.has(o.geometry)),key=same(o,look,uses)+ours;
     if (seen.has(key)) return;
     seen.add(key);
