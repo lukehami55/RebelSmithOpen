@@ -86,6 +86,8 @@ export function planHall(p,solids,tile) {
   const stock=p.f?.zone?.campus?stockOf(p):null,home=stock && stock.kind<2 && stock.agree>.45 && !b.facadeMaterial && !b.facadeColor?wallFrom(stock.kind,stock.shade).colour:null;
   const drawn=year?year<1962?'brick':year<1990?roll<7?'concrete':'brick':roll<7?'glass':'brick':runs.some(r=>r.bent && !r.round && r.len>40)?'glass':square?roll<5?'brick':'glass':bent>.3?roll<9?'glass':'concrete':'concrete';
   const look=home && drawn==='concrete'?'brick':drawn;
+  // There its walls are brick between piers on every side, and glass stands at the entrance alone; one that looks new has panels in place of piers, over the upper part of its high walls.
+  const laid=home?year>2004 || !year && bent>.3?'panels':'piers':null;
   const others=(tile.vectors.nearBuildings ?? []).filter(q=>q.id!==b.id && q.area>30),roads=(tile.vectors.roads ?? []).filter(r=>!r.bridge && !r.tunnel && r.points?.length>1),W=Math.max(14,Math.min(32,Math.sqrt(A)*.26));
   // An entrance is a block of its own before the wall: how far that has to stand out, and whether there is room for it.
   const fits=(x,z,nx,nz,w)=>{
@@ -125,13 +127,13 @@ export function planHall(p,solids,tile) {
   const bare=(x,z)=>{const n=tile.imagery?.ndvi?.(x,z);return n!=null && n<.14;};
   for (const q of sides.list) if (q.run?.tall && !q.nook && q.walk<20 && [.3,.6,.85].every(t=>bare(q.x+q.nx*q.walk*t,q.z+q.nz*q.walk*t))) walks.push(strip(q.x,q.z,q.nx,q.nz,q.w/2+.5,q.walk+.6));
   /** How the foot of a wall is made: 2 glass nearly to its top, 1 glass on the ground floor, 0 closed, seen from the street, -1 closed, a yard before it. */
-  const foot=(x,z,nx,nz)=>{const q=sideAt(sides,x,z,nx,nz),to=front?nx*front.nx+nz*front.nz:0,by=front?Math.hypot(x-front.x,z-front.z):1e3;return !q?0:q.run?q.run.tall && !(q.run.round && !(to>.55)) || to>.55 && by<60?2:1:to>.55 && by<front.w?2:q.score<.1?-1:0;};
+  const foot=(x,z,nx,nz)=>{const q=sideAt(sides,x,z,nx,nz),to=front?nx*front.nx+nz*front.nz:0,by=front?Math.hypot(x-front.x,z-front.z):1e3;return laid?to>.55 && by<front.w*.9?2:0:!q?0:q.run?q.run.tall && !(q.run.round && !(to>.55)) || to>.55 && by<60?2:1:to>.55 && by<front.w?2:q.score<.1?-1:0;};
   const tone=solids.map(s=>s.seating?.colour).filter(Boolean).sort((a,b)=>luminance(a)-luminance(b))[0] ?? [.4,.4,.4],roof=luminance(tone),coat=dress(p,seed,tone,home),show=runs.some(r=>r.tall),low=Math.min(...solids.filter(s=>s.area>1500).map(s=>s.seating?.low ?? s.y1)),dice=(seed>>>12)%10;
   // The glass of the show side: one sheet from the ground to the eave, storeys between bands of metal, or a sheet over a closed foot. Big halls and curves wear the sheet.
   const big=(A>13500?1:0)+(runs.some(r=>r.tall && r.bent)?3:0)+(year>2004?1:0),glazed=dice<3+big?'sheet':(seed>>>20)%5<3 || !coat.foot?'bands':'raised';
   // A roof that hangs out over a tall wall of glass, darker than the wall; the darker the deeper the roof's own tone.
-  const eave=look==='concrete'?{lean:2.2,lip:3.6,colour:scale(PRECAST,1.12)}:show && low>10 && (glazed==='sheet' || dice%3)?{lean:Math.min(4.2,2.4+Math.sqrt(A)*.011),lip:1,colour:roof<.36?[.055,.053,.052]:(seed>>>9)%2?[.1,.075,.055]:[.13,.135,.14]}:null;
-  return {look,skin:coat,glazed,eave,bent,front,why,doors,walks,foot,dock:back || null,brick:home ?? BRICK[seed%BRICK.length],top:Math.max(...solids.map(s=>s.y1)),heights:solids.filter(s=>s.area>300).map(s=>s.seating?.low ?? s.y1)};
+  const eave=laid?null:look==='concrete'?{lean:2.2,lip:3.6,colour:scale(PRECAST,1.12)}:show && low>10 && (glazed==='sheet' || dice%3)?{lean:Math.min(4.2,2.4+Math.sqrt(A)*.011),lip:1,colour:roof<.36?[.055,.053,.052]:(seed>>>9)%2?[.1,.075,.055]:[.13,.135,.14]}:null;
+  return {look,laid,skin:coat,glazed,eave,bent,front,why,doors,walks,foot,dock:back || null,brick:home ?? BRICK[seed%BRICK.length],top:Math.max(...solids.map(s=>s.y1)),heights:solids.filter(s=>s.area>300).map(s=>s.seating?.low ?? s.y1)};
 }
 
 /** The roof's edge over a stretch of wall: a soffit that rises outward, a thin face, the top; mitred round outer corners, run together in inner ones, shut where it ends. */
@@ -147,11 +149,16 @@ function overhang(sink,v,under,{lean,colour}) {
 }
 /** One stretch of wall. */
 export function hallWall(sink,v,hall) {
+  // On a brick hall the glass is as wide as the entrance needs it, not as the wall is long.
+  if (hall.laid && hall.front && v.ground && !v.part) {
+    const {e,s0,s1}=v,f=hall.front,b=e.at(0),a=e.at(1),c=(f.x-b[0])*(a[0]-b[0])+(f.z-b[1])*(a[1]-b[1]),q=e.at(c),cuts=e.nx*f.nx+e.nz*f.nz>.55 && Math.hypot(q[0]-f.x,q[1]-f.z)<12?[c-f.w*.75,c+f.w*.75].filter(s=>s>s0+3 && s<s1-3):[];
+    [s0,...cuts].forEach((s,i)=>hallWall(sink,{...v,s0:s,s1:cuts[i] ?? s1,part:true},hall));return;
+  }
   const {e,s0,s1,y0,y1,seed,floor}=v,len=s1-s0,H=y1-y0,o={floor,seed},f=hall.front,toward=f?e.nx*f.nx+e.nz*f.nz:0,T={finish:FINISH.metal},high=v.s.y1>=hall.top-.5,bays=w=>Math.max(1,Math.round(len/w)),{skin}=hall;
   // A step in the outline between two walls of glass goes with them.
   const beside=k=>{const r=v.s.ring,m=r.length,a=r[(k+m)%m],b=r[(k+1)%m],l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;return hall.foot((a[0]+b[0])/2,(a[1]+b[1])/2,(b[1]-a[1])/l,(a[0]-b[0])/l)>1;};
-  const foot=v.ground?e.len<12 && beside(e.i-1) && beside(e.i+1)?2:hall.foot(...e.at((s0+s1)/2),e.nx,e.nz):0,cast=hall.look==='concrete',brick=hall.look==='brick',tall=foot>1 && H>7;
-  const main=brick && v.ground?{code:WALL.brick,colour:hall.brick}:cast?{code:WALL.tilt,colour:mix(PRECAST,skin.wall.colour,.5)}:v.ground?skin.wall:skin.drum;
+  const foot=v.ground?e.len<12 && beside(e.i-1) && beside(e.i+1)?2:hall.foot(...e.at((s0+s1)/2),e.nx,e.nz):0,cast=hall.look==='concrete',brick=hall.laid || hall.look==='brick',tall=foot>1 && H>7;
+  const main=brick && (v.ground || hall.laid)?{code:WALL.brick,colour:hall.brick}:cast?{code:WALL.tilt,colour:mix(PRECAST,skin.wall.colour,.5)}:v.ground?skin.wall:skin.drum;
   if (H<2.4 || len<.3) {panel(sink,e,s0,s1,y0,y0,y1,y1,main,o);return;}
   const glass=(a,b,storey,w=1.7)=>grid(sink,e,s0,s1,a,b,{floorH:(b-a)/Math.max(1,Math.round((b-a)/storey)),bay:len/bays(w),style:3+32,colour:GLASS,seed});
   // From the top: the eave, the head of the wall; from the ground: glass where people come, else the foot of the wall.
@@ -165,10 +172,12 @@ export function hallWall(sink,v,hall) {
     y+=g;
     if (!over) trim(sink,e,s0,s1,y-.1,y+.25,0,.24,scale(METAL,.9),{...T,skip:'blr'});
   }
-  panel(sink,e,s0,s1,y,y,head-ribbon,head-ribbon,main,o);
+  const above=hall.laid==='panels' && high && !g?head-(head-y0)*.38:0;
+  if (above) {panel(sink,e,s0,s1,above,above,head,head,skin.drum,o);trim(sink,e,s0,s1,above-.15,above+.15,0,.14,scale(PRECAST,1.1),{skip:'blr'});}
+  panel(sink,e,s0,s1,y,y,above || head-ribbon,above || head-ribbon,main,o);
   if (ribbon) glass(head-ribbon,head,ribbon,1.6);
   // A closed wall has its order too: ribs or piers where it is cast or laid, a ribbon of windows where it sees the street.
-  if (!g && (cast || brick && v.ground)) for (let i=0,n=bays(7);i<=n;i++) {const s=s0+len*i/n;trim(sink,e,Math.max(s0,s-.36),Math.min(s1,s+.36),y0-.4,head,0,cast?.9:.34,scale(PRECAST,1.06),{skip:'bd',shadow:cast});}
+  if (!g && (cast || brick && (v.ground || hall.laid))) {if (hall.laid!=='panels') for (let i=0,n=bays(7);i<=n;i++) {const s=s0+len*i/n;trim(sink,e,Math.max(s0,s-.36),Math.min(s1,s+.36),y0-.4,head,0,cast?.9:.34,scale(PRECAST,1.06),{skip:'bd',shadow:cast});}}
   else if (!g && foot===0 && (v.ground || toward>-.4) && head-y>4.5) glass(y+.5,y+2,1.5,2.2);
   if (over) overhang(sink,v,head,over);
   else trim(sink,e,s0-.05,s1+.05,y1-.7,y1+.15,0,.5,cast?scale(PRECAST,1.1):[.7,.71,.71],{...T,shadow:true});
@@ -179,7 +188,7 @@ export function hallFittings(sink,p,hall,floor,far,tile) {
   const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),x=k=>far?[0,0,0,0]:[k,0],M=x(FINISH.metal),C=x(FINISH.concrete),P=x(FINISH.paint);
   const frame=q=>(s,y,d)=>[q.x+q.nz*s+q.nx*d,y,q.z-q.nx*s+q.nz*d],low=(q,w,d)=>Math.min(...[-.5,0,.5].map(s=>{const r=frame(q)(s*w,0,d);return tile?groundAt(tile,r[0],r[2]):floor;}));
   const solid=(F,s,d0,d1,y0,y1)=>{if (far) return;const r=[F(-s,0,d1),F(s,0,d1),F(s,0,d0),F(-s,0,d0)].map(q=>[q[0],q[2]]);sink.colliders.push({type:'prism',ring:area(r)>0?r:r.reverse(),y0,y1,kind:'building'});};
-  const skins=hall.look==='concrete'?scale(PRECAST,1.1):[.68,.69,.7],block=hall.look==='brick'?{code:0,colour:hall.brick}:hall.skin.wall;
+  const skins=hall.look==='concrete'?scale(PRECAST,1.1):[.68,.69,.7],laid=hall.laid || hall.look==='brick',block=laid?{code:0,colour:hall.brick}:hall.skin.wall;
   /** Pairs of doors between white posts, under a rail; steps down where the floor lies above the ground. */
   const doorway=(F,o,n,w,y,g,reach)=>{
     const near=sink.near('bldgTrim',150),mx=[FINISH.metal,150],D=n*1.15;
@@ -199,7 +208,7 @@ export function hallFittings(sink,p,hall,floor,far,tile) {
   const f=hall.front;
   if (f) {
     const F=frame(f),w=f.w/2,o=f.out,g=low(f,f.w,o+1),hs=[...hall.heights].sort((a,c)=>a-c),wall=hs[0],inset=hall.look!=='concrete' && hall.foot(f.x,f.z,f.nx,f.nz)>1 && (hall.look==='glass'?wall>9.5:Boolean(hall.eave)),H=inset?4.7:hall.look==='concrete'?Math.max(5.4,Math.min(7.5,wall*.5)):Math.max(7.5,Math.min(17,hall.look==='brick'?wall+1.5:wall*.9)),y=Math.max(g,Math.min(floor,g+1.2)),top=y+H,skin=skins;
-    box(b,F,-w,w,g-.6,top,-9,o-.12,inset?DARK:block.colour,inset?M:hall.look==='brick' && !far?[FINISH.brick,0]:hall.look==='concrete'?C:P,'f');
+    box(b,F,-w,w,g-.6,top,-9,o-.12,inset?DARK:block.colour,inset?M:laid && !far?[FINISH.brick,0]:hall.look==='concrete'?C:P,'f');
     // Doors in a low glass porch at the foot of the glass wall; before a low or a closed wall a tall block of its own, with a frame about its glass.
     const cap=inset?0:Math.min(1.5,H*.14);
     if (!inset) box(b,F,-w-.5,w+.5,top-cap,top+.35,o-1.5,o+1.1,skin,M,'');
@@ -223,7 +232,7 @@ export function hallFittings(sink,p,hall,floor,far,tile) {
   }
   const d=hall.dock;
   if (d) {
-    const F=frame(d),o=d.out-1.6,g=low(d,12,o+1),skin=hall.look==='brick'?hall.brick:hall.look==='concrete'?PRECAST:scale(METAL,.85);
+    const F=frame(d),o=d.out-1.6,g=low(d,12,o+1),skin=laid?hall.brick:hall.look==='concrete'?PRECAST:scale(METAL,.85);
     box(b,F,-7,7,g-.6,g+6.2,-5,o,skin,C,'b');box(b,F,-7.2,7.2,g+5.1,g+5.45,o-.1,o+1.9,[.3,.31,.32],M,'');
     for (const s of [-4.5,0,4.5]) {
       polygon(b,[F(s-1.6,g+1.1,o+.04),F(s+1.6,g+1.1,o+.04),F(s+1.6,g+4.6,o+.04),F(s-1.6,g+4.6,o+.04)],[.42,.43,.43],null,M);

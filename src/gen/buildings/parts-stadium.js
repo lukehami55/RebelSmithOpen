@@ -33,7 +33,7 @@ export function stadiumParts(solids,p,tile) {
   const close=halls=>{
     domed(halls,p,mid,tile);
     const hall=planHall(p,solids,tile);
-    for (const s of solids) {s.hall=hall;s.wallF={...s.wallF,glass:false,...hall.look==='brick'?{code:WALL.brick,colour:hall.brick}:hall.skin.wall};}
+    for (const s of solids) {s.hall=hall;s.wallF={...s.wallF,glass:false,...hall.laid || hall.look==='brick'?{code:WALL.brick,colour:hall.brick}:hall.skin.wall};}
     return hall;
   };
   // How high halls so wide stand; what the map says of one nobody surveyed is often the height of its lowest roof.
