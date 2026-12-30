@@ -58,23 +58,30 @@ function standIn(o) {
   return m;
 }
 
+const known=new WeakMap(); // the kinds met -> the objects looked at for them
 /** Draws one of everything the scene holds, seen or not, along with whatever render() draws. Nobody may be looking.
  *  met, most: only that many of the kinds that are not in met yet, and nothing else of the scene but its lights: all kinds in one frame kept
  *  the card busy for one to three seconds, and the loading picture stood. Returns how many it drew; 0: every kind has been, nothing was drawn.
  *  Then what waits for a program the driver is still linking is passed over, to be met another time: drawn now, the page would wait for it.
  *  programOf(material): its program, if it has one: what the driver makes ready is a program and how it is set, whoever's material it is
  *  (each tile has its own ground).
+ *  ready(object): may it be drawn already? What may not is passed over too.
  *  together: the still town's (render/together.js); what is drawn by it is drawn once from a shelf as well. */
-export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,together=null) {
+export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,together=null,ready=null) {
   const uses=m=>{const p=programOf?.(m);return p?.isReady?.()?p.getAttributes():null;};
   const look=m=>{const p=programOf?.(m);return p==null?m.uuid+m.blending:[p.id,m.side,m.blending,m.transparent,m.depthWrite,m.depthTest,m.polygonOffset,m.shadowSide,m.alphaTest>0,m.alphaToCoverage,Boolean(m.map),Boolean(m.alphaMap)].join('/');};
-  const seen=met ?? new Set(),group=new THREE.Group(),counts=[],list=[],lit=new Set();
+  const seen=met ?? new Set(),over=known.get(seen) ?? known.set(seen,new WeakMap()).get(seen),group=new THREE.Group(),counts=[],list=[],lit=new Set();
   scene.traverse(o=>{
     if (met && o.isLight) {let top=o;while (top.parent && top.parent!==scene) top=top.parent;lit.add(top);}
     if (list.length>=most) return;
     if (!o.material || !o.geometry?.attributes?.position) return;
-    if (most<Infinity && [o.material].flat().some(m=>programOf?.(m)?.isReady?.()===false)) return;
-    const ours=Boolean(together?.members.has(o.geometry)),key=same(o,look,uses)+ours;
+    // Three thousand objects were read for every few that were drawn: what was met is known by what it is made of.
+    const {material}=o,ours=Boolean(together?.members.has(o.geometry)),plain=!Array.isArray(material),p=plain?programOf?.(material):null,was=plain?over.get(o):null;
+    if (was && was[0]===material && was[1]===o.geometry && was[2]===o.instanceColor && was[3]===p && was[4]===material.blending && was[5]===o.castShadow && was[6]===ours) return;
+    if (most<Infinity && [material].flat().some(m=>programOf?.(m)?.isReady?.()===false)) return;
+    if (ready && !ready(o)) return;
+    const key=same(o,look,uses)+ours;
+    if (plain) over.set(o,[material,o.geometry,o.instanceColor,p,material.blending,o.castShadow,ours]);
     if (seen.has(key)) return;
     seen.add(key);
     const m=standIn(o);

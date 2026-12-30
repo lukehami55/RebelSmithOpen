@@ -61,12 +61,24 @@ test('a driver makes a program ready for each way the numbers lie, the blending 
 test('what waits for a program the driver is still linking is passed over and met later; drawn all the same where all goes at once',()=>{
   const scene=new THREE.Scene(),[wall,car]=[0,1].map(()=>new THREE.MeshBasicMaterial()),g=new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(9),3));
   let linked=false;
-  const programs=new Map([[wall,{id:1,isReady:()=>true,getAttributes:()=>({})}],[car,{id:2,isReady:()=>linked,getAttributes:()=>({})}]]),programOf=m=>programs.get(m),met=new Set();
+  const programs=new Map([[wall,{id:1,isReady:()=>true,getAttributes:()=>({})}],[car,{id:2,isReady:()=>linked,getAttributes:()=>({})}]]),programOf=m=>programs.get(m);let met=new Set();
   scene.add(new THREE.Mesh(g,wall),new THREE.Mesh(g,car));
   const drawn=most=>{let list=[];drawOnce(scene,()=>{list=scene.children.at(-1).children.map(m=>m.material);},met,most,programOf);return list;};
   assert.deepEqual(drawn(9),[wall]);assert.deepEqual(drawn(9),[]);
   linked=true;
   assert.deepEqual(drawn(9),[car]);assert.deepEqual(drawn(9),[]);
-  linked=false;met.clear();
+  linked=false;met=new Set();
   assert.equal(drawn(Infinity).length,2);
+});
+
+test('what may not be drawn yet is passed over, and what was met is known again until it is made of something else',()=>{
+  const scene=new THREE.Scene(),g=new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(9),3)),[a,b]=[0,1].map(()=>new THREE.MeshBasicMaterial()),met=new Set();
+  const [one,two]=[a,b].map(m=>new THREE.Mesh(g,m));scene.add(one,two);
+  let asked=0;const may=new Set([one]),ready=o=>{asked++;return may.has(o);};
+  const drawn=()=>{let list=[];drawOnce(scene,()=>{list=scene.children.at(-1).children.map(m=>m.material);},met,9,null,null,ready);return list;};
+  assert.deepEqual(drawn(),[a]);assert.deepEqual(drawn(),[]);assert.equal(asked,3,'the one that was met is not looked at again');
+  may.add(two);
+  assert.deepEqual(drawn(),[b]);
+  one.material=new THREE.MeshBasicMaterial();
+  assert.deepEqual(drawn(),[one.material]);
 });

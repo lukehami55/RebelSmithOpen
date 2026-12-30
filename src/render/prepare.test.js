@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,withoutUnlinked} from './prepare.js';
+import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,framed,linkedOf,withoutUnlinked} from './prepare.js';
 
 test('while loading, no more programs are linked at a time than asked for, each is questioned once it is linked, and all get made',()=>{
   const programs=[],scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),made=new Set();
@@ -152,4 +152,27 @@ test('a program that takes the driver long is begun before all others and takes 
   prepareTick(200030);
   assert.ok(made.has(late.material));assert.equal(prepareState().waiting,0);
   geometry.dispose();
+});
+
+test('while others are still being linked it is told what can be drawn already: with its own programs linked, its shadow\'s too, and the frame\'s passes',()=>{
+  const programs=[],scene=new THREE.Scene(),of=new Map(),make=name=>{const p={program:{},name,linked:false,isReady() {return this.linked;},getUniforms() {},getAttributes() {}};programs.push(p);return p;};
+  const compile=root=>root.traverse(o=>{if (!of.has(o.material)) of.set(o.material,{currentProgram:make(o.material.name || 'shade')});});
+  const renderer={info:{programs},properties:{get:m=>of.get(m) ?? {}},getContext:()=>({deleteSync() {},getSyncParameter:()=>0,fenceSync:()=>null,flush() {}}),getRenderTarget:()=>null,setRenderTarget() {},compile};
+  let passes=1;
+  const add=(name,cast=false)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshPhongMaterial({name}));o.castShadow=cast;scene.add(o);return o;};
+  const plain=add('plain'),caster=add('caster',true),depth=caster.customDepthMaterial=new THREE.MeshDepthMaterial();
+  prepareWith({renderer,compileOnly:compile,passes:()=>passes?(passes--,make('pass'),1):0},scene,new THREE.PerspectiveCamera());
+  prepareLoading(9,1e9,300000);prepareLoading(9,1e9,300001);
+  assert.ok(!framed() && !linkedOf(plain) && !linkedOf(caster));
+  const link=name=>{for (const p of programs) if (p.name===name) p.linked=true;};
+  link('pass');prepareLoading(9,1e9,300002);
+  assert.ok(framed());
+  link('plain');link('caster');
+  assert.ok(linkedOf(plain));assert.ok(!linkedOf(caster),'its shadow is not linked');
+  of.get(depth).currentProgram.linked=true;
+  assert.ok(linkedOf(caster));
+  // Made of something else: in line again, and not to be drawn before it has been seen to.
+  caster.material=new THREE.MeshPhongMaterial({name:'new'});prepare([scene]);
+  assert.ok(!linkedOf(caster) && linkedOf(plain));
+  assert.ok(!linkedOf(new THREE.Mesh()));
 });
