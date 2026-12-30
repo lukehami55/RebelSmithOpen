@@ -102,7 +102,11 @@ vegWide.rgb/=max(vegWide.a,.01);
 vegAlpha+=.65*smoothstep(.6,.9,vegWide.a)*(1.-vegSmall)*vegKept*vCover;
 // The outline is coverage, and so is every gap in the crown: cut softly, about the same level at every distance, a texel half full stays half
 // full. A hard cut closes the small gaps, and the mean of the texels itself leaves a pale veil where the frames do not agree.
-diffuseColor.a=clamp((vegAlpha-.36)/mix(.6,.8,smoothstep(.4,1.,vegTexels))+.5,0.,1.);
+float vegSoftly=mix(.6,.8,smoothstep(.4,1.,vegTexels));
+#ifdef VEG_SOFT
+vegSoftly=mix(vegSoftly,.36,vegMild);
+#endif
+diffuseColor.a=clamp((vegAlpha-.36)/vegSoftly+.5,0.,1.);
 #if !defined( SEASON_LEAN ) && defined( VEG_FAR )
 // The twigs of a bare crown count by the share of the sky they hide.
 diffuseColor.a=max(diffuseColor.a,vegTwigs);
@@ -196,7 +200,8 @@ vegThrough=vec3(0.);`;
 /** One quad per tree, all forms in one draw per tile. uForm[i] = (height, radius, stretch reference, layer); uIn[i] = where the form's impostor comes in.
  *  twigs: only the wood and twigs of trees that have shed, laid over the rest as the near model's are (glsl.js BARE_SHARE); range: where they come in.
  *  The other near one leaves them out; beyond the horizon, a few pixels high, one draws all. */
-export function createImpostorMaterial({atlas,uniforms,range,far=false,twigs=false}) {
+/** soft: for a screen drawn at its own size or less, with nothing after it to smooth it: a crown larger than its picture is read soft. */
+export function createImpostorMaterial({atlas,uniforms,range,far=false,twigs=false,soft=false}) {
   const material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xffffff,...(twigs?{transparent:true,forceSinglePass:true,depthWrite:false}:COVERAGE)}),count=atlas.forms.length;
   material.name=twigs?'vegetation-twigs-far':'vegetation-impostor';
   if (material.alphaToCoverage) neverWet(material);
@@ -363,6 +368,11 @@ vec2 vegDx=dFdx(vA.xy),vegDy=dFdy(vA.xy);
 float vegTexels=sqrt(dot(vegDx,vegDx)+dot(vegDy,vegDy))*${FRAME.toFixed(1)};
 // (What two filters in a row take from the leaves was put on them beforehand, atlas.js CRISP: read no finer than a pixel asks for, or they glitter
 // as the eye moves.) No nearer to the rim of a frame than half a texel of the mip read, or the next one shows as a thread over the crown.
+#ifdef VEG_SOFT
+// Drawn larger than its picture the leaves' sharpening (CRISP) would stand there as dots of two pixels and more: the next mip has none of it.
+float vegMild=1.-smoothstep(.85,1.5,vegTexels),vegMildly=mix(1.,1.9/max(vegTexels,.02),vegMild);
+vegDx*=vegMildly;vegDy*=vegMildly;
+#endif
 vegDx*=1.15/vec2(${AZ},${EL});
 vegDy*=1.15/vec2(${AZ},${EL});
 vegBough=max(4.6,log2(max(vegTexels,.01))+2.);
@@ -441,8 +451,8 @@ if (rectAreaLights[6].color.x>=.5) {
       '#include <envmap_fragment>':'',
     });
   };
-  material.customProgramCacheKey=()=>`vegetation-impostor-51-${count}-${far}-${twigs}`;
-  material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
+  material.customProgramCacheKey=()=>`vegetation-impostor-52-${count}-${far}-${twigs}-${soft}`;
+  material.defines={...material.defines,VEG_GROWN:'',...(far?{VEG_FAR:''}:{}),...(twigs?{VEG_TWIGS:''}:{}),...(soft?{VEG_SOFT:''}:{}),VEG_TWIG_PART:far?'1.':'0.'};
   return leanable(material,'leaf');
 }
 
