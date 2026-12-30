@@ -2,13 +2,14 @@
 // answer by their matter and their shape (world/matter.js), what they carried falls after them (world/support.js), and
 // what is gone stays gone for the session, also when its tile leaves and returns (world/ledger.js). Costs are bounded.
 import * as THREE from 'three';
-import {collapse as removeTriangles,keyOf,lift,partTriangles,ringGap} from '../../world/destruction.js';
+import {collapse as removeTriangles,formOf,keyOf,lift,partTriangles,ringGap} from '../../world/destruction.js';
 import {contacts,standing} from '../../world/support.js';
 import {MATTER} from '../../world/matter.js';
 import {createLedger} from '../../world/ledger.js';
+import {speck} from '../../render/warm.js';
 import {createHeap} from './heap.js';
 import {createRubble} from './rubble.js';
-import {createWreck} from './wreck.js';
+import {PLAIN,createWreck} from './wreck.js';
 import {createBodies,hideRow,reachOf,redraw} from './bodies.js';
 import {createBursts} from './burst.js';
 import {createPieces} from './pieces.js';
@@ -868,7 +869,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   const offRestore=source.onRestore?.(tile=>{checkVisit();reapply(tile);});
   const off=source.onTile?.((kind,tile)=>{
     checkVisit();
-    if (kind==='add') {past?.add(tile);if (!offRestore) reapply(tile);stand();}
+    if (kind==='add') {past?.add(tile);if (!offRestore) reapply(tile);stand(tile);}
     else if (kind==='remove') {
       shells.forget(tile.key);
       const g=groups.get(tile.key);
@@ -883,17 +884,20 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   // own first drawing of one of everything (render/warm.js, before play) links them and their shadow passes. With `link` (the game's
   // render/prepare.js, programs linked in the background with the frame's own target bound) they come LATE seconds into play, a few
   // at a time, long before a weapon is likely out; warm(), when one comes out, links whatever is left at once.
+  // They have the numbers of what the tiles bring (bytes, floats): a driver makes a program ready for those too.
   let looks=null,waiting=[],played=0;
-  const LATE=8;
-  function stand() {
+  const LATE=8,BREAKS=/^(bldg|rec|yard|dock|boat|concrete|deck|stone|rail|bridge|water(Dock|Timber))/,forms=new Set();
+  const formed=(name,form)=>{const k=name+form.map(a=>a.name+a.size+a.normalized+a.type.name);return !forms.has(k) && Boolean(forms.add(k));};
+  function stand(tile=null) {
+    const brought=[];
+    for (const p of tile?.packets ?? []) if (BREAKS.test(p.material)) {const form=formOf(p);if (form.length && formed(p.material,form) && materialFor(p.material)?.isMaterial) brought.push([materialFor(p.material),form]);}
+    if (looks && brought.length) {const more=wreck.warmers(brought);if (link && !early) waiting.push(...more);else looks.add(...more);}
     if (looks || !source.materials || !Object.keys(source.instancer?.prototypes ?? {}).length) return;
-    const bases=[...Object.keys(source.materials).filter(n=>/^(bldg|rec|yard|dock|boat|concrete|deck|stone|rail|bridge|water(Dock|Timber))/.test(n)).map(materialFor),ruin].filter(m=>m?.isMaterial);
-    const g=new THREE.BufferGeometry();
-    g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(9),3));g.setAttribute('normal',new THREE.BufferAttribute(new Int8Array(9),3,true));g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(9),3,true));
-    const room=new THREE.Mesh(g,ruin);
-    Object.assign(room,{castShadow:true,receiveShadow:true,frustumCulled:false});
+    const bases=[...Object.keys(source.materials).filter(n=>BREAKS.test(n) && formed(n,PLAIN)).map(materialFor),ruin].filter(m=>m?.isMaterial).concat(brought);
+    // A room laid open, and a mound (walls.js), whose numbers are all floats.
+    const own=[PLAIN,PLAIN.map(a=>({...a,normalized:false,type:Float32Array}))].map(form=>Object.assign(new THREE.Mesh(speck(form),ruin),{castShadow:true,receiveShadow:true,frustumCulled:false}));
     looks=new THREE.Group();looks.name='destruction looks';looks.visible=false;
-    const all=[room,...wreck.warmers(bases),...bodies.warmers()];
+    const all=[...own,...wreck.warmers(bases),...bodies.warmers()];
     if (link && !early) waiting=all;else looks.add(...all);
     scene.add(looks);
   }

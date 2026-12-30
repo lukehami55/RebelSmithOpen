@@ -48,3 +48,18 @@ test('the ambient occlusion spares what is marked as leaf, and hands on no alpha
   assert.match(LEAF_MARK,/leafWet<=.*gl_FragColor\.a=2\./s);
   assert.throws(()=>createVeil({configuration:{},effectCompositerQuad:{material:{uniforms:{},fragmentShader:'void main() {}'}}},null),/another shader/);
 });
+
+test('before play it is drawn once with a puff of each kind, though there is none, and all is as it was',()=>{
+  const drawn=[],renderer={autoClear:false,getClearAlpha:()=>1,getRenderTarget:()=>null,setRenderTarget() {},getClearColor(c) {return c;},setClearColor() {},clear() {},render(o) {drawn.push([o,o.visible,o.geometry.instanceCount]);}};
+  const uniforms=Object.fromEntries(['transparencyDWFalse','transparencyDWTrue','transparencyDWTrueDepth','transparencyAware','fog','fogExp','fogNear','fogFar'].map(k=>[k,{value:null}])),passes=[];
+  const ao={configuration:{},width:640,height:360,depthTexture:{},effectCompositerQuad:{material:{uniforms,fragmentShader:N8AO}},render() {passes.push(uniforms.transparencyAware.value);}},veil=createVeil(ao,new THREE.PerspectiveCamera());
+  const smoke=cloud(0),flames=cloud(0);smoke.visible=false;
+  veils.add(smoke).add(flames);
+  try {
+    veil.ahead=true;ao.render(renderer);
+    assert.deepEqual(drawn.slice(1),[[smoke,true,1],[flames,true,1]]);
+    assert.deepEqual([smoke.visible,smoke.geometry.instanceCount,flames.geometry.instanceCount,uniforms.transparencyDWFalse.value],[false,0,0,null]);
+    veil.ahead=false;ao.render(renderer);
+    assert.equal(drawn.length,3);assert.deepEqual(passes,[false,false]);
+  } finally {veils.clear();}
+});

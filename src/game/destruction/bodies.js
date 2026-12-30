@@ -2,6 +2,7 @@
 // their true middle: they fall, strike the ground and the heap, roll, lie down and then cost nothing.
 import * as THREE from 'three';
 import {isWire} from './pieces.js';
+import {layoutOf,speck} from '../../render/warm.js';
 import {STRIDE} from '../../core/packets.js';
 import {clamp} from '../core/math.js';
 import {note,noting} from '../../world/undo.js';
@@ -313,14 +314,14 @@ export function createBodies(scene,world,{heap,onDirty=()=>{},limit=320}={}) {
   }
   /** One stand-in for each look a loose piece can have, so that none is compiled while it falls. */
   function warmers() {
-    const out=[],seen=new Set(),g=new THREE.BufferGeometry();
-    for (const [name,size] of [['position',3],['normal',3],['uv',2]]) g.setAttribute(name,new THREE.BufferAttribute(new Float32Array(9*size),size));
-    g.setAttribute('aVariant',new THREE.InstancedBufferAttribute(new Float32Array(2),2));
+    const out=[],seen=new Set();
     for (const [kind,proto] of Object.entries(world.source.instancer?.prototypes ?? {})) for (const part of proto.parts ?? [proto]) {
       if (!part?.material || !part.geometry || isWire(kind,proto)) continue;
-      const key=part.material.uuid+(part.castShadow?'c':'');
+      const key=part.material.uuid+(part.castShadow?'c':'')+layoutOf(part.geometry);
       if (seen.has(key)) continue;
       seen.add(key);
+      const g=speck(Object.entries(part.geometry.attributes).filter(([k,a])=>k!=='aVariant' && a.array).map(([name,a])=>({name,size:a.itemSize,normalized:a.normalized,type:a.array.constructor})));
+      g.setAttribute('aVariant',new THREE.InstancedBufferAttribute(new Float32Array(2),2));
       const mesh=new THREE.InstancedMesh(g,part.material,1);
       mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(3).fill(1),3);
       Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true});

@@ -285,3 +285,23 @@ test('an array that was let go once the card had it weighs nothing and stops no 
   s.together.share=1;
   assert.deepEqual(byThree(s.render()),['a']);
 });
+
+test('while loading every kind of shelf is drawn with each program the one shadow material may have, whichever comes first',()=>{
+  const {together,renderer}=stage(),shade=new THREE.MeshDepthMaterial(),drawn=[],used=[];
+  const geometry=(...names)=>{const g=new THREE.BufferGeometry().setIndex([0,1,2]);for (const n of names) g.setAttribute(n,new THREE.BufferAttribute(new Float32Array(9),3));return g;};
+  const program=(name,...wants)=>({name,program:name,getAttributes:()=>Object.fromEntries(wants.map(w=>[w,{location:0}]))}),front=program('front','position'),both=program('both','position'),copies=program('copies','position','instanceMatrix');
+  renderer.state.useProgram=p=>used.push(p);
+  together.shelves.speck=(l,p)=>drawn.push(p.name+l.parts.length);
+  const p=renderer.properties.get(shade),wall=geometry('position','normal'),roof=geometry('position','normal','color');
+  Object.assign(p,{programs:new Map([['a',front]]),currentProgram:front});
+  together.shelvedShade(null,shade);assert.deepEqual(drawn,[],'nothing of ours yet');
+  together.shelvedShade(wall,shade);together.shelvedShade(wall,shade);
+  assert.deepEqual(drawn,['front2']);
+  p.programs.set('c',copies);p.programs.set('b',both);p.currentProgram=copies;
+  together.shelvedShade(null,shade);
+  assert.deepEqual(drawn,['front2','both2']);assert.equal(used.at(-1),'copies','three goes on with its own');
+  p.currentProgram=both;together.shelvedShade(roof,shade);
+  assert.deepEqual(drawn,['front2','both2','front3','both3']);
+  together.shelvedShade(roof,shade);together.shelvedShade(null,new THREE.MeshDepthMaterial());
+  assert.equal(drawn.length,4);
+});

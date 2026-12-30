@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import {Casters} from './casters.js';
 import {leanDraws} from './lean-draws.js';
 import {Moving,lays} from './moving.js';
-import {Shelves} from './shelves.js';
+import {Shelves,layoutOf} from './shelves.js';
 
 // (perf audit) ?together=0: every mesh drawn by three, as before.
 const ON=typeof location==='undefined' || new URLSearchParams(location.search).get('together')!=='0';
@@ -75,6 +75,7 @@ export class Together {
     this.gone=e=>{if (!this.members.get(e.target)?.releasing) this.leave(e.target);};
     this.shelves=new Shelves(renderer,(m,g)=>this.clean(m,g),()=>this.lean.away());
     this.shelves.on=SHELVES;
+    this.shades=new Map(); // a shadow material -> {layouts it was met with, program -> those drawn}
     this.close=0; // from the eye to its near plane
     // Behind the loading screen (render/first-picture.js): bytes of buffers a picture may send at most, the rest waits for the next one;
     // whole: also what lies out of view; only: what the card has already is left out, for nobody sees that picture.
@@ -393,6 +394,38 @@ export class Together {
     this.lean.away();
     list.length=0;
     if (scene) {proxy.geometry=EMPTY;proxy.material=PLAIN;}
+  }
+  /** Behind the loading screen, right after three has drawn one of a look (render/warm.js): the same from a shelf, where it will soon lie. */
+  shelved(geometry,material) {
+    const layout=this.on && this.shelves.on?layoutOf(geometry):null,program=layout && this.renderer.properties.get(material).currentProgram;
+    if (!program) return;
+    this.shelves.speck(layout,program);
+    this.lean.away();
+  }
+  /** The same after a shadow pass, whose one material has a program for either way its casters are sided, and keeps the one chosen last, by
+   *  whomever: every shelf must have been drawn with each of them. geometry: null where what cast it is not ours. */
+  shelvedShade(geometry,material) {
+    const layout=geometry && this.on && this.shelves.on?layoutOf(geometry):null,{properties,state}=this.renderer;
+    let cast=this.shades.get(material);
+    if (!cast && layout) this.shades.set(material,cast={layouts:new Set(),drawn:new Map()});
+    if (!cast) return;
+    if (layout) cast.layouts.add(layout);
+    const {programs,currentProgram}=properties.get(material);
+    let other=false;
+    for (const program of programs?.values() ?? []) {
+      let drawn=cast.drawn.get(program);
+      if (!drawn) cast.drawn.set(program,drawn=new Set());
+      if (drawn.size===cast.layouts.size) continue;
+      const wants=Object.keys(program.getAttributes());
+      for (const l of cast.layouts) {
+        if (drawn.has(l)) continue;
+        drawn.add(l);
+        if (!wants.every(name=>l.parts.some(p=>p.name===name))) continue; // copies' own
+        state.useProgram(program.program);
+        this.shelves.speck(l,program);other=true;
+      }
+    }
+    if (other) {state.useProgram(currentProgram.program);this.lean.away();}
   }
   /** What lies on the shelves met so far. Grounds with a cover each are drawn one by one; those too far off for it to be read go together, in their turn. */
   unload(open,cover,unit,program,at) {

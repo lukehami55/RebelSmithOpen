@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {buildMound} from './walls.js';
-import {createWreck} from './wreck.js';
+import {PLAIN,createWreck} from './wreck.js';
+import {layoutOf} from '../../render/warm.js';
+import {formOf} from '../../world/destruction.js';
+import {fold,tuck} from '../../core/fold.js';
 import {createHeap} from './heap.js';
 import {members,panels} from './panels.js';
 import {STUFF,loosePiece} from './stuff.js';
@@ -157,4 +160,22 @@ test('rafters follow the pitch of their own roof, whatever it is',()=>{
     for (let i=0;i<p.count;i++) {const d=(p.getY(i)-p.getZ(i)*k)*Math.cos(Math.atan(k));over=Math.max(over,d);under=Math.min(under,d);}
     assert.ok(over<.002 && under<-.15 && under>-.25,`${deg} degrees: from ${under} to ${over}`);
   }
+});
+
+test('the stand-ins drawn before play have the numbers the fallen pieces will have, also of close detail still folded',()=>{
+  const wreck=createWreck(new THREE.Scene(),{heap:createHeap()}),base=new THREE.MeshStandardMaterial(),ruin=new THREE.MeshStandardMaterial();ruin.userData.inner=true;
+  const quads=600,n=quads*4,packet={material:'bldgTrim',position:new Float32Array(n*3),normal:new Int8Array(n*3).fill(9),color:new Uint8Array(n*4),colorSize:4,extra:{aFinish:{array:new Float32Array(n*2),itemSize:2,normalized:false}},index:new Uint32Array(quads*6)};
+  for (let q=0;q<quads;q++) {for (let k=0;k<4;k++) packet.position.set([q%5+(k===1||k===2),k>>1,0],(q*4+k)*3);packet.index.set([0,1,2,0,2,3].map(k=>k+q*4),q*6);}
+  const form=formOf(packet),f=fold(packet);
+  assert.ok(f);tuck(packet,f);
+  assert.deepEqual(formOf(packet),form);assert.deepEqual(formOf({position:new Float32Array(0)}).map(a=>a.name),['position']);
+  const tri=[0,1,2].map(k=>[k===1?1:0,3,k===2?1:0,0,127,0,9,9,9,255,0,0]),piece={material:'bldgWall',stride:12,layout:form};
+  const h=wreck.add([{c:[0,3,0],half:[.5,.5,.05],axes:[[1,0,0],[0,0,1],[0,1,0]],tris:[[piece,tri]]}],{materialFor:()=>base,ruin,ground:()=>0,random:rng(7),extra:3,where:()=>[0,3,0],stuff:'wood',move:c=>({x:c.c[0],z:c.c[2],start:0,vy:0,spin:0})});
+  const kind=m=>[m.material.customProgramCacheKey(),m.customDepthMaterial?.customProgramCacheKey(),layoutOf(m.geometry)].join(),made=new Set(wreck.warmers([[base,form],ruin]).map(kind));
+  assert.equal(h.meshes.length,2);
+  for (const m of h.meshes) assert.ok(made.has(kind(m)),kind(m));
+  for (let i=0;i<4000 && !h.baked;i++) wreck.update(.05);
+  assert.ok(h.baked);
+  for (const m of h.meshes) {assert.ok(made.has(kind(m)),kind(m));assert.ok(!m.geometry.attributes.aPiece);}
+  assert.equal(PLAIN.length,3);
 });

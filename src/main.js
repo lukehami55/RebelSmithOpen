@@ -13,6 +13,7 @@ import {createWaterMirror} from './render/water-mirror.js';
 import {createLocalSky} from './render/local-sky.js';
 import {createView} from './render/view.js';
 import {drawOnce} from './render/warm.js';
+import {otherwise} from './render/add-light.js';
 import {createFirstPicture} from './render/first-picture.js';
 import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
@@ -660,7 +661,9 @@ function rehearse(now) {
   piecedAt=now;
   piece(once);
 }
-const programOf=m=>renderer.properties.get(m).currentProgram?.id;
+const programOf=m=>renderer.properties.get(m).currentProgram;
+/** Draws up to `most` of the kinds that are not in `met` yet: how many it drew. */
+const kindsOf=(met,most)=>drawOnce(scene,()=>view.render(),met,most,programOf,world.together);
 /** All stands where the first picture will find it. */
 function aim() {
   const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
@@ -679,7 +682,12 @@ function piece(once) {
   // (Not for ever: something whose look changes in every frame would always be new.)
   if (once) {prepare([scene]);if (prepareState().waiting && heldBack++<5) return false;heldBack=0;}
   let all=true;
-  if (once) {all=first.kinds((met,most)=>drawOnce(scene,()=>view.render(),met,most,programOf));if (all) oncedAt=performance.now();}
+  if (once) {
+    const kinds=()=>first.kinds(kindsOf);
+    // Then leaves and wires as the first rain sets them (add-light.js), or the first dry hour.
+    all=kinds() && otherwise(kinds);
+    if (all) oncedAt=performance.now();
+  }
   else first.piece(()=>view.render());
   world.castersDirty=true;
   return all;
@@ -851,9 +859,12 @@ function draw() {
   const density=scene.fog.density;
   if (game.zombies) scene.fog.density=Math.max(density,.014);
   try {
-    // Only where the first picture was not made in pieces (nowhere to stand was known): one of everything now.
-    if (settling && !settling.all) {settling.all=true;if (oncedAt<startedAt) drawOnce(scene,()=>view.render());else view.render();}
-    else view.render();
+    // Only where the first picture was not made in pieces (nowhere to stand was known, a driver that took too long): one of everything now.
+    if (settling && !settling.all) {
+      settling.all=true;
+      if (oncedAt<startedAt) {const met=new Set(),kinds=()=>kindsOf(met,Infinity);kinds();otherwise(kinds);}
+    }
+    view.render();
   } finally {scene.fog.density=density;}
 }
 function frame(now) {

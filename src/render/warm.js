@@ -24,7 +24,23 @@ export function addSpecks(scene,list) {
   return group;
 }
 
-const same=(o,look)=>[[o.material].flat().map(look).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry].join('|');
+/** How an object's numbers lie in memory: a driver makes a program ready for that too (Metal and Direct3D 12: bytes and floats are two). */
+export function layoutOf(g,names=null) {
+  let s='';
+  for (const k of Object.keys(g.attributes).sort()) {
+    const a=g.attributes[k];
+    if (!names || k in names) s+=k+(a.array ?? a.data?.array)?.constructor.name+a.itemSize+(a.normalized?'n':'')+(a.isInstancedBufferAttribute || a.data?.isInstancedInterleavedBuffer?'i':'')+(a.isInterleavedBufferAttribute?a.data.stride+'/'+a.offset:'')+',';
+  }
+  return s;
+}
+/** One triangle of no size with such numbers: [{name,size,normalized,type}]. */
+export function speck(layout) {
+  const g=new THREE.BufferGeometry();
+  for (const {name,size,normalized,type} of layout) g.setAttribute(name,new THREE.BufferAttribute(new type(3*size),size,normalized));
+  g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
+  return g;
+}
+const same=(o,look,uses)=>[[o.material].flat().map(look).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry,layoutOf(o.geometry,uses([o.material].flat()[0]))].join('|');
 function standIn(o) {
   let m;
   if (o.isSkinnedMesh) {m=new THREE.SkinnedMesh(o.geometry,o.material);m.bind(o.skeleton,o.bindMatrix);}
@@ -45,20 +61,24 @@ function standIn(o) {
 /** Draws one of everything the scene holds, seen or not, along with whatever render() draws. Nobody may be looking.
  *  met, most: only that many of the kinds that are not in met yet, and nothing else of the scene but its lights: all kinds in one frame kept
  *  the card busy for one to three seconds, and the loading picture stood. Returns how many it drew; 0: every kind has been, nothing was drawn.
- *  programOf(material): its program's number, if it has one: what the driver makes ready is a program and how it is set, whoever's material it is
- *  (each tile has its own ground). */
-export function drawOnce(scene,render,met=null,most=Infinity,programOf=null) {
-  const look=m=>{const p=programOf?.(m);return p==null?m.uuid:[p,m.side,m.blending,m.transparent,m.depthWrite,m.depthTest,m.polygonOffset,m.shadowSide,m.alphaTest>0,m.alphaToCoverage,Boolean(m.map),Boolean(m.alphaMap)].join('/');};
+ *  programOf(material): its program, if it has one: what the driver makes ready is a program and how it is set, whoever's material it is
+ *  (each tile has its own ground).
+ *  together: the still town's (render/together.js); what is drawn by it is drawn once from a shelf as well. */
+export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,together=null) {
+  const uses=m=>{const p=programOf?.(m);return p?.isReady?.()?p.getAttributes():null;};
+  const look=m=>{const p=programOf?.(m);return p==null?m.uuid+m.blending:[p.id,m.side,m.blending,m.transparent,m.depthWrite,m.depthTest,m.polygonOffset,m.shadowSide,m.alphaTest>0,m.alphaToCoverage,Boolean(m.map),Boolean(m.alphaMap)].join('/');};
   const seen=met ?? new Set(),group=new THREE.Group(),counts=[],list=[],lit=new Set();
   scene.traverse(o=>{
     if (met && o.isLight) {let top=o;while (top.parent && top.parent!==scene) top=top.parent;lit.add(top);}
     if (list.length>=most) return;
     if (!o.material || !o.geometry?.attributes?.position) return;
-    const key=same(o,look);
+    const ours=Boolean(together?.members.has(o.geometry)),key=same(o,look,uses)+ours;
     if (seen.has(key)) return;
     seen.add(key);
     const m=standIn(o);
     if (m) list.push(m);
+    if (m && ours) m.onAfterRender=(r,s,c,g,material)=>together.shelved(g,material);
+    if (m && together) m.onAfterShadow=(r,o,c,s,g,material)=>together.shelvedShade(ours?g:null,material);
     const g=o.geometry;
     if (m && g.isInstancedBufferGeometry && g.instanceCount===0) {counts.push(g);g.instanceCount=1;}
   });

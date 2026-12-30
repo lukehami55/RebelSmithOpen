@@ -42,7 +42,8 @@ export function createVeil(ao,camera) {
     target ??=new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType});
     if (target.width!==w || target.height!==h) target.setSize(w,h);
   }
-  function draw(renderer) {
+  /** once: a puff of each kind, though there is none. */
+  function draw(renderer,once=false) {
     const {autoClear}=renderer,alpha=renderer.getClearAlpha(),was=renderer.getRenderTarget();
     renderer.getClearColor(clear);
     fit(ao.width,ao.height);
@@ -52,7 +53,11 @@ export function createVeil(ao,camera) {
     renderer.autoClear=false;
     depth.value=ao.depthTexture;
     renderer.render(copy,camera);
-    for (const m of veils) if (m.visible && m.parent) renderer.render(m,camera);
+    for (const m of veils) if (once) {
+      const {visible,geometry:g}=m,n=g.instanceCount;
+      m.visible=true;g.instanceCount=Math.max(1,n);
+      try {renderer.render(m,camera);} finally {m.visible=visible;g.instanceCount=n;}
+    } else if (m.visible && m.parent) renderer.render(m,camera);
     renderer.autoClear=autoClear;
     renderer.setClearColor(clear,alpha);
     renderer.setRenderTarget(was);
@@ -60,6 +65,7 @@ export function createVeil(ao,camera) {
   const render=ao.render;
   ao.render=function(renderer,...rest) {
     const on=veiled(),u=ao.effectCompositerQuad.material.uniforms;
+    if (!on && veil.ahead) draw(renderer,true);
     if (on) {
       draw(renderer);
       u.transparencyDWFalse.value=target.texture;u.transparencyDWTrue.value=none;u.transparencyDWTrueDepth.value=nowhere;
@@ -67,8 +73,10 @@ export function createVeil(ao,camera) {
     u.transparencyAware.value=on;
     return render.call(ao,renderer,...rest);
   };
-  return {
+  const veil={
     warmed:false,
+    /** Draw it once though there is no cloud: view.js, while a place loads. The driver finishes a program as it first draws. */
+    ahead:false,
     /** Links what a first cloud would need, before play. */
     warm(renderer) {
       this.warmed=true;
@@ -80,4 +88,5 @@ export function createVeil(ao,camera) {
       return Promise.all(all);
     },
   };
+  return veil;
 }
