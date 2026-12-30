@@ -736,8 +736,11 @@ function barren() {
   return Boolean(own && mapless(own));
 }
 const streets=new MapWatch();
+let soundAt=0;
 let anyway=false; // the player goes in without the street map
 function updateLoading(now) {
+  // The sound, a step at a time and silent: made at the first key it stopped the picture for a sixth of a second.
+  if (now>soundAt) soundAt=game.audio.prepare()?Infinity:now+120;
   findArrival();
   const known=enter(),need=known?.tiles ?? world.needed(home.x,home.z),bare=anyway?{lost:[],short:false}:streets.update(world,need,`${Math.floor(home.x/256)},${Math.floor(home.z/256)}`,now),{short}=bare;
   const done=[...need].filter(k=>world.tiles.has(k)).length-(short?bare.lost.length:0);

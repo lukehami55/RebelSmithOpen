@@ -1,6 +1,6 @@
 // WebAudio: layered engine, tyres, wind, rotors, footsteps, weapons, crashes and ambience.
-// Start on the first gesture. Outdoor recordings join after play begins.
-import {FIRES,KINDS,engineBlend,engineSet,hornLoop,motorLoop,oneShot,pink,rotorLoop} from './audio/synth.js';
+// Made while the place loads (prepare), silent and suspended; started on the first gesture. Outdoor recordings join after play begins.
+import {FIRES,KINDS,LOOPS,engineBlend,engineSet,oneShot} from './audio/synth.js';
 import {footstepKind,nextStep,panOf,stepPeriod,tyreMix} from './audio/contact.js';
 import {createExterior} from './audio/exterior.js';
 import {clamp,lerp,smoothstep} from './core/math.js';
@@ -20,7 +20,8 @@ const layers={crumble:['structure',.8],glass:['pane',.82],timber:['splinter',.72
   boom:['shock',.64],roll:['echo',.77]};
 
 export function createAudio({enabled=true,master=.8,world,hour}={}) {
-  let ctx=null,N=null,under=0,muted=!enabled,paused=false,level=master,shares={engine:1,around:1};
+  // awake: a gesture has been there. Until then the context is suspended and no source started: a browser complains of each.
+  let ctx=null,N=null,awake=false,asked=0,given=false,under=0,muted=!enabled,paused=false,level=master,shares={engine:1,around:1};
   const buffers=new Map(),listener={x:0,y:0,z:0,fx:0,fz:1},voices=new Set();
   let birdAt=2,town=.4,heard={t:-9,x:0,z:0},surfaceName='road',engineOn=false,startUp=0,pull=0,lastGear=1,shifting=0,letGo=9;
   const blendNow=[];
@@ -30,7 +31,8 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     if (!buffers.has(key)) {const d=make(),b=ctx.createBuffer(1,d.length,ctx.sampleRate);b.getChannelData(0).set(d);buffers.set(key,b);}
     return buffers.get(key);
   };
-  function loop(buf,dest) {const s=ctx.createBufferSource();s.buffer=buf;s.loop=true;const g=ctx.createGain();g.gain.value=0;s.connect(g);g.connect(dest);s.start(0,Math.random()*buf.duration);return {s,g};}
+  function loop(buf,dest) {const s=ctx.createBufferSource();s.buffer=buf;s.loop=true;const g=ctx.createGain();g.gain.value=0;s.connect(g);g.connect(dest);if (awake) begin(s); else held.push(s);return {s,g};}
+  const held=[],begin=s=>s.start(0,Math.random()*s.buffer.duration);
   const filter=(type,f,q=.7)=>{const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=q;return b;};
   function build() {
     const out=ctx.createGain(),comp=ctx.createDynamicsCompressor(),limit=ctx.createDynamicsCompressor(),game=ctx.createGain(),motor=ctx.createGain(),around=ctx.createGain(),muffle=filter('lowpass',20000,.4);
@@ -40,7 +42,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     out.gain.value=0;
     // The player's own machine and everything else, each with a volume of its own.
     motor.connect(game);around.connect(game);
-    const rate=ctx.sampleRate,noise=buffer('pink',()=>pink(rate,7.3));
+    const ready=key=>buffer(key,()=>LOOPS[key](ctx.sampleRate)),noise=ready('pink');
     // Engine: overrun and load layers through a shared cabin filter, plus a sub layer.
     const eng=ctx.createGain(),tone=filter('lowpass',900,.6),body=filter('peaking',180,1);
     body.gain.value=5;
@@ -61,10 +63,10 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     windF.connect(around);
     const nitroF=filter('bandpass',1100,.6),nitro=loop(noise,nitroF);
     nitroF.connect(motor);
-    const rotorF=filter('lowpass',2400,.5),rotor=loop(buffer('rotor',()=>rotorLoop(rate)),rotorF);
+    const rotorF=filter('lowpass',2400,.5),rotor=loop(ready('rotor'),rotorF);
     rotorF.connect(motor);
-    const horn=loop(buffer('horn',()=>hornLoop(rate)),motor);
-    buffer('on',()=>motorLoop(rate));
+    const horn=loop(ready('horn'),motor);
+    ready('on');
     const exterior=createExterior({ctx,game:around,loop,filter,set,buffer,buffers,world,hour});
     // Ambience: breeze and distant traffic.
     const breezeF=filter('bandpass',520,.35),breeze=loop(noise,breezeF);
@@ -85,23 +87,51 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     N.cylinders=FIRES.map((_,i)=>[0,1].map(l=>loop(buffers.get(`engine${i}${l}`),N.eng)));N.pops=loop(buffers.get('enginePops'),N.eng);
   }
   const renderHere=()=>{for (const [key,data] of engineSet(ctx.sampleRate)) buffer(key,()=>data);fireUp();};
+  function hire() {
+    if (worker) return;
+    worker=new Worker(new URL('./audio/synth-worker.js',import.meta.url),{type:'module'});
+    worker.onmessage=({data:{key,data}})=>{if (!ctx || buffers.has(key)) return;const b=ctx.createBuffer(1,data.length,ctx.sampleRate);b.getChannelData(0).set(data);buffers.set(key,b);if (key==='enginePops') fireUp();};
+  }
   function render() {
     try {
-      worker=new Worker(new URL('./audio/synth-worker.js',import.meta.url),{type:'module'});
-      worker.onmessage=({data:{key,data}})=>{if (!ctx) return;const b=ctx.createBuffer(1,data.length,ctx.sampleRate);b.getChannelData(0).set(data);buffers.set(key,b);if (key==='enginePops') fireUp();};
+      hire();
       const first=['shot','boom','crash','crumble','glass','timber','crackle','splash'];
       worker.postMessage({rate:ctx.sampleRate,kinds:[...first,...KINDS.filter(k=>!first.includes(k) && k in GAIN)]});
     } catch {worker=null;renderHere();}
   }
-  function unlock() {
+  const Context=()=>globalThis.AudioContext ?? globalThis.webkitAudioContext;
+  function open() {ctx=new (Context())();if (!awake) ctx.suspend?.()?.catch?.(()=>{});}
+  const undo=()=>{worker?.terminate();ctx?.close?.()?.catch?.(()=>{});worker=ctx=N=null;asked=0;held.length=0;buffers.clear();};
+  /** What the first gesture would have to wait for, a step at a time: the context (a tenth of a second on some machines), its loops (by the
+   *  worker), the graph. True when nothing is left. */
+  function prepare() {
+    if (given || N || !Context()) return true;
     try {
-      if (!ctx) {const C=globalThis.AudioContext ?? globalThis.webkitAudioContext;if (!C) return;ctx=new C();build();render();}
-      if (ctx.state==='suspended') ctx.resume().catch(()=>{});
-    } catch {ctx=null;}
+      if (!ctx) open();
+      else if (!asked) {
+        asked=performance.now();
+        try {hire();worker.postMessage({rate:ctx.sampleRate,loops:Object.keys(LOOPS)});} catch {worker=null;given=true;}
+      }
+      else if (Object.keys(LOOPS).every(k=>buffers.has(k))) build();
+      else if (performance.now()-asked>20000) given=true; // the first gesture makes them itself
+    } catch {undo();given=true;}
+    return given || Boolean(N);
+  }
+  function unlock() {
+    if (!Context()) return;
+    const first=!awake;
+    awake=true;
+    try {
+      if (!ctx) open();
+      if (!N) build();
+      if (first) {for (const s of held.splice(0)) begin(s);render();}
+      // (Asked for also while the suspending may still be under way: the state says 'running' until it is.)
+      if (first || ctx.state==='suspended') ctx.resume().catch(()=>{});
+    } catch {undo();awake=false;}
   }
   /** Play a one-shot; with x,y,z it is placed in the world. */
   function play(kind,{gain=1,rate=1,x=null,y=0,z=0,later=0,variant=Math.random()*3|0,most=26,dull=0,attack=1,returns=1,shoe=null,material=kind,layer=layers[material]}={}) {
-    if (!ctx || ctx.state!=='running' || muted || paused || voices.size>most || !(kind in GAIN)) return;
+    if (!awake || !ctx || ctx.state!=='running' || muted || paused || voices.size>most || !(kind in GAIN)) return;
     const key=kind+variant,recorded=shoe || kind==='door' && N.exterior.mix?.door;
     if (!recorded && worker && !buffers.has(key)) return; // still being rendered
     const s=ctx.createBufferSource();
@@ -156,7 +186,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
    * town, and what falls down after it. size 1: a rocket. Too near, the ears close for a moment.
    */
   function blast(x,y,z,{size=1,rate=1,falling=1}={}) {
-    if (!ctx || !N) return;
+    if (!awake || !ctx || !N) return;
     // A car that goes up is told of twice, by its tank and by its body: one blast.
     const now=ctx.currentTime;
     if (now-heard.t<.12 && Math.hypot(heard.x-x,heard.z-z)<4) return;
@@ -209,7 +239,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   }
   /** state: see index.js soundState(). */
   function update(dt,st) {
-    if (!ctx || !N) return;
+    if (!awake || !ctx || !N) return;
     Object.assign(listener,st.listener);town=clamp(st.town ?? .4,0,1);
     const drive=st.mode==='drive',speed=st.speed;
     if (drive && !engineOn) {engineOn=true;startUp=st.quickStart?1:0;}
@@ -286,11 +316,11 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     }
   }
   return {
-    unlock,play,blast,thunder,footstep,update,
+    prepare,unlock,play,blast,thunder,footstep,update,
     /** Where the ear is, for a mode without update(). */
     listen(ear) {
       Object.assign(listener,ear);
-      if (!muted && !paused && level*shares.around && !globalThis.document?.hidden) {
+      if (awake && !muted && !paused && level*shares.around && !globalThis.document?.hidden) {
         N?.exterior.prepare();N?.exterior.clips?.warm();
       }
     },
@@ -305,7 +335,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     setLevel(v) {level=clamp(v,0,1);apply();},
     /** engine, around: 0 to 1 of the master volume. */
     setShares(v) {for (const k in shares) shares[k]=clamp(v[k] ?? 1,0,1);apply();},
-    get running() {return ctx?.state==='running';},
-    dispose() {globalThis.document?.removeEventListener('visibilitychange',apply);N?.exterior.dispose();worker?.terminate();ctx?.close().catch(()=>{});ctx=null;N=null;},
+    get running() {return awake && ctx?.state==='running';},
+    dispose() {globalThis.document?.removeEventListener('visibilitychange',apply);N?.exterior.dispose();worker?.terminate();ctx?.close().catch(()=>{});ctx=null;N=null;given=true;awake=false;},
   };
 }

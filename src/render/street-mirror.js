@@ -158,6 +158,8 @@ void mainImage(const in vec4 inputColor,const in vec2 uv,const in float depth,ou
 class SoftStreet extends Pass {
   constructor() {
     super('SoftStreet');this.needsSwap=false;
+    /** Go through it once though all is dry: view.js, while a place loads. Its two programs were first made as the road got wet, and the picture stood. */
+    this.ahead=false;
     const make=()=>new WebGLRenderTarget(1,1,{type:HalfFloatType,minFilter:LinearFilter,magFilter:LinearFilter,depthBuffer:false});
     this.small=make();this.drawn=make();
     const material=(uniforms,main)=>new ShaderMaterial({toneMapped:false,depthTest:false,depthWrite:false,uniforms:{frame:{value:null},cell:{value:new Vector2()},...uniforms},
@@ -169,7 +171,7 @@ class SoftStreet extends Pass {
   }
   setSize(w,h) {for (const t of [this.small,this.drawn]) t.setSize(Math.max(1,w>>2),Math.max(1,h>>3));this.shrink.uniforms.cell.value.set(1/w,1/h);this.draw.uniforms.cell.value.set(1/this.small.width,1/this.small.height);}
   render(renderer,input) {
-    if (env.uWet.value<=.004) return;
+    if (env.uWet.value<=.004 && !this.ahead) return;
     this.shrink.uniforms.most.value=24*(1.5/24)**env.uNight.value;
     for (const [m,from,to] of [[this.shrink,input,this.small],[this.draw,this.small,this.drawn]]) {
       m.uniforms.frame.value=from.texture;this.fullscreenMaterial=m;

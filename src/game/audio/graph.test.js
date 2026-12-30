@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createAudio} from '../audio.js';
+import {LOOPS} from './synth.js';
 
 // The whole graph on a stand-in for the browser's: every sound asked for has a recording behind it.
 function fakeContext(started) {
@@ -72,4 +73,59 @@ test('field audio needs visible, unpaused play and rejoins the shared bus after 
     audio.dispose();
     [globalThis.AudioContext,globalThis.Worker,globalThis.document]=was;
   }
+});
+
+/** A browser that lets nothing sound before a gesture, with a worker that answers when asked to. */
+function stage({fail=false}={}) {
+  const started=[],made=[],jobs=[],was=[globalThis.AudioContext,globalThis.Worker];
+  globalThis.AudioContext=class extends fakeContext(started) {
+    constructor() {super();this.state='suspended';this.calls=[];made.push(this);}
+    suspend() {this.calls.push('suspend');this.state='suspended';return Promise.resolve();}
+    resume() {this.calls.push('resume');this.state='running';return Promise.resolve();}
+  };
+  globalThis.Worker=fail?class {constructor() {throw Error('no worker');}}:class {
+    postMessage(data) {jobs.push(data);}
+    terminate() {}
+    answer() {for (const key of jobs[0].loops) this.onmessage({data:{key,data:LOOPS[key](8000)}});}
+    constructor() {made.worker=this;}
+  };
+  return {started,made,jobs,end() {[globalThis.AudioContext,globalThis.Worker]=was;}};
+}
+const quiet={listener:{x:0,y:2,z:0,fx:0,fz:1},mode:'drive',surface:'road',speed:9,rpm:900,throttle:0,gear:1,carDistance:1,slide:0,effort:0,altitude:0,town:0,green:0,wet:0,time:1};
+
+test('the sound is made ready while loading, and stays silent and suspended until a gesture',()=>{
+  const s=stage(),audio=createAudio({hour:()=>12});
+  try {
+    assert.equal(audio.prepare(),false);
+    assert.equal(s.made.length,1);assert.deepEqual(s.made[0].calls,['suspend']);
+    assert.equal(audio.prepare(),false);assert.equal(audio.prepare(),false); // waits for the worker, makes nothing itself
+    assert.deepEqual(s.jobs.map(j=>j.loops),[Object.keys(LOOPS)]);
+    s.made.worker.answer();
+    assert.equal(audio.prepare(),true);assert.equal(audio.prepare(),true);
+    // A page nobody touches: no source started, nothing resumed, no one-shot rendered.
+    for (let i=0;i<20;i++) audio.update(.1,quiet);
+    audio.play('boom');audio.blast(5,0,5);
+    assert.equal(s.started.length,0);assert.deepEqual(s.made[0].calls,['suspend']);assert.equal(s.jobs.length,1);assert.ok(!audio.running);
+    audio.unlock();
+    assert.equal(s.made.length,1);assert.deepEqual(s.made[0].calls,['suspend','resume']);
+    const loops=s.started.length;
+    assert.ok(loops>8 && s.started.every(x=>x.loop));assert.equal(s.jobs.length,2);assert.ok(s.jobs[1].kinds.length);
+    audio.unlock();
+    assert.equal(s.started.length,loops);assert.equal(s.jobs.length,2);
+  } finally {audio.dispose();s.end();}
+});
+
+test('a gesture before, or in the middle of, the preparing finishes it at once and starts the same loops',()=>{
+  const counts=[],alone=[]; // (without a worker the engine's own recordings start at once as well)
+  for (const steps of [0,1,2,3]) for (const fail of [false,true]) {
+    const s=stage({fail}),audio=createAudio({hour:()=>12});
+    try {
+      for (let i=0;i<steps;i++) audio.prepare();
+      audio.unlock();
+      assert.equal(s.made.length,1);assert.equal(s.made[0].state,'running');assert.equal(audio.prepare(),true);
+      (fail?alone:counts).push(s.started.length);
+    } finally {audio.dispose();s.end();}
+    assert.equal(audio.prepare(),true);assert.equal(s.made.length,1); // not made again once put away
+  }
+  for (const c of [counts,alone]) assert.ok(c[0]>8 && c.every(n=>n===c[0]),String(c));
 });
