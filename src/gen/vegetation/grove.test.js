@@ -11,9 +11,9 @@ test('a tree keeps its individual at every yaw, also as a 32-bit number and at t
   }
 });
 
-test('the far picture takes over while a fifth of the twigs is left, on every setting, and stands before the model goes',()=>{
+test('the far picture takes over while a fifth of the twigs is left on high, later where the screen is coarser, and stands before the model goes',()=>{
   for (const [name,{tree:t}] of Object.entries(TIERS)) {
-    assert.ok((t.full/t.out[0])**2.15>=.2,name);
+    assert.ok((t.full/t.out[0])**2.15>=(name==='high'?.2:.12),name);
     assert.ok(t.impostor[0]<t.impostor[1] && t.impostor[1]<=t.out[0] && t.cuts.at(-1)<t.out[0],name);
   }
 });
