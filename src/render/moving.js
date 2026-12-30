@@ -5,8 +5,12 @@
 // map). Drawn with the town, those shadows stood still and then jumped after their owners. So the outer maps are drawn with only what
 // stands. Then, each frame, the few texels under each mover are put aside, the movers are drawn on top, and before the next time the
 // texels are put back. No map is drawn anew for a step someone takes, and no shader knows of it.
+//
+// Nobody has to say that his thing moves: whatever is not streamed with the town is watched, and laid over as soon as it stirs (watch.js).
+// moves() is for those who know better than a look at their meshes where their casters are: people, cars, trains.
 import {Vector4} from 'three';
-import {mapOf} from './cascades.js';
+import {mapOf,servedBefore} from './cascades.js';
+import {Watch} from './watch.js';
 
 const held=new Set();
 /** on: are they laid over at all (render/together.js)? Else what moves is drawn into every map with the town. */
@@ -60,8 +64,11 @@ precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D uFrom;flat in ivec2 vShift;
 void main(){gl_FragDepth=texelFetch(uFrom,ivec2(gl_FragCoord.xy)+vShift,0).r;}`;
 
-// Every how many frames each map gets its movers. The widest shows only what is well over a hundred metres away.
-const EVERY=[0,1,3],MOST=512;
+// Every how many frames each map gets its movers at the least. The widest shows only what is well over a hundred metres away, but a shadow there that
+// would have gone further than FAR (metres for each metre from the eye: about a dot of the picture) is moved at once.
+const EVERY=[0,1,3],FAR=.0011,MOST=512;
+/** Side of the squares that are put aside where the movers' own rectangles are too many or lie too much over one another. */
+const BLOCK=64;
 /** The card's part: copies rectangles of depth from one map to another. */
 class Aside {
   constructor(renderer,width,height) {
@@ -136,8 +143,9 @@ export class Moving {
     this.renderer=renderer;this.lean=lean;
     this.maps=[null,1,2].map(k=>k && {rows:new Float32Array(MOST*6),n:0,shelf:null,whole:0,own:null});
     this.frame=0;this.aside=null;
-    this.wants=[];this.sorted=[];
-    this.stats={saved:0,texels:0,drawn:[0,0,0],full:0};
+    this.wants=[];this.sorted=[];this.balls=[];this.count=0;this.was=new Float32Array(0);this.wasCount=-1;
+    this.watch=new Watch();
+    this.stats={saved:0,texels:0,drawn:[0,0,0],full:0,merged:0,watch:this.watch.stats};
   }
   /**
    * In place of three's own drawing of the shadow maps. render(lights,scene): three's; casters: the walks (render/casters.js), told which
@@ -154,13 +162,20 @@ export class Moving {
     this.frame++;
     const {renderer}=this,target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),level=renderer.getActiveMipmapLevel();
     render(inner,casters.every());
+    // One that lay in a resting map has stirred: that map is drawn without it, once.
+    const {watch}=this,redraw=watch.look(casters.watched);
     for (const l of outer) {
-      const m=this.maps[mapOf(l.shadow.camera)];
+      const k=mapOf(l.shadow.camera),m=this.maps[k];
+      if (redraw&k && l.shadow.map && !l.shadow.needsUpdate) {l.shadow.needsUpdate=true;fresh.push(l);watch.stats.redraws++;}
       if (!l.shadow.map) continue;
-      m.due=l.shadow.needsUpdate || this.frame%EVERY[mapOf(l.shadow.camera)]===0;
+      m.due=l.shadow.needsUpdate || this.frame%EVERY[k]===0 || k===2 && this.far(scene,casters.eye);
       if (l.shadow.needsUpdate) m.n=0;
     }
-    if (fresh.length) render(fresh,casters.still());
+    for (const l of fresh) {
+      const k=mapOf(l.shadow.camera);
+      watch.settle(k);
+      render([l],casters.still(watch.movers.size?o=>watch.movers.has(o) && watch.over(o,k):null));
+    }
     for (const l of outer) {
       const k=mapOf(l.shadow.camera),m=this.maps[k];
       if (!l.shadow.map || m.due===false) continue;
@@ -193,20 +208,49 @@ export class Moving {
     m.shelf ??=createShelf(this.side,this.side*(k===1?3:1)/4);
     return this.aside;
   }
-  /** Who is drawn into map k, and the texels under them: into m.rows, with a place on the shelf for each. */
-  gather(k,m,shadow,scene) {
-    const {size=shadow.mapSize.x}=m,e=shadow.matrix.elements,half=shadow.camera.right,{wants}=this;
-    const {whole}=m,top=k===1 || whole?0:this.side*3/4;
-    let some=[],n=0;
+  /** Spheres round all that moves and can show in map k: this.balls, [x,y,z,r,object] each. */
+  collect(k,scene) {
+    const {balls,watch}=this;
+    let n=0,object=null;
+    const push=(x,y,z,r)=>{
+      if (k===2 && servedBefore(2,x,y,z,r)) return;
+      const b=balls[n++] ??={x:0,y:0,z:0,r:0,object:null};
+      b.x=x;b.y=y;b.z=z;b.r=r;b.object=object;
+    };
     for (const entry of held) {
       if (k===2 && !entry.wide || !stands(entry.object,scene)) continue;
-      const n0=n;
-      entry.each((x,y,z,r)=>{
-        if (!texelsOf(e,size,half,x,y,z,r,box)) return;
-        const w=wants[n] ??={x:0,y:0,w:0,h:0,object:null};
-        w.x=box[0];w.y=box[1];w.w=box[2];w.h=box[3];w.object=entry.object;n++;
-      },k);
-      if (n>n0) some.push({object:entry.object,n:n-n0});
+      object=entry.object;entry.each(push,k);
+    }
+    for (const o of watch.movers) if (watch.over(o,k)) {object=o;watch.spheres(o,push);}
+    this.count=n;
+    return n;
+  }
+  /** Has one of those far away gone further than a dot of the picture since the widest map had them? */
+  far(scene,eye) {
+    const n=this.collect(2,scene),{balls,was}=this,e=eye?.matrixWorld?.elements;
+    if (n!==this.wasCount || !e) return n>0 || this.wasCount>0;
+    for (let i=0;i<n;i++) {
+      const b=balls[i],o=i*3,dx=b.x-was[o],dy=b.y-was[o+1],dz=b.z-was[o+2],ex=b.x-e[12],ey=b.y-e[13],ez=b.z-e[14];
+      if (dx*dx+dy*dy+dz*dz>FAR*FAR*(ex*ex+ey*ey+ez*ez)) return true;
+    }
+    return false;
+  }
+  /** Who is drawn into map k, and the texels under them: into m.rows, with a place on the shelf for each. */
+  gather(k,m,shadow,scene) {
+    const {size=shadow.mapSize.x}=m,e=shadow.matrix.elements,half=shadow.camera.right,{wants,balls}=this;
+    const {whole}=m,top=k===1 || whole?0:this.side*3/4,met=this.collect(k,scene);
+    if (k===2) {
+      if (this.was.length<met*3) this.was=new Float32Array(met*3+96);
+      for (let i=0;i<met;i++) {const b=balls[i];this.was[i*3]=b.x;this.was[i*3+1]=b.y;this.was[i*3+2]=b.z;}
+      this.wasCount=met;
+    }
+    let some=[],n=0,last=null;
+    for (let i=0;i<met;i++) {
+      const b=balls[i];
+      if (!texelsOf(e,size,half,b.x,b.y,b.z,b.r,box)) continue;
+      const w=wants[n] ??={x:0,y:0,w:0,h:0,object:null};
+      w.x=box[0];w.y=box[1];w.w=box[2];w.h=box[3];w.object=b.object;n++;
+      if (last?.object===b.object) last.n++;else some.push(last={object:b.object,n:1});
     }
     // The highest first: so they lie close on the shelf, a bus among cars too.
     const list=this.sorted;
@@ -225,10 +269,32 @@ export class Moving {
         this.stats.texels+=w.w*w.h;
       }
       if (!full) return some.map(q=>q.object);
+      // Many small ones over one another: every square of the map that any of them touches, once.
+      if (this.squares(m,list,size,top)) {this.stats.merged++;return some.map(q=>q.object);}
       // No room to put aside what is under them all: those that ask for most are not drawn, for they could not be taken off again.
       this.stats.full++;
       const most=some.reduce((a,b)=>b.n>a.n?b:a);
       some=some.filter(q=>q!==most);
+      this.watch.stand(most.object);
     }
+  }
+  /** The same texels as squares of BLOCK, side by side in one strip where they touch. False: no room. */
+  squares(m,list,size,top) {
+    const n=Math.ceil(size/BLOCK),grid=this.grid?.length===n*n?this.grid.fill(0):this.grid=new Uint8Array(n*n);
+    for (const w of list) for (let y=w.y/BLOCK|0;y*BLOCK<w.y+w.h;y++) for (let x=w.x/BLOCK|0;x*BLOCK<w.x+w.w;x++) grid[y*n+x]=1;
+    m.shelf?.begin();m.n=0;this.stats.texels=0;
+    const widest=m.whole?n:Math.floor(this.side/BLOCK);
+    for (let y=0;y<n;y++) for (let x=0;x<n;) {
+      if (!grid[y*n+x]) {x++;continue;}
+      let e=x+1;
+      while (e<n && grid[y*n+e] && e-x<widest) e++;
+      const X=x*BLOCK,Y=y*BLOCK,W=Math.min(size,e*BLOCK)-X,H=Math.min(size,Y+BLOCK)-Y;
+      if (m.n===MOST) return false;
+      if (m.whole) {at[0]=X;at[1]=Y;} else if (!m.shelf.place(W,H,at)) return false;
+      const o=m.n++*6,{rows}=m;
+      rows[o]=X;rows[o+1]=Y;rows[o+2]=W;rows[o+3]=H;rows[o+4]=at[0];rows[o+5]=at[1]+top;
+      this.stats.texels+=W*H;x=e;
+    }
+    return true;
   }
 }

@@ -24,6 +24,7 @@ import {aimOf,powerOf,targetOf} from './throw.js';
 import {createWrecking} from './wrecking.js';
 import {buildMound} from '../../game/destruction/walls.js';
 import {ringGap} from '../../world/destruction.js';
+import {lays} from '../../render/moving.js';
 
 /** Seconds the dust of its fall goes on rising. */
 const CLOUD=1.8;
@@ -517,7 +518,8 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     for (let i=fuel.length-1;i>=0;i--) if ((fuel[i].t-=dt)<=0) {const e=fuel.splice(i,1)[0];destruct.blast(e.x,e.y,e.z,e,'fuel');}
     destruct.update(dt);wrecking.update(dt);wrecks.update(dt);cars.update(dt);birds.update(dt);lane.update(dt);
     boil(dt);litter.update(dt);blows.update(dt,eye());effects.update(dt,camera);
-    if (++beat%3===0) world.castersNear(giant.at.x,giant.at.y+28,giant.at.z,58); // its shadow walks with it, every third frame
+    // Its shadow walks with it (render/watch.js); where nothing is laid over, the maps are drawn anew every third frame.
+    if (!lays.on && ++beat%3===0) world.castersNear(giant.at.x,giant.at.y+28,giant.at.z,58);
   }
   /** Returns the seconds the picture moved on by. */
   function update(real) {

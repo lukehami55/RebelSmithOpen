@@ -5,6 +5,7 @@ import {STRIDE} from '../core/packets.js';
 import {anyIn,cascadeAt,cascadeVersion,cascadesNow,innermost,mapOf,perCascade,skipEmpty} from './cascades.js';
 import {joinChanges} from './caster-change.js';
 import {kin} from './kin.js';
+import {tell} from './casters.js';
 
 const NOISE='fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))';
 // A residency range alone says nothing about visibility. Only skip cells
@@ -311,6 +312,7 @@ export class Instancer {
         mesh.instanceMatrix=seen.matrix;
         mesh.instanceColor=seen.color;
         Object.assign(mesh,{frustumCulled:false,castShadow:Boolean(part.castShadow),receiveShadow:true,matrixAutoUpdate:false,renderOrder:part.renderOrder ?? 0});
+        tell(mesh); // (this.changed)
         if (part.castShadow) perCascade(mesh,()=>this.kinds.get(kind));
         this.wholeFor(mesh,()=>this.kinds.get(kind));
         if (part.castShadow) skipEmpty(mesh);

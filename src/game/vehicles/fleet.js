@@ -31,6 +31,7 @@ import {cascadeVersion,cascadesNow,innermost,perCascade,skipEmpty,sunward} from 
 import {lays,moves} from '../../render/moving.js';
 import {cabinOf} from './cabin.js';
 import {castingBody,paneDepth} from './glass-shadow.js';
+import {tell} from '../../render/casters.js';
 
 // Traffic-only two-wheelers have no cabin, doors or four-wheel player
 // suspension. Keep parked packet indices and the garage list unchanged.
@@ -379,7 +380,7 @@ export function sightShut(e,dy,h,top=2.2,spandrel=0,ramp=.07*e) {
 }
 
 export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is the camera given to update() the one the picture is drawn with?
-  const group=new THREE.Group();
+  const group=tell(new THREE.Group()); // (fleet.stood, and those that move are movers)
   group.name='Vehicles';
   group.matrixAutoUpdate=false;
   scene.add(group);

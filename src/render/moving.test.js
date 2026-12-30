@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {Casters} from './casters.js';
+import {Casters,tell} from './casters.js';
 import {createSun} from './sun.js';
+import {Watch,around} from './watch.js';
 import {Moving,createShelf,lays,moves,stands,texelsOf} from './moving.js';
 
 test('texels put aside never lie over one another, and what has no room is told so',()=>{
@@ -43,7 +44,8 @@ test('a sphere\'s texels hold every point of it, and none outside the map',()=>{
 function stage(quality='high') {
   const scene=new T.Scene(),sun=createSun(scene,new T.Vector3(.5,.6,.3).normalize(),quality),casters=new Casters(),camera=new T.PerspectiveCamera();
   const mesh=name=>{const o=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial());o.name=name;o.castShadow=true;scene.add(o);return o;};
-  const house=mesh('house'),walker=mesh('walker'),car=mesh('car'),undo=[moves(walker,push=>push(walker.position.x,1,walker.position.z,2.2)),moves(car,push=>push(car.position.x,1,car.position.z,3),{wide:true})];
+  const house=tell(mesh('house')),walker=mesh('walker'),car=mesh('car'),undo=[moves(walker,push=>push(walker.position.x,1,walker.position.z,2.2)),moves(car,push=>push(car.position.x,1,car.position.z,3),{wide:true})];
+  house.geometry=new T.BoxGeometry(8,6,8);
   const lights=sun.cascades.map(c=>c.light),held=lights.map(()=>new Map());
   const renderer={clear() {held[now].clear();},getRenderTarget:()=>null,getActiveCubeFace:()=>0,getActiveMipmapLevel:()=>0,setRenderTarget() {}};
   let now=0;
@@ -66,7 +68,7 @@ function stage(quality='high') {
     }
   };
   const forward=new T.Vector3(0,0,-1);
-  return {scene,sun,house,walker,car,held,drawn,moving,undo,frame(x) {
+  return {scene,sun,house,walker,car,held,drawn,moving,undo,mesh,frame(x) {
     scene.updateMatrixWorld();
     sun.update(new T.Vector3(x,1,0),forward);
     casters.of(scene,camera,null);
@@ -78,13 +80,13 @@ function stage(quality='high') {
 test('what moves is where it is in every map it is drawn into, in every frame, and what stands is not drawn again for it',()=>{
   for (const on of [false,true]) {
     lays.on=on;
-    const s=stage(),seen=[0,0,0];
+    const s=stage(),seen=[0,0,0],van=s.mesh('van'),gone=moves(van,push=>push(van.position.x,1,van.position.z,3),{wide:true});
     let late=0;
     for (let i=0;i<8;i++) s.frame(0);
     s.drawn.fill(0);
     for (let i=0;i<120;i++) {
       const x=i*.025; // a walk of three metres: no outer box steps for most of it
-      s.walker.position.x=x;s.car.position.x=60+i*.25;s.house.name='house';
+      s.walker.position.x=x;s.car.position.x=60+i*.25;van.position.x=260+i*.25;s.house.name='house';
       s.frame(x);
       if (s.held[1].get('walker')!==x || s.held[1].get('car')!==s.car.position.x) late++;
       for (let k=0;k<3;k++) {assert.equal(s.held[k].get('house'),0);seen[k]+=s.held[k].has('walker')?1:0;}
@@ -93,9 +95,10 @@ test('what moves is where it is in every map it is drawn into, in every frame, a
     if (on) {
       assert.equal(late,0);
       assert.equal(seen[2],0,'a person is not drawn into the widest map');
-      assert.ok(Math.abs(s.held[2].get('car')-s.car.position.x)<=.5+1e-9,'the widest map follows every third frame');
+      assert.ok(!s.held[2].has('car'),'nor a car whose shadow the middle map alone answers for');
+      assert.ok(Math.abs(s.held[2].get('van')-van.position.x)<=.26,'one far away is never a dot of the picture behind');
     } else assert.ok(late>100,`as before: ${late} of 120 frames late`);
-    s.end();
+    gone();s.end();
   }
   lays.on=false;
 });
@@ -132,14 +135,97 @@ test('a felled crown beside the player leaves the middle map too, but not with e
 
 test('a street full of cars, buses and people finds room; what finds none is left out whole, and nothing is saved for it',()=>{
   lays.on=true;
-  const s=stage(),mob=n=>{const o=new T.Mesh();o.name='mob';o.castShadow=true;s.scene.add(o);return [o,moves(o,push=>{for (let i=0;i<n;i++) push((i%25-12)*6,1,-(i/25|0)*10,i%9?3.1:6.6);},{wide:true})];};
+  const s=stage(),mob=(n,by=1)=>{const o=new T.Mesh();o.name='mob';o.castShadow=true;s.scene.add(o);return [o,moves(o,push=>{for (let i=0;i<n;i++) push((i%25-12)*6*by,1,-(i/25|0)*10*by,i%9?3.1:6.6);},{wide:true})];};
   const [jam,off]=mob(300);
   for (let i=0;i<4;i++) s.frame(0);
   assert.equal(s.moving.stats.full,0);
-  assert.ok(s.held[1].has('mob') && s.held[2].has('mob') && s.held[1].has('walker'));
+  assert.ok(s.held[1].has('mob') && s.held[1].has('walker'));
   off();jam.removeFromParent();
-  const [,too]=mob(900);
+  // Too many for a rectangle each, but over one another: the squares under them are put aside.
+  const [crowd,out]=mob(900,.4);
+  s.frame(0);
+  assert.ok(s.moving.stats.full===0 && s.moving.stats.merged>0 && s.held[1].has('mob') && s.held[1].has('walker'));
+  assert.ok(s.moving.maps[1].n<=512);
+  out();crowd.removeFromParent();
+  const all=new T.Mesh();all.name='mob';all.castShadow=true;s.scene.add(all);
+  const too=moves(all,push=>{for (let i=0;i<900;i++) push((i%30-15)*12,1,((i/30|0)-15)*12,9);},{wide:true});
   s.frame(0);
   assert.ok(s.moving.stats.full>0 && !s.held[1].has('mob') && s.held[1].has('walker'));
   too();s.end();lays.on=false;
+});
+
+test('the squares put aside hold every texel under the movers and never lie over one another on the shelf',()=>{
+  const m=new Moving({getRenderTarget:()=>null},null);m.side=1024;
+  const map={rows:new Float32Array(512*6),n:0,shelf:createShelf(1024,768),whole:0},list=[];
+  let seed=9;const rnd=k=>(seed=seed*16807%2147483647)%k;
+  for (let i=0;i<700;i++) {const x=600+rnd(500),y=300+rnd(400);list.push({x,y,w:Math.min(2048-x,8+rnd(60)),h:8+rnd(60)});}
+  assert.ok(m.squares(map,list,2048,0));
+  const R=[...Array(map.n)].map((_,i)=>[...map.rows.slice(i*6,i*6+6)]),meet=(a,b,o)=>a[o]<b[o]+b[2] && b[o]<a[o]+a[2] && a[o+1]<b[o+1]+b[3] && b[o+1]<a[o+1]+a[3];
+  for (const w of list) for (const [x,y] of [[w.x,w.y],[w.x+w.w-1,w.y+w.h-1],[w.x,w.y+w.h-1]]) assert.ok(R.some(r=>x>=r[0] && x<r[0]+r[2] && y>=r[1] && y<r[1]+r[3]));
+  for (let i=0;i<R.length;i++) for (let j=0;j<i;j++) assert.ok(!meet(R[i],R[j],0) && !(R[i][4]<R[j][4]+R[j][2] && R[j][4]<R[i][4]+R[i][2] && R[i][5]<R[j][5]+R[j][3] && R[j][5]<R[i][5]+R[i][3]));
+});
+
+test('a thing nobody announced is where it is in every outer map from its first frame on, and leaves nothing when it goes',()=>{
+  lays.on=true;
+  const s=stage();
+  for (let i=0;i<20;i++) s.frame(0);
+  const ball=s.mesh('ball');ball.geometry=new T.SphereGeometry(.5,6,4);
+  s.drawn.fill(0);
+  for (let i=0;i<60;i++) {
+    ball.position.x=i*.4;s.frame(0);
+    assert.equal(s.held[1].get('ball'),ball.position.x);
+    assert.equal(s.held[1].get('house'),0);
+  }
+  assert.equal(s.drawn[1],60,'laid over the middle map once a frame, which is not drawn again for it');
+  ball.visible=false;s.frame(0);
+  assert.ok(!s.held[1].has('ball'));
+  s.end();lays.on=false;
+});
+
+test('what has come to rest goes into the resting maps, and they are drawn without it as soon as it stirs or is gone',()=>{
+  lays.on=true;
+  const s=stage(),{watch}=s.moving,rock=s.mesh('rock');rock.geometry=new T.BoxGeometry();rock.position.x=5;
+  for (let i=0;i<400;i++) s.frame(0);
+  assert.ok(!watch.movers.has(rock) && s.held[1].get('rock')===5 && s.held[2].get('rock')===5);
+  const redraws=watch.stats.redraws;
+  rock.position.x=6;s.frame(0);
+  assert.equal(s.held[1].get('rock'),6);
+  assert.ok(watch.movers.has(rock) && watch.stats.redraws>redraws);
+  const once=watch.stats.redraws;
+  for (let i=0;i<40;i++) {rock.position.x+=.1;s.frame(0);assert.equal(s.held[1].get('rock'),rock.position.x);}
+  assert.equal(watch.stats.redraws,once,'once, not with every step');
+  for (let i=0;i<400;i++) s.frame(0);
+  assert.ok(!watch.movers.has(rock));
+  s.scene.remove(rock);s.frame(0);
+  assert.ok(!s.held[1].has('rock') && !s.held[2].has('rock') && s.held[1].has('house'));
+  s.end();lays.on=false;
+});
+
+test('copies, corners, bones and shaders: each way of moving is seen, and a thing as large as a street stands',()=>{
+  const w=new Watch(),pool=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),3),cloth=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial()),street=new T.Mesh(new T.BoxGeometry(300,1,300),new T.MeshBasicMaterial()),wreck=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial()),all=[pool,cloth,street,wreck];
+  let falls=false;wreck.astir=push=>{if (falls) push(0,0,0,9);return falls;};
+  for (const o of all) o.updateMatrixWorld();
+  const rest=()=>{for (let i=0;i<300;i++) {const bits=w.look(all);for (const m of [1,2]) if (bits&m || i%40===0) w.settle(m);}assert.equal(w.movers.size,0);};
+  rest();assert.ok(w.known.get(street).broad);
+  pool.setMatrixAt(1,new T.Matrix4().makeTranslation(3,0,0));pool.instanceMatrix.needsUpdate=true;
+  assert.equal(w.look(all),3);assert.deepEqual([...w.movers],[pool]);
+  rest();cloth.geometry.attributes.position.needsUpdate=true;w.look(all);assert.deepEqual([...w.movers],[cloth]);
+  rest();falls=true;w.look(all);assert.deepEqual([...w.movers],[wreck]);
+  falls=false;rest();street.position.x=1;street.updateMatrixWorld();
+  assert.equal(w.look(all),3);assert.equal(w.movers.size,0);
+  const got=[];pool.position.y=2;pool.updateMatrixWorld();pool.setMatrixAt(2,new T.Matrix4().makeScale(0,0,0));around(pool,(...b)=>got.push(b));
+  assert.equal(got.length,2);assert.ok(got[1][0]===3 && got[1][1]===2 && Math.abs(got[1][3]-Math.sqrt(3)/2)<1e-6);
+});
+
+test('a thing for which there is no room is not lost: it stands with the town and the maps are drawn again as it changes',()=>{
+  lays.on=true;
+  const s=stage(),swarm=new T.InstancedMesh(new T.SphereGeometry(9,6,4),new T.MeshBasicMaterial(),900),m=new T.Matrix4();
+  swarm.name='swarm';swarm.castShadow=true;s.scene.add(swarm);
+  for (let i=0;i<900;i++) swarm.setMatrixAt(i,m.makeTranslation((i%30-15)*12,1,((i/30|0)-15)*12));
+  for (let i=0;i<40;i++) s.frame(0);
+  assert.ok(s.held[1].has('swarm') && s.held[1].has('walker'));
+  const n=s.drawn[1];
+  for (let i=0;i<48;i++) {swarm.instanceMatrix.needsUpdate=true;swarm.position.x=i;s.frame(0);}
+  assert.ok(s.held[1].get('swarm')>=36 && s.drawn[1]-n<=48+5,'no oftener than every twelfth frame');
+  s.end();lays.on=false;
 });

@@ -12,6 +12,7 @@ import {withModel} from './grove.js';
 import {leafOn} from './season.js';
 import {hashPoint} from '../../core/rng.js';
 import {innermost,mapOf,nearestAt} from '../../render/cascades.js';
+import {tell} from '../../render/casters.js';
 
 const CELL=32,squareOf=(i,j)=>i*1000003+j;
 const BUCKETS=24;
@@ -117,7 +118,7 @@ export class VegetationLod {
     // Far trees (520 m on) reading the sun's shadow maps or not (setFarShadow): past the near maps it changes a few pixels.
     this.farShadow=farShadow;
     this.environment=null;
-    this.group=new THREE.Group();
+    this.group=tell(new THREE.Group());
     this.group.name='vegetation';
     this.group.matrixAutoUpdate=false;
     scene.add(this.group);
