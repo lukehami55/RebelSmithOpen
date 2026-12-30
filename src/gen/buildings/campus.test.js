@@ -9,7 +9,7 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {archEnd,campusFront,campusLook,campusRows,campusWall,stepAt,stockOf} from './campus-kit.js';
+import {archEnd,campusFront,campusLook,campusRows,campusWall,portalAt,stockOf,templeFront} from './campus-kit.js';
 import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
@@ -383,20 +383,28 @@ test('glass fills its frame: no blank strip over the last whole floor of it',()=
     for (const f of campusWall(look,{len:40,y0:0,y1:h,body:h,role,ground:true,crown:true,main:false,long:60,door:20}).fields) if (f.style===3) {const n=(f.hi-f.lo)/f.fh;assert.ok(Math.abs(n-Math.round(n))<.02,`${use} ${age} ${h} ${role} ${n}`);}
   }
 });
-const hallOf=(seed,o={},use='hall',age='old')=>{const w=60,d=18,step=o.step?[[24,18],[24,22],[36,22],[36,18]]:[],local=[[0,0],[w,0],[w,d],...step.slice().reverse(),[0,d]],ring=local.map(q=>q.slice()),i=o.step?4:2;
-  return campusLook({b:{},front:1,reg:{box:[0,0,w,o.step?22:d],local,ring},f:{seed,area:1100,region:{lat:42,lon:-93,biome:o.biome ?? 'prairie'},fix:[0,0],zone:{campus:'u'}}},{use,age,on:true,n:3,h:11,way:{i,s:3,x:0,z:0,nx:0,nz:1,more:[]}});};
-test('a temple front stands where the middle of a side steps forward, seldom elsewhere, and centres the doors',()=>{
-  const share=(o,use,age)=>{let n=0;for (let i=0;i<400;i++) n+=Boolean(hallOf(i*7919+3,o,use,age).portico);return n/400;};
-  assert.ok(share({step:true})>.3 && share({step:true})<.52);assert.ok(share({})<.13);assert.ok(share({step:true,biome:'southeast'})>share({step:true,biome:'desert'})*2);
-  assert.equal(share({step:true},'hall','new'),0);
-  const look=[...Array(60)].map((_,i)=>hallOf(i*7919+3,{step:true})).find(q=>q.portico);
-  assert.equal(look.step,12);assert.equal(look.way.s,6);
+// A hall of 60 by 18 with a middle part `deep` m before one side. high: what the survey saw of that part, over: how much over the hall behind; none without high.
+const recordOf=(seed,{deep=4,wide=12,high=null,over=0,sure=.9,h=11,use='class',age='old',door=4,more=[]}={})=>{
+  const w=60,d=18,a=30-wide/2,b=30+wide/2,local=[[0,0],[w,0],[w,d],[b,d],[b,d+deep],[a,d+deep],[a,d],[0,d]],ring=local.map(q=>q.slice()),way=i=>({i,s:3,x:0,z:0,nx:0,nz:i===0?-1:1});
+  const cells=high===null?null:{x0:0,z0:0,step:1,cols:60,y:Float32Array.from({length:60*24},(_,k)=>{const x=k%60,z=Math.floor(k/60);return z<18?100+high-over:x>=a && x<b && z<18+deep?100+high:NaN;})};
+  return {b:{},front:1,obs:cells?{ground:100,cells}:null,reg:{box:[0,0,w,d+deep],local,ring,frame:{local:(x,z)=>[x,z],localDir:(x,z)=>[x,z]}},f:{seed,area:1100,region:{lat:42,lon:-93,biome:'prairie'},fix:[0,0],zone:{campus:'u'}},campus:{use,age,sure,on:true,n:3,h,way:{...way(door),more:more.map(way)}}};};
+const temple=o=>{const r=recordOf(7919,o);templeFront(r);return r;};
+const hallOf=(seed,o)=>{const r=recordOf(seed,o);templeFront(r);return campusLook({...r},r.campus);};
+test('a temple front stands only where outline and survey both speak for one, whatever the seed',()=>{
+  const has=o=>temple(o).campus.step>0;
+  assert.ok(has({high:9}));assert.ok(has({high:9,over:-3}));
+  for (const [why,o] of Object.entries({unseen:{},rises:{high:13.5,over:2.5},porch:{high:4,over:-6},shallow:{high:9,deep:2.1},wide:{high:9,wide:32},doubtful:{high:9,sure:.36},tower:{high:9,h:24},hall:{high:9,use:'rec'},new:{high:9,age:'new'},away:{high:9,door:0}})) assert.equal(has(o),false,why);
+  for (let i=0;i<50;i++) {assert.ok(hallOf(i*7919+3,{high:9}).portico);assert.ok(!hallOf(i*7919+3,{}).portico);}
 });
-test('a step no higher than the hall behind it is the likeliest to be a temple front, one that rises over it less so, a porch of one storey never',()=>{
-  const ring=[[0,0],[60,0],[60,18],[36,18],[36,22],[24,22],[24,18],[0,18]],reg={box:[0,0,60,22],local:ring,ring,frame:{local:(x,z)=>[x,z]}};
-  const obs=h=>({ground:100,cells:{x0:0,z0:0,step:1,cols:60,rows:22,y:Float32Array.from({length:1320},(_,i)=>i/60<18?112:i%60>=24 && i%60<36?100+h:NaN)}});
-  const at=(...a)=>stepAt(reg,...a)?.share;
-  assert.equal(stepAt(reg,4).width,12);assert.ok(at(4,obs(9))>at(4) && at(4)>at(4,obs(13.5)) && at(4,obs(13.5))>.2);assert.equal(at(4,obs(4)),0);assert.equal(stepAt(reg,0,obs(9)),null);
+test('a temple front takes the main door to its middle, and the other keeps a lesser one',()=>{
+  const r=temple({high:9,door:0,more:[4]}),{way}=r.campus;
+  assert.equal(r.campus.step,12);assert.equal(way.i,4);assert.equal(way.s,6);assert.deepEqual([way.x,way.z],[30,22]);assert.equal(r.front,1);assert.deepEqual(way.more.map(m=>m.i),[0]);
+  assert.equal(temple({high:9}).campus.way.more.length,0);
+});
+test('four in ten of the other old halls have their doors in an arch of stone, the same near and far, never one with columns',()=>{
+  const e={len:30,F:(s,y,o=0)=>[s,y,o],at:(s,o=0)=>[s,o]},tile={surfaceAt:()=>'ground',height:()=>0};let n=0;
+  for (let i=0;i<300;i++) {const q=hallOf(i*7919+3,{});n+=portalAt(q,e,15,11,tile,false);assert.equal(portalAt({...q,portico:true},e,15,11,tile,false),false);assert.equal(portalAt(q,e,15,11,tile,true),false);assert.equal(portalAt(q,e,15,4,tile,false),false);assert.equal(portalAt({...q,age:'new'},e,15,11,tile,false),false);}
+  assert.ok(n>90 && n<160,String(n));
 });
 test('a deep roof covers the doors at the end of a long wall and stays on it',()=>{
   const e={len:32,F:(s,y,o=0)=>[s,y,o],at:(s,o=0)=>[s,o]},look={use:'union',age:'mid',scheme:.4,deck:true,stone:[.6,.57,.5],metal:[.4,.4,.4]},tile={surfaceAt:()=>'ground',height:()=>0};
@@ -404,7 +412,7 @@ test('a deep roof covers the doors at the end of a long wall and stays on it',()
   assert.equal(campusFront(look,e,{s:16},9,tile),null);assert.equal(campusFront(look,e,{s:16,main:true},19,tile),null);
 });
 test('the front before the doors is the same near and far, and leaves out where a road runs',()=>{
-  const look={...[...Array(60)].map((_,i)=>hallOf(i*7919+3,{step:true})).find(q=>q.portico)},e={len:12,F:(s,y,o=0)=>[s,y,o],at:(s,o=0)=>[s,o]},tile={surfaceAt:()=>'ground',height:()=>0};
+  const look=hallOf(7919,{high:9}),e={len:12,F:(s,y,o=0)=>[s,y,o],at:(s,o=0)=>[s,o]},tile={surfaceAt:()=>'ground',height:()=>0};
   const q=campusFront(look,e,{s:6,main:true},10,tile);
   assert.ok(q.columns && q.n%2===0 && q.hw<6 && q.cap<9 && q.cap>5);assert.equal(campusFront(look,e,{s:6,main:true},10,{...tile,surfaceAt:()=>'road'}),null);assert.equal(campusFront(look,e,{s:6},10,tile),null);
   assert.equal(campusFront({...look,portico:false},e,{s:6,main:true},10,tile),null);

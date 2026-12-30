@@ -244,7 +244,7 @@ function farBlock(sink,p,tile,plan) {
     for (const e of hall.edges) {
       wall(sink,(s,y)=>e.F(s,y),[[0,base],[e.len,base],[e.len,hall.floor],[0,hall.floor]],c,PLAIN,0,0);
       farCampusWall(sink,hall.face(e,.1),0,hall.floor,hall.span(e),farWall);
-      if (e===hall.front && e.len>4) farFront(sink,hall.face(e,.1),{s:hall.at,main:true},{look:hall.look,top:hall.top(e),floor:hall.floor,tile},farWall);
+      if (e===hall.front && e.len>4) farFront(sink,hall.face(e,.1),{s:hall.at,main:true},{look:hall.look,top:hall.top(e),floor:hall.floor,tile,forward:hall.span(e).forward},farWall);
     }
     courtWalls(sink.buf('bldgFar','far',false),p.b.holes,base,hall.floor+hall.pitch.eave,()=>c);
     pitched(sink,p,hall.floor,hall.pitch,style,c);
