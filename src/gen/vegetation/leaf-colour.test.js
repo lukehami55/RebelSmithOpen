@@ -5,7 +5,7 @@ import {LEAF_COLOUR,LIGHT} from './glsl.js';
 // The open spectra of 850 summer leaves of broad-leaved trees as linear red, green and blue (CABO 2018-19): what comes off a leaf, what comes through.
 const OFF=[.060,.087,.037],THROUGH=[.068,.094,.005];
 const vec=(text,name)=>text.match(new RegExp(`${name}=vec3\\(([^)]*)\\)`))[1].split(',').map(Number);
-const fresh=LIGHT.match(/float vegFresh\(vec3 c\) \{return clamp\(\(c\.g-max\(c\.r,c\.b\)\)\/max\(c\.g,1e-4\)\*([\d.]+)-([\d.]+),0\.,1\.\);\}/).slice(1).map(Number);
+const fresh=LIGHT.match(/float vegFresh\(vec3 c\) \{return clamp\(\(c\.g-max\(c\.r,c\.b\)\)\/max\(c\.g,1e-4\)\*([\d.]+)-([\d.]+),0\.,1\.\)/).slice(1).map(Number);
 const freshOf=([r,g,b])=>Math.max(0,Math.min(1,(g-Math.max(r,b))/g*fresh[0]-fresh[1]));
 
 test('light comes through a leaf as it was measured: more yellow than off it, hardly any blue, and not brighter than real',()=>{
