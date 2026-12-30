@@ -117,6 +117,22 @@ test('an arena on a campus of brick is of its brick, all of it or the foot under
   assert.ok(plaster.some(h=>h.look==='concrete'));
   assert.equal(on(7,44.3,-96.8,{facadeMaterial:'metal'}).skin.name,'silver');
 });
+test('a hall of a brick campus is brick on every side, most of each wall; glass stands at its entrance alone; a city arena is left as it was',()=>{
+  const plan=(seed,year,campus)=>{const p=place(null,year);return planHall({...p,f:{seed,year,area:9000,fix:[0,0],region:regionAt(44.3,-96.8),zone:campus?{campus:'Some University'}:null}},[solid(OUT,18)],FRONT);};
+  for (const year of [1955,1973,1995,2012]) for (let i=0;i<6;i++) {
+    const hall=plan(hashString(`c${i}`),year,true),s=solid(OUT,18),sides={};
+    assert.equal(hall.laid,year>2004?'panels':'piers');assert.equal(hall.eave,null);
+    const sink=new Sink();
+    for (const ground of [true,false]) for (const e of ringEdges(s.ring)) hallWall(sink,{s,e,s0:0,s1:e.len,y0:ground?0:18,y1:ground?18:30,floor:0,seed:1,ground},hall);
+    for (const m of sink.output().meshes) if (m.material!=='bldgTrim') for (let i=0;i<m.index.length;i+=3) {
+      const k=[0,1,2].map(j=>m.index[i+j]*3),[a,b,c]=k.map(j=>Array.from(m.position.slice(j,j+3))),u=b.map((v,j)=>v-a[j]),w=c.map((v,j)=>v-a[j]),X=(u[1]*w[2]-u[2]*w[1])/2,Z=(u[0]*w[1]-u[1]*w[0])/2,A=Math.hypot(X,Z),n=Math.abs(X)>Math.abs(Z)?X>0?'e':'w':Z>0?'s':'n';
+      const q=sides[n]??={brick:0,all:0};q.all+=A;if (hall.brick.every((v,j)=>Math.abs(Math.sqrt(v)*255-m.color[k[0]+j])<2.5)) q.brick+=A;
+    }
+    assert.ok(Object.keys(sides).length===4 && Object.values(sides).every(q=>q.brick>q.all*.5),`${year} ${JSON.stringify(sides)}`);
+    assert.ok(hall.foot(hall.front.x,hall.front.z,hall.front.nx,hall.front.nz)===2 && hall.foot(65,40,1,0)===0);
+  }
+  assert.ok([1973,1995,2012].every(year=>!plan(5,year,false).laid));
+});
 test('halls wear what the map says, else many things; glass comes in sheets, bands and over a closed foot',()=>{
   const hall=(seed,b={},year=0)=>{const p=place(null,year);return planHall({...p,b:{...p.b,...b},f:{seed,year}},[solid(OUT,18)],FRONT);},many=Array.from({length:200},(_,i)=>hall(hashString(`w${i}`)));
   assert.equal(hall(7,{facadeMaterial:'brick'}).skin.name,'clay');assert.equal(hall(7,{facadeColor:'#c0c0c0'}).skin.name,'silver');
