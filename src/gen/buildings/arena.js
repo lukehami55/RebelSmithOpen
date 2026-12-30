@@ -208,7 +208,7 @@ export function hallFittings(sink,p,hall,floor,far,tile) {
   const f=hall.front;
   if (f) {
     const F=frame(f),w=f.w/2,o=f.out,g=low(f,f.w,o+1),hs=[...hall.heights].sort((a,c)=>a-c),wall=hs[0],inset=hall.look!=='concrete' && hall.foot(f.x,f.z,f.nx,f.nz)>1 && (hall.look==='glass'?wall>9.5:Boolean(hall.eave)),H=inset?4.7:hall.look==='concrete'?Math.max(5.4,Math.min(7.5,wall*.5)):Math.max(7.5,Math.min(17,hall.look==='brick'?wall+1.5:wall*.9)),y=Math.max(g,Math.min(floor,g+1.2)),top=y+H,skin=skins;
-    box(b,F,-w,w,g-.6,top,-9,o-.12,inset?DARK:block.colour,inset?M:laid && !far?[FINISH.brick,0]:hall.look==='concrete'?C:P,'f');
+    box(b,F,-w,w,g-.6,top,-9,o-.12,inset?DARK:block.colour,inset?M:laid && !far?[FINISH.brick,0]:hall.look==='concrete'?C:P,'f');if (hall.laid && !inset) box(b,F,.1-w,w-.1,top-.1,top+.04,-9,o-.3,[.47,.46,.43],P,'');
     // Doors in a low glass porch at the foot of the glass wall; before a low or a closed wall a tall block of its own, with a frame about its glass.
     const cap=inset?0:Math.min(1.5,H*.14);
     if (!inset) box(b,F,-w-.5,w+.5,top-cap,top+.35,o-1.5,o+1.1,skin,M,'');
