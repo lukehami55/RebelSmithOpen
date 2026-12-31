@@ -63,10 +63,13 @@ const PLAIN=[0,0,0,0],ROOFED=[0,0,0,2],PANEL=[0,0,0,3];
 function wall(sink,F,pts,colour,win,su,sv,u0=0) {
   polygon(sink.buf('bldgFar','far',false),pts.map(([s,y])=>F(s,y)),colour,(_,i)=>[(pts[i][0]-u0)*su,pts[i][1]*sv],win);
 }
+// Slivers of wall and roof below this many square metres are less than a few pixels from where this model shows.
+const SPECK=.25;
+const part=(sink,F,pts,...rest)=>{if (Math.abs(area(pts))>=SPECK) wall(sink,F,pts,...rest);};
 function roofFacets(sink,place,pieces,colour) {
   const b=sink.buf('bldgFar','far',false);
   for (const q of joined(pieces)) {
-    if (Math.abs(area(q.poly))<.25) continue;
+    if (Math.abs(area(q.poly))<SPECK) continue;
     const pts=q.poly.map(([u,v])=>place.at(u,v,planeAt(q.plane,u,v)));
     // Positive plan area is clockwise from above.
     polygon(b,pts.reverse(),colour,null,ROOFED);
@@ -85,14 +88,14 @@ function shell(sink,o) {
       if (q.ground && top>.9) {
         const foot=q.skin?.wainscot,two=q.skin?(foot?{y:foot.height,above:colour}:null):o.split?.(role,s),cut=two?.y;
         if (cut<top) {
-          wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],foot?farWall(foot.code,foot.colour):colour,win,bays/len,1/fh,q.s0);
-          wall(sink,F,[[q.s0,cut],[q.s1,cut],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],two.above,win,bays/len,1/fh,q.s0);
-        } else wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],colour,win,bays/len,1/fh,q.s0);
-        if (!level) wall(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),q.skin && !o.gabled?colour:o.gable?.(s) ?? colour,PLAIN,0,0);
+          part(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],foot?farWall(foot.code,foot.colour):colour,win,bays/len,1/fh,q.s0);
+          part(sink,F,[[q.s0,cut],[q.s1,cut],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],two.above,win,bays/len,1/fh,q.s0);
+        } else part(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],colour,win,bays/len,1/fh,q.s0);
+        if (!level) part(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),q.skin && !o.gabled?colour:o.gable?.(s) ?? colour,PLAIN,0,0);
       } else {
         // Wall over a lower roof goes on in what it is beside that roof.
         const two=o.split?.(role,s),c=level?(two && low>two.y+.3?two.above:colour):o.gable?.(s) ?? colour;
-        wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
+        part(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
       }
     }
   }
