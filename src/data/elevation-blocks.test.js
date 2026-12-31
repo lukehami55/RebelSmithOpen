@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {blockSampler,blockWeight,cutBlock,cutWindow,DEM_BLOCK,DEM_PAD,DEM_STEP,ElevationBlocks,packHeights,SHEET,unpackHeights} from './elevation-blocks.js';
+import {blockSampler,blockWeight,cutBlock,cutWindow,DEM_BLOCK,DEM_PAD,DEM_STEP,ElevationBlocks,packHeights,sharedGround,SHEET,unpackHeights} from './elevation-blocks.js';
 import {computeWorldOrigin,toGeo,wrapLongitude} from './geography.js';
 
 const side=(DEM_BLOCK+2*DEM_PAD)/DEM_STEP+1;
@@ -66,4 +66,24 @@ test('ground under far places comes block by block, and one that cannot be read 
   const {all,done}=source.under([[100,100],[140,100],[510,100],[1700,100]],null,null);
   await done;
   assert.deepEqual(asked.sort(),['0,0','1,0','3,0']);assert.deepEqual(all.map(b=>b.x).sort(),[0,1]);
+});
+
+test('the shared ground of a street is held by every tile that draws it, for its own window alone',()=>{
+  let some=0,none=0,seed=5;
+  const rnd=()=>(seed=seed*16807%2147483647)/2147483647,held=(a,b)=>[Math.floor((a-DEM_PAD)/DEM_BLOCK),Math.floor((b+DEM_PAD)/DEM_BLOCK)];
+  for (let k=0;k<400;k++) {
+    const w=rnd()*3000-1500,n=rnd()*3000-1500,box=[w,n,w+rnd()*rnd()*1500,n+rnd()*400],g=sharedGround(box);
+    if (!g) {none++;continue;}
+    some++;
+    for (let i=-12;i<=16;i++) for (let j=-12;j<=16;j++) {
+      const t=[i*256-64,j*256-64,i*256+320,j*256+320];
+      if (!(box[0]<t[2]+40 && box[2]>t[0]-40 && box[1]<t[3]+40 && box[3]>t[1]-40)) continue;
+      // Every node there blends blocks this tile covers.
+      for (const q of [0,1]) {const [b0,b1]=held(t[q],t[q+2]);assert.ok(Math.floor((g[q]-DEM_PAD)/DEM_BLOCK)>=b0 && Math.floor((g[q+2]+DEM_PAD)/DEM_BLOCK)<=b1,`${box} tile ${i},${j}`);}
+    }
+  }
+  assert.ok(some>200,`${some} ${none}`);
+  assert.equal(sharedGround([0,0,2000,50]),null);
+  const short=sharedGround([500,500,540,540]);
+  assert.ok(short[0]<470 && short[2]>570,'a short street on the border of two blocks is read whole');
 });

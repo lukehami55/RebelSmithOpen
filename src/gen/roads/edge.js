@@ -3,6 +3,7 @@
 // gives it the same edge: the map's walks and tags, the aerial, the years its homes were built, how closely it is built up.
 import {lengthOf,pointAt,project,samples} from '../../core/line.js';
 import {extent} from '../../data/geography.js';
+import {sharedGround} from '../../data/elevation-blocks.js';
 
 const STREET=/^(primary|secondary|tertiary|unclassified|residential|living_street)$/,FOOT=/^(footway|pedestrian|path)$/;
 const CELL=50,NEAR=200,WITHIN=14,LEAST=2;
@@ -88,18 +89,25 @@ export function paleBand(line,half,side,imagery) {
   return best;
 }
 
-const BESIDE=1.5,EVERY=6,middle=list=>list.length?list.sort((a,b)=>a-b)[list.length>>1]:null;
+const BESIDE=1.5,EVERY=6,FEWEST=6,MOST=40,middle=list=>list.length?list.sort((a,b)=>a-b)[list.length>>1]:null;
 /**
  * The ground just past a pavement's edges. {step, green}: step: how far it stands above the pavement just inside them (metres, both sides'
  * mean, so that a street across a slope reads level): the turf behind a kerb is a hand higher, a shoulder and its ditch fall away.
  * green: the aerial's greenness two metres out. Each null where it cannot be read.
+ * line: the stretch whose photograph is held; whole: the whole street; drawn: the piece of it that is drawn. The height is read wherever along
+ * the street every tile that draws it holds the ground anyway (sharedGround), nearest its middle first: no ground is asked for, and no two
+ * tiles differ.
  */
-export function edgeStep(line,half,height,imagery) {
-  const rise=[[],[]],green=[[],[]];
-  for (const p of samples(line,EVERY)) for (const k of [0,1]) {
-    const s=k?1:-1,at=(read,d)=>read(p.x-p.dz*d*s,p.z+p.dx*d*s),a=height && at(height,half-BESIDE),b=height && at(height,half+BESIDE),v=imagery?.ndvi && at(imagery.ndvi,half+2);
-    if (Number.isFinite(a) && Number.isFinite(b)) rise[k].push(b-a);
-    if (Number.isFinite(v)) green[k].push(v);
+export function edgeStep(line,half,height,imagery,whole=line,drawn=whole) {
+  const rise=[[],[]],green=[[],[]],beside=(p,s)=>(read,d)=>read(p.x-p.dz*d*s,p.z+p.dx*d*s);
+  if (imagery?.ndvi) for (const p of samples(line,EVERY)) for (const k of [0,1]) {const v=beside(p,k?1:-1)(imagery.ndvi,half+2);if (Number.isFinite(v)) green[k].push(v);}
+  const held=height && sharedGround(extent(drawn)),out=half+BESIDE;
+  if (held) {
+    const all=samples(whole,EVERY),mid=(all.length-1)/2,near=all.map((p,i)=>[Math.abs(i-mid),p]).filter(([,p])=>p.x-out>held[0] && p.x+out<held[2] && p.z-out>held[1] && p.z+out<held[3]).sort((a,b)=>a[0]-b[0]).slice(0,MOST);
+    if (near.length>=Math.min(FEWEST,all.length)) for (const [,p] of near) for (const k of [0,1]) {
+      const at=beside(p,k?1:-1),a=at(height,half-BESIDE),b=at(height,out);
+      if (Number.isFinite(a) && Number.isFinite(b)) rise[k].push(b-a);
+    }
   }
   const mean=pair=>{const m=pair.map(middle);return m.includes(null)?null:(m[0]+m[1])/2;};
   return {step:mean(rise),green:mean(green)};
@@ -161,6 +169,6 @@ export function edgeReader({roads,paths,imagery,housing,height=null}) {
     const walks=[0,1].map(k=>({share:mapped.share[k],off:mapped.off[k],tag:told[k],band:paleBand(stretch,section.half,k?1:-1,open?null:imagery)}));
     const sure=walks.some(w=>w.share>.5 || w.tag),seen=Math.max(...walks.map(w=>ramp((w.band.score-4)/12))),year=housing?.at?.(x,z)?.year;
     const near=habit(x,z);
-    return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),band:open?null:Math.max(...walks.map(w=>w.band.score)),...(paint?edgeStep(stretch,section.half,height,imagery):{}),walks,near,year,line:paint && !road.oneway && QUIET.test(road.cls) && centreShows(stretch,imagery)};
+    return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),band:open?null:Math.max(...walks.map(w=>w.band.score)),...(paint?edgeStep(stretch,section.half,height,imagery,road.read ?? road.points,road.points):{}),walks,near,year,line:paint && !road.oneway && QUIET.test(road.cls) && centreShows(stretch,imagery)};
   };
 }

@@ -24,7 +24,6 @@ import {dropLots} from '../gen/ground/hillside.js';
 import {FINE_REACH,fineIn,readFine,steps} from './survey-fine.js';
 
 export const TILE=256, HALO=64, DEM_STEP=2;
-const BESIDE=12; // metres to each side of a street whose ground says whether it has a kerb
 const PATIENCE=1000; // ms the lines of an open road wait for ground past the window
 export const tileBounds=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
 
@@ -94,9 +93,7 @@ export class TileSource {
     for (const {cls,service,box:[w,n,e,s]} of vectors.roads) if (cls==='service' && service!=='driveway' && e-w<420 && s-n<420 && (m=>w<padded[2]+m && e>padded[0]-m && n<padded[3]+m && s>padded[1]-m)(service==='parking_aisle'?300:20)) for (let bz=Math.floor((n-12)/BLOCK);bz<=Math.floor((s+12)/BLOCK);bz++) for (let bx=Math.floor((w-12)/BLOCK);bx<=Math.floor((e+12)/BLOCK);bx++) want(bx,bz);
     for (const {box:[w,n,e,s]} of vectors.parkingFar ?? []) if (e-w<720 && s-n<720 && w<padded[2] && e>padded[0] && n<padded[3] && s>padded[1]) for (let bz=Math.floor(n/BLOCK);bz<=Math.floor(s/BLOCK);bz++) for (let bx=Math.floor(w/BLOCK);bx<=Math.floor(e/BLOCK);bx++) want(bx,bz);
     // Streets are read at their middle, which can lie in the next block.
-    const read=[];
-    for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') read.push(readingStretch(road.read ?? road.points));
-    for (const line of read) for (const [x,z] of line) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
+    for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     const lattice={bounds:padded,side,step:DEM_STEP,heights:terrain.heights};
     early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler(lattice),lattice});
     // Whether a step is a wall or a bank (gen/walls): an extra. It has until all the evidence is read (settle, below); without it nothing is walled, and the tile is made again.
@@ -120,8 +117,7 @@ export class TileSource {
     const places=sightPlaces(vectors.roads,padded,road=>densityAlong(readingStretch(road.read ?? road.points),vectors.built)<.6);
     const seen=places.length?this.elevation.under(places,origin,signal,allow):null;
     // So is the ground under a whole stadium, which one tile builds.
-    // And the ground beside each street along the stretch it is read on, which can lie past the window: whether it has a kerb (roads/edge.js edgeStep).
-    const spans=[padded,...read.map(p=>p.reduce(([w,n,e,s],[x,z])=>[Math.min(w,x-BESIDE),Math.min(n,z-BESIDE),Math.max(e,x+BESIDE),Math.max(s,z+BESIDE)],[Infinity,Infinity,-Infinity,-Infinity])),...venueAsks({vectors,bounds}).map(v=>v.box),...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
+    const spans=[padded,...venueAsks({vectors,bounds}).map(v=>v.box),...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
     for (const box of spans) for (const [sx,sz] of this.elevation.sheetsUnder(box)) netHint(this.elevation.geoOf(sx,sz,origin),geo);
     const under=(await lap('spans',Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal,allow))))).flat(),far=blockSampler([...new Set(under)]);
     dropLots(vectors,far);
