@@ -195,9 +195,9 @@ export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
       // No foot hangs over the water it falls into.
       else if (by<h) h=by-.1;
       p.push(...q);y.push(h);
-      white.push(t<0?.2:f.wild?5*ease(.08,.75,much)*Math.min(1,.3+t*4):1.4+2.6*Math.min(1,t*2));
-      // A film of water a few centimetres deep, which the shader has clear: the white of it is torn, and the rock behind shows between.
-      depth.push(f.wild && t>=0?.01+.08*ease(0,.5,much):1);
+      white.push(t<0?.2:f.wild?5.8*ease(.02,.36,much)*Math.min(1,.4+t*4):1.4+2.6*Math.min(1,t*2));
+      // A film a few centimetres deep, which the shader has clear: rock shows where it is thin. What is not clear is white, or it would mirror the sky.
+      depth.push(f.wild && t>=0?.008+.075*ease(.1,.6,much):1);
       flow.push(-f.dz*f.o*(1+t),f.dx*f.o*(1+t));
     }
     weave(index,o,rows.length,columns.length,f.o<0);
