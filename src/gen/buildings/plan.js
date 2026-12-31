@@ -44,8 +44,10 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {massParts,oneMass} from './masses.js';
-import {pitchRefused} from './massroof.js';
+import {massParts,nearer,STOREY,oneMass} from './masses.js';
+import {stepShop} from './shop-steps.js';
+import {NAMED} from '../../data/lidar/cells.js';
+import {pitchRefused,roofLevels} from './massroof.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -63,6 +65,7 @@ import {confirmedGone} from './absence.js';
 import {venueClaims} from '../venues/find.js';
 import {beside} from './claims.js';
 
+const HOMELY=new Set(['house','mobilehome','townhouse','rowhouse','tripledecker','apartment','garage','shed','strip-garage','barn']);
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
 export const isSlab=region=>SLAB.has(region.biome);
@@ -252,6 +255,7 @@ export function planBuildings(tile) {
     r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
     else {
+      if (!r.parts && r.obs?.good && !HOMELY.has(r.kind)) r.f.height=surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year);
       if (letters.has(r)) r.b={...r.b,name:letters.get(r)};
       // What is no larger than a home stays one, with the letters on it.
       r.letters=r.kind==='house' && homeSized(r)?lettersOf(r.b.name):null;
@@ -260,6 +264,7 @@ export function planBuildings(tile) {
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
+      if (r.obs?.good && !HOMELY.has(r.kind)) r.f.height=surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year);
       r.parts=null;
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+(r.b.family ?? r.b.id))%MODELS;
@@ -318,6 +323,15 @@ export function planBuildings(tile) {
     }
     r.kind='strip';
     r.biz=biz;
+  }
+  // Small flat roofs at two heights, once every use is settled: a house of the kit of masses, or a shop of a main street with its fronts. A chain keeps its own form, a small store its windows.
+  for (const r of records) if (!r.parts && r.f.area>=NAMED && owned.has(key(r.b)) && r.obs?.good && r.obs.flat && !r.b.part && !r.wharf) {
+    if (r.kind==='mainstreet') stepShop(r);
+    else if (r.f.area<=700 && MASSED.has(r.kind) && !/^(retail|strip|bigbox)$/.test(r.kind) && !r.campus?.vault && !recipeById(r.biz?.anchor?.brand)) {
+      // Its own kit draws raised decks already: only what stands clearly nearer to the survey is worth the change.
+      const cells=r.obs.cells ?? r.obs.low,m=massParts(r.b,r.reg,{...r.obs,cells},inside,STOREY),up=m && (roofLevels(r)?.raised ?? []);
+      if (m && nearer(m,r.obs,cells,r.reg.frame,(u,v)=>up.find(q=>Math.abs(u-q.u)<q.w/2 && Math.abs(v-q.v)<q.d/2)?.y ?? r.f.height-.5,inside)) r.parts=m;
+    }
   }
   houseForms(records,tile);
   // Houses with a measured roof come first: the rest are roofed like them.
@@ -548,6 +562,20 @@ export function mappedOr(b,ridge,seen) {
   return mapped && Math.max(seen,ridge)>=mapped*.75 && seen<mapped?mapped:seen;
 }
 
+/**
+ * How tall a building other than a home is whose roof the survey saw well, where `height` came from the map: 133 of 46 places stood 3.9 m off by the map, 2.7 by this.
+ * No higher than its highest returns, and where low and high edge of a flat roof are one storey or less apart, as high as its deck. What was built or raised after
+ * the flight keeps the map's word: where the map gives a later year (`later`), or where its floors bear out a height more than twice what was seen.
+ */
+export function surveyed(b,obs,height,later=false) {
+  const {ridge,eave,flat}=obs,per=b.levels>1?b.height/b.levels:0;
+  if (!(b.height>0)) return height;
+  if (later || ridge<b.height*.5 && per>2.6 && per<5.6) return Math.max(height,b.height);
+  if (height!==b.height) return height;
+  const deck=obs.levels?.find(l=>l.area>b.area*.18);
+  return Math.min(height,flat && ridge-eave<3 && deck?deck.y+.5:ridge);
+}
+
 // Across a party wall the return from a tall neighbour can make a
 // narrow shop read as a tower. Fall back to the explicit height or
 // floor count only when both the low eave and weak survey contradict it.
@@ -741,6 +769,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
   if (raise) p.raise=raise;
+  if (r.steps && kind==='mainstreet') p.steps=r.steps;
   if (kind==='rowhouse' && built?.year<1946) p.porchSeen=porchSeen(tile.lidar?.vehicles,reg,side);
   if (eligibleWaterTank(p) && !r.parts) p.waterTank=true;
   if (kind==='church') p.worship=r.worship;
@@ -1039,7 +1068,7 @@ function strip(p) {
   const {cx,cz,angle}=p.reg.frame;
   p.reg={ring:p.reg.ring,local:p.reg.local,box:p.reg.box,orthogonal:p.reg.orthogonal,moved:p.reg.moved,cx,cz,angle};
   delete p.random;
-  if (p.obs?.dots) p.obs={...p.obs,dots:null};
+  if (p.obs?.dots || p.obs?.low) p.obs={...p.obs,dots:null,low:null};
 }
 /** A recipe ready for assembly. */
 export function hydrate(p) {

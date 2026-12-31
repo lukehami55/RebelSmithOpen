@@ -6,7 +6,7 @@ import {hallFloor,mainFront,plinth} from './retail.js';
 import {emitPitch,measuredPitch} from './massroof.js';
 import {entranceSteps} from './civic.js';
 import {decompose} from './wings.js';
-import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,farCampusWall,glassEnd,shifted,streetWall,farFront} from './campus-kit.js';
+import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,glassEnd,shifted,streetWall} from './campus-kit.js';
 import {FINISH,WALL,mix,rgb,scale} from './style.js';
 import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
@@ -197,4 +197,3 @@ export function buildBellTower(sink,p,tile,far=null) {
   const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>p.reg.frame.world(cu+a*half,cv+b*half));
   sink.colliders.push({type:'prism',ring,y0:g.lo-1,y1:floor+top,kind:'building'});
 }
-export {farCampusWall,farFront};

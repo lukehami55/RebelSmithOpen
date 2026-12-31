@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {area,inside,frame} from './poly.js';
-import {buildParts,farParts,partsOf,planParts} from './parts.js';
+import {buildParts,partsOf,planParts} from './parts.js';
 import {massParts} from './masses.js';
 import {readParts} from './parts-read.js';
 import {openDeck,raise,settleParts} from './parts-walls.js';
@@ -114,9 +114,6 @@ test('a domed hall follows its formal axis, shares stairs with collision and lea
   assert.ok(stairs.length>10 && stairs.length<=37);
   for (const [i,q] of stairs.entries()) if (i) assert.ok(stairs[i-1].y1-q.y1>0 && stairs[i-1].y1-q.y1<=.18);
   assert.ok(Math.abs(stairs.at(-1).y1-120)<.18);
-  const n=sink.colliders.length;
-  farParts(sink,p,tile,{farWall:(_,c)=>c,farRoof:(_,c)=>c});
-  assert.equal(sink.colliders.length,n);
   assert.ok(sink.output().meshes.every(m=>m.position.every(Number.isFinite)));
   tile.vectors.roads=[{points:[[-35,22],[35,22]],half:2.6}];
   assert.equal(choose().approach,null);
