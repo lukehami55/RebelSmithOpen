@@ -57,6 +57,31 @@ test('fences follow regional custom, never double up and never cross a house',()
   assert.ok(share('alaska')<share('desert'));
 });
 
+test('homes that back on a through street stand behind one wall, of masonry where that is the custom',()=>{
+  const plan=(biome,cls,year)=>{
+    const tile=block({biome});
+    tile.vectors.nearBuildings=tile.vectors.buildings=tile.vectors.nearBuildings.filter(b=>b.id[0]==='n');
+    tile.vectors.roads=[street(-48),{...street(6),cls,name:'Long Road'}];
+    const houses=readLots(readHouses(tile),blockerIndex(tile)),runs=planFences(houses,tile.region,{skip:()=>false,year:()=>year});
+    return {houses,back:runs.filter(r=>r.spans.every(s=>Math.abs(s.a[1]-s.b[1])<.2 && s.a[1]>-10))};
+  };
+  for (const [biome,tones] of [['texas',/brick/],['california',/block|stucco/]]) {
+    const {houses,back}=plan(biome,'secondary',1990);
+    assert.ok(back.length && back.every(r=>r.style==='block' && tones.test(r.colour)),biome);
+    assert.equal(new Set(back.map(r=>r.colour)).size,1,'one street, one wall');
+    const long=back.flatMap(r=>r.spans).reduce((n,s)=>n+Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1]),0);
+    assert.ok(long>houses.length*18,`${biome} has no gap for an open yard: ${long}`);
+  }
+  // With an alley between, the yards keep their own fences on it and the wall stands beyond, level with the street.
+  const alley=block();
+  alley.vectors.nearBuildings=alley.vectors.buildings=alley.vectors.nearBuildings.filter(b=>b.id[0]==='n');
+  alley.vectors.roads=[street(-48),{...street(-6),cls:'service',width:4},{...street(10),cls:'primary',width:14,name:'Long Road'}];
+  const homes=readLots(readHouses(alley),blockerIndex(alley)),walls=planFences(homes,alley.region,{skip:()=>false,year:()=>1990}).filter(r=>r.style==='block').flatMap(r=>r.spans);
+  assert.ok(homes.every(h=>h.past));
+  assert.ok(walls.length && walls.every(s=>Math.abs(s.a[1]+.2)<.01 && Math.abs(s.b[1]+.2)<.01),JSON.stringify(walls[0]));
+  for (const args of [['plains','secondary',1990],['texas','residential',1990],['texas','secondary',1940]]) assert.ok(plan(...args).back.every(r=>r.style!=='block'),args.join());
+});
+
 test('pool outlines match the blob they came from',()=>{
   for (const [name,points] of Object.entries(POOL_SHAPES)) {
     assert.ok(Math.abs(ringArea(points))>2,name);

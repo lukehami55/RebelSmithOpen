@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {centreShows,edgeReader,kerbOdds,mappedWalks,paleBand,taggedWalks,walkHabit} from './edge.js';
+import {centreShows,edgeReader,edgeStep,kerbOdds,mappedWalks,paleBand,taggedWalks,walkHabit} from './edge.js';
 import {buildNetwork} from './network.js';
 
 const line=(points,extra={})=>({points,box:[Math.min(...points.map(p=>p[0])),Math.min(...points.map(p=>p[1])),Math.max(...points.map(p=>p[0])),Math.max(...points.map(p=>p[1]))],...extra});
@@ -61,6 +61,16 @@ test('a street takes its kerb from its edge reading, not from how built-up it is
   assert.equal(buildNetwork(roads,picture(false),built).edges[0].curbed,true,'by the count of houses alone');
   assert.equal(read([]).curbed,false);
   assert.equal(read([walk([[0,8],[200,8]]),walk([[0,-8],[200,-8]])]).curbed,true);
+});
+
+test('the ground past a pavement is read over both sides, so a street across a slope is level, and what is not known is not said',()=>{
+  const line=[[0,0],[120,0]],green={ndvi:(x,z)=>Math.abs(z)>5?.3:0};
+  const kerbed=(x,z)=>(Math.abs(z)>4?.12:0)+z*.05,ditch=(x,z)=>(Math.abs(z)>4?-.3:0)+z*.05;
+  assert.ok(Math.abs(edgeStep(line,4,kerbed,green).step-.12)<1e-9);
+  assert.ok(Math.abs(edgeStep(line,4,ditch,green).step+.3)<1e-9);
+  assert.equal(edgeStep(line,4,kerbed,green).green,.3);
+  assert.deepEqual(edgeStep(line,4,(x,z)=>z>0?0:null,null),{step:null,green:null});
+  assert.deepEqual(edgeStep(line,4,null,null),{step:null,green:null});
 });
 
 test('a street made wider for the centre lane in its photograph keeps the kerb its walk speaks for',()=>{
