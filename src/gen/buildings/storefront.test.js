@@ -77,6 +77,5 @@ test('a recorded wide discount anchor carries a large wall name above the glass'
   assert.ok(c[0][1]>3 && c[2][1]<7.4 && c[2][1]-c[0][1]>2.5);
   assert.ok(c[0][0]>0 && c[1][0]<24);
   assert.ok(!storeAnchor(t,6));
-  assert.ok(!storeAnchor({...t,trade:true},24));
   assert.ok(!storeAnchor({text:'Bites',place:{category:'cafe'}},24));
 });

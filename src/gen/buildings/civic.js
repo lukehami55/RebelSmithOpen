@@ -236,7 +236,8 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
           /^(road|building|driveway|parking|water)$/.test(tile.surfaceAt(...e.at(s+q*hw,d)))));
         const covered=coveredAt(p,e,s);
         let depth=covered?.18:tight?1.1:3;
-        const drop=p.clinic && pitch && !covered && h<6.5 && e.len>11 && clinicDepth(e,s,hw,tile,floor);
+        const lodge=p.clinic || Boolean(p.publicUse);
+        const drop=lodge && pitch && !covered && h<6.5 && e.len>11 && clinicDepth(e,s,hw,tile,floor);
         if (drop) depth=drop.depth;
         // A low portico may have less than a metre of rise. Keep its
         // soffit over the lintel and the ridge below the measured eave.
@@ -245,11 +246,11 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         // Without four safe feet this is the original short canopy.
         if (fullPortico && !columns) hw=Math.min(e.len*.4,3.6);
         const cap=columns?top-.56:porch && !covered?Math.max(y,Math.min(top-2.05,y+Math.min(2,h*.18))):y;
-        const clinicGable=p.clinic && pitch && !covered && h<6.5 && e.len>11;
+        const clinicGable=lodge && pitch && !covered && h<6.5 && e.len>11;
         const fascia=clinicGable?.68:.45;
-        const frame=porch || lobbyBank || p.clinic?rgb('#e5e1d6'):trim;
+        const frame=porch || lobbyBank || lodge?rgb('#e5e1d6'):trim;
         box(bt,e.F,s-hw,s+hw,cap,cap+fascia,0,depth,frame,[FINISH.concrete,0],'b');
-        if (lobbyBank || p.clinic) {
+        if (lobbyBank || lodge) {
           const flashing=rgb('#49555d');
           box(bt,e.F,s-hw,s+hw,cap-.085,cap,0,depth,flashing,[FINISH.metal,0],'bu');
           if (clinicGable || !tight && !covered && pitch && e.len>14 && pitch.eave>3.3)
@@ -286,7 +287,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
         else if (depth>=2 && (!drop || drop.feet)) for (const q of [-1,1]) {
           const u=s+q*(hw-.4);
           const footing=g.hi-g.lo>.6?Math.min(floor-.6,tile.height(...e.at(u,depth-.44))-.22):floor-.6;
-          box(bt,e.F,u-.22,u+.22,footing,cap+.01,depth-.7,depth-.25,porch || lobbyBank || p.clinic?frame:colour,[FINISH.concrete,0],'ud');
+          box(bt,e.F,u-.22,u+.22,footing,cap+.01,depth-.7,depth-.25,porch || lobbyBank || lodge?frame:colour,[FINISH.concrete,0],'ud');
           if (porch) {
             box(bt,e.F,u-.3,u+.3,floor-.5,floor+.38,2.22,2.83,frame,[FINISH.concrete,0],'d');
             box(bt,e.F,u-.32,u+.32,cap-.21,cap,2.2,2.85,frame,[FINISH.concrete,0],'u');
@@ -331,9 +332,9 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
     schoolWarning(sink,tile,{x,z,dirX:front.nx,dirZ:front.nz});
   }
   if (entry?.lobbyBank) schoolRack(sink,p,front,entry,tile);
-  if ((entry?.lobbyBank || entry?.tower || p.clinic && entry) && name) {
+  if ((entry?.lobbyBank || entry?.tower || (p.clinic || p.publicUse) && entry) && name) {
     // Place letters on the fascia itself, below any gable or upper sash.
-    const ink=against(entry.frame,p.clinic?rgb('#102c48'):[.05,.06,.07]),y=entry.top-entry.fascia+.06;
+    const ink=against(entry.frame,p.clinic || p.publicUse?rgb('#102c48'):[.05,.06,.07]),y=entry.top-entry.fascia+.06;
     const h=lettering(sink,front.F,entry.s,y,entry.fascia-.12,name,ink,entry.hw*2-.42,entry.depth+.035,.14);
     if (h) recordSign(sink,front.F,entry.s-entry.hw+.16,entry.s+entry.hw-.16,y,entry.top-.06,entry.depth+.035,0,name);
     else nameBoard(sink,front,{s:entry.s,w:entry.hw*2,y:entry.top,o:entry.depth},name,trim);
