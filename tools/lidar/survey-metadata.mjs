@@ -5,7 +5,7 @@ import {createLazPerf} from 'laz-perf';
 import {parseYear} from './index-format.mjs';
 import {verticalUnit} from '../../src/data/lidar/coverage.js';
 
-export const agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+export const agent='survey-index-build/1.0 (automated)';
 const WESM='https://index.nationalmap.gov/arcgis/rest/services/3DEPElevationIndex/MapServer/8/query';
 const EPT='https://s3-us-west-2.amazonaws.com/usgs-lidar-public/';
 
