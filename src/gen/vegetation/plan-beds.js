@@ -2,9 +2,11 @@
 // bare) and a mulched strip under it; parking islands get mulch, stone or turf with a
 // short planting along the middle. Pieces come from one catalogue per climate.
 import {localRegion} from '../../core/region.js';
-import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
+import {hashPoint,hashString,pick,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
+import {spaceOf} from '../../world/clearance.js';
 import {HOME,mild,planHomeFront} from './foundation.js';
+import {Near} from './near.js';
 import {FORM_SIZE} from './species.js';
 
 /** What stands along a wall is kept below the sills, metres; only the bushes at the corners rise over them. */
@@ -116,14 +118,79 @@ function approaches(frontage) {
   return out;
 }
 
+// Share of a wall's metres with a bit of a planting before them from which on it has a bed; decimetres above the ground such a bit is met at.
+const MET=.4,KNEE=5,EYE=20,OUT=[.7,1.6,2.5],UNPLANTED=/^(garage|shed|barn|warehouse|canopy)$/;
+/**
+ * (a,b) -> share of the metres of the wall between them, .3 to 2.9 m out, where the laser met something between the knee and the eye that is
+ * green in the photograph and is no crown: along shops, offices, churches, schools and flats that is a planting, by a garage it is anything. Null
+ * where nobody looked.
+ */
+export function footOf(tile,{site,canopy,crowns}) {
+  const cells=tile.lidar?.vehicles;
+  if (!cells?.rise || !canopy?.seg) return null;
+  const {bounds:[x0,z0],cols,rows,rise}=cells,{grid,seg}=canopy;
+  let trees=null;
+  const bit=(x,z)=>{
+    const i=Math.floor(x-x0),j=Math.floor(z-z0),k=i>=0 && i<cols && j>=0 && j<rows?rise[j*cols+i]:0;
+    if (k<KNEE || k>EYE || !site.open(x,z)) return false;
+    let green=false;
+    for (let v=-1;v<=1 && !green;v+=.5) for (let u=-1;u<=1 && !green;u+=.5) {const q=grid.index(x+u,z+v);green=q>=0 && seg.vegMean[q]>seg.floor;}
+    return green && !(trees??=new Near(crowns)).some(x,z,(t,d)=>t.height>8?d<1:d<t.radius);
+  };
+  return ([ax,az],[bx,bz],sign)=>{
+    const l=Math.hypot(bx-ax,bz-az),tx=(bx-ax)/l,tz=(bz-az)/l,nx=tz*sign,nz=-tx*sign;
+    if (l<5) return 0;
+    let met=0,all=0;
+    for (let d=.5;d<l;d++,all++) if (OUT.some(o=>bit(ax+tx*d+nx*o,az+tz*d+nz*o))) met++;
+    return met/all;
+  };
+}
+
+/**
+ * The bed about a sign that stands on open ground: mulch round it, and nothing in it that would hide a word. Of eight such signs whose foot
+ * showed in street photographs three had one.
+ */
+export function planSignBeds(tile,site,put,beds) {
+  if (!tile.surfaceAt || !tile.buildingPlan) return;
+  const [w,n,e,s]=tile.bounds;
+  for (const c of spaceOf(tile).claims) {
+    if (c.kind!=='siteSign' || !c.foot?.hu) continue;
+    const {x,z,ux,uz}=c.shape,{hu,hv}=c.foot,random=rng(hashString(`bed ${c.id}`)),{arid}=localRegion(tile,x,z);
+    if (x<w || x>=e || z<n || z>=s || random()>.4) continue;
+    // Round its stone or its posts, as broad as the ground allows, down to a rim of plants.
+    const wide=.9+.5*random(),deep=.8+.3*random();
+    let k=1,ring=null;
+    const bow=v=>Math.sign(v)*Math.abs(v)**.6,at=(p,f)=>{const a=bow(Math.cos(p))*(hu+wide*k*f),b=bow(Math.sin(p))*(hv+deep*k*f);return [x+ux*a-uz*b,z+uz*a+ux*b];};
+    for (k of [1,.75,.5]) {
+      const tried=Array.from({length:20},(_,i)=>at(i*Math.PI/10,1));
+      if (tried.every(([u,v])=>site.open(u,v) && tile.surfaceAt(u,v)==='ground')) {ring=tried;break;}
+    }
+    if (!ring) continue;
+    const plants=[],kinds=arid?['rock','bunchgrass']:[pick(random,['flowers','liriope','daylily']),pick(random,['juniper','liriope','flowers'])];
+    for (let i=0,m=Math.round(4*(hu+hv+(wide+deep)*k));i<m;i++) {
+      const p=i/m*6.283+(random()-.5)*.2,[u,v]=at(p,.5+.16*random()),piece=kinds[Math.floor(i/3)%2],[H,R]=FORM_SIZE[piece],r=.26+.14*random();
+      if (Math.abs((u-x)*ux+(v-z)*uz)<hu+.12 && Math.abs((v-z)*ux-(u-x)*uz)<hv+.12) continue; // in the stone, or between the posts
+      if (site.free(u,v,.2,.3)) plants.push([piece,u,v,{yaw:random()*6.28,sx:r/R,sy:(.26+.2*random())/H,sz:r/R,shade:.92+.16*random()}]);
+    }
+    if (plants.length<5) continue; // bare mulch is no bed
+    beds.push({ring,inset:0});
+    for (const plant of plants) put(...plant);
+  }
+}
+
 /** One recipe per building; bounded to about 60 pieces. */
-export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingPlan?.frontage?.find(f=>f.id===b.id)) {
+export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingPlan?.frontage?.find(f=>f.id===b.id),metAt=null) {
   if (!b.outer || b.part) return;
   if (frontage && b.area<420 && HOME.test(frontage.kind)) {planHomeFront(tile,site,b,put,beds,frontage,(...wall)=>greenBeside(canopy,...wall));return;}
   if (b.area<55 || b.area>9000) return;
   const cx=(b.box[0]+b.box[2])/2,cz=(b.box[1]+b.box[3])/2,random=rng(hashPoint(...fixedOf(cx,cz,tile.origin),61)),book=catalogueFor(localRegion(tile,cx,cz)),house=b.area<420;
-  const recipe=weighted(random,house?[['row',52],['beds',22],[book.hedge?'hedge':'row',14],['bare',12]]:b.area<1600?[['bare',34],['row',26],['grasses',22],[book.hedge?'hedge':'row',18]]:[['bare',55],['grasses',30],['row',15]]);
-  if (recipe==='bare') return;
+  let recipe=weighted(random,house?[['row',52],['beds',22],[book.hedge?'hedge':'row',14],['bare',12]]:b.area<1600?[['bare',34],['row',26],['grasses',22],[book.hedge?'hedge':'row',18]]:[['bare',55],['grasses',30],['row',15]]);
+  // What the laser met along a wall outranks the odds: a front drawn bare is planted there after all.
+  const met=metAt && !UNPLANTED.test(frontage?.kind)?b.outer.map((q,i)=>metAt(b.outer[(i || b.outer.length)-1],q,areaOf(b.outer)>0?1:-1)):null,bare=recipe==='bare';
+  if (bare) {
+    if (!met?.some(m=>m>=MET)) return;
+    recipe=weighted(random,[['row',3],['grasses',1],[book.hedge?'hedge':'row',2]]);
+  }
   const access=approaches(frontage),face=frontage?.door ?? frontage?.garage;
   const front=face?.dirX!=null?[face.dirX,face.dirZ]:towardRoad(tile,cx,cz),sign=areaOf(b.outer)>0?1:-1,main=pick(random,book.row),accent=pick(random,book.accent);
   const spacing=1.45+random()*.5,size=.8+random()*.35,depth=house?.75+.35*random():1+.5*random();
@@ -140,7 +207,7 @@ export function planBuilding(tile,site,canopy,b,put,beds,frontage=tile.buildingP
     const tx=(bx-ax)/l,tz=(bz-az)/l,nx=tz*sign,nz=-tx*sign,facing=front?nx*front[0]+nz*front[1]:.3,roll=random();
     const seen=greenBeside(canopy,ax,az,tx,tz,nx,nz,l);
     // The picture outranks the odds: bare paving along a wall carries no bed.
-    if (seen!=null && seen<.15 || roll>(facing>.6?.9:facing>-.2?.32:.18)*(seen==null?1:.55+.9*seen)) continue;
+    if (!(met?.[i]>=MET) && (bare || seen!=null && seen<.15 || roll>(facing>.6?.9:facing>-.2?.32:.18)*(seen==null?1:.55+.9*seen))) continue;
     const isFront=facing>.6,yaw=Math.atan2(-tz,tx),at=(d,off)=>[ax+tx*d+nx*off,az+tz*d+nz*off];
     const gaps=[];
     for (const {x,z,u,v,half} of access) {
