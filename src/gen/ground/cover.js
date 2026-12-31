@@ -17,6 +17,7 @@ import {plantedVerges} from './planted-verges.js';
 import {mownOf} from './mown.js';
 import {tendedAt} from './tended.js';
 import {landOf} from '../farm/land.js';
+import {sownYearly} from '../farm/sown.js';
 
 export const COVER=['lawn','dry','rough','forest','soil','gravel','sand','crop','mulch','marsh','tundra','scree'];
 export const CLASS=Object.fromEntries(COVER.map((name,i)=>[name,i+1]));
@@ -203,9 +204,10 @@ function classify(tile,bounds,step,{taken,isRoad,lawn=null},region) {
       if (q>=0 && (canopy.seg.score[q]>.36 || rim(canopy,x,z))) {data[i]=SHADE;continue;}
     } else if (v>.5 && l<glow*.74 && (texture[i]>.1 || l<glow*.6)) {data[i]=CANOPY;continue;}
     if (l<glow*.45) {data[i]=SHADE;continue;}
-    if (fields.data[i]) {data[i]=v>.3?CLASS.crop:CLASS.soil;continue;}
+    // (Brown where nobody ploughs in July: the picture is of another month, read-field.js.)
+    if (fields.data[i]) {if (v>.3) data[i]=CLASS.crop;else if (sownYearly('farmland',region)) {data[i]=CLASS.crop;condition[i]=130;} else data[i]=CLASS.soil;continue;}
     // In dry country only watered ground is lawn; a greyish green yard is stone with brush.
-    if (v>(region.arid?.3:.24) && !(region.arid && (v<.4 || fresh[i]<.012))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>16) && !(mown && mown.town(x,z)>.5 && mown(x,z)>0) || mown && mown(x,z)<=0 && !(parks.data[i] && texture[i]<.1)?CLASS.rough:CLASS.lawn;
+    if (v>(region.arid?.3:.24) && !(region.arid && (v<.4 || fresh[i]<.012))) data[i]=texture[i]>.15 && !homes.data[i] && (!yard || yard(x,z)>16) && !(mown && (mown.home(x,z)>2 || mown.town(x,z)>.5 && mown(x,z)>0)) || mown && mown(x,z)<=0 && !(parks.data[i] && texture[i]<.1)?CLASS.rough:CLASS.lawn;
     else if (region.arid) {
       // Dry washes and graded earth often show a small infrared response.
       // Read the redder, smooth stretches as soil before admitting straw.
@@ -229,7 +231,7 @@ function classify(tile,bounds,step,{taken,isRoad,lawn=null},region) {
     for (let i=0;i<data.length;i++) if (coast[i]>.002 && (data[i]===CLASS.soil || data[i]===CLASS.gravel)) data[i]=CLASS.sand;
   }
   margins(grid,region.arid);
-  if (!region.arid) patches(grid,homes);
+  if (!region.arid) patches(grid,homes,mown,tended);
   if (tended && !region.arid) for (let i=0;i<data.length;i++) if (tended[i] && data[i]===CLASS.dry) data[i]=CLASS.lawn;
   settle(grid,condition,lush);
   const shadow=step===1 && tile.surfaceAt && !region.arid?data.slice():null;
@@ -237,7 +239,10 @@ function classify(tile,bounds,step,{taken,isRoad,lawn=null},region) {
   if (step===1 && tile.surfaceAt) for (let i=0;i<data.length;i++) if (data[i]===CANOPY || data[i]===SHADE) veg[i]=NaN;
   // (The far ring, 16 m to a cell, has no single trees: there the crowns of a leafy town stand as one mass on what is called forest, horizon.js.)
   // Beside a road through a wood the strip under the crowns is the wood's own floor; in town it is somebody's verge.
-  inherit(grid,woods,rest,i=>{
+  // (And a mapped wood that takes in a house and its yard, or the verge of a street, ends where they mow.)
+  const lived=mown && step<=4?i=>{const x=w+(i%cols+.5)*step,z=n+(Math.floor(i/cols)+.5)*step;return mown.home(x,z)>3 || mown.town(x,z)>.5 && mown(x,z)>0;}:()=>false;
+  const wild={data:woods.data.map((v,i)=>v && lived(i)?0:v)};
+  inherit(grid,wild,rest,i=>{
     if (tended?.[i]) return 3;
     if (step>4 || !mown) return step>4?0:+!!parks.data[i];
     if (parks.data[i]) return 1;
@@ -248,7 +253,7 @@ function classify(tile,bounds,step,{taken,isRoad,lawn=null},region) {
   // Only the finish uses this evidence. Keep the class grid used for placement intact.
   const verge=region.arid && step===1 && plantedVerges(grid,CLASS,{isRoad,surfaceAt:tile.surfaceAt,
     woods,fields,beach,marsh,veg,span,paved,fresh,lum,bright});
-  const finish=step===1 && tile.surfaceAt?openFinish(grid,region.arid,{shadow,fields,woods,beach,marsh,
+  const finish=step===1 && tile.surfaceAt?openFinish(grid,region.arid,{shadow,lived,fields,woods,beach,marsh,
     warm,lum,veg,span,paved,texture,fresh,cast,condition,surfaceAt:tile.surfaceAt}):null;
   return {grid,condition,lie,verge,finish,green:veg};
 }
@@ -308,12 +313,14 @@ export function openFinish(grid,arid,q) {
     }
     return Math.fround(Math.sqrt(best));
   };
+  // (Between two pavings, and where people live, a bare strip by the walk is the walk itself, a step out of its place in the picture.)
+  const open=foot?box(Float32Array.from(data,v=>+(v!==UNKNOWN)),cols,rows,4):null;
   for (let i=0;i<data.length;i++) {
     if (data[i]!==CLASS.lawn || q.fields.data[i] || q.marsh.data[i]) continue;
     if (q.shadow[i]===CANOPY) {
       // A garden tree can stand on mown grass. Leave its shade to the
       // trunk pass, and roughen only the edge of a mapped wood.
-      if (q.woods.data[i] && distance(i)>3) finish[i]=CLASS.rough;
+      if (q.woods.data[i] && !q.lived?.(i) && distance(i)>3) finish[i]=CLASS.rough;
       continue;
     }
     if (!foot || q.shadow[i]===SHADE || q.lum[i]<115 || q.warm[i]<.12 || q.fresh[i]+q.cast[i]>-.025) continue;
@@ -322,7 +329,7 @@ export function openFinish(grid,arid,q) {
     const wear=Math.min(1,q.texture[i]*5+Math.max(0,.36-q.veg[i]));
     const d=distance(i);
     if (d<=3+wear && q.veg[i]<.48 && q.condition[i]<122) finish[i]=CLASS.dry;
-    if (d<=1.65+wear && q.veg[i]*q.span[i]+q.paved[i]<.1 && q.warm[i]>.19) finish[i]=CLASS.soil;
+    if (d<=1.65+wear && q.veg[i]*q.span[i]+q.paved[i]<.1 && q.warm[i]>.19 && open[i]>.75 && !q.lived?.(i)) finish[i]=CLASS.soil;
   }
   return finish;
 }
@@ -368,21 +375,31 @@ function margins(grid,arid) {
   const dull=v=>v===CLASS.soil || v===CLASS.gravel || v===CLASS.sand,src=data.slice(),edge=distanceTo(grid,UNKNOWN).data,where=test=>{const out=new Float32Array(src.length);for (let i=0;i<out.length;i++) if (test(src[i])) out[i]=1;return out;};
   const bare=box(where(dull),cols,rows,4),dry=box(where(v=>dull(v) || v===CLASS.dry),cols,rows,3);
   const known=where(v=>v!==UNKNOWN),open=box(known,cols,rows,4),open3=box(known,cols,rows,3);
+  // (A strip between two pavings is all edge: what is pale there is the walk or the kerb itself, a step off its place in the picture.)
   for (let i=0;i<src.length;i++) if (edge[i]<3.6) {
-    if (dull(src[i]) && bare[i]<Math.max(.42,open[i]*.8)) data[i]=SHADE;
+    if (dull(src[i]) && (open[i]<.6 || bare[i]<Math.max(.42,open[i]*.8))) data[i]=SHADE;
     else if (src[i]===CLASS.dry && edge[i]<2.6 && dry[i]<open3[i]*.7) data[i]=SHADE;
   }
 }
 
 // A bare spot is believed where enough of it lies together: more of it among homes, where it is mostly a roof's
 // edge, a patio or a parked car.
-function patches({data,cols,rows,step},homes) {
+// Where somebody mows, an island, a verge or the corner of a yard that shows bare is one the picture caught newly laid, or dug up, or a
+// step out of its place: by July it is grass again. So is what lies between pavings, whoever keeps it. Only a wide place (PLOT square metres within nine of it) is a building site or a yard.
+const PLOT=190;
+function patches({data,cols,rows,step,bounds:[w,n]},homes,mown,tended) {
   const bare=new Float32Array(data.length);
   let any=false;
   for (let i=0;i<data.length;i++) if (data[i]===CLASS.soil || data[i]===CLASS.gravel) {bare[i]=1;any=true;}
   if (!any) return;
   const share=box(bare,cols,rows,Math.max(1,Math.round(3/step)));
   for (let i=0;i<data.length;i++) if (bare[i] && share[i]<(homes.data[i]?.62:.4)) data[i]=CLASS.dry;
+  if (!mown || step>2) return;
+  const near=Math.round(9/step),wide=box(bare,cols,rows,near),open=box(Float32Array.from(data,v=>+(v!==UNKNOWN)),cols,rows,near),most=PLOT/((2*near+1)*step)**2;
+  for (let i=0;i<data.length;i++) if (bare[i] && data[i]!==CLASS.dry && wide[i]<most) {
+    const x=w+(i%cols+.5)*step,z=n+(Math.floor(i/cols)+.5)*step;
+    if (tended?.[i] || open[i]<.7 || mown.home(x,z)>0 || mown.town(x,z)>.5 && mown(x,z)>0) data[i]=CLASS.dry;
+  }
 }
 
 // Condition departs from the country's own only where the turf itself is in the light; under crowns, in shade and on
@@ -420,8 +437,10 @@ function box(src,cols,rows,r) {
 // Keep its turf colour but omit a second stand of procedural grass.
 export const MOWN_ROW=252;
 /** Finish of one planted field: class, how deep its green, and how its rows lie (0..250 for half a turn; 255: farmed, nobody knows with what). */
-export function fieldFinish({crop,block,dormant,yaw=0,depth=.6},region={}) {
-  if (crop==='pasture') return {cls:CLASS.rough,depth:Math.round(255*depth),lie:255};
+export function fieldFinish({crop,block,dormant,windrows,yaw=0,depth=.6},region={}) {
+  // (Hay stands like a meadow but for the days it lies cut; in dry country what is brown was never watered.)
+  if (crop==='hay' && windrows) return {cls:CLASS.lawn,depth:115,lie:255};
+  if (crop==='pasture' || crop==='hay' && !(region.arid && dormant)) return {cls:CLASS.rough,depth:Math.round(255*depth),lie:255};
   // The canopy is instanced separately. Use climate and dormancy only
   // if the photo could not resolve the exposed alley between rows.
   if (crop==='vineyard' || crop==='orchard') {
@@ -646,9 +665,9 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     // keeps its vegetation, even where there is a substantial drop.
     const cut=cls===CLASS.gravel || cls===CLASS.soil?strip*ramp(grade,.21,.42)*.67:0;
     // Of a strip narrower than a cell the cell bears its share; the shader draws the first hand of it by itself and heaps the rest against the paving (render/ground-materials.js).
-    const strewn=seen && turf?Math.max(0,Math.min(1,width+1-d)):1-ramp(d-.5,width-soft,width+soft),stone=Math.max(cut,strewn*(.92-.4*town)*(1-.7*yard));
+    const strewn=seen && turf?Math.max(0,Math.min(1,width+1-d)):1-ramp(d-.5,width-soft,width+soft),lived=arid?0:Math.min(1,1.6*Math.max(town,yard)),stone=Math.max(cut,strewn*(.92-.4*town)*(1-.7*yard)*(1-.92*lived));
     const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
-    const ditch=bank*(1-stone),earth=turf?(1-stone-ditch)*thin*(seen?.05:.3)*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
+    const ditch=bank*(1-stone),earth=turf?(1-stone-ditch)*thin*(seen?.05:.3)*(1-lived)*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
     if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));
     for (let t=0;t<4;t++) {
       a[o+t]=Math.round(a[o+t]*keep+(!arid && t===2?255*ditch:0));

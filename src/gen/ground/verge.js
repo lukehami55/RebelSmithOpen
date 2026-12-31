@@ -78,7 +78,7 @@ export function readVerge(tile,{grid,green},road) {
       for (;left<l;left+=STEP) if (gone+left>=from && gone+left<=long-to) places.push([ax+dx*left/l,az+dz*left/l,-dz/l,dx/l]);
       left-=l;gone+=l;
     }
-    const h=e.facts?.hpms,loose=h?.shoulderType===4 || h?.shoulderType===5,arid=Boolean(tile.region?.arid),minor=e.surface==='gravel' || /^(residential|unclassified|living_street)$/.test(e.cls),keep=(RESERVE[e.cls] ?? 9.5)-e.half,often=/^(motorway|trunk|primary)$/.test(e.cls)?1.6:0;
+    const h=e.facts?.hpms,loose=h?.shoulderType===4 || h?.shoulderType===5,arid=Boolean(tile.region?.arid),minor=e.surface==='gravel' || /^(residential|unclassified|living_street)$/.test(e.cls),keep=(RESERVE[e.cls] ?? 9.5)-e.half,often=/^(motorway|trunk|primary)$/.test(e.cls)?1.6:0,built=ramp(e.density ?? 0,.5,1.1);
     for (const side of [1,-1]) {
       const found=places.map(([x,z,nx,nz])=>{
         if (cell(x,z)<0) return null;
@@ -117,7 +117,8 @@ export function readVerge(tile,{grid,green},road) {
         // How far the mower comes: over the whole strip at two sides of three, one width of its bar at the next, and where nobody
         // has been this year the grass stands from the grit. It keeps two steps off a thicket; along a gravel or back road, and here
         // and there on others, it leaves the whole strip before one, and the grass stands from the grit to the stems.
-        const usual=4.9+often-(4.4+often*.6)*ramp(slow(X,Z,150,281+side),.52,.78),mow=Math.min(usual,met!=null && met<OUT-2?minor?.3:Math.max(.3,met-1.6-4*ramp(slow(X,Z,60,293+side),.45,.8)):Infinity);
+        // In a built-up place the town or the owner cuts all of it, a median too.
+        const usual=Math.max(OUT*built,4.9+often-(4.4+often*.6)*ramp(slow(X,Z,150,281+side),.52,.78)),mow=Math.min(usual,met!=null && met<OUT-2?minor?.3:Math.max(.3,met-1.6-4*ramp(slow(X,Z,60,293+side),.45,.8)):Infinity);
         any=true;
         for (let t=-STEP/2+.5;t<STEP/2;t++) for (let o=-.5;o<OUT;o+=.7) {
           const k=cell(x+nz*t+nx*(here.edge+o)*side,z-nx*t+nz*(here.edge+o)*side);

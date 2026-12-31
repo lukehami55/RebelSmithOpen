@@ -50,7 +50,7 @@ vec4 grassTint(vec2 p) {
     mix(texelFetch(uTint,ivec2(a.x,b.y),0),texelFetch(uTint,b,0),f.x),f.y);
 }
 ${SEASON_GLSL}
-uniform vec4 uRest,uWild;uniform float uDay;
+uniform vec4 uRest,uWild;uniform vec2 uTurf;uniform float uDay;
 ${ANCHOR_PARS}${LAWN_GLSL}
 float grassHash(vec2 p) {p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float grassNoise(vec2 p) {vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(grassHash(i),grassHash(i+vec2(1.,0.)),f.x),mix(grassHash(i+vec2(0.,1.)),grassHash(i+1.),f.x),f.y);}
@@ -162,15 +162,20 @@ if (grassMown && (grassLot<0. || grassLot>=27.)) {
   grassTone.rgb=mix(grassTone.rgb,mix(vec3(.121,.135,.082),vec3(.24,.21,.134),dry),(grassLot<0.?.7:.35)*(1.-kept));
   grassWilt=mix(1.,smoothstep(.05,.6,dry),grassLot<0.?.95:.5);
 }
+// And all that is mown grows green to its edges where it rains, or is let go straw where summers are dry (the ground does the same).
+if (grassMown) {
+  grassTone.rgb=mix(grassTone.rgb,vec3(.083,.121,.052)*mix(vec3(1.),lawnTone(grassLot,grassRest),.5)*mix(.88,1.1,grassPatchy),.86*uTurf.x);
+  grassTone.rgb=mix(grassTone.rgb,vec3(.24,.21,.134),uTurf.y*(grassLot>=0. && grassLot<9.?.25:.9)*mix(.72,1.,grassPatchy));
+}
 vec3 grassBase=grassTone.rgb*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
-grassBase*=mix(vec3(1.18,1.055,.83),vec3(.87,.97,.96),grassDrift);
+grassBase*=mix(mix(vec3(1.18,1.055,.83),vec3(1.05,1.03,.92),grassMown?uTurf.x:0.),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 grassBase*=mix(vec3(1.),vec3(.72,.97,.84),lawn.x*.85);
-grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand));
+grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand)*(1.-.8*uTurf.x));
 // Tall grass that is still growing is green, with last year's straw matted into it by the patch and one stalk in six ripe, less where all round it is green; the rest of the
 // straw comes with the autumn (below).
 if (grassKind==2) {
-  grassBase*=mix(vec3(.86,1.02,.8),vec3(1.),uWild.a);
+  grassBase*=mix(vec3(.86,1.02,.8)*mix(vec3(1.),vec3(.88,1.02,.84),uTurf.x),vec3(1.),uWild.a);
   grassBase=mix(grassBase,vec3(.3,.265,.15)*mix(.7,1.15,grassRand),(1.-uWild.a)*(.1+.3*smoothstep(.45,.85,grassPatchy)+.38*step(.84,grassSeed))*mix(.4,1.,smoothstep(.02,.4,uRest.w)));
   // Tall and in seed, it is pale from the hip up.
   if (grassFoot) grassBase=mix(grassBase,vec3(.31,.28,.185)*mix(.8,1.15,grassRand),(1.-uWild.a)*(.2+.5*t*step(.45,grassSeed)));
@@ -207,7 +212,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
   };
   const heightMap=data(height,FIELD,THREE.RedFormat,THREE.FloatType),coverMap=data(cover,FIELD*FINE,THREE.RedFormat,THREE.UnsignedByteType);
   const tintMap=data(tint,FIELD/2,THREE.RGBAFormat,THREE.FloatType);
-  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},uBlow:env.uWind,...seasonUniforms,uRest:env.uRest,uWild:env.uWild,uDay:env.uDay,uLitter:env.uLitter,uAnchor,...uniforms};
+  const shared={uHeight:{value:heightMap},uCover:{value:coverMap},uTint:{value:tintMap},uEye:{value:new THREE.Vector3()},uTime:{value:0},uBlow:env.uWind,...seasonUniforms,uRest:env.uRest,uWild:env.uWild,uTurf:env.uTurf,uDay:env.uDay,uLitter:env.uLitter,uAnchor,...uniforms};
   const heightAt=world.heightAt ?? ((x,z)=>world.groundAt?.(x,z)?.y ?? 0);
   // tintAt may return [r,g,b], [r,g,b,class], [r,g,b,class,crown] or {tint|color, class}: the ground kit's own lawn colour, linear.
   const read=(x,z)=>world.tintAt?.(x,z) ?? [.11,.16,.05];
