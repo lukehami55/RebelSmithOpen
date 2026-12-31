@@ -163,7 +163,8 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
   const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
-  const done=ended(tall,tall,over);
+  // A slope closed against a wall must not stand up over the survey as the gable of a whole long side: such a piece stays as it was.
+  const done=ended(tall,tall,over).map((s,i)=>ridgeOf(s)>limit && ridgeOf(s)>ridgeOf(tall[i])+.6?tall[i]:s);
   return {solids:done,partial:solids.partial,eave:Math.min(...done.map(s=>s.eave))};
 }
 /**
