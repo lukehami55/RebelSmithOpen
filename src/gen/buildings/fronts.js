@@ -82,7 +82,7 @@ export function gables(sink,{place,d,faces,style,look,random}) {
           if (i>9) break;
         }
       }
-      if (look.returns && over>.12 && ground && d.solids[face.solid].type==='gable' && !s.hipped) for (const [t,k] of [[r.s0,1],[r.s1,-1]]) {
+      if (look.returns && over>.12 && ground && d.solids[face.solid].type==='gable' && !s.hipped && !s.lift) for (const [t,k] of [[r.s0,1],[r.s1,-1]]) {
         // The cornice turns the corner and stops: a Greek revival habit that stayed with plain gable fronts for a century.
         const a=t-k*.22,b=t+k*Math.min(.75,width*.14),y=s.eave-s.slope*.1;
         box(near,F,Math.min(a,b),Math.max(a,b),y-.24,y,0,over+.02,style.trim,x,'b');

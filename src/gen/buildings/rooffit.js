@@ -1,10 +1,11 @@
 // Chooses roof pieces for a set of wings so they agree with measured planes: ridge
 // axis, gable or hip at each end, shed, pitch and eave from a small catalogue, then
 // cross gables and dormers for what is still unexplained.
-import {solid,roofPlanes,heightAt,within,envelope,SIDE} from './roof.js';
+import {solid,roofPlanes,heightAt,within,envelope,ridgeLine,SIDE} from './roof.js';
 import {roofSamples} from './read.js';
 import {pointGables} from './frontgables.js';
 import {massRoof} from './roofmasses.js';
+import {closeEnds,runBack} from './roofends.js';
 
 const CAP=1.3;
 const top=(solids,u,v)=>{
@@ -78,9 +79,9 @@ const moved=(planes,du,dv)=>planes.map(p=>({...p,c:p.c+p.a*du+p.b*dv,poly:p.poly
 /**
  * -> {solids, before, after}. `finish(s)` resets overhangs once a piece has been chosen. `showy` is the side of a street front built
  * since 1980: nearly all of them wear small gables there, so weaker signs of one are enough. On `front`, the side to the street of a house of
- * any age, single returns tell the gables too small for a plane.
+ * any age, single returns tell the gables too small for a plane. next(u,v): does another building stand there.
  */
-export function fitRoofs(solids,seen,finish,showy=null,front=showy) {
+export function fitRoofs(solids,seen,finish,showy=null,front=showy,next=undefined) {
   let obs=seen,shift=null;
   const main=solids.find(s=>s.walls && !s.decor),[du,dv]=main && !main.rot?ridgeShift(solids,seen.planes):[0,0];
   if (du || dv) {
@@ -255,28 +256,20 @@ export function fitRoofs(solids,seen,finish,showy=null,front=showy) {
     const trial=current.slice();trial[i]=solid({...s,rect,hip,buried:toward});
     if (cost(trial,samples)<cost(current,samples)+.01) current=trial;
   });
-  // A single slope that ends in the open leaves a bare wall as high as its rise. Lean-tos and clerestories of a few feet are built so;
-  // a wall of a whole storey and more is nearly always half of a pair of slopes, the other half lost under a tree or cut off by the outline.
-  current.forEach((s,i)=>{
-    if (!plain(s) || s.type!=='shed') return;
-    const high=bareWall(current,i);
-    if (high<BARE) return;
-    const pair=bestPiece({...s,joins:[]},samples.filter(([u,v])=>within(s,u,v,-.05)),slopesIn(s),obs);
-    if (!pair) return;
-    const trial=current.slice();trial[i]=solid({...pair.s,buried:null});
-    if (cost(trial,samples)<cost(current,samples)+.05*(high-BARE)+.02) current=trial;
-  });
+  current=closeEnds(current,obs.dots?.length>30?obs.dots:samples,solids,slopesIn(current[0]),next);
   const order=current.map((s,i)=>i).filter(i=>current[i].walls && !current[i].decor);
   current=current.map((s,i)=>order.includes(i)?finish(solid({...s,hipped:s.type==='gable' && Boolean(s.hip?.[0] || s.hip?.[1])})):s);
   // Nothing that never shows.
   const walls=current.filter(s=>s.walls),shows=new Set(envelope(walls).map(q=>walls[q.solid]));
   if (current.every(s=>s.walls)) current=drop(current,shows);
   best=cost(current,samples);
-  for (const g of crossGables(current,obs,showy)) {
+  for (const q of crossGables(current,obs,showy)) {
+    const g=runBack(current,q);
+    if (!g) continue;
     const trial=[...current,g],k=cost(trial,samples);
     if (k<best*(g.side===showy?.992:.965) && current.length<14) {best=k;current=trial;}
   }
-  if (front!==null && obs.dots) current=[...current,...pointGables(current,obs.dots,front).slice(0,Math.max(0,14-current.length))];
+  if (front!==null && obs.dots) current=[...current,...pointGables(current,obs.dots,front).slice(0,Math.max(0,14-current.length)).map(g=>runBack(current,g)).filter(Boolean)];
   return {solids:current,before,after:best,shift};
 }
 
@@ -339,18 +332,6 @@ function drop(solids,seen) {
   let n=0;
   for (const k of keep) at.push(k?n++:-1);
   return solids.filter((_,i)=>keep[i]).map(s=>s.parent>0?solid({...s,parent:at[s.parent]>=0?at[s.parent]:0}):s);
-}
-
-const BARE=2.1;
-/** How far the wall under the high edge of a single slope stands above its own eave and above any roof beside it. */
-export function bareWall(solids,i) {
-  const s=solids[i],others=solids.filter((_,j)=>j!==i),k=s.rise%2,dir=s.rise<2?1:-1,edge=s.rect[k+(dir>0?2:0)];
-  let sum=0;
-  for (const t of [.2,.5,.8]) {
-    const at=d=>{const q=[0,0];q[k]=edge+dir*d;q[1-k]=s.rect[1-k]+t*(s.rect[3-k]-s.rect[1-k]);return q;};
-    sum+=Math.max(0,heightAt(s,...at(0))-Math.max(s.eave,top(others,...at(.15)),top(others,...at(-.15))));
-  }
-  return sum/3;
 }
 
 // The catalogue piece that suits one rectangle's own samples best; with `rise`, a single slope up toward that side is tried too.
@@ -423,7 +404,7 @@ function crossGables(solids,obs,showy) {
     const width=alongU?u1-u0:v1-v0,depth=alongU?v1-v0:u1-u0;
     if (width<1.4 || width>13 || Math.hypot(a.u-b.u,a.v-b.v)>width || depth<.8) return;
     if (alongU?h.axis!=='u':h.axis!=='v') return;
-    const axis=alongU?'v':'u',r=h.rect,mid=(alongU?v0+v1:u0+u1)/2,hostMid=(alongU?r[1]+r[3]:r[0]+r[2])/2;
+    const axis=alongU?'v':'u',r=h.rect,mid=(alongU?v0+v1:u0+u1)/2,hostMid=ridgeLine(h);
     const side=alongU?(mid>hostMid?1:3):(mid>hostMid?0:2),slope=snapSlope((a.g+b.g)/2);
     let rect=[u0,v0,u1,v1];
     // Reach back to the host ridge; stop flush at the wall when close to it.
