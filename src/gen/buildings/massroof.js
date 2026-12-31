@@ -4,7 +4,7 @@ import {decomposeSkew} from './skew.js';
 import {solid,ridgeOf,mappedForm,mappedProfile,heightAt,within} from './roof.js';
 import {roofSamples} from './read.js';
 import {fitRoofs} from './rooffit.js';
-import {closeEnds,keepUnder} from './roofends.js';
+import {closeEnds} from './roofends.js';
 import {rng} from '../../core/rng.js';
 import {inside,area,clip} from './poly.js';
 import {wallFaces} from './faces.js';
@@ -38,18 +38,18 @@ export function pitchedSolids(p,{eave,slope,hip=false,over=.45,maxWings=10,cover
     solids.push(finish(solid({rect:r.slice(),eave,slope:Math.max(.06,s),axis:W>=D?'u':'v',type:'gable',hip:hip?[true,true]:[false,false],hipped:hip,storeys:p.massing.storeys})));
   }
   if (obs?.good && obs.planes.length && !obs.flat) {
-    const lift=p.lift ?? .1,seen={...obs,ridge:obs.ridge-lift,planes:obs.planes.map(q=>({...q,c:q.c-lift}))};
+    // Large roofs, seen from far off and often in few planes: only a slope that leaves a bare wall gets its other half (rooffit.js). Closing every end turned long halls into one gable.
+    const lift=p.lift ?? .1,seen={...obs,large:true,ridge:obs.ridge-lift,planes:obs.planes.map(q=>({...q,c:q.c-lift}))};
     const fit=fitRoofs(solids,seen,finish);
-    if (fit) {const was=fit.solids.filter(s=>!s.dormer).map(s=>s.eave<2.4?solid({...s,eave:2.4}):s);return keepUnder(was,ended(was,solids,over,seen.dots),seen.ridge+1.3);}
+    if (fit) return fit.solids.filter(s=>!s.dormer).map(s=>s.eave<2.4?solid({...s,eave:2.4}):s);
   }
-  return ended(solids,solids,over);
+  return solids;
 }
 /** Slopes that end as slopes do, after eaves were set apart from what was fitted; pieces that change take the overhang of the rest. */
 function ended(solids,ground,over,dots=[]) {
   const all=closeEnds(solids,dots ?? [],ground,[solids[0].slope]);
   return all.every((s,i)=>s===solids[i])?solids:all.map(s=>solids.includes(s)?s:solid({...s,hipped:Boolean(s.hip?.[0] || s.hip?.[1]),over:[0,1,2,3].map(k=>k===s.buried?0:over)}));
 }
-const closed=(was,over,limit)=>keepUnder(was,ended(was,was,over),limit);
 
 /** The floor of a garage is the drive's, as far as the bank behind it allows; g: the ground along its walls. */
 export function outbuildingFloor(p,tile,g) {
@@ -73,7 +73,7 @@ function shedRoof(p) {
   const shed=kind==='shed',h=shed?(p.f.area<14?1.95:2.25):2.6,least=shed?1.95:2.4,r=dec.wings[0].rect,W=r[2]-r[0],D=r[3]-r[1],long=W>=D?'u':'v',o=shed?.15:.3;
   const axis=kind!=='strip-garage' && rng((p.f.seed^0x6a7a)>>>0)()<.75?(p.front%2===1?'v':'u'):long,finish=s=>solid({...s,over:[0,1,2,3].map(k=>k===s.buried?0:o)});
   const solids=dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:i?h-.2:h,slope:Math.min(shed?.5:p.district.pitch,2.4/(Math.min(W,D)/2)),axis,type:p.district.hip>.6?'hip':'gable',storeys:1}));
-  return asSeen(p,solids,finish,least,o);
+  return asSeen(p,solids,finish,least,o,6);
 }
 /** A barn: one steep body and lower wings, near and far alike; null where the outline is no barn's. */
 export const barnSolids=p=>once(p,barnRoof);
@@ -84,11 +84,11 @@ function barnRoof(p) {
     return finish({rect:w.rect.slice(),eave:i?h*.8:h,slope:Math.min(.5,10/Math.min(u,v)),axis:u>=v?'u':'v',type:'gable',storeys:1});
   }),finish,2.9,.32):null;
 }
-/** Solids as the survey has them, where it saw a sloped roof, or as they were guessed. */
-function asSeen(p,solids,finish,least,over) {
+/** Solids as the survey has them, where it saw a sloped roof, or as they were guessed: also where an eave above `most` (two storeys) says that something else stands there. */
+function asSeen(p,solids,finish,least,over,most=Infinity) {
   const {obs}=p,lift=p.lift ?? .1;
   const fit=obs?.good && obs.planes.length && !obs.flat && fitRoofs(solids,{...obs,eave:obs.eave-lift,ridge:obs.ridge-lift,planes:obs.planes.map(q=>({...q,c:q.c-lift})),dots:obs.dots?.map(([u,v,y])=>[u,v,y-lift])},finish);
-  return ended(fit?fit.solids.filter(s=>!s.dormer).map(s=>s.eave<least?solid({...s,eave:least}):s):solids,solids,over);
+  return ended(fit && fit.solids.every(s=>s.dormer || s.eave<most)?fit.solids.filter(s=>!s.dormer).map(s=>s.eave<least?solid({...s,eave:least}):s):solids,solids,over);
 }
 
 /**
@@ -164,8 +164,7 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
   const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
-  const done=closed(tall,over,limit);
-  return {solids:done,partial:solids.partial,eave:Math.min(...done.map(s=>s.eave))};
+  return {solids:tall,partial:solids.partial,eave:Math.min(...tall.map(s=>s.eave))};
 }
 /**
  * The sloped roof of an office, inn or block of flats of about six storeys or fewer, where the survey shows one: {solids, eave} relative
@@ -183,7 +182,7 @@ export function blockPitch(p,floor) {
   const sizes=found.solids.map(s=>[s.eave,(s.rect[2]-s.rect[0])*(s.rect[3]-s.rect[1])]).sort((a,b)=>a[0]-b[0]);
   let half=sizes.reduce((s,q)=>s+q[1],0)/2;
   const main=sizes.find(q=>(half-=q[1])<=0)[0];
-  const near=found.solids.map(s=>Math.abs(s.eave-main)>1.5?solid({...s,eave:Math.max(main-1.5,Math.min(main+1.5,s.eave))}):s),solids=closed(near,.4,obs.ground+obs.ridge-floor+1.3);
+  const solids=found.solids.map(s=>Math.abs(s.eave-main)>1.5?solid({...s,eave:Math.max(main-1.5,Math.min(main+1.5,s.eave))}):s);
   const eave=Math.min(...solids.map(s=>s.eave));
   // A low wing cannot be shown under walls of one height, flat roof or not: it says nothing for or against the slopes of the rest.
   const low=found.solids.filter(s=>s.eave<main-2.5),lift=floor-obs.ground,ring=p.reg.local;
