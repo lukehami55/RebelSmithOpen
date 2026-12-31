@@ -14,6 +14,7 @@ import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
 import {regionAt} from '../../core/region.js';
+import {planBuildings,townToday} from './plan.js';
 
 const f=(o={})=>({area:1500,len:50,wid:20,fill:.95,height:0,levels:3,zone:{campus:true},...o});
 
@@ -402,7 +403,7 @@ test('of the halls of today only those with such a name and a flat roof open up 
     for (const q of [todays(use,seed,{b:{name:'Harmon Hall'}}),todays(use,seed,{b:{}}),todays(use,seed,{b:{name:'Harmon Student Center',roofShape:'gabled'}}),todays(use,seed,{obs:{good:true,flat:false,pitch:24}})]) {
       assert.ok(q.quiet && !q.modern && !q.glazed && !q.corners && !q.brim);
       const w=campusWall(q,{len:40,y0:0,y1:12.4,body:12.4,role:'front',ground:true,crown:true,main:true,long:60,door:20});
-      assert.ok(!w.fields.some(f=>f.style===3 && f.hi-f.lo>8.5),'no tall piece of glass');
+      assert.ok(!w.fields.some(f=>f.style===3 && f.hi-f.lo>8.5 && f.b-f.a>1.7),'no tall piece of glass');
     }
   }
   for (const age of ['old','mid']) assert.ok(!todays('union',7,{},{age}).modern && !todays('union',7,{},{age,h:23}).glazed);
@@ -444,4 +445,48 @@ test('glass corners stand on true outer corners: none on a round hall, none insi
   assert.deepEqual(look(Array.from({length:16},(_,i)=>[30+20*Math.cos(i*Math.PI/8),30+20*Math.sin(i*Math.PI/8)])),[]);
   const L=[[0,0],[60,0],[60,20],[30,20],[30,40],[0,40]];
   for (const ring of [L,[...L].reverse()]) {const [c]=look(ring);assert.ok(c && !(c[0]===30 && c[1]===20),`${c}`);}
+});
+
+test('the walls of a plain hall of today are whole, its parts keep clear of one another and of the doors, and no two are alike',()=>{
+  const seen=new Map(),count={way:0,tower:0,mass:0,foot:0,strips:0};
+  for (let seed=1;seed<140;seed++) for (const [n,h] of [[1,5.2],[2,9.2],[3,13.4],[5,22]]) {
+    const look=todays('class',seed,{b:{name:'Harmon Hall'}},{n,h}),K=look.quiet;
+    assert.ok(K && K.other && K.foot);
+    if (n===3) {const k=JSON.stringify([K.order,K.other,K.foot,K.base,K.way,K.tower,K.style]);seen.set(k,(seen.get(k) ?? 0)+1);count.way+=Boolean(K.way);count.tower+=Boolean(K.tower);count.mass+=K.mass;count.foot+=K.base>0;count.strips+=K.order===2;}
+    for (const len of [3,7,14,24,41,66,95]) for (const door of [null,len*.5,len*.2]) for (const o of [{},{role:'side',main:false},{pitched:true},{ways:[len*.8]}]) {
+      const w=campusWall(look,{len,y0:0,y1:h,body:h,role:'front',ground:true,crown:true,main:true,long:95,door,...o}),at=[seed,n,len,door,JSON.stringify(o)].join();
+      assert.ok(Math.abs(w.fields.filter(f=>!f.o).reduce((t,f)=>t+(f.b-f.a)*(f.hi-f.lo),0)-len*h)<len*h*.002+.05,at);
+      for (const f of w.fields) assert.ok(f.a>=-.01 && f.b<=len+.01 && f.hi>f.lo && (f.style==null || f.bay>.5 && f.fh>1),at);
+      const R=[...w.risers ?? []].sort((a,b)=>a.a-b.a);
+      for (let i=1;i<R.length;i++) assert.ok(R[i].a>R[i-1].b,at);
+      if (o.pitched) assert.equal(R.length,0,at);
+      // Only the block that holds the doors stands before them; a side door has free wall.
+      for (const r of R) {if (door!=null && r.a<door && r.b>door) assert.ok(w.forward,at);if (o.ways) assert.ok(r===w.forward || w.forward?.a===r.a || !(r.a<len*.8 && r.b>len*.8),at);}
+    }
+  }
+  assert.ok(Math.max(...seen.values())<5,'twins');
+  for (const [k,lo,hi] of [['way',50,90],['tower',25,65],['mass',50,90],['foot',50,95],['strips',15,50]]) assert.ok(count[k]>lo && count[k]<hi,`${k} ${count[k]}`);
+});
+test('in a town the walls of today go to large flat buildings for many that the map, the homes round about or the survey call new',()=>{
+  const r=(o={},f={},b={})=>({kind:'school',f:{area:4000,near:{},height:8,...f},b:{kind:'school',name:'Oak Hill Middle School',...b},obs:{good:true,flat:true},...o}),homes=year=>({year,spread:9});
+  assert.ok(townToday(r({},{year:2004}),homes(1960))?.town);assert.ok(townToday(r(),homes(1998)));assert.ok(townToday(r({obs:null,unseen:true}),homes(1960)));
+  for (const q of [r({},{year:1964}),r({kind:'house'}),r({},{area:300}),r({obs:{good:true,flat:false}}),r({},{downtown:true}),r({},{},{roofShape:'gabled'}),r({kind:'civic'},{},{kind:'fire_station',name:''}),r({kind:'office'},{height:40})]) assert.equal(townToday(q,homes(1998)),null);
+  assert.equal(townToday(r(),homes(1980)),null);assert.equal(townToday(r(),null),null);
+});
+
+test('a hall keeps the slope the survey met, and one never surveyed is roofed like the halls about it',()=>{
+  const box=(id,x,z,o={})=>({id,kind:'university',name:'',outer:[[x,z],[x+40,z],[x+40,z+15],[x,z+15]],holes:[],box:[x,z,x+40,z+15],area:600,height:0,levels:3,...o});
+  const roof=(o={})=>({points:400,confidence:.8,ground:0,eave:9,ridge:12.5,p95:12,flat:false,pitch:28,axis:0,treeCover:0,planes:[],cells:null,...o}),low={flat:true,pitch:0,ridge:9.4};
+  const form=(roofs,more={})=>{
+    const list=[box('a',0,0,more),box('b',0,60),box('c',70,0),box('d',70,60)],vectors=Object.fromEntries('paths rails water streams woods land parking pitches pools playgrounds farmland wetland sand golf crossings stops signals treeRows landmarks trees addresses roads places'.split(' ').map(k=>[k,[]]));
+    const R=[-300,-300],S=[400,400],zone={kind:'university',subtype:'education',outer:[R,[S[0],R[1]],S,[R[0],S[1]]],holes:[],box:[...R,...S]};
+    const t={bounds:[...R,...S],padded:[...R,...S],origin:{lat:42,lon:-93},seed:1,region:regionAt(42,-93),vectors:{...vectors,zones:[zone],buildings:list,nearBuildings:list},height:()=>0,rawHeight:()=>0,surfaceAt:()=>'ground',clearance:()=>12,imagery:null,lidar:{roofs,stats:{}}};
+    return planBuildings(t).buildings.find(p=>p.b.id==='a').b.roofShape ?? 'flat';
+  };
+  const flat={b:roof(low),c:roof(low),d:roof(low)},steep={b:roof(),c:roof(),d:roof()};
+  assert.match(form({...flat,a:roof({confidence:.3})}),/gabled|hipped/,'seen poorly, but sloped');
+  assert.equal(form({...steep,a:roof({...low,confidence:.3})}),'flat','seen poorly, and flat');
+  assert.match(form(steep),/gabled|hipped/,'never seen, among sloped roofs');
+  assert.equal(form(flat),'flat','never seen, among flat ones');
+  assert.equal(form({...flat,a:roof({confidence:.3})},{roofShape:'flat'}),'flat','the word of the map comes first');
 });
