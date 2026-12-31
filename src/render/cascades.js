@@ -27,6 +27,13 @@ export function innermost(x,y,z,r) {
   }
   return list.length;
 }
+/** Does a sphere reach into map k? A map that is not known, or not placed yet, is reached by everything. */
+export function reaches(k,x,y,z,r) {
+  const {list,right,top,toward}=held,c=list[k];
+  if (!c || !right || !toward) return true;
+  const q=c.half+r;
+  return !(Math.abs(x*right.x+y*right.y+z*right.z-c.x)>q || Math.abs(x*top.x+y*top.y+z*top.z-c.y)>q || x*toward.x+y*toward.y+z*toward.z+r<c.w-c.behind);
+}
 /** Which map a shadow camera draws, or -1. */
 export function mapOf(shadowCamera) {
   const {list}=held;
@@ -45,8 +52,8 @@ export function anyIn(k,spheres,n,step) {
   }
   return false;
 }
-/** Where the maps' middles are, to see how far they have moved: [x,y] of the widest. */
-export function cascadeAt() {const c=held.list.at(-1);return c?[c.x,c.y]:[NaN,NaN];}
+/** Where the maps' middles are, to see how far they have moved: [x,y,w] of the widest. */
+export function cascadeAt() {const c=held.list.at(-1);return c?[c.x,c.y,c.w]:[NaN,NaN,NaN];}
 
 /** Do the maps before map k answer alone for all a sphere can shadow (caster-change.js)? Then nothing of it is ever read from map k. */
 const ask=[0,0,0,0],axes={right:null,top:null,direction:null};
@@ -58,31 +65,41 @@ export function servedBefore(k,x,y,z,r) {
   return false;
 }
 
-const at0=[0,0];
-/** The middle of the finest. */
-export function nearestAt() {const c=held.list[0];at0[0]=c?.x ?? 0;at0[1]=c?.y ?? 0;return at0;}
+const at0=[0,0,0,0];
+/** Where map k lies: its middle, its depth along the light, and which way the maps lie. No numbers before it lies anywhere. */
+export function mapAt(k) {const c=held.list[k];at0[0]=c?.x ?? NaN;at0[1]=c?.y ?? NaN;at0[2]=c?.w ?? NaN;at0[3]=held.version;return at0;}
 
 /** Where every map lies now: to be kept with a sorting, and handed back to perCascade. */
 export function cascadesNow(out=[]) {
   const list=held.list;
-  for (let k=0;k<list.length;k++) {out[k*2]=list[k].x;out[k*2+1]=list[k].y;}
+  for (let k=0;k<list.length;k++) {out[k*2]=list[k].x;out[k*2+1]=list[k].y;out[7+k]=list[k].w;}
   out[6]=held.version;
   return out;
 }
 /**
  * For an instanced mesh whose instances are sorted: draws only the first counts[k] into map k. sorting() -> {counts, at
  * (cascadesNow when they were sorted), room (metres a map may have moved since)} or null. A map that has moved further, as
- * when the player turns about, is given them all. inMap(k): instead of counts, all or none into map k (lists kept per map).
+ * when the player turns about, is given them all. So is one that reaches further down: away from a low sun a map moves four metres in
+ * depth for each it moves across, and what stood below it when they were sorted was missing from it. inMap(k): instead of counts, all or none into map k (lists kept per map).
  */
 export function perCascade(mesh,sorting,inMap=null) {
   let whole=0;
   mesh.onBeforeShadow=(renderer,object,camera,shadowCamera)=>{
     whole=mesh.count;
     const k=mapOf(shadowCamera),s=k<0?null:sorting();
-    if (!s?.counts || s.at[6]!==held.version || !(Math.hypot(held.list[k].x-s.at[k*2],held.list[k].y-s.at[k*2+1])<s.room)) return;
+    if (!s?.counts || s.at[6]!==held.version || !(Math.hypot(held.list[k].x-s.at[k*2],held.list[k].y-s.at[k*2+1])<s.room && s.at[7+k]-held.list[k].w<s.room)) return;
     mesh.count=inMap?(inMap(k)?whole:0):Math.min(whole,s.counts[k]);
   };
   mesh.onAfterShadow=()=>{mesh.count=whole;};
+}
+/** This mesh is drawn into map k alone: the others do not even set it up. Every camera but theirs is told yes. */
+export function onlyInto(mesh,k) {
+  mesh.frustumCulled=true;
+  mesh.intersectsFrustum=frustum=>{
+    const {list}=held;
+    for (let i=0;i<list.length;i++) if (i!==k && list[i].light.shadow.getFrustum?.()===frustum) return false;
+    return true;
+  };
 }
 /**
  * A list with nothing for a map is not drawn into it at all: three would bind its material and its buffers first and find no instance

@@ -54,7 +54,7 @@ function stage(quality='high') {
   let kept=[];
   moving.side=2048;
   moving.aside={copy(target,rows,n,back) {if (!n) return;const m=held[target.k];if (back) held[target.k]=new Map(kept[target.k]);else {kept=kept.slice();kept[target.k]=[...m];}}};
-  const drawn=[0,0,0];
+  const drawn=[0,0,0],vans=[];
   const render=(some,walked)=>{
     if (!shadowMap.autoUpdate && !shadowMap.needsUpdate) return; // as three does
     for (const l of some) {
@@ -63,13 +63,13 @@ function stage(quality='high') {
       now=lights.indexOf(l);drawn[now]++;
       shadow.map ??={k:now,dispose() {}};shadow.camera.updateProjectionMatrix();
       shadow.updateMatrices(l);renderer.clear();
-      const walk=o=>{if (o.visible===false) return;if (o.isMesh && o.castShadow && o.layers.test(camera.layers)) held[now].set(o.name,o.position.x);o.children.forEach(walk);};
+      const walk=o=>{if (o.visible===false) return;if (o.isMesh && o.castShadow && o.layers.test(camera.layers)) held[now].set(o.name,o.position.x);if (o.name==='van') vans[now]=o.position.z||o.position.x;o.children.forEach(walk);};
       walk(walked);
       shadow.needsUpdate=false;
     }
   };
   const forward=new T.Vector3(0,0,-1);
-  return {scene,sun,house,walker,car,held,drawn,moving,undo,mesh,lights,frame(x,mirror=false) {
+  return {scene,camera,sun,house,walker,car,held,drawn,moving,undo,mesh,lights,at:(k,name)=>name==='van' && held[k].has(name)?vans[k]:held[k].get(name),frame(x,mirror=false) {
     scene.updateMatrixWorld();
     sun.update(new T.Vector3(x,1,0),forward);
     if (mirror) {
@@ -84,16 +84,19 @@ function stage(quality='high') {
 }
 
 test('what moves is where it is in every map it is drawn into, in every frame, and what stands is not drawn again for it',()=>{
-  for (const on of [false,true]) {
+  // A van far down the street, driving on; one that goes across it; and that one with nobody looking.
+  for (const [on,across,seen2] of [[false,false,true],[true,false,true],[true,true,true],[true,true,false]]) {
     lays.on=on;
     const s=stage(),seen=[0,0,0],van=s.mesh('van'),gone=moves(van,push=>push(van.position.x,1,van.position.z,3),{wide:true});
-    let late=0;
+    let late=0,far=0;
+    s.camera.rotation.y=seen2?-Math.PI/2:0;s.camera.updateMatrixWorld();
     for (let i=0;i<8;i++) s.frame(0);
     s.drawn.fill(0);
     for (let i=0;i<120;i++) {
       const x=i*.025; // a walk of three metres: no outer box steps for most of it
-      s.walker.position.x=x;s.car.position.x=60+i*.25;van.position.x=260+i*.25;s.house.name='house';
+      s.walker.position.x=x;s.car.position.x=60+i*.25;van.position.set(260+(across?0:i*.25),0,across?i*.25:0);s.house.name='house';
       s.frame(x);
+      if (s.at(2,'van')!==(across?van.position.z:van.position.x)) far++;
       if (s.held[1].get('walker')!==x || s.held[1].get('car')!==s.car.position.x) late++;
       for (let k=0;k<3;k++) {assert.equal(s.held[k].get('house'),0);seen[k]+=s.held[k].has('walker')?1:0;}
       assert.equal(s.held[0].get('walker'),x);
@@ -102,11 +105,24 @@ test('what moves is where it is in every map it is drawn into, in every frame, a
       assert.equal(late,0);
       assert.equal(seen[2],0,'a person is not drawn into the widest map');
       assert.ok(!s.held[2].has('car'),'nor a car whose shadow the middle map alone answers for');
-      assert.ok(Math.abs(s.held[2].get('van')-van.position.x)<=.26,'one far away is never a dot of the picture behind');
+      assert.ok(Math.abs(s.at(2,'van')-(across?van.position.z:van.position.x))<=.51,'one far away is no more than two frames behind');
+      if (across && seen2) assert.ok(far<62,'and one that goes across the look by a dot of the picture a frame no more than one: '+far);
+      else assert.ok(s.drawn[2]<=46,'the widest map is not laid over for one that drives along the look or is out of it: '+s.drawn[2]);
     } else assert.ok(late>100,`as before: ${late} of 120 frames late`);
     gone();s.end();
   }
   lays.on=false;
+});
+
+test('all that moves is asked where it is once a frame for each outer map',()=>{
+  lays.on=true;
+  const s=stage();let asked=[0,0,0];
+  const van=s.mesh('van'),gone=moves(van,(push,k)=>{asked[k]++;push(van.position.x,1,van.position.z,3);},{wide:true});
+  s.camera.rotation.y=-Math.PI/2;s.camera.updateMatrixWorld();
+  for (let i=0;i<30;i++) {van.position.set(260,0,i*2);s.frame(0);if (i===8) asked=[0,0,0];}
+  assert.deepEqual(asked,[0,21,21]);
+  assert.equal(s.at(2,'van'),58);
+  gone();s.end();lays.on=false;
 });
 
 test('the water\'s mirror, drawn before the picture, takes no order for a shadow map away',()=>{

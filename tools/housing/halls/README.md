@@ -1,0 +1,49 @@
+# When the halls of universities were built
+
+The map gives a year to one hall in twenty. The game took most halls built since 1986 for halls of the fifties to the eighties. These tools
+work out the age of all 53,130 halls of the lower 48, as `old` (to 1945), `mid` (to 1985) or `new`, and add it to `homes.bin`.
+
+What tells it: the sheets of the US Geological Survey's Historical Topographic Map Collection (1:24,000 and thereabouts, 1938 to 2006, public
+domain) draw large buildings one by one. Ink inside today's outline on a sheet of 1968 means that the hall stood then; none means that it came later.
+Purple is what was added from later photographs. Outline, name, kind, height and the age of the homes around it say the rest.
+
+## Rebuild
+
+In an empty working directory, about 1.5 GB, half a day at a polite pace:
+
+1. `all1.json` … `all5.json`, `camp.json`: halls and campuses of OpenStreetMap from an Overpass server, in five strips of the country (`way` and
+   `relation` with `building~^(university|college|dormitory)$`, and all with `name` and `start_date`; `amenity~^(university|college)$`), `out tags geom`.
+   `wd1.csv`, `wd2.csv`: buildings with a place and a year of building or opening from Wikidata (columns `i,iLabel,c,y`): halls by kind, and all that belong to a university.
+   `topo.zip`: the list of sheets, https://prd-tnm.s3.amazonaws.com/StagedProducts/Maps/Metadata/historicaltopo.zip
+2. `python halls.py` → `halls.json`; `node shapes.mjs` → `shapes.json`, `shapes-dated.json`; `python sheets.py` → `sheets.json`
+3. `python ink.py halls.json ink.txt three` reads two or three sheets of each place, only the tiles under the halls (needs pyproj and Pillow)
+4. `python ages.py` is the test; `python table.py homes.bin new.bin` writes the file. Then set `EDITION` in `src/data/housing.js`.
+
+Behind the head of `homes.bin` stand two lists of offsets by one-degree cell, homes and halls, then the homes (10 bytes each), then the halls:
+latitude and longitude in the cell (uint16/65536), and a byte with the age (0 old, 1 mid, 2 new; two bits) and how sure it is (/63; six bits).
+
+## How often it is right
+
+3,225 halls with a known year, whole places of a quarter degree left out together (ten folds):
+
+|                          | right | wrong by two ages | halls since 1986 found | of those called `new`, right |
+|--------------------------|------:|------:|------:|------:|
+| the rule by shape alone  | 46 %  | 10 %  | 34 %  | 42 %  |
+| a better fit of shape and name | 52 % | | | |
+| with the sheets          | 61 %  | 6 %   | 67 %  | 61 %  |
+
+Where it is more than 80 % sure it is right 83 times in 100. Some of the "known" years are of the college and not of the hall, so it does a little better than that.
+
+## What halls look like by age
+
+Counted on photographs of dated halls, labelled before any rule was tried:
+
+- **Glass on halls since 1986.** Of 87 halls 44 have windows in a wall, 27 one tall piece of glass, 16 are of glass all over. Those named a centre,
+  complex, commons, union or institute, without a pitched roof, have it two times in three; the rest one in three. From 19 m up it is mostly the whole hall.
+  In the game, ages worked out as above, 72 halls on 47 campuses: glass drawn rightly 18, wrongly 9, missed 16; before it was 7, 13 and 27.
+  The names were chosen on 60 of them; on the 12 of 11 other campuses it is 3, 2 and 3; before 1, 1 and 5.
+- **Unions of 1950 to 1985** had the glass corner too: 2 right and 4 wrong of 6. They no longer do.
+- **Columns before old halls**, by the step in the outline and the survey's height of it: 4 right, 4 wrong, 18 missed at least. No better than none: taken out.
+  What would tell it is the style a register names, not the outline.
+- **Storeys.** The taller a hall of today, the higher its storeys: 4.1 m up to 13 m, 4.8 at 22 m, 5.1 from 26 m. Of 103 halls of 19 m and more with
+  height and floors on the map 37 get the right number, before 19; one or more too many 34, before 66.

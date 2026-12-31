@@ -1,7 +1,7 @@
 import {partFinish} from './parts-style.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {campusAge,campusStoreys,campusUse,mirrored,openSides,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
+import {campusAge,campusStoreys,campusUse,mirrored,openSides,storey,streetDoor,towerOver,unseenHeight,unseenRoof,useOfName,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
 import {bindTowers} from '../../data/building-footprints.js';
 import {oneMass} from './masses.js';
 import {area,frame,inside} from './poly.js';
@@ -9,7 +9,7 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {archEnd,campusFront,campusLook,campusRows,campusWall,portalAt,stockOf,templeFront} from './campus-kit.js';
+import {archEnd,campusFront,campusLook,campusRows,campusWall,portalAt,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
@@ -369,18 +369,20 @@ test('an arch over low wings is lit too, as one end',()=>{
   const ends=w.spans.filter(q=>q.end);
   assert.equal(ends.length,1);assert.equal(ends[0].end.caps.length,8);assert.equal(ends[0].end.base,6);assert.ok(w.spans.every(q=>q.plain));
 });
-test('a public hall of today has one tall corner of glass, a solid part beside it and quiet windows elsewhere',()=>{
-  const base={b:{},front:0,reg:{edges:[],ring:[[0,0],[60,0],[60,30],[0,30]],box:[0,0,60,30],local:[[0,0],[60,0],[60,30],[0,30]]}},CURTAIN=3;
+const today={b:{name:'Harmon Student Center'},front:0,reg:{edges:[],ring:[[0,0],[60,0],[60,30],[0,30]],box:[0,0,60,30],local:[[0,0],[60,0],[60,30],[0,30]]}},todays=(use,seed,o={},c={})=>campusLook({...today,f:{seed:seed*104729,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}},...o},{use,age:'new',on:true,n:3,h:12.4,...c});
+test('a low hall of today for all to use has one tall corner of glass, a solid part beside it and quiet windows elsewhere',()=>{
+  const CURTAIN=3;
   let slabs=0;
-  for (const [use,age] of [['union','mid'],['union','new'],['library','new'],['lab','new'],['class','new'],['rec','new'],['arts','new']]) for (let seed=1;seed<40;seed++) {
-    const look=campusLook({...base,f:{seed:seed*104729,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use,age,on:true,n:3,h:12.4});
-    if (look.glazed) {assert.equal(look.modern,null);continue;}
+  for (const use of ['union','library','lab','class','rec','arts']) for (let seed=1;seed<40;seed++) {
+    const look=todays(use,seed);
     assert.ok(look.modern,use);assert.ok(look.corners.length<3);
     const at=o=>campusWall(look,{len:40,y0:0,y1:12.4,body:12.4,role:'front',ground:true,crown:true,main:true,long:60,door:null,...o});
     const tall=w=>w.fields.filter(f=>f.style===CURTAIN && f.hi-f.lo>8).reduce((n,f)=>n+f.b-f.a,0),tiled=w=>w.fields.filter(f=>!f.o).reduce((n,f)=>n+(f.b-f.a)*(f.hi-f.lo),0);
     const corner=at({glassAt:0}),plain=at({role:'side',main:false}),doors=at({door:20});
     assert.ok(tall(corner)>9 && tall(corner)<17);assert.equal(tall(plain),0);assert.ok(tall(doors)>9 && tall(doors)<20);
     for (const w of [corner,plain,doors]) assert.ok(Math.abs(tiled(w)-40*12.4)<.5,'the wall is whole');
+    // The glass about the doors and that of the corner share no ground.
+    for (const door of [12,16,20,24,28,46]) for (const glassAt of [0,1]) assert.ok(Math.abs(tiled(at({len:62,door,glassAt}))-62*12.4)<.5,`${use} ${door} ${glassAt}`);
     assert.ok(corner.fields.some(f=>f.o>.3 && f.style==null && f.hi-f.lo>10),'a solid part beside the glass');
     // No solid part where a side door is.
     assert.ok(!at({glassAt:0,ways:[17]}).fields.some(f=>f.o>.3 && f.a<17 && f.b>17));
@@ -388,33 +390,43 @@ test('a public hall of today has one tall corner of glass, a solid part beside i
   }
   assert.ok(slabs>60);
 });
+test('of the halls of today only those with such a name and a flat roof open up in glass, the tall ones all over',()=>{
+  for (const use of ['union','library','lab','class']) for (let seed=1;seed<30;seed++) {
+    const tall=todays(use,seed,{},{h:23,n:5});
+    assert.ok(tall.glazed && !tall.modern,use);
+    // Whole, however short the stretch, wherever its door and its corner of glass are.
+    for (const len of [4,9,14,20,33,47,62]) for (const door of [null,len/2,len*.3]) for (const glassAt of [null,0,1]) {
+      const w=campusWall(tall,{len,y0:0,y1:23,body:23,role:'front',ground:true,crown:true,main:door!=null,long:60,door,glassAt});
+      assert.ok(Math.abs(w.fields.filter(f=>!f.o).reduce((n,f)=>n+(f.b-f.a)*(f.hi-f.lo),0)-len*23)<.5,`${use} ${len} ${door} ${glassAt}`);
+    }
+    for (const q of [todays(use,seed,{b:{name:'Harmon Hall'}}),todays(use,seed,{b:{}}),todays(use,seed,{b:{name:'Harmon Student Center',roofShape:'gabled'}}),todays(use,seed,{obs:{good:true,flat:false,pitch:24}})]) {
+      assert.ok(q.quiet && !q.modern && !q.glazed && !q.corners && !q.brim);
+      const w=campusWall(q,{len:40,y0:0,y1:12.4,body:12.4,role:'front',ground:true,crown:true,main:true,long:60,door:20});
+      assert.ok(!w.fields.some(f=>f.style===3 && f.hi-f.lo>8.5),'no tall piece of glass');
+    }
+  }
+  for (const age of ['old','mid']) assert.ok(!todays('union',7,{},{age}).modern && !todays('union',7,{},{age,h:23}).glazed);
+});
+test('great halls of today have fewer and higher storeys',()=>{
+  assert.equal(campusStoreys('class','new',12.4,0).n,3);assert.equal(campusStoreys('class','new',23,0).n,5);assert.equal(campusStoreys('class','mid',23,0).n,5);
+  assert.equal(campusStoreys('class','new',30,0).n,6);assert.equal(campusStoreys('class','mid',30,0).n,7);
+  for (let h=4;h<40;h++) assert.ok(storey('class','new',h+1)>=storey('class','new',h));
+});
+test('what the table of halls says of an age goes before the shape, and a mapped year before both',()=>{
+  const f={area:900,len:50,wid:18,fill:1,height:0,levels:3,zone:{campus:'u'}},b={name:'Harmon Hall'};
+  assert.deepEqual(campusAge(f,b,'class',{told:{age:'new',sure:.7}}),{age:'new',sure:.7});
+  assert.deepEqual(campusAge({...f,year:1912},b,'class',{told:{age:'new',sure:.7}}),{age:'old',sure:1});
+});
 test('glass fills its frame: no blank strip over the last whole floor of it',()=>{
   for (const use of ['union','hall','class','library']) for (const age of ['mid','new']) for (const h of [7.5,9.2,11,12.4,14.7,16]) for (const role of ['front','side','rear']) {
     const look=campusLook({b:{},front:0,reg:{edges:[],ring:[[0,0],[60,0],[60,30],[0,30]],box:[0,0,60,30],local:[[0,0],[60,0],[60,30],[0,30]]},f:{seed:h*77|0,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use,age,on:true,n:Math.round(h/4),h});
     for (const f of campusWall(look,{len:40,y0:0,y1:h,body:h,role,ground:true,crown:true,main:false,long:60,door:20}).fields) if (f.style===3) {const n=(f.hi-f.lo)/f.fh;assert.ok(Math.abs(n-Math.round(n))<.02,`${use} ${age} ${h} ${role} ${n}`);}
   }
 });
-// A hall of 60 by 18 with a middle part `deep` m before one side. high: what the survey saw of that part, over: how much over the hall behind; none without high.
-const recordOf=(seed,{deep=4,wide=12,high=null,over=0,sure=.9,h=11,use='class',age='old',door=4,more=[]}={})=>{
-  const w=60,d=18,a=30-wide/2,b=30+wide/2,local=[[0,0],[w,0],[w,d],[b,d],[b,d+deep],[a,d+deep],[a,d],[0,d]],ring=local.map(q=>q.slice()),way=i=>({i,s:3,x:0,z:0,nx:0,nz:i===0?-1:1});
-  const cells=high===null?null:{x0:0,z0:0,step:1,cols:60,y:Float32Array.from({length:60*24},(_,k)=>{const x=k%60,z=Math.floor(k/60);return z<18?100+high-over:x>=a && x<b && z<18+deep?100+high:NaN;})};
-  return {b:{},front:1,obs:cells?{ground:100,cells}:null,reg:{box:[0,0,w,d+deep],local,ring,frame:{local:(x,z)=>[x,z],localDir:(x,z)=>[x,z]}},f:{seed,area:1100,region:{lat:42,lon:-93,biome:'prairie'},fix:[0,0],zone:{campus:'u'}},campus:{use,age,sure,on:true,n:3,h,way:{...way(door),more:more.map(way)}}};};
-const temple=o=>{const r=recordOf(7919,o);templeFront(r);return r;};
-const hallOf=(seed,o)=>{const r=recordOf(seed,o);templeFront(r);return campusLook({...r},r.campus);};
-test('a temple front stands only where outline and survey both speak for one, whatever the seed',()=>{
-  const has=o=>temple(o).campus.step>0;
-  assert.ok(has({high:9}));assert.ok(has({high:9,over:-3}));
-  for (const [why,o] of Object.entries({unseen:{},rises:{high:13.5,over:2.5},porch:{high:4,over:-6},shallow:{high:9,deep:2.1},wide:{high:9,wide:32},doubtful:{high:9,sure:.36},tower:{high:9,h:24},hall:{high:9,use:'rec'},new:{high:9,age:'new'},away:{high:9,door:0}})) assert.equal(has(o),false,why);
-  for (let i=0;i<50;i++) {assert.ok(hallOf(i*7919+3,{high:9}).portico);assert.ok(!hallOf(i*7919+3,{}).portico);}
-});
-test('a temple front takes the main door to its middle, and the other keeps a lesser one',()=>{
-  const r=temple({high:9,door:0,more:[4]}),{way}=r.campus;
-  assert.equal(r.campus.step,12);assert.equal(way.i,4);assert.equal(way.s,6);assert.deepEqual([way.x,way.z],[30,22]);assert.equal(r.front,1);assert.deepEqual(way.more.map(m=>m.i),[0]);
-  assert.equal(temple({high:9}).campus.way.more.length,0);
-});
-test('four in ten of the other old halls have their doors in an arch of stone, the same near and far, never one with columns',()=>{
+const hallOf=seed=>campusLook({b:{},front:1,obs:null,reg:{edges:[],box:[0,0,60,18],local:[[0,0],[60,0],[60,18],[0,18]],ring:[[0,0],[60,0],[60,18],[0,18]]},f:{seed,area:1100,region:{lat:42,lon:-93,biome:'prairie'},fix:[0,0],zone:{campus:'u'}}},{use:'class',age:'old',sure:.9,on:true,n:3,h:11});
+test('four in ten old halls have their doors in an arch of stone, the same near and far, and none has columns',()=>{
   const e={len:30,F:(s,y,o=0)=>[s,y,o],at:(s,o=0)=>[s,o]},tile={surfaceAt:()=>'ground',height:()=>0};let n=0;
-  for (let i=0;i<300;i++) {const q=hallOf(i*7919+3,{});n+=portalAt(q,e,15,11,tile,false);assert.equal(portalAt({...q,portico:true},e,15,11,tile,false),false);assert.equal(portalAt(q,e,15,11,tile,true),false);assert.equal(portalAt(q,e,15,4,tile,false),false);assert.equal(portalAt({...q,age:'new'},e,15,11,tile,false),false);}
+  for (let i=0;i<300;i++) {const q=hallOf(i*7919+3);n+=portalAt(q,e,15,11,tile,false);assert.equal(campusFront(q,e,{s:15,main:true},11,tile),null);assert.equal(portalAt(q,e,15,11,tile,true),false);assert.equal(portalAt(q,e,15,4,tile,false),false);assert.equal(portalAt({...q,age:'new'},e,15,11,tile,false),false);}
   assert.ok(n>90 && n<160,String(n));
 });
 test('a deep roof covers the doors at the end of a long wall and stays on it',()=>{
@@ -422,19 +434,13 @@ test('a deep roof covers the doors at the end of a long wall and stays on it',()
   for (const s of [2.5,16,29.5]) {const q=campusFront(look,e,{s,main:true},9,tile),c=s+q.off;assert.ok(c-q.hw>-.01 && c+q.hw<32.01 && Math.abs(s-c)<q.hw,String(s));}
   assert.equal(campusFront(look,e,{s:16},9,tile),null);assert.equal(campusFront(look,e,{s:16,main:true},19,tile),null);
 });
-test('the front before the doors is the same near and far, and leaves out where a road runs',()=>{
-  const look=hallOf(7919,{high:9}),e={len:12,F:(s,y,o=0)=>[s,y,o],at:(s,o=0)=>[s,o]},tile={surfaceAt:()=>'ground',height:()=>0};
-  const q=campusFront(look,e,{s:6,main:true},10,tile);
-  assert.ok(q.columns && q.n%2===0 && q.hw<6 && q.cap<9 && q.cap>5);assert.equal(campusFront(look,e,{s:6,main:true},10,{...tile,surfaceAt:()=>'road'}),null);assert.equal(campusFront(look,e,{s:6},10,tile),null);
-  assert.equal(campusFront({...look,portico:false},e,{s:6,main:true},10,tile),null);
-});
 test('a new hall on a campus of brick has a body of brick',()=>{
   let brick=0,other=0;
   for (let i=0;i<200;i++) {const w=campusLook({b:{},front:1,reg:{box:[0,0,60,18],local:[[0,0],[60,0],[60,18],[0,18]],ring:[[0,0],[60,0],[60,18],[0,18]]},f:{seed:i*7919+3,area:1100,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use:'class',age:'new',on:true,n:3,h:12,told:0});if (!w.glazed) w.wall.code===WALL.brick?brick++:other++;}
   assert.ok(brick>150 && other===0,`${brick} ${other}`);
 });
 test('glass corners stand on true outer corners: none on a round hall, none inside a wing',()=>{
-  const look=local=>campusLook({b:{},front:0,reg:{edges:[],ring:local,box:[Math.min(...local.map(p=>p[0])),Math.min(...local.map(p=>p[1])),Math.max(...local.map(p=>p[0])),Math.max(...local.map(p=>p[1]))],local},f:{seed:7,area:2000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use:'union',age:'mid',on:true,n:3,h:12,way:{x:60,z:10,nx:1,nz:0}}).corners;
+  const look=local=>campusLook({b:{name:'Student Union'},front:0,reg:{edges:[],ring:local,box:[Math.min(...local.map(p=>p[0])),Math.min(...local.map(p=>p[1])),Math.max(...local.map(p=>p[0])),Math.max(...local.map(p=>p[1]))],local},f:{seed:7,area:2000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use:'union',age:'new',on:true,n:3,h:12,way:{x:60,z:10,nx:1,nz:0}}).corners;
   assert.deepEqual(look(Array.from({length:16},(_,i)=>[30+20*Math.cos(i*Math.PI/8),30+20*Math.sin(i*Math.PI/8)])),[]);
   const L=[[0,0],[60,0],[60,20],[30,20],[30,40],[0,40]];
   for (const ring of [L,[...L].reverse()]) {const [c]=look(ring);assert.ok(c && !(c[0]===30 && c[1]===20),`${c}`);}

@@ -845,7 +845,8 @@ function step(now) {
   }
   if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,home,start:arriveAt,source:game.hud.map.source,settling:state==='settle',even:settling?Math.min(1,settling.even/6):0});
   // A menu's own map needs the machine more than a still picture behind it does.
-  frames++;
+  frames++;view.turn();
+  if (state==='settle') view.cut(); // out of sight, and it hangs as programs are made: what then shows is metered as it is
   // While a picked season's shaders are linked the picture holds (pickSeason).
   // The player's first step in the place and its first picture are two frames' work.
   if (!seasonLoad && (state==='play' || state==='settle' && settling.frames>0 || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || weather.awake) || free.on)) draw();

@@ -1,5 +1,5 @@
 // The camera the world is seen through: how light becomes a picture (every tier) and what a lens does to it (high tier).
-import {HalfFloatType,NearestFilter,ShaderMaterial,Uniform,WebGLRenderTarget} from 'three';
+import {HalfFloatType,NearestFilter,ShaderMaterial,Uniform,Vector3,WebGLRenderTarget} from 'three';
 import {BlendFunction,Effect,EffectAttribute,Pass} from 'postprocessing';
 import {env} from './environment.js';
 import {looks} from '../core/look.js';
@@ -95,9 +95,16 @@ export const METER=ON.set({key:.18,part:.6,least:.8,most:1.75,street:0,seconds:.
 /** How much a row of the frame counts, by its height (0 the foot, 1 the top). A street camera looks at the street; the sky hardly counts. */
 export const weigh=(y,street=METER.street)=>(y<.56?1:.5)*(1-street)+street*(.1+Math.exp(-(((y-.28)/.24)**2)));
 export const metered=(key,m=METER)=>Math.min(m.most,Math.max(m.least,(m.key/key)**m.part));
+/**
+ * The longest a frame counts for the meter, in seconds. By the clock, one that hung for half a second (a tile coming in, a busy machine) opened
+ * or closed the picture by a sixth of a stop at once, and one of two seconds all the way: the whole street went darker from one frame to the next.
+ */
+export const FRAME=.05;
+const LEAP=60; // metres between two pictures: another place, not a way that was gone
+const HELD=20; // turns of the loop without a picture: it was held on purpose (a season being linked, a place being made)
 class MeterPass extends Pass {
-  constructor() {
-    super('Meter');this.needsSwap=false;this.last=0;this.clock=0;
+  constructor(eye) {
+    super('Meter');this.needsSwap=false;this.last=0;this.clock=0;this.eye=eye;this.at=new Vector3(Infinity);this.fresh=true;this.turns=0;
     const make=()=>new WebGLRenderTarget(1,1,{type:HalfFloatType,minFilter:NearestFilter,magFilter:NearestFilter,depthBuffer:false});
     this.targets=[make(),make()];this.reading=new Uniform(null);
     this.fullscreenMaterial=new ShaderMaterial({toneMapped:false,depthTest:false,depthWrite:false,
@@ -126,16 +133,18 @@ void main(){
     // Tools may read the frame as light, before the film curve (view.tap, qa).
     if (this.tap) {const tap=this.tap;this.tap=null;tap(renderer,input);}
     u.frame.value=input.texture;u.before.value=a.texture;u.exposure.value=renderer.toneMappingExposure;
-    // The game's own time where it runs, so that a slow frame is not a long one. After a cut or a pause it starts right.
-    u.gone.value=clock>this.clock?clock-this.clock:(now-this.last)/1000;this.last=now;this.clock=clock;
+    // After a cut it starts right; a frame that took long is no cut (FRAME).
+    const eye=this.eye?.position,cut=this.fresh || this.turns>HELD || eye && !(eye.distanceTo(this.at)<LEAP);
+    u.gone.value=cut?9:Math.min(FRAME,clock>this.clock?clock-this.clock:(now-this.last)/1000);
+    this.last=now;this.clock=clock;this.fresh=false;this.turns=0;if (eye) this.at.copy(eye);
     renderer.setRenderTarget(b);renderer.render(this.scene,this.camera);
     this.targets=[b,a];this.reading.value=b.texture;
   }
   dispose() {for (const t of this.targets) t.dispose();super.dispose();}
 }
-/** The pass that reads the frame, and the effect (before the film curve) that opens or closes the picture by it. */
-export function meter() {
-  const pass=new MeterPass(),lift=new Uniform(1);
+/** The pass that reads the frame, and the effect (before the film curve) that opens or closes the picture by it. eye: the camera. */
+export function meter(eye) {
+  const pass=new MeterPass(eye),lift=new Uniform(1);
   // In falling snow by day a meter alone makes everything a middle grey; whoever takes the picture opens up for it.
   const effect=new Effect('Metered','varying float metered;uniform float snowLift;void mainImage(const in vec4 inputColor,const in vec2 uv,out vec4 outputColor){outputColor=vec4(inputColor.rgb*metered*snowLift,inputColor.a);}',
     {blendFunction:BlendFunction.SRC,uniforms:new Map([['meterReading',pass.reading],['snowLift',lift]]),vertexShader:'uniform sampler2D meterReading;varying float metered;void mainSupport(const in vec2 uv){metered=texture2D(meterReading,vec2(.5)).r;}'});

@@ -331,7 +331,7 @@ function drawOf(list,garages) {
 // A car and how far a shadow map may move before it is drawn.
 // Past 190 m kinds of one family are the same dozen pixels and share one far body; in the wide shadow maps (15 cm a texel and up) they
 // share the smallest one's stand-in, which lies inside each of them. Fewer lists sent to the card as cells and cars come and go.
-const REACH=26,FAR_AS={cuvs:'cuvm',cuvl:'cuvm',boxy:'suv',sedann:'sedan',coupe:'sedan',pickupn:'pickup'},SHADE_AS={cuvm:'cuvs',cuvl:'cuvs',boxy:'suv',sedann:'sedan',coupe:'sedan',pickupn:'pickup'};
+const ALL=3,REACH=26,FAR_AS={cuvs:'cuvm',cuvl:'cuvm',boxy:'suv',sedann:'sedan',coupe:'sedan',pickupn:'pickup'},RUN_AS={cuvm:'cuvs',cuvl:'cuvs',boxy:'suv',sedann:'sedan',coupe:'sedan',pickupn:'pickup'};
 /** Matrices of the cars of a cell, end to end, by type, less those out(car) leaves out. */
 function blocksOf(list,out=null) {
   const by={};
@@ -423,18 +423,21 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     const stand={paint:false,castShadow:true,receiveShadow:false,persist:true},kept={persist:true};
     const proxy=(b,type)=>{const spec=SPECS[type],own=castingBody(b,spec,spec.panes?.length?cabinOf(spec).z-.19:-99);return own.scale(.95,.965,.975).translate(0,.02,0);};
     function tier(type,low,far,stock) {
+      // (Made once for all the lists that hold it: each keeps its own copy.)
+      const lowCast=proxy(low,type),farCast=proxy(far,type);
       const t={
         low:instanced(group,low,stock?painted.low:materialOf(type,'low'),64,kept),
         far:!stock&&FAR_AS[type]?null:instanced(group,far,stock?painted.far:materialOf(type,'far'),128,kept),
-        shadow:instanced(group,proxy(low,type),proxyMaterial,32,{...stand,inMap:k=>k===0}),
-        shades:!stock&&SHADE_AS[type]?null:[0,1,2].map(s=>instanced(group,proxy(far,type),proxyMaterial,64,{...stand,inMap:k=>k>=1 && k>=s})),
-        shadowOld:instanced(group,proxy(low,type),proxyMaterial,8,{...stand,persist:false}),
-        shadeOld:instanced(group,proxy(far,type),proxyMaterial,8,{...stand,persist:false}),
+        shadow:instanced(group,lowCast,proxyMaterial,32,{...stand,inMap:k=>k===0}),
+        // The far body, by the first map it stands in; those of the last list stand in all three.
+        shades:[0,1,2,ALL].map(s=>instanced(group,farCast,proxyMaterial,64,{...stand,inMap:k=>s===ALL || k>=1 && k>=s})),
+        shadowOld:instanced(group,lowCast,proxyMaterial,8,{...stand,persist:false}),
+        shadeOld:instanced(group,farCast,proxyMaterial,8,{...stand,persist:false}),
         // Cars that move, for whichever map: near the player the low body, else the far one (render/moving.js).
-        run:stock?null:instanced(running,proxy(low,type),proxyMaterial,16,{...stand,persist:false,inMap:k=>k<2}),
-        runs:stock?null:SHADE_AS[type]?null:instanced(running,proxy(far,type),proxyMaterial,32,{...stand,persist:false,inMap:k=>k>0}),
-        cast:[[],[],[]],blocks:[[],[],[]],castN:[0,0,0],blockN:[0,0,0]};
-      tierAll.push(t);listsAll.push([t.low,t.far,t.shadow,...t.shades ?? [],t.run,t.runs,t.shadowOld,t.shadeOld].filter(Boolean));
+        run:stock?null:instanced(running,lowCast,proxyMaterial,16,{...stand,persist:false,inMap:k=>k<2}),
+        runs:stock || RUN_AS[type]?null:instanced(running,farCast,proxyMaterial,32,{...stand,persist:false,inMap:k=>k>0}),
+        cast:[[],[],[],[]],blocks:[[],[],[],[]],castN:[0,0,0,0],blockN:[0,0,0,0]};
+      tierAll.push(t);listsAll.push([t.low,t.far,t.shadow,...t.shades,t.run,t.runs,t.shadowOld,t.shadeOld].filter(Boolean));
       return t;
     }
     const stock={};
@@ -455,7 +458,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     }
     for (const type in traffic) {
       const t=traffic[type];
-      t.far??=traffic[FAR_AS[type]].far;t.shades??=traffic[SHADE_AS[type]].shades;t.runs??=traffic[SHADE_AS[type]].runs;
+      t.far??=traffic[FAR_AS[type]].far;t.runs??=traffic[RUN_AS[type]].runs;
     }
     const styleOf={};
     letters();
@@ -977,10 +980,17 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
   // This frame's eye, view cone and step, for the per-car and per-cell work below (made once, not a closure each frame: perf audit B11).
   let VX=0,VY=0,VZ=0,CONE=null,DT=0;
   const END=bands.far[3],FULL=bands.mid[3];
+  /**
+   * Whose shade a car throws: its own body's, near and far, whatever is drawn of it. A parked one's threw that of its plain hull (parked-shell.js)
+   * from 26 metres on, a hand's breadth wider all round and square before: all along a street the shade of the parked cars shrank with a
+   * jerk as one came by. Only what the widest map alone reaches, a hundred metres off and more, has the plain hull's: its texels are wider than that.
+   */
+  const shadeOf=(type,map,fixed=true)=>fixed && map===2?tiers[type]:traffic[type];
   /** One car at distance d from the eye. map: the innermost shadow map that reaches it. seen: may it be in the picture? */
   function cast(car,d,map) {
     if (!car.fixed && rule.shadeKept && live) {goes[goesN++]=car;car.inMap=map;car.away=d;return;}
-    const t=car.fixed&&d>=bands.near[3]?tiers[car.type]:traffic[car.type];
+    if (map===0 && car.fixed && d>=bands.near[3]) map=ALL;
+    const t=shadeOf(car.type,map,car.fixed);
     t.cast[map][t.castN[map]++]=car;
   }
   function show(car,d,map,seen) {
@@ -1111,7 +1121,8 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     if (map<3 && whole && !each) {
       // The shadows of a cell that lies within reach as a whole are one copy.
       const b=castsOf(cell);
-      for (const type in b) {const t=tiers[type];t.blocks[map][t.blockN[map]++]=b[type];}
+      const to=map || ALL;
+      for (const type in b) {const t=shadeOf(type,to);t.blocks[to][t.blockN[to]++]=b[type];}
     }
     if (!seen && (whole && !each || map>2)) return;
     const plain=d-cell.r>full && d+cell.r<end;
@@ -1190,7 +1201,7 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
     for (let i=0;i<tierAll.length;i++) {
       const t=tierAll[i],ls=listsAll[i];
       for (let k=0;k<ls.length;k++) ls[k].begin();
-      t.castN[0]=t.castN[1]=t.castN[2]=0;t.blockN[0]=t.blockN[1]=t.blockN[2]=0;
+      t.castN.fill(0);t.blockN.fill(0);
     }
     for (let i=0;i<wheelAll.length;i++) wheelAll[i].begin();
     for (let i=0;i<openedAll.length;i++) {openedAll[i].body.begin();openedAll[i].door.begin();}
@@ -1211,13 +1222,15 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       // copies are kept on the card (written when they come or move), car-by-car casters pushed each frame.
       if (!rule.shadeKept) {
         const near=t.shadowOld.sorting,far=t.shadeOld.sorting;
-        for (let j=0;j<t.castN[0];j++) {const car=t.cast[0][j];t.shadowOld.push(car.matrix,car);}
-        for (let j=0;j<t.blockN[0];j++) t.shadowOld.fill(t.blocks[0][j].m);
+        for (const k of [0,ALL]) {
+          for (let j=0;j<t.castN[k];j++) {const car=t.cast[k][j];t.shadowOld.push(car.matrix,car);}
+          for (let j=0;j<t.blockN[k];j++) t.shadowOld.fill(t.blocks[k][j].m);
+        }
         near.counts[0]=t.shadowOld.count;near.counts[1]=near.counts[2]=far.counts[0]=0;
-        for (let k=0;k<3;k++) {
+        for (const k of [ALL,0,1,2]) {
           for (let j=0;j<t.castN[k];j++) {const car=t.cast[k][j];t.shadeOld.push(car.matrix,car);}
           for (let j=0;j<t.blockN[k];j++) t.shadeOld.fill(t.blocks[k][j].m);
-          if (k) far.counts[k]=t.shadeOld.count;
+          if (k===1 || k===2) far.counts[k]=t.shadeOld.count;
         }
         cascadesNow(near.at);cascadesNow(far.at);
         continue;
@@ -1225,14 +1238,14 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       for (let j=0;j<t.castN[0];j++) {const car=t.cast[0][j];t.shadow.push(car.matrix,car);}
       for (let j=0;j<t.blockN[0];j++) t.shadow.keep(t.blocks[0][j]);
       cascadesNow(t.shadow.sorting.at);
-      for (let k=0;k<3;k++) {
+      for (let k=0;k<=ALL;k++) {
         const s=t.shades[k];
         for (let j=0;j<t.castN[k];j++) {const car=t.cast[k][j];s.push(car.matrix,car);}
         for (let j=0;j<t.blockN[k];j++) s.keep(t.blocks[k][j]);
         cascadesNow(s.sorting.at);
       }
       // Let go of this frame's shadow blocks (a cell gone is not kept alive by them).
-      for (let k=0;k<3;k++) for (let j=0;j<t.blockN[k];j++) t.blocks[k][j]=null;
+      for (let k=0;k<=ALL;k++) for (let j=0;j<t.blockN[k];j++) t.blocks[k][j]=null;
     }
     for (let i=0;i<listsAll.length;i++) for (let k=0,ls=listsAll[i];k<ls.length;k++) ls[k].end();
     for (let i=0;i<wheelAll.length;i++) wheelAll[i].end();
