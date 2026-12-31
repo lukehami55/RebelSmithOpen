@@ -111,6 +111,16 @@ export function ridgeOf(s) {
 
 const coplanar=(p,q)=>Math.abs(p[0]-q[0])<1e-4 && Math.abs(p[1]-q[1])<1e-4 && Math.abs(p[2]-q[2])<.008;
 
+/**
+ * Where a roof of the same height ends against t: at the drip of its eaves, but at the wall of its gables. Nothing comes down there to meet it,
+ * and a roof that stopped under the rake left a slit along the wall, through which one saw the lawn.
+ */
+function eaveSides(t) {
+  return t.edge.map((e,k)=>{
+    const side=HALF_SIDE[k],[a,b]=[t.poly[[1,2,3,0][side]],t.poly[[2,3,0,1][side]]];
+    return heightAt(t,(a[0]+b[0])/2,(a[1]+b[1])/2)>t.eave+.3?t.hold[k]:e;
+  });
+}
 /** -> pieces [{solid, plane, poly:[[u,v]...]}], convex, non-overlapping where visible. */
 export function envelope(solids) {
   const out=[];
@@ -125,9 +135,9 @@ export function envelope(solids) {
       let parts=poly.length>2 && Math.abs(area(poly))>1e-3?[poly]:[];
       solids.forEach((t,j)=>{
         if (j===i || !parts.length) return;
-        const same=j<i && t.planes.some(q=>coplanar(p,q)) || Math.abs(s.eave-t.eave)<.4 && s.walls && t.walls && i!==j;
+        const same=j<i && t.planes.some(q=>coplanar(p,q)),level=!same && Math.abs(s.eave-t.eave)<.4 && s.walls && t.walls;
         const e=j<i?1e-4:-1e-4;
-        const cut=[...(same?t.edge:t.hold),...t.planes.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+e])];
+        const cut=[...(same?t.edge:level?eaveSides(t):t.hold),...t.planes.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+e])];
         parts=parts.flatMap(part=>subtract(part,cut));
       });
       for (const part of parts) if (Math.abs(area(part))>.002) out.push({solid:i,plane:p,poly:area(part)<0?part.slice().reverse():part});

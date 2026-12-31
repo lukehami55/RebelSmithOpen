@@ -1,5 +1,5 @@
 // Front-of-house pieces chosen by the builder's model: cross gables, porches, garage eyebrows.
-import {solid,slopeOver} from './roof.js';
+import {solid,slopeOver,within} from './roof.js';
 import {WALL} from './style.js';
 
 const boxOf=(a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];
@@ -85,11 +85,18 @@ function setBack(plan,d) {
   const {door}=plan;
   door.u-=door.nu*d;door.v-=door.nv*d;
 }
+const ROOMS=6;
+/** Square metres under solid i behind the wall at `wall` over which no other walled mass stands. */
+function roomsBehind(solids,i,f,wall) {
+  const [u0,v0,u1,v1]=solids[i].rect,step=.5,near=(u,v)=>[u,v,-u,-v][f]<wall;let n=0;
+  for (let u=u0+step/2;u<u1;u+=step) for (let v=v0+step/2;v<v1;v+=step) if (near(u,v) && !solids.some((t,j)=>j!==i && t.walls && !t.dormer && within(t,u,v,.05))) n++;
+  return n*step*step;
+}
 /**
  * A low roof before the front wall is a porch where the house is old or the piece small and before the door: outlines are drawn round
  * the roofs, porch and all. It stands open on its posts, under the roof the survey measured.
  */
-function openPorch(plan,o,door) {
+export function openPorch(plan,o,door) {
   const f=plan.front,{solids}=plan,old=o.year<OLD,all=lateral(o.reg.box,f),W=all[1]-all[0],at0=f%2?plan.door.u:plan.door.v;
   let best=null;
   solids.forEach((s,i)=>{
@@ -104,6 +111,8 @@ function openPorch(plan,o,door) {
     });
     const depth=R-wall;
     if (behind<0 || depth>(old?3.5:2.6) || solids[behind].eave<s.eave-.3) return;
+    // Nor has it rooms of its own behind that wall: it would be left standing on posts without them.
+    if (roomsBehind(solids,i,f,wall)>ROOMS) return;
     // Nothing else stands in it or before it.
     if (solids.some((t,j)=>j!==i && t.walls && !t.dormer && reachOf(t.rect,f)>wall+.4 && Math.min(b,lateral(t.rect,f)[1])-Math.max(a,lateral(t.rect,f)[0])>.4)) return;
     const off=Math.max(0,a+.7-at0,at0-b+.7);
