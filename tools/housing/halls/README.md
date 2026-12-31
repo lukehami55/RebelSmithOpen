@@ -90,3 +90,8 @@ Counted on photographs of dated halls, labelled before any rule was tried:
 - **What stands about the main door**, 52 dated halls with a photograph of it. Before 1950 (32): tall columns 11, a low porch on columns or an arcade 7, an arch or a deep
   recess 7, a flat surround 7, a canopy none. Photographs lean to show pieces, columns most of all. Since 1986 (20): under an overhang or set back 7, a canopy 6, plain doors 4, a
   porch 3. The kit draws a canopy for 35 in 100 of today and 50 of 1950 to 1985 (not counted: too few photographs), else doors in a deep frame or under a thin lip.
+  A low porch on columns was drawn for 30 in 100 old halls for a while and taken out: of the ten photographed old halls that drew one none has it, the four that have one did not
+  draw it, and only some 15 of 139 further photographs show one. An old hall keeps its pediment or entablature until something tells the porch.
+- **Real places.** 44 photographed halls on campuses no rule was set on, main door by the map: the wall was right on 19 before the walk's worth was counted and on 29 after (12 won,
+  2 lost). In the running game, 14 of them beside their photograph: the wall closer 3, farther 1, the same 10 (right on 6, then 8). The kind of door, judged on 12 without knowing
+  which was which: closer 3, farther 3, the same 6; two of the three farther were that porch.
