@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {paintLines} from './sections.js';
 import {pocketOf} from './markings.js';
 import {buildNetwork} from './network.js';
+import {laneOffsets} from './offsets.js';
 import {plannedSection} from '../streets2/section.js';
 
 test('a shared turn lane is a left-turn pocket at signals only, and never most of its block', () => {
@@ -19,6 +20,9 @@ test('in a pocket the turn lane has solid white beside the lanes it serves and s
   const lane=dir=>({kind:'lane',dir,width:3.4}),plan=[lane(-1),{kind:'centre',dir:0,width:3.6},lane(1)];
   const edge=buildNetwork([{id:'r',cls:'secondary',name:'Main',oneway:0,points:[[0,0],[200,0]],joints:[],facts:{lanes:3,both:1},box:[0,0,200,0]}],null,[],null,null,(r,s)=>plannedSection(r,{...s,curbed:true},plan)).edges[0];
   assert.ok(edge.centre>3);
+  // Traffic drives beside it, never in it.
+  const {forward,backward,width}=laneOffsets(edge);
+  for (const o of [...forward,...backward]) assert.ok(o-width/2>edge.centre/2-.2,`lane ${o} of ${width} beside ${edge.centre}`);
   // Paint along x: which colour lies how far along beside each edge of the middle lane.
   const laid=pocket=>{
     const at=[],paint={index:[],pocket,inside:()=>true,vertex(x,z,c) {at.push([x,z,c[2]<.3?'yellow':'white']);return at.length-1;}};
