@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {sendLayers,sendRows} from './send-layers.js';
+import {sendLayers,sendPicture,sendRows} from './send-layers.js';
 
 test('every byte of every size arrives once and in its place, no more at a time than asked for, and three does not send it again',async()=>{
   const depth=7,sizes=[4,2,1],mips=sizes.map(s=>({width:s,height:s,data:Uint8Array.from({length:s*s*4*depth},(_,i)=>i*7+s)}));
@@ -27,4 +27,18 @@ test('a table of whole numbers arrives row by row, and is let go of only when al
     state:{activeTexture() {},pixelStorei() {},bindTexture() {},texSubImage2D(_,l,x,y,w,h,f,t,part) {assert.equal(part.length,w*h*4);card.set(part,y*w*4);}}};
   await sendRows(renderer,texture,{bytes:width*16*3,rest:async()=>{rests++;assert.equal(gone,0);}});
   assert.equal(gone,1);assert.equal(rests,2);assert.equal(texture.image.data,null);assert.equal(texture.onUpdate,null);
+});
+
+test('a decoded picture arrives in strips that touch and do not overlap, and nothing is left set for the next one',async()=>{
+  const width=8,height=10,image={width,height},texture=new THREE.Texture(image),strips=[],set={};let rests=0,rooms=0,whole=0,alive=true;
+  Object.assign(texture,{flipY:false,generateMipmaps:false});
+  const gl=new Proxy({},{get:(_,k)=>k}),renderer={getContext:()=>gl,properties:{get:()=>alive?{__webglTexture:1}:{}},initTexture(t) {if (t.source.dataReady) whole++;else rooms++;},
+    state:{activeTexture() {},bindTexture() {},pixelStorei(k,v) {set[k]=v;},texSubImage2D(_,l,x,y,w,h,f,t,from) {assert.equal(from,image);assert.equal(set.UNPACK_SKIP_ROWS,y);assert.equal(w,width);strips.push([y,h]);}}};
+  const rest=async()=>{rests++;assert.equal(set.UNPACK_SKIP_ROWS,0);};
+  await sendPicture(renderer,texture,{bytes:width*4*4,rest});
+  assert.deepEqual(strips,[[0,4],[4,4],[8,2]]);assert.deepEqual([rests,rooms,whole],[2,1,0]);assert.equal(texture.source.dataReady,true);
+  // Let go of while it is on its way: no more of it is sent.
+  strips.length=0;await sendPicture(renderer,texture,{bytes:width*4*4,rest:async()=>{alive=false;}});assert.equal(strips.length,1);
+  // One with sizes of its own to be made, or a small one, goes as three sends it.
+  alive=true;texture.generateMipmaps=true;await sendPicture(renderer,texture,{bytes:9,rest});texture.generateMipmaps=false;await sendPicture(renderer,texture,{rest});assert.equal(whole,2);
 });

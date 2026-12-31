@@ -37,6 +37,22 @@ export async function sendRows(renderer,texture,{bytes=8e6,rest=nextFrame}={}) {
   texture.onUpdate=onUpdate;onUpdate?.(texture);
 }
 
+/** The same for a picture the browser has decoded (an ImageBitmap; one size, colours of a byte): whole when it resolves. */
+export async function sendPicture(renderer,texture,{bytes=4e6,rest=nextFrame}={}) {
+  const {image}=texture,gl=renderer.getContext?.(),row=image.width*4,each=Math.max(1,Math.floor(bytes/row));
+  if (!gl?.texStorage2D || texture.generateMipmaps || texture.flipY || image.height<=each) {renderer.initTexture?.(texture);return;}
+  makeRoom(renderer,texture);
+  for (let from=0;from<image.height;from+=each) {
+    if (from) await rest();
+    // (Let go of meanwhile: another is wanted now.)
+    if (!renderer.properties.get(texture).__webglTexture) return;
+    bind(renderer,gl.TEXTURE_2D,texture);
+    renderer.state.pixelStorei(gl.UNPACK_SKIP_ROWS,from);
+    try {renderer.state.texSubImage2D(gl.TEXTURE_2D,0,0,from,image.width,Math.min(each,image.height-from),gl.RGBA,gl.UNSIGNED_BYTE,image);}
+    finally {renderer.state.pixelStorei(gl.UNPACK_SKIP_ROWS,0);}
+  }
+}
+
 /** Sends a CompressedArrayTexture of plain colours (RGBA, bytes, every size given), about `bytes` at a time, resting in between; whole when it
  *  resolves. To be awaited before anything draws with it. */
 export async function sendLayers(renderer,texture,{bytes=8e6,rest=nextFrame}={}) {

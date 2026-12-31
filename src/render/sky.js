@@ -8,6 +8,7 @@ import {installChunks} from './chunks.js';
 import {env} from './environment.js';
 import {carried} from './light-field.js';
 import {declination,season,updateWetness} from './season.js';
+import {sendPicture} from './send-layers.js';
 import {SKIES} from './sky-kinds.js';
 import {CELLS,PHOTOS,REACH} from './sky-photos.js';
 
@@ -335,7 +336,12 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
   studioDome.frustumCulled=false;
   studio.add(studioDome);
   // Pictures on their way, by name; a late one fades in over the small copy.
-  const fetched=new Map(),load=mine=>{if (!fetched.has(mine)) fetched.set(mine,sooner(`${base}${mine}.webp`,()=>mine===shown).then(texture=>{if (!texture) fetched.delete(mine);return texture;}));return fetched.get(mine);},soon=here=>Promise.race([here,pause(PATIENCE)]);
+  // Each is on the card before anybody has it, some rows a frame: its seventeen megabytes in one held a laptop's card for .4 s.
+  const sent=async texture=>{
+    if (texture) await sendPicture(renderer,texture).catch(()=>{texture.needsUpdate=true;}); // (three sends it then)
+    return texture;
+  };
+  const fetched=new Map(),load=mine=>{if (!fetched.has(mine)) fetched.set(mine,sooner(`${base}${mine}.webp`,()=>mine===shown).then(sent).then(texture=>{if (!texture) fetched.delete(mine);return texture;}));return fetched.get(mine);},soon=here=>Promise.race([here,pause(PATIENCE)]);
   let came=0;
   const settle=()=>{u.before.value?.dispose();u.before.value=null;u.come.value=1;};
   dome.onBeforeRender=()=>{
