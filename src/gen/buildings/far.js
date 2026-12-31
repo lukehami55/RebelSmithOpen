@@ -7,7 +7,7 @@ import {createContext} from './context.js';
 import {planBuildings,hydrate,isSlab} from './plan.js';
 import {floorsFor,SIDE} from './houseplan.js';
 import {placement} from './shell.js';
-import {envelope,planeAt,polygonRoof} from './roof.js';
+import {envelope,joined,planeAt,polygonRoof} from './roof.js';
 import {wallFaces} from './faces.js';
 import {unitCuts} from './types.js';
 import {gradeAlong,houseFloor} from './site.js';
@@ -19,7 +19,7 @@ import {longCover,farLongCover} from './long-cover.js';
 import {busySide,mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
 import {cutFace} from './corner-shop.js';
-import {blockPitch,measuredPitch,pitchStyle,pitchedSolids,roofLevels,wallTop} from './massroof.js';
+import {barnSolids,blockPitch,measuredPitch,outbuildingFloor,outbuildingSolids,pitchStyle,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
 import {flatBays,flatRelief,lowerFloors,walkAt} from './flats.js';
@@ -64,8 +64,8 @@ function wall(sink,F,pts,colour,win,su,sv,u0=0) {
 }
 function roofFacets(sink,place,pieces,colour) {
   const b=sink.buf('bldgFar','far',false);
-  for (const q of pieces) {
-    if (Math.abs(area(q.poly))<.8) continue;
+  for (const q of joined(pieces)) {
+    if (Math.abs(area(q.poly))<.25) continue;
     const pts=q.poly.map(([u,v])=>place.at(u,v,planeAt(q.plane,u,v)));
     // Positive plan area is clockwise from above.
     polygon(b,pts.reverse(),colour,null,ROOFED);
@@ -106,7 +106,7 @@ function byUnit(q,units) {
 }
 function farHouse(sink,p,tile) {
   const {style}=p,slab=isSlab(tile.region),site=houseFloor(tile,p.reg.ring,p.door,slab,p.raise),{floor,design:d}=settle(p,site);
-  const place=placement(p.reg.frame,floor),solids=d.solids.filter((s,i)=>i===0 || !s.brow && !s.dormer && (s.porch?d.porch?.full:(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>(s.decor?12:9))).map(whole),old=p.era==='old',walls=farWall(style.code,style.wall);
+  const place=placement(p.reg.frame,floor),big=s=>(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>8,solids=d.solids.filter((s,i)=>i===0 || !s.brow && (!s.dormer && !s.porch || s.porch && d.porch?.full || big(s))).map(whole),old=p.era==='old',walls=farWall(style.code,style.wall);
   // Bands of the near wall: a low skirt is mixed in by its height, brick below and siding above stay two colours.
   const wains=style.wainscot?farWall(style.wainscot.code,style.wainscot.colour):null,upper=style.accent?farWall(style.accent.code,style.accent.colour):null,gable=style.gable?farWall(style.gable.code,style.gable.colour):upper;
   const skirt=wains && style.wainscot.height<1.05?wains:null,porchRoof=d.porch?.full?d.solids.find(s=>s.porch):null;
@@ -390,32 +390,29 @@ function farBlock(sink,p,tile,plan) {
     }
     case 'tank': farTank(sink,p,tile);return;
     case 'garage': case 'shed': case 'strip-garage': {
-      const floor=g.hi+.04,h=kind==='shed'?2.2:2.6,W=p.reg.box[2]-p.reg.box[0],D=p.reg.box[3]-p.reg.box[1],solids=pitchedSolids(p,{eave:h,slope:Math.min(p.district.pitch,2.4/(Math.min(W,D)/2)),over:.25,cover:.9});
-      const c=farWall(style.code,style.wall);
+      const solids=outbuildingSolids(p);
       if (solids) {
-        const place=placement(reg.frame,floor);
-        shell(sink,{place,solids,base:base-floor,fh:2.7,floors:()=>0,role:()=>'side',colour:()=>c,spacing:()=>3,window:()=>0});
+        const place=placement(reg.frame,outbuildingFloor(p,tile,g)),c=farWall(style.code,style.wall);
+        shell(sink,{place,solids,base:base-place.floorY,fh:2.7,floors:()=>0,role:()=>'side',colour:()=>c,spacing:()=>3,window:()=>0});
         roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
         return;
       }
-      block(sink,p,{base,floor,top:floor+h,roofY:floor+h,roof:farRoof(style.roofCode,style.roof),colour:()=>c});
-      return;
     }
+    // An outbuilding of an odd outline is built as such a house is.
     default: {
       // Ring houses, rows and triple-deckers.
       const slab=isSlab(tile.region) && kind!=='rowhouse',site=houseFloor(tile,reg.ring,p.door,slab,p.raise),floor=site.floor,n=Math.max(1,Math.round(p.massing.storeys)),flat=p.flat || kind==='rowhouse' || kind==='tripledecker';
       const measured=p.obs?.good?p.obs.eave-p.lift:0,fh=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):kind==='house'?2.74:2.95,top=flat && measured>2.6?measured+.3:n*fh+(flat?.35:.02),c=farWall(finish.code,finish.colour);
       const {ring}=block(sink,p,{base:site.lo-.4,floor,top:floor+top,roofY:flat?floor+top-.4:undefined,roof,colour:()=>c,windows:e=>e.len>2 && e.role!=='side'?{bay:kind==='house'?3:1.9,fh,rows:n,w:1.1,h:1.5,sill:.7}:null});
       if (!flat) {
-        const local=ring.map(q=>reg.frame.local(...q)),span=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]),r=polygonRoof(local,top,Math.min(p.district.pitch,3.1/(span/2)),p.district.over,triangulate,offset);
+        const local=reg.ring.map(q=>reg.frame.local(...q)),span=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]),r=polygonRoof(local,top,Math.min(p.district.pitch,3.1/(span/2)),p.district.over,triangulate,offset);
         roofFacets(sink,placement(reg.frame,floor),r.pieces,farRoof(style.roofCode,style.roof));
       }
     }
   }
 }
 function steepBarn(p) {
-  const eave=Math.max(3.6,p.massing.height*.68);
-  const solids=pitchedSolids(p,{eave,slope:.42,over:.35,cover:.9,maxRise:5});
+  const solids=barnSolids(p);
   return solids && {solids,eave:Math.min(...solids.map(s=>s.eave))};
 }
 

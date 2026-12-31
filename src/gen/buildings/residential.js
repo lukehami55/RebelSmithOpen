@@ -4,7 +4,7 @@ import {fitDoorNumber} from './house-joinery.js';
 import earcut from 'earcut';
 import {ringEdges,flatRoof,copingEdge,roofSpots,segmentDistance} from './flat.js';
 import {placement,emitRoof,wallPolygon,FADE} from './shell.js';
-import {polygonRoof,planeAt,heightAt} from './roof.js';
+import {polygonRoof} from './roof.js';
 import {pane,casing,dripTrim,OPEN,MUNTIN} from './openings.js';
 import {houseFloor,gradeAlong,neighbourClearance,roomBefore} from './site.js';
 import {lamp} from './house.js';
@@ -64,11 +64,6 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
     roof=polygonRoof(loc,eaveRel,slope,district.over,triangulate,offset);
     emitRoof(sink,{place:placement(reg.frame,floor),solids:[roof],pieces:roof.pieces,style,seed,fascia:.18});
   }
-  const heightOn=e=>s=>{
-    if (!roof) return floor+eaveRel;
-    const [x,z]=e.at(s),[u,v]=reg.frame.local(x,z);
-    return floor+heightAt(roof,u,v);
-  };
   const onEdge=e=>p.door?segmentDistance(p.door.x,p.door.z,e.a,e.b):9;
   const front=edges.filter(e=>onEdge(e)<.05 && e.len>2).sort((a,b)=>b.len-a.len)[0] ?? edges.filter(e=>e.role==='front').sort((a,b)=>b.len-a.len)[0] ?? edges.slice().sort((a,b)=>b.len-a.len)[0];
   const G=p.ringGarage,garageOn=G && edges.find(e=>e.nx*G.dirX+e.nz*G.dirZ>.9 && segmentDistance(G.x,G.z,e.a,e.b)<.05);
@@ -79,25 +74,8 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
     for (const q of roofSpots(ring,reg.frame,random,{count:3,margin:1.6})) {const [x,z]=reg.frame.world(q.u,q.v);sink.instance('bldgPipe',x,floor+eaveRel-parapet,z,0,1.2,1.6,1.2);}
   }
   for (const e of edges) {
-    const topAt=heightOn(e),grade=ringGrade(tile,e);
-    // Piecewise top along the edge.
-    const cuts=[0,e.len];
-    if (roof) {
-      const [ax,az]=e.at(0),[bx,bz]=e.at(e.len),a=reg.frame.local(ax,az),b=reg.frame.local(bx,bz);
-      const left=roof.planes.map(q=>planeAt(q,...a)),right=roof.planes.map(q=>planeAt(q,...b));
-      for (let i=0;i<left.length;i++) for (let j=i+1;j<left.length;j++) {
-        const d0=left[i]-left[j],d1=right[i]-right[j];
-        if (d0*d1<0) cuts.push(e.len*d0/(d0-d1));
-      }
-    }
-    cuts.sort((a,b)=>a-b);
-    const bands=[{to:floor-.12,code:WALL.concrete,colour:style.foundation},{code,colour}];
-    for (let i=1;i<cuts.length;i++) {
-      const a=cuts[i-1],b=cuts[i];
-      if (b-a<.005) continue;
-      const ta=topAt(a+1e-4),tb=topAt(b-1e-4);
-      wallPolygon(sink,(s,y)=>e.F(s,y),[[a,base],[b,base],[b,tb-.012],[a,ta-.012]],s=>ta+(tb-ta)*(s-a)/(b-a),bands.map(q=>({...q})),seed,0);
-    }
+    const topAt=()=>floor+eaveRel,grade=ringGrade(tile,e),top=floor+eaveRel-.012;
+    wallPolygon(sink,(s,y)=>e.F(s,y),[[0,base],[e.len,base],[e.len,top],[0,top]],topAt,[{to:floor-.12,code:WALL.concrete,colour:style.foundation},{code,colour}],seed,0);
     const mid=e.at(e.len/2,0),gap=neighbourClearance(ctx,p.id,mid[0],mid[1],e.nx,e.nz,3);
     if (gap<.9) continue;
     const blocked=[],laid=[],lamps=[];

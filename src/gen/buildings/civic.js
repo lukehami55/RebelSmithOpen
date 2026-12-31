@@ -38,7 +38,7 @@ import {warehouseOffice} from './frontage.js';
 import {courtStock} from './service-courts.js';
 import {wharfWall} from './waterfront.js';
 import {courtPrisms} from './parts-roof.js';
-import {emitPitch,tintedPitch,measuredPitch,pitchedSolids,raisedDecks,wallTop} from './massroof.js';
+import {barnSolids,emitPitch,tintedPitch,measuredPitch,outbuildingFloor,outbuildingSolids,raisedDecks,wallTop} from './massroof.js';
 
 export function buildWarehouse(sink,p,tile) {
   const {reg,random,seed,b}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=hallFloor(p,tile,edges,g);
@@ -541,15 +541,11 @@ function churchPorch(sink,F,s,tile,floor,eave,len,p,hall,arch) {
 
 export function buildBarn(sink,p,tile) {
   const {reg,random,seed}=p;
-  const dec=reg.orthogonal?decompose(reg.local):null;
-  if (!dec || dec.coverage<.9) return buildWarehouse(sink,p,tile);
+  const solids=barnSolids(p);
+  if (!solids) return buildWarehouse(sink,p,tile);
   const g=gradeAlong(tile,reg.ring),floor=g.hi+.05,place=placement(reg.frame,floor);
   const {code,colour,seam:roof}=p.finish;
-  const h=Math.max(3.6,p.massing.height*.68);
-  const solids=dec.wings.map((w,i)=>{
-    const r=w.rect,u=r[2]-r[0],v=r[3]-r[1],short=Math.min(u,v);
-    return solid({rect:r.slice(),eave:i?h*.8:h,slope:Math.min(.5,5/(short/2)),axis:u>=v?'u':'v',type:'gable',over:[.3,.35,.3,.35],storeys:1});
-  });
+  const h=solids[0].eave;
   const {faces}=emitShell(sink,{place,solids,seed,base:g.lo-floor-.5,style:{...p.style,roof,roofCode:ROOF.seam,trim:rgb('#e0dccf')},fascia:.18,
     bandsFor:()=>[{to:.1,code:WALL.concrete,colour:rgb('#8a867f')},{code,colour}]});
   for (const f of faces) {
@@ -653,15 +649,9 @@ const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(
 /** Detached garages, sheds, long garage rows. */
 export function buildOutbuilding(sink,p,tile) {
   const {reg,random,seed,style,kind}=p;
-  const dec=reg.orthogonal?decompose(reg.local):null,g=gradeAlong(tile,reg.ring),A=p.f.area;
-  if (!dec) return false;
-  // The floor of a garage is the drive's, as far as the bank behind it allows.
-  const G=kind==='garage' && p.garage,drive=G?tile.height(G.x+G.dirX*.4,G.z+G.dirZ*.4)+.05:Infinity;
-  const floor=Math.min(g.hi+.04,Math.max(drive,g.hi-1)),place=placement(reg.frame,floor),shed=kind==='shed',h=shed?(A<14?1.95:2.25):2.6;
-  const r=dec.wings[0].rect,W=r[2]-r[0],D=r[3]-r[1],short=Math.min(W,D),row=kind==='strip-garage';
-  const front=p.front,frontU=front%2===1,axis=row?(W>=D?'u':'v'):random()<.75?(frontU?'v':'u'):(W>=D?'u':'v');
-  const type=p.district.hip>.6?'hip':'gable',over=shed?.15:.3;
-  const solids=dec.wings.map((w,i)=>solid({rect:w.rect.slice(),eave:i?h-.2:h,slope:Math.min(shed?.5:p.district.pitch,2.4/(short/2)),axis,type:W===D && type==='gable'?'gable':type,over:[over,over,over,over],storeys:1}));
+  const solids=outbuildingSolids(p),g=gradeAlong(tile,reg.ring);
+  if (!solids) return false;
+  const floor=outbuildingFloor(p,tile,g),place=placement(reg.frame,floor),shed=kind==='shed',row=kind==='strip-garage',{front}=p,h=solids[0].eave;
   const code=style.code===WALL.brick && shed?WALL.lap:style.code;
   const {faces}=emitShell(sink,{place,solids,style,seed,base:g.lo-floor-.4,fascia:shed?.1:.15,gutters:!shed,
     bandsFor:()=>[{to:.02,code:WALL.concrete,colour:style.foundation},{code,colour:style.wall}]});

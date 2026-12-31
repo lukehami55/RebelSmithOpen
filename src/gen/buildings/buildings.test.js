@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {area,inside,edgeDistance,orientedBox} from './poly.js';
+import {area,inside,edgeDistance,offset,orientedBox} from './poly.js';
 import {regularize,LIMIT} from './regularize.js';
 import {decompose} from './wings.js';
-import {solid,envelope,weld,planeAt,heightAt,topAt,polygonRoof} from './roof.js';
+import {solid,envelope,weld,planeAt,heightAt,topAt,polygonRoof,joined} from './roof.js';
 import {wallFaces} from './faces.js';
 import {Sink} from './mesh.js';
 import {emitRoof,placement} from './shell.js';
 import {classify,massing} from './classify.js';
-import {generateBuildings,planBuildings} from './index.js';
+import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
 import {regionAt} from '../../core/region.js';
 import {rng} from '../../core/rng.js';
 import {STRIDE} from '../../core/packets.js';
@@ -113,6 +113,48 @@ test('polygon roofs cover odd outlines',()=>{
   assert.ok(Math.abs(total-Math.abs(area(ring)))<.05);
   const {edges}=weld(roof.pieces,[roof],true);
   for (const e of edges) assert.ok(edgeDistance((e.a[0]+e.b[0])/2,(e.a[2]+e.b[2])/2,ring)<.02);
+});
+
+test('a roof over any outline is whole, and its eaves are level along every wall',()=>{
+  const r=rng(5),tri=q=>{const t=earcut(q.flat(),null,2),o=[];for (let i=0;i<t.length;i+=3) o.push([q[t[i]],q[t[i+1]],q[t[i+2]]]);return o;};
+  for (let k=0;k<60;k++) {
+    const w=()=>3+r()*8,[a,b,c,d]=[w(),w(),w(),w()],t=r()*2,n=5+Math.floor(r()*8);
+    // Slanted Ls and stars.
+    const ring=k%2?[[0,0],[a+c,0],[a+c+t,b],[a,b+t/3],[a,b+d],[0,b+d]]:Array.from({length:n},(_,i)=>{const q=(i+r()*.7)/n*2*Math.PI,m=4+r()*7;return [Math.cos(q)*m*1.4,Math.sin(q)*m];});
+    if (Math.abs(area(ring))<20) continue;
+    if (area(ring)<0) ring.reverse();
+    const pieces=polygonRoof(ring,3,.5,.4,tri,offset).pieces.map(p=>({...p,poly:area(p.poly)<0?p.poly.slice().reverse():p.poly}));
+    const at=(u,v)=>Math.max(-9,...pieces.filter(({poly})=>poly.every((p,i)=>{const q=poly[(i+1)%poly.length];return (q[0]-p[0])*(v-p[1])-(q[1]-p[1])*(u-p[0])>=-1e-4;})).map(p=>planeAt(p.plane,u,v)));
+    for (let i=0;i<120;i++) {const u=-16+r()*40,v=-16+r()*40;if (inside(u,v,ring)) assert.ok(at(u,v)>2.9,`${k}: ${at(u,v)} at ${u},${v}`);}
+    ring.forEach((p,i)=>{const q=ring[(i+1)%ring.length];for (const s of [.2,.5,.8]) assert.ok(Math.abs(at(p[0]+(q[0]-p[0])*s,p[1]+(q[1]-p[1])*s)-3)<.12,`${k}: wall ${i}`);});
+  }
+});
+
+test('joined facets are the same roof in fewer triangles',()=>{
+  const r=rng(11),size=l=>l.reduce((n,q)=>n+Math.abs(area(q.poly)),0),triangles=l=>l.reduce((n,q)=>n+q.poly.length-2,0);let was=0,now=0;
+  for (let k=0;k<60;k++) {
+    const e=envelope(Array.from({length:3},()=>{const u=r()*8,v=r()*8;return solid({rect:[u,v,u+3+r()*8,v+3+r()*8],eave:2.4+Math.round(r()*2),slope:.5,axis:r()<.5?'u':'v',type:'gable',over:[.3,.3,.3,.3]});})),j=joined(e);
+    assert.ok(Math.abs(size(e)-size(j))<.02);was+=triangles(e);now+=triangles(j);
+  }
+  // Slanted outlines meet in corners a hair apart.
+  const ring=[[-8,-8],[6,-10],[12,2],[0,12],[-10,3]],cut=polygonRoof(ring,3,.5,.4,q=>{const t=earcut(q.flat(),null,2),o=[];for (let i=0;i<t.length;i+=3) o.push([q[t[i]],q[t[i+1]],q[t[i+2]]]);return o;},offset).pieces;
+  assert.ok(Math.abs(size(cut)-size(joined(cut)))<.02);
+  assert.ok(now<was);
+});
+
+test('garages, barns and houses of odd outline have one roof from near and from afar',()=>{
+  const t=tile();t.buildingPlan=planBuildings(t);
+  const near=generateBuildings(t).meshes,far=generateFarBuildings(t).meshes,of=(list,re)=>list.filter(m=>re.test(m.material)).flatMap(m=>Array.from({length:m.index.length/3},(_,i)=>[0,1,2].map(k=>{const j=m.index[i*3+k]*3;return [m.position[j],m.position[j+1],m.position[j+2]];})));
+  const N=of(near,/bldgRoof/),F=of(far,/bldgFar/),top=(l,x,z)=>{let h=-1e3;for (const [a,b,c] of l) {
+    const A=(b[0]-a[0])*(c[2]-a[2])-(c[0]-a[0])*(b[2]-a[2]);if (Math.abs(A)<1e-3) continue;
+    const p=((x-a[0])*(c[2]-a[2])-(c[0]-a[0])*(z-a[2]))/A,q=((b[0]-a[0])*(z-a[2])-(x-a[0])*(b[2]-a[2]))/A;
+    if (p>=0 && q>=0 && p+q<=1) h=Math.max(h,a[1]+p*(b[1]-a[1])+q*(c[1]-a[1]));}return h;};
+  let seen=0;
+  for (const id of ['k1','k10','slanted']) {
+    const b=t.buildingPlan.buildings.find(b=>b.id===id),[x0,z0,x1,z1]=b.b.box;
+    for (let x=x0+.4;x<x1;x+=1.1) for (let z=z0+.4;z<z1;z+=1.1) if (inside(x,z,b.reg.ring) && edgeDistance(x,z,b.reg.ring)>.3) {seen++;assert.ok(Math.abs(top(N,x,z)-top(F,x,z))<.35,`${id} ${b.kind} ${top(N,x,z)} ${top(F,x,z)}`);}
+  }
+  assert.ok(seen>100);
 });
 
 test('walls close the gap between roofs and ground',()=>{

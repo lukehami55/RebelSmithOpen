@@ -5,6 +5,7 @@ import {decompose} from './wings.js';
 import {wallFaces,runs} from './faces.js';
 import {nearestOnLine,inside,area} from './poly.js';
 import {fitRoofs} from './rooffit.js';
+import {closeEnds} from './roofends.js';
 import {addBay,addBrow,addDormers,addFrontGable,addPorch} from './entryplan.js';
 import {composeFront} from './newfront.js';
 import {readEvidence} from '../ground/evidence.js';
@@ -343,6 +344,8 @@ export function designHouse(o) {
       storeys=pieces[0].storeys;eave=pieces[0].eave;slope=pieces[0].slope;
     }
   }
+  // A roof nobody measured obeys the same grammar.
+  if (!fit) pieces=closeEnds(solids,[],solids,[slope],nextDoor(o)).map(s=>solids.includes(s)?s:finish(solid({...s,hipped:Boolean(s.hip?.[0] || s.hip?.[1])})));
   // A fit may split a garage from the main block or merge two wings.
   // Keep the surveyed driveway and walk positions, but attach their roofs
   // to the new wall that actually carries each opening.

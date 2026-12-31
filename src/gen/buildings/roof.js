@@ -1,7 +1,7 @@
 // Roof as the upper envelope of simple solids. Each solid is a rectangle in the
 // building frame with a concave roof (minimum of a few planes). Valleys, ridges
 // and dying gables come out of exact polygon clipping.
-import {area,clip,rectPlanes,rectPoly,subtract} from './poly.js';
+import {area,clip,inside,rectPlanes,rectPoly,segmentDistance,subtract} from './poly.js';
 
 // Sides everywhere: 0 +u, 1 +v, 2 -u, 3 -v.
 export const SIDE=[[1,0],[0,1],[-1,0],[0,-1]];
@@ -136,6 +136,34 @@ export function envelope(solids) {
   return out;
 }
 
+/** Pieces of one slope that share an edge, joined wherever what comes of it is convex: the same roof in fewer triangles. */
+export function joined(pieces) {
+  const out=[],near=(a,b)=>Math.abs(a[0]-b[0])<.004 && Math.abs(a[1]-b[1])<.004;
+  const bend=(a,b,c)=>(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);
+  // One corner at a time: of two a hair apart only one is spare.
+  const round=poly=>{
+    const on=poly.slice();
+    for (let i=0;i<on.length && on.length>3;i++) {const n=on.length,a=on[(i+n-1)%n],c=on[(i+1)%n];if (Math.abs(bend(a,on[i],c))<=1e-3*Math.hypot(c[0]-a[0],c[1]-a[1])) {on.splice(i,1);i=-1;}}
+    return on.every((q,i)=>bend(on[(i+on.length-1)%on.length],q,on[(i+1)%on.length])>0) && Math.abs(area(on)-area(poly))<.01?on:null;
+  };
+  const pair=(p,q)=>{
+    for (let i=0;i<p.length;i++) for (let j=0;j<q.length;j++) if (near(p[i],q[(j+1)%q.length]) && near(p[(i+1)%p.length],q[j]))
+      return round([...rotate(p,i+1),...rotate(q,j+1).slice(1,-1)]);
+    return null;
+  };
+  for (let one of pieces) {
+    for (let k=0;k<out.length;k++) {
+      const t=out[k];
+      if (t.solid!==one.solid || !coplanar(t.plane,one.plane)) continue;
+      const poly=pair(t.poly,one.poly);
+      if (poly) {one={...t,poly};out.splice(k,1);k=-1;}
+    }
+    out.push(one);
+  }
+  return out;
+}
+const rotate=(l,k)=>[...l.slice(k%l.length),...l.slice(0,k%l.length)];
+
 const Q=400;
 const key=(u,y,v)=>Math.round(u*Q)+','+Math.round(y*Q)+','+Math.round(v*Q);
 
@@ -237,23 +265,64 @@ export function topAt(solids,u,v,skip=-1,walledOnly=true) {
   return h;
 }
 
-/** Hip roof over any polygon (u,v): planes rise from the convex hull edges; clipped to the ring grown by `over`. */
-export function polygonRoof(ring,eave,slope,over,triangulate,grow) {
-  const hull=convexHull(ring),planes=[];
-  for (let i=0;i<hull.length;i++) {
-    const a=hull[i],b=hull[(i+1)%hull.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
-    if (l<.5) continue;
-    // Inward normal of a positive-area ring.
-    const nu=-(b[1]-a[1])/l,nv=(b[0]-a[0])/l;
-    planes.push([nu*slope,nv*slope,eave-slope*(nu*a[0]+nv*a[1])]);
+/** The corners that make an outline: those that move it by less than `eps` go. */
+function plain(ring,eps) {
+  const out=ring.slice();
+  for (;;) {
+    let k=-1,least=eps;
+    if (out.length>4) out.forEach((q,i)=>{const d=segmentDistance(q[0],q[1],out[(i+out.length-1)%out.length],out[(i+1)%out.length]);if (d<least) {least=d;k=i;}});
+    if (k<0) return out;
+    out.splice(k,1);
   }
-  const pieces=[];
-  for (const t of triangulate(grow(ring,over))) planes.forEach((p,k)=>{
+}
+/**
+ * The convex rooms an outline is made of, as large as they get, each bounded by lines of its walls only: an L is two rectangles that share
+ * its corner. Together they cover it. -> [[inward half plane ...]...]
+ */
+function bodies(ring) {
+  const lines=ring.map((a,i)=>{const b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,p=-(b[1]-a[1])/l,q=(b[0]-a[0])/l;return [p,q,-p*a[0]-q*a[1]];});
+  const xs=ring.map(q=>q[0]),ys=ring.map(q=>q[1]),box=rectPoly([Math.min(...xs)-1,Math.min(...ys)-1,Math.max(...xs)+1,Math.max(...ys)+1]);
+  const cut=(half,poly)=>{for (const h of half) {if (poly.length<3) break;poly=clip(poly,...h);}return poly;};
+  // Inside the outline where no wall runs through the middle of it.
+  const fits=half=>ring.every((a,i)=>{
+    let t0=0,t1=1;const b=ring[(i+1)%ring.length];
+    for (const [p,q,k] of half) {const x=p*a[0]+q*a[1]+k-.02,y=p*b[0]+q*b[1]+k-.02;if (x<=0 && y<=0) return true;if (x<0) t0=Math.max(t0,x/(x-y));else if (y<0) t1=Math.min(t1,x/(x-y));}
+    return t1-t0<1e-6;
+  }) && cut(half,box).every(([u,v])=>u>box[0][0]+.5 && u<box[2][0]-.5 && v>box[0][1]+.5 && v<box[2][1]-.5);
+  const out=[],on=(h,u,v)=>h[0]*u+h[1]*v+h[2]>0;
+  // The body round a point (that stands on the wall `foot`): lines are let go one by one, the one that gives most room first.
+  const grow=(u,v,foot)=>{
+    let half=lines.filter(h=>on(h,u,v));
+    if (!fits(half)) return;
+    for (;;) {
+      let best=null,most=0;
+      for (const h of half) if (h!==foot) {const next=half.filter(x=>x!==h);if (fits(next)) {const A=Math.abs(area(cut(next,box)));if (A>most) {most=A;best=next;}}}
+      if (!best) break;
+      half=best;
+    }
+    out.push(half);
+  };
+  const held=(u,v)=>out.some(H=>H.every(h=>on(h,u,v)));
+  ring.forEach((a,i)=>{const b=ring[(i+1)%ring.length],l=lines[i],u=(a[0]+b[0])/2+l[0]*.06,v=(a[1]+b[1])/2+l[1]*.06;if (!out.some(H=>H.includes(l) && H.every(h=>on(h,u,v)))) grow(u,v,l);});
+  for (let u=box[0][0]+1.3;u<box[2][0];u+=.7) for (let v=box[0][1]+1.3;v<box[2][1];v+=.7) if (inside(u,v,ring) && !held(u,v)) grow(u,v);
+  return out;
+}
+/**
+ * Hip roof over any outline (u,v): a slope rises from every wall, valleys stand over the inner corners, and all eaves are level. Clipped to
+ * the ring grown by `over`.
+ */
+export function polygonRoof(ring,eave,slope,over,triangulate,grow) {
+  const base=plain(area(ring)<0?ring.slice().reverse():ring,.15),rooms=bodies(base),planes=(rooms.length?rooms:bodies(convexHull(base))).map(half=>half.map(([p,q,k])=>[p*slope,q*slope,k*slope+eave])),pieces=[];
+  const reach=(over+.3)*slope;
+  for (const t of triangulate(grow(ring,over))) planes.forEach((P,i)=>P.forEach((p,k)=>{
     let poly=area(t)<0?t.slice().reverse():t;
-    planes.forEach((q,m)=>{if (m!==k && poly.length>2) poly=clip(poly,q[0]-p[0],q[1]-p[1],q[2]-p[2]+(m<k?-1e-6:0));});
-    if (poly.length>2 && Math.abs(area(poly))>.002) pieces.push({solid:0,plane:p,poly});
-  });
-  return {planes,pieces,over:[over,over,over,over],domain:[0,0,0,0],rect:[0,0,0,0]};
+    P.forEach((q,m)=>{if (m!==k && poly.length>2) poly=clip(poly,q[0]-p[0],q[1]-p[1],q[2]-p[2]+(m<k?-1e-6:0));});
+    poly=poly.length>2?clip(poly,p[0],p[1],p[2]-eave+reach):poly;
+    let parts=poly.length>2?[poly]:[];
+    planes.forEach((Q,j)=>{if (j!==i && parts.length) {const e=j<i?1e-5:-1e-5,higher=Q.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+e]);parts=parts.flatMap(part=>subtract(part,higher));}});
+    for (const part of parts) if (Math.abs(area(part))>.002) pieces.push({solid:0,plane:p,poly:part});
+  }));
+  return {planes:[[0,0,eave]],pieces,over:[over,over,over,over],domain:[0,0,0,0],rect:[0,0,0,0]};
 }
 export function convexHull(ring) {
   const pts=ring.slice().sort((a,b)=>a[0]-b[0] || a[1]-b[1]),cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
