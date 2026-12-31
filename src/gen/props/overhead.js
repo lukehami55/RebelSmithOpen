@@ -13,7 +13,7 @@ export const tallOf=q=>{
   const t=Math.max(of(q),...(q.parts ?? []).map(of));
   return t>0?t:null;
 };
-/** Where a side street's line mostly runs along the back of the lots: most of the Midwest, the plains and California. The Northeast, the South
+/** Where a side street's line mostly runs along the back of the lots: the Midwest since the seventies, the plains and California. The Northeast, the South
  *  and the Northwest set it along the street in front. */
 const BEHIND=new Set(['midwest','plains','california']);
 
@@ -48,7 +48,9 @@ function streetShare(e,{biome,year=null,tall=0,alley=false,cover=0,farm=false}) 
   // Rural electrification ran poles down every road with homes on it; a lane that leads past none may have none.
   const street=/^(residential|living_street)$/.test(e.cls);
   if (e.rural || farm && !street && density<1.5) return density>=.12 || farm?.85:.55;
-  if (BEHIND.has(biome)) return year>=1980?.05:density<4?.6:year===null || year<1950?.42:.32;
+  // The Midwest's older streets have theirs in front like everyone's: of 1,142 side streets from before 1974 in 27 towns whose pole lists are
+  // open 779 had one, where this rule said .32 to .42; 20 of the towns were nearer without it, 6 farther.
+  if (BEHIND.has(biome) && !(biome==='midwest' && year!==null && year<1974)) return year>=1980?.05:density<4?.6:year===null || year<1950?.42:.32;
   if (year===null) return .5;
   if (year<1974) return year<1950?.9:year<1960?.82:.72;
   // Homes of the years that buried their wires: a loosely built or counted street is likely the older road between them, and has kept its own.
