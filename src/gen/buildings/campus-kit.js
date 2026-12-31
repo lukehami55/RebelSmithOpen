@@ -78,7 +78,7 @@ export function campusLook(p,c) {
   else if (age==='mid') win=use==='main' && scheme<.5?{style:PIERS,bay:2.6}:scheme<.16?{style:RIBBON,bay:3.2}:scheme<.8?{style:PANELLED,bay:5.4}:{style:STRIP,bay:3.3};
   else win=scheme<.42?{style:PAIR,bay:4.3}:scheme<.74?{style:SASH,bay:4.6}:{style:RIBBON,bay:3.4};
   // One in four halls of residence of this century stands under a thin roof that runs out all round.
-  // Public halls of today, and the unions of the sixties, all of them rebuilt since, are put together of a few big pieces: see modernWall.
+  // Public halls of today, and the unions of the sixties, which most campuses have rebuilt, are put together of a few big pieces: see modernWall.
   const modern=!c.greek && /^(union|library|class|main|lab|rec|arts|museum)$/.test(use) && !glazed && (age==='new' || use==='union' && age==='mid'),open=(p.f.seed>>>11)%997/997;
   const roll=(p.f.seed>>>9)%997/997,late=age==='new' && !OPENHALL.test(use) && !c.greek,brim=(late || modern) && roll<(use==='hall'?.25:!modern?.45:c.n>1?.12:.6)?1.5:0;
   // One of three of those roofs, on unions one of two, runs on over the doors, four metres out on columns (6 of 46 new halls and 5 of 20 unions with a photo).
