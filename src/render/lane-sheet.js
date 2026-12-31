@@ -116,6 +116,8 @@ vec3 leftOver(){
     grit=clamp(stone.r*3.984-1.,-1.,1.)*(1.-smoothstep(.012,.035,fine));
     if (!chips) keep*=mix(1.,1./max(1.,1.+${STANDS('age')}*((stone.r*3.984-1.)+(stone.a-${STONES.glint})*2.8)),calm*(1.-smoothstep(60.,90.,vRange)));
   }
+  // What a lane loses on the whole the mat has lost already (ground-materials.js): else a crossing, which has no lanes, is paler than the streets into it.
+  if (!slab) keep*=1.07;
   float old=smoothstep(.22,.62,age),worn=smoothstep(.45,.85,age);
   if (slab) {
     // Sawn joints fifteen feet apart, filled and stained; one slab in ten has cracked across.
@@ -200,7 +202,7 @@ vec3 leftOver(){
       } else {
         // Open ones are hairs, not ribbons of tar, and lie in a band of dirt and loosened stones.
         float halo=min(1.,line*1.25);
-        dark=.62*min(1.,force)*cracked(line,mix(.004,state==2?.02:.012,min(1.,force)),foot,lip)+(state==2?.11:.06)*force*halo*halo;
+        dark=.56*min(1.,force)*cracked(line,mix(.004,state==2?.02:.012,min(1.,force)),foot,lip)+(state==2?.11:.06)*force*halo*halo;
       }
       // Where water has got under it the wheels break the mat into slabs a hand wide.
       if (state==2) {
