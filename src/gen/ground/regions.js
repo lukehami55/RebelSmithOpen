@@ -80,7 +80,8 @@ function bulb(node,edge,imagery,buildings=[],height=null) {
 // Where a street of homes turns a square corner its outer side is often rounded out, so that the lots there have a front: an eyebrow.
 // The photograph says only whether it is there; it is the standard piece, its kerb 14 m out from the corner and its near side on the
 // inner kerbs. Of 12 joins of two streets it finds 6 of the 7 that have one (in 5 places it was not set on) and no other. The corner is where
-// two mapped streets join (eyebrow) or a bend inside one (bends, bendBrow).
+// two mapped streets join (eyebrow) or a bend inside one (bends, bendBrow): of 47 of those in random places it was not set on 42 come out right, 2 are
+// invented (both in car parks the map does not mark) and 3 missed; with none drawn 38 were right.
 const BROW={kerb:14,from:8,to:13,paved:.74,least:8.5,homes:4,arm:20};
 const sharp=dot=>dot>=-.62 && dot<=.5;
 export function eyebrow(node,arms,imagery,buildings=[],height=null) {
