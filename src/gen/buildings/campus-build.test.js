@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
-import {belowRidge} from './massroof.js';
+import {belowRidge,emitPitch,measuredPitch} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
-import {pitchedCampus} from './campus-build.js';
+import {chimneys,pieces,pitchedCampus} from './campus-build.js';
 import {hydrate} from './plan.js';
+import {frame} from './poly.js';
 import {pitched} from './far.js';
 import {Sink} from './mesh.js';
 
@@ -90,4 +91,48 @@ test('the distant shell closes the wall over a lower wing',()=>{
     if ([a,b,c].every(q=>Math.abs(q[2]-18)<.05 && q[0]>23.9 && q[0]<36.1)) area+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]))/2;
   }
   assert.ok(area>45,`${area}`);
+});
+
+test('a slope closed against the wall beside it does not stand up as a gable over the whole long side',()=>{
+  // A low hall with a wing across each end, as one survey had it: the long roof was turned round into a gable forty metres wide and twice as high.
+  const ring=[[8.3,15.2],[8.3,3.5],[-8.7,3.5],[-8.7,15.2],[-21.6,15.2],[-21.6,-12.1],[21.5,-12.1],[21.5,15.2]],t=hall('Baker Hall',43,27,9,1,1938,{outer:ring,box:[-21.6,-12.1,21.5,15.2],area:978});
+  const p=hydrate(t.buildingPlan.buildings[0]),q=(a,b,c,area,poly)=>({pitch:30,a,b,c,area,poly});
+  p.obs={good:true,flat:false,ground:0,pitch:30,eave:6.8,ridge:11,dots:[],planes:[q(0,.6,13.29,295,[[19,-11],[13,-4],[-12,-4],[-20,-9],[-21,-11]]),q(0,-.6,9.21,196,[[13,-2],[8,3],[-21,3],[-15,-3],[12,-3]]),
+    q(-.58,0,18.2,135,[[20,-1],[19,14],[14,9],[13,-4],[19,-10]]),q(.58,0,19.52,123,[[-16,-3],[-18,11],[-21,13],[-22,-7],[-19,-8]]),q(-.58,0,.87,75,[[-10,6],[-10,15],[-16,7],[-16,1],[-13,1]]),q(.57,0,2.34,58,[[14,4],[14,7],[8,14],[9,3],[14,0]]),q(0,-.6,15.53,38,[[18,15],[9,14],[14,10]])]};
+  const m=measuredPitch(p,.5);
+  assert.ok(m?.solids.length>2);
+  for (const s of m.solids) assert.ok(ridgeOf(s)<12.5,`${s.axis} ${ridgeOf(s)}`);
+});
+test('a gable over the eaves stands on them, though a porch of the hall has a roof far lower: no blank wall over the windows',()=>{
+  const main=roofed([0,0,50,14],11.5,'u',.54),porch=roofed([20,14,29,18],3.7,'v',.4),gable=solid({rect:[18,7,32,14.3],eave:11.56,slope:.62,axis:'v',type:'gable',hip:[false,false],over:[0,.35,0,0],decor:true,walls:true});gable.foot=11.5;
+  const p={b:{},reg:{ring:[[0,0],[50,0],[50,14],[0,14]],frame:frame(0,0,0)}},pitch={eave:3.7,solids:[main,porch,gable]};
+  const near=new Sink(),far=new Sink();
+  emitPitch(near,p,0,pitch,{style:{roofCode:0,roof:[.3,.3,.3],trim:[.8,.8,.8]},code:1,colour:[.4,.2,.1],seed:1});pitched(far,p,0,pitch,{roofCode:0,roof:[.3,.3,.3]},[.4,.2,.1]);
+  for (const sink of [near,far]) {
+    let low=0;
+    for (const m of sink.output().meshes) for (let i=0;i<m.index.length;i+=3) {const [a,b,c]=[0,1,2].map(k=>Array.from(m.position.slice(m.index[i+k]*3,m.index[i+k]*3+3)));if ([a,b,c].every(q=>Math.abs(q[2]-14.3)<.02) && Math.min(a[1],b[1],c[1])<10) low+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]))/2;}
+    assert.ok(low<6,`${low}`);
+  }
+});
+test('chimneys stand on old halls with steep roofs, more of them in the Northeast, through the ridge and clear of a tower, none on later halls',()=>{
+  const at=(lat,lon,i,o={})=>{const t=hall(`Hall ${i}`,40+i%30,15,13,3,o.year ?? 1912,{roofShape:i%2?'gabled':'hipped',id:`w${i}`}),p=hydrate(t.buildingPlan.buildings[0]);p.f={...p.f,region:{...p.f.region,lat,lon},seed:i*7919+3};if (o.tower) p.campus.tower=o.tower;return [p,pitchedCampus(p,t)?.pitch];};
+  const share=(lat,lon)=>{let n=0;for (let i=0;i<80;i++) {const [p,m]=at(lat,lon,i),l=chimneys(p,m);n+=l.length>0;for (const [u,v,,,lo,hi] of l) {const r=ridgeOf(m.solids[0]);assert.ok(lo<r && hi>r+1 && hi<r+2);assert.ok(u>p.reg.box[0] && u<p.reg.box[2] && v>p.reg.box[1] && v<p.reg.box[3]);}}return n/80;};
+  const east=share(42,-72),plains=share(42,-93);assert.ok(east>.42 && east<.78,String(east));assert.ok(plains>.12 && plains<.42,String(plains));
+  for (let i=0;i<20;i++) {const [p,m]=at(42,-72,i,{year:1968});if (m) assert.equal(chimneys(p,m).length,0);}
+});
+test('an arched roof is read over a gymnasium, not over a hall of classes whose hips look as round',()=>{
+  const roof=name=>{const t=hall(name,60,30,12,2,1930),y=new Float32Array(40*20);for (let j=0;j<20;j++) for (let i=0;i<40;i++) y[j*40+i]=5+7*(1-(((j+.5)*1.5-15)/15)**2);
+    t.lidar={year:2018,roofs:{sample:{shape:'pitched',flat:false,ground:0,eave:5,ridge:12,p95:12,pitch:25,confidence:.9,treeCover:0,points:2000,planes:[],cells:{x0:-30,z0:-15,step:1.5,cols:40,rows:20,y}}}};const b=[{...t.vectors.buildings[0]}];return planBuildings({...t,buildingPlan:null,vectors:{...t.vectors,buildings:b,nearBuildings:b}}).buildings[0];};
+  assert.ok(roof('State Gymnasium').campus.vault);assert.ok(roof('National Guard Armory').campus?.vault ?? true);assert.ok(!roof('Baker Hall').campus.vault);assert.ok(!roof('Hill Library').campus.vault);
+});
+test('a front that a low wing shares keeps the windows of all its floors over the hall: the wall is laid in pieces, not cut off at the eaves of the wing',()=>{
+  const t=hall('Baker Hall',50,16,13,3,1925),p=hydrate(t.buildingPlan.buildings[0]),[u0,v0,u1,v1]=p.reg.box,q=(a,c)=>({pitch:30,a,b:0,c,area:300,poly:[[u0,v0],[u1,v0],[u1,v1],[u0,v1]]});
+  p.obs={good:true,flat:false,ground:0,pitch:30,eave:10.5,ridge:15,dots:[],planes:[q(0,.57),q(0,-.57)]};
+  const m=pitchedCampus(p,t),all=m.edges.length;
+  assert.ok(all>=4);assert.ok(m.edges.every(e=>e.from===0),'one eave, whole walls');
+  const main=m.pitch.solids[0],low=q=>solid({...q,rect:[u0,v0,u0+5,v1],eave:4,type:'flat',axis:'u',walls:true,hip:[false,false]}),cut=solid({...main,rect:[u0+5,v0,u1,v1]});
+  const e=m.edges.find(e=>e.len>40),got=pieces(e,s=>{const [u]=p.reg.frame.local(...e.at(s,-.3));return u<u0+5?low(main).eave:cut.eave;});
+  assert.equal(got.length,2);assert.ok(Math.abs(got.reduce((n,q)=>n+q.len,0)-e.len)<1e-6);assert.ok(Math.abs(Math.min(...got.map(q=>q.len))-5)<1.1);
+  for (const q of got) for (const s of [0,q.len]) assert.ok(Math.hypot(q.at(s)[0]-e.at(q.from+s)[0],q.at(s)[1]-e.at(q.from+s)[1])<1e-6);
+  assert.deepEqual(pieces(e,s=>s>20 && s<20.8?3:10).length,1,'a short dip');assert.equal(pieces(e,s=>10+s*.02).length,1,'a gentle change');
 });

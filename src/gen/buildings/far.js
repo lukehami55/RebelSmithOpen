@@ -28,7 +28,7 @@ import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highris
 import {mansard} from '../brands/pieces.js';
 import {area,cleanRing,inside,segmentDistance} from './poly.js';
 import {farParts,farPortal,farStore} from './parts.js';
-import {buildBellTower,buildGlasshouse,farCampusWall,farFront,pitchedCampus,roofTower} from './campus-build.js';
+import {buildBellTower,buildGlasshouse,farCampusWall,farFront,pitchedCampus,roofTops} from './campus-build.js';
 import {blockAt,doorLevel,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
 import {garden,gardenEnd} from './garden.js';
 import {arrival} from './arrival.js';
@@ -220,7 +220,7 @@ export function pitched(sink,p,floor,pitch,style,c,covering=null) {
   roofFacets(sink,place,envelope(pitch.solids),covering ?? farRoof(style.roofCode,style.roof));
   for (const face of wallFaces(pitch.solids)) for (const q of face.spans) {
     // Also what a higher roof leaves open over a lower wing.
-    const [b0,b1]=[q.b0,q.b1].map(b=>Math.max(q.ground?0:b-.05,pitch.eave-.02));
+    const [b0,b1]=[q.b0,q.b1].map(b=>Math.max(q.ground?0:b-.05,(pitch.solids[face.solid].foot ?? pitch.eave)-.02));
     if (q.t0-b0<.05 && q.t1-b1<.05) continue;
     wall(sink,place.face(face.line),[[q.s0,b0],[q.s1,b1],[q.s1,Math.max(b1,q.t1)],[q.s0,Math.max(b0,q.t0)]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
   }
@@ -248,7 +248,7 @@ function farBlock(sink,p,tile,plan) {
     }
     courtWalls(sink.buf('bldgFar','far',false),p.b.holes,base,hall.floor+hall.pitch.eave,()=>c);
     pitched(sink,p,hall.floor,hall.pitch,style,c);
-    roofTower(sink,p,hall.floor,hall.pitch.eave,farWall);
+    roofTops(sink,p,hall.floor,hall.pitch,farWall);
     return;
   }
   // Other trades use a flat shell of their own height.

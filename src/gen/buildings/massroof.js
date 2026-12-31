@@ -163,7 +163,8 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
   const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
-  const done=ended(tall,tall,over);
+  // A slope closed against a wall must not stand up over the survey as the gable of a whole long side: such a piece stays as it was.
+  const done=ended(tall,tall,over).map((s,i)=>ridgeOf(s)>limit && ridgeOf(s)>ridgeOf(tall[i])+.6?tall[i]:s);
   return {solids:done,partial:solids.partial,eave:Math.min(...done.map(s=>s.eave))};
 }
 /**
@@ -261,11 +262,12 @@ export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   if (pitch.solids.partial || pitch.partial) cap(sink.buf('bldgRoof'),p.reg.ring,p.b.holes ?? [],floor+pitch.eave-.04,[.4,.39,.37],[ROOF.membrane*256+seed],true,p.reg.frame);
   emitRoof(sink,{place,solids:pitch.solids,style,seed,fascia:.22});
   for (const face of wallFaces(pitch.solids)) {
-    const F=place.face(face.line);
+    // A gable that stands out over the wall ends on top of it, however low another roof of the building begins.
+    const F=place.face(face.line),foot=pitch.solids[face.solid].foot ?? pitch.eave;
     for (const q of face.spans) {
-      const b0=q.ground?pitch.eave-.03:Math.max(q.b0-.05,pitch.eave-.03),b1=q.ground?pitch.eave-.03:Math.max(q.b1-.05,pitch.eave-.03);
+      const b0=q.ground?foot-.03:Math.max(q.b0-.05,foot-.03),b1=q.ground?foot-.03:Math.max(q.b1-.05,foot-.03);
       let pts=[[q.s0,b0],[q.s1,b1],[q.s1,q.t1-.015],[q.s0,q.t0-.015]];
-      pts=clip(pts,0,1,-(pitch.eave-.03));
+      pts=clip(pts,0,1,-(foot-.03));
       if (pts.length>2) wallPolygon(sink,F,pts,t=>q.t0+(q.t1-q.t0)*(t-q.s0)/Math.max(1e-6,q.s1-q.s0),[{code,colour}],seed,0);
     }
   }

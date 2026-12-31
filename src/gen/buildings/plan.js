@@ -697,7 +697,9 @@ function readCampus(r,tile,mine,slopes) {
   // The house is about two thirds as high as what they met, or as the map has it.
   if (c.greek && r.obs?.eave<5.2 && r.obs.ridge>8.5) {f.height=r.b.height>0?r.b.height:r.obs.ridge*.67+.01;r.obs=null;}
   const {obs}=r;
-  if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
+  // Arched roofs are over halls to play and drill in. Seen across, a hip or a pair of gables is as round: of 19 arches read over other halls none was one.
+  const drill=/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? '');
+  if (obs && !r.b.parts?.length && (c.town || drill || c.use==='rec' || !r.b.name && !obs.flat && f.wid>24)) c.vault=vaultOf(obs,r.reg,drill);
   const guess=obs && (obs.good || c.town)?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area,greek:c.greek});
   if (guess) f.height=guess;
   // One pitched roof wider than any classroom block needs: a hall to play in.
