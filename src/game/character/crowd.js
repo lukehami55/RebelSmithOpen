@@ -83,8 +83,9 @@ function bakery(bodies) {
   } catch {worker=null;made.clear();}
   return {of:name=>made.get(name) ?? null,end() {worker?.terminate();worker=null;waiting.clear();}};
 }
-/** extra: clips of a mode's own, [{frames,pose(poser,u)}], in the rows after the game's; crowd.own(i,t) finds their rows. */
-export function createCrowd(scene,assets,{extra=[]}={}) {
+/** extra: clips of a mode's own, [{frames,pose(poser,u)}], in the rows after the game's; crowd.own(i,t) finds their rows.
+ *  gear: things of its own to wear, [{parts:[geometry with colours],bone:4 head or 2 chest,rough}]; who has them on names them in p.wears. */
+export function createCrowd(scene,assets,{extra=[],gear=[]}={}) {
   const group=new THREE.Group();
   group.name='People';
   scene.add(group);
@@ -133,6 +134,7 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
   const salvage=accessory(salvageRig());
   const accessories=[mantle,hood,helmet,mask,collar,salvage];
   for(const mesh of [mantle,hood,helmet,mask,collar,salvage]) distressEquipment(mesh.material);
+  const worn=gear.map(({parts,bone,rough=.6})=>{const mesh=accessory(parts,24);mesh.material.roughness=rough;accessories.push(mesh);return {mesh,bone};});
   const gearMatrix=new THREE.Matrix4(),color=new THREE.Color(),g16=gearMatrix.elements;
   const PACKS=[[.045,.05,.06],[.03,.035,.055],[.09,.1,.11],[.16,.045,.04],[.07,.1,.07]],WHITE=[1,1,1],BAGS=[[.62,.5,.36],[.8,.8,.78],[.3,.09,.08],[.05,.09,.16],[.85,.83,.78]],LEATHERS=[[.02,.016,.014],[.13,.06,.03],[.28,.17,.09],[.05,.02,.025]];
   /** Bone b of row `row`, weighed into the gear matrix. */
@@ -309,7 +311,7 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
     if (disposed) return;
     ready=true;motion.end();
   });
-  const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),v=new THREE.Vector3(),sc=new THREE.Vector3();
+  const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(0,0,0,'YXZ'),v=new THREE.Vector3(),sc=new THREE.Vector3();
   const flag=(a,size,n)=>{a.clearUpdateRanges();a.addUpdateRange(0,n*size);a.needsUpdate=true;};
   /** The runs of one tier of a body that show with these garments on. */
   function runsOf(s,tier,mask) {
@@ -359,7 +361,8 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
     },
     get ready() {return ready;},
     /**
-     * people: [{type,x,y,z,yaw,scale,anim:[rowA,rowB,mix,0],dress,gaze:[yaw,pitch,eyes],arms:[left,right],carry:[[thing,side,tint]],vanish?}]
+     * people: [{type,x,y,z,yaw,scale,anim:[rowA,rowB,mix,0],dress,gaze:[yaw,pitch,eyes],arms:[left,right],carry:[[thing,side,tint]],vanish?,
+     *  tilt?:[pitch,roll] of the whole body about where it stands, wears?:[gear]}]
      * (vanish is death dissolve only, independent of clip blending). Without a dress: plain clothes in the shirt and hair colours given.
      */
     draw(people,camera) {
@@ -375,13 +378,14 @@ export function createCrowd(scene,assets,{extra=[]}={}) {
         const wide=p.wide ?? 1;
         sc.set(p.scale*wide,p.scale,p.scale*wide);
         if (p.brute) {sc.x*=1.32;sc.z*=1.22;}
-        m.compose(v.set(p.x,p.y+(p.state==='bus'?p.boardLift:0),p.z),q.setFromEuler(e.set(0,p.yaw,0)),sc);
+        m.compose(v.set(p.x,p.y+(p.state==='bus'?p.boardLift:0),p.z),q.setFromEuler(e.set(p.tilt?.[0] ?? 0,p.yaw,p.tilt?.[1] ?? 0)),sc);
         if (d<56 && p.pack) carry(pack,s,s.pack,p,PACKS[(p.id ?? 0)%PACKS.length]);
         if (d<45 && p.carry) for (const [thing,side] of p.carry) {
           // In the hand only while the arm is doing its part.
           const h=s.grips[thing+side],arm=p.arms?.[side==='L'?0:1] ?? -1;
           if (arm>=0 && arm-Math.floor(arm)>.5) carry(h.mesh,s,h.rel,p,h.mesh===shopping?BAGS[p.id%BAGS.length]:h.mesh===handbag?LEATHERS[p.id%LEATHERS.length]:WHITE);
         }
+        if (p.wears && d<150) for (const i of p.wears) wear(worn[i].mesh,s,worn[i].bone,worn[i].bone===4?s.hat:s.pack,p);
         if (d<62 && p.brute && !(p.vanish>.5)) {
           wear(mantle,s,2,s.pack,p);
           wear(hood,s,4,s.hat,p);

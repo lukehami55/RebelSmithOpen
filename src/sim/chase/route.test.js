@@ -9,9 +9,15 @@ const road=(points,keys=[],extra={})=>({cls:'residential',points,
 test('both pins on one edge snap to the road in travel order, even in reverse',()=>{
   const way=road([[500,7],[-100,7]],[],{width:7.2,bridge:true});
   const route=routeFrom(pathOnRoads([way],310,-12));
-  assert.equal(route.length,310);
-  assert.deepEqual(route.at(-20),{x:0,z:7,dx:1,dz:0,width:7.2,oneway:false,bridge:true});
-  assert.equal(route.at(400).x,310);
+  // The way carries on 100 m behind the start and 110 m of it past the finish.
+  assert.equal(route.lead,100);
+  assert.equal(route.tail,110);
+  assert.equal(route.run,310);
+  assert.equal(route.length,520);
+  assert.deepEqual(route.at(-20),{x:-100,z:7,dx:1,dz:0,width:7.2,oneway:false,bridge:true});
+  assert.deepEqual(route.at(100),{x:0,z:7,dx:1,dz:0,width:7.2,oneway:false,bridge:true});
+  assert.equal(route.at(410).x,310);
+  assert.equal(route.at(600).x,420);
   assert.equal(pathOnRoads([{...way,oneway:1}],310,-12),null);
   assert.ok(routeFrom(pathOnRoads([{...way,oneway:-1}],310,-12)).at(40).oneway);
 });
@@ -44,4 +50,17 @@ test('disallow remote and very short routes, honour cancellation before fetching
   const start={lat:45,lon:-93},target={lat:46,lon:-93};
   await assert.rejects(planRoute({start,target,signal:AbortSignal.abort()}),{name:'AbortError'});
   await assert.rejects(planRoute({start,target}),/8 km/);
+});
+
+test('the lead comes along a real road, at most 110 m, never the wrong way or round a sharp corner',()=>{
+  const main=road([[0,0],[400,0]],['a','b']);
+  const lead=ways=>pathOnRoads([main,...ways],400,0)[0];
+  assert.equal(lead([]).lead,undefined);
+  assert.equal(lead([road([[-300,20],[-60,0],[0,0]],[null,null,'a'])]).lead,110);
+  assert.equal(lead([road([[0,-200],[0,0]],[null,'a'])]).lead,undefined);
+  assert.equal(lead([road([[-200,0],[0,0]],[null,'a'],{oneway:-1})]).lead,undefined);
+  const from=lead([road([[-40,0],[0,0]],[null,'a'],{cls:'service'})]);
+  assert.ok(from.lead===40 && from.x===-40);
+  const path=pathOnRoads([main,road([[-40,0],[0,0]],[null,'a'],{cls:'service'})],400,0);
+  assert.deepEqual(path.map(p=>p.width),[undefined,6,9]);
 });

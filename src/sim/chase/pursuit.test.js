@@ -47,7 +47,7 @@ test('a tracked throw flies, unfolds on the road, disables one officer and sends
   assert.ok(!strip.deployed && strip.y>6.5 && strip.z<game.truck.z);
   game.update(.45);
   assert.ok(strip.deployed && strip.width>3 && strip.y<6.1);
-  game.update(2);
+  game.update(1.85);
   assert.equal(game.score,1);
   assert.deepEqual(game.stats,{throws:1,hits:1,civilians:0,streak:1});
   assert.ok(car.wreck && car.crashed && game.focus!==car);
@@ -75,19 +75,20 @@ test('a passing civilian can hit a strip and skid without adding a cruiser to th
   assert.ok(!game.focus.wreck);
 });
 
-test('a wide throw can miss and the short recovery rejects duplicates without limiting ammunition',()=>{
+test('a wide throw can miss, and every throw is a strip however close together they come',()=>{
   const game=chase();
   game.update(4);
   game.throwStrip({x:0,y:.5,speed:12});
-  assert.ok(game.strips[0].end.x<game.focus.x-3);
+  assert.ok(game.strips[0].end.x<game.focus.x-2);
   game.update(2);
   assert.equal(game.score,0);
   for (let i=0;i<10;i++) {
-    assert.ok(game.ready && game.throwStrip());
-    assert.ok(!game.ready && !game.throwStrip());
-    game.update(.8);
+    const n=game.strips.length;
+    assert.ok(game.throwStrip({x:.3}) && game.throwStrip({x:.7}));
+    assert.equal(game.strips.length,n+2);
+    game.update(i%2?1/60:.4);
   }
-  assert.equal(game.stats.throws,11);
+  assert.equal(game.stats.throws,21);
   game.update(10);
   assert.equal(game.strips.length,0);
 });
@@ -100,7 +101,7 @@ test('automatic aiming and driving finish a winding route with bounded traffic a
     game.update(.1);
     if (game.focus && i-last>=30) {game.throwStrip();last=i;}
     const {truck,cars}=game,p=turns.at(truck.s);
-    assert.ok(cars.filter(c=>c.kind==='police' && !c.wreck).length<=2);
+    assert.ok(cars.filter(c=>c.kind==='police' && c.variant!=='motorcycle' && !c.wreck).length<=2);
     assert.ok(cars.length<18);
     assert.ok(Math.hypot(truck.x-p.x,truck.z-p.z)<p.width/2-1);
     assert.equal(truck.y,.05*truck.z);
@@ -131,20 +132,20 @@ test('a sprint leaves time to react after the rolling intro, but can be lost wit
 test('the pursuit cycles through distinct vehicle types and builds to maximum intensity',()=>{
   const game=chase(),types=new Set();
   let low=1,high=0;
-  for (let i=0;i<7200 && !game.result;i++) {
+  for (let i=0,last=0;i<7200 && !game.result;i++) {
     game.update(1/60);
     const units=game.cars.filter(c=>c.kind==='police' && !c.wreck);
-    assert.ok(units.length<=2);
+    assert.ok(units.filter(c=>c.variant!=='motorcycle').length<=2 && units.length<=4);
     for (const c of units) types.add(c.variant);
     if (!game.finale) {
       low=Math.min(low,game.intensity);
       high=Math.max(high,game.intensity);
     } else assert.equal(game.intensity,1);
     const gap=game.truck.s-game.focus?.s;
-    if (gap>13 && gap<20 && game.ready) game.throwStrip();
+    if (gap>13 && gap<20 && i-last>48) {game.throwStrip();last=i;}
   }
   assert.equal(game.result,'won');
-  assert.deepEqual(types,new Set(['patrol','suv','interceptor','pickup','unmarked']));
+  assert.deepEqual(types,new Set(['patrol','suv','interceptor','pickup','unmarked','motorcycle']));
   assert.ok(low>=0 && high-low>.4 && high<1);
 });
 

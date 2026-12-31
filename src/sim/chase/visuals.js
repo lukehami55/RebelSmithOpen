@@ -6,7 +6,7 @@ import {packWear} from '../../game/vehicles/wear.js';
 import {bedLiner,cruisers,stripModel,undercarriage} from './fittings.js';
 import {bodyOf} from './contact.js';
 
-const RED=[.36,.032,.012],INK=[.009,.012,.019];
+const RED=[.23,.012,.008],INK=[.009,.012,.019],WHITE=[.78,.8,.82];
 
 export function createVisuals({stage,arena}) {
   const {scene,camera,fleet}=stage,fov=camera.fov;
@@ -14,14 +14,16 @@ export function createVisuals({stage,arena}) {
   const chassis=new Map();
   const eye=new THREE.Vector3(),origin=new THREE.Vector3(),rotation=new THREE.Euler(0,0,0,'YXZ'),q=new THREE.Quaternion();
   let clock=0,bump=0,lean=0,heading=0,turnRate=0,tilt=0,bank=0,frame=0,tracked=null;
-  let approachDistance=0,approachHeight=0;
+  let fresh=true,left=null;
 
   function add(car) {
     const pickup=car.kind==='truck',police=car.kind==='police';
     const type=bodyOf(car);
     car.bodyType=type;
-    const paint=car.paint ??= pickup?RED:police?INK:randomPaint(Math.random);
+    const paint=car.paint ??= pickup?RED:car.variant==='motorcycle'?WHITE:police?INK:randomPaint(Math.random);
     const entry=fleet.add({type,paint,basePaint:paint});
+    // Its officer is one of the people (people.js), not the plain rider that comes with it.
+    if (car.variant==='motorcycle') entry.vacant=true;
     entry.q=[0,0,0,1];
     const detail=pickup?bed:police?lights.fit(type,entry.spec):null;
     if (detail) scene.add(detail);
@@ -45,6 +47,10 @@ export function createVisuals({stage,arena}) {
       const h=entry.spec.height*.5;
       origin.set(0,-h,0).applyQuaternion(q);
       origin.x+=x;origin.y+=car.y+car.lift+h;origin.z+=z;
+    } else if (car.variant==='motorcycle') {
+      // It leans about the line its tyres stand on.
+      origin.set(x,record.height+(car.lift ?? 0),z);
+      car.shownY=origin.y;
     } else {
       const lean=car.wreck?Math.abs(Math.sin(roll))*entry.spec.track*.5:0;
       origin.set(x,record.height+lean,z);
@@ -73,7 +79,7 @@ export function createVisuals({stage,arena}) {
     } else if (car.damaged && entry.wear) entry.wear[0]=.36;
     if (detail) {
       detail.position.copy(origin);detail.quaternion.copy(q);
-      detail.visible=!car.crashed && !car.exploded;
+      detail.visible=!car.crashed && !car.exploded || car.variant==='motorcycle';
     }
     if (police && car.tumbling) {
       if (!record.base) {
@@ -117,7 +123,11 @@ export function createVisuals({stage,arena}) {
     const dwell=throwing?0:(tracked?.halfTurns>=4 && tracked.tumbling?3.2:tracked?.tumbling?2.65:1.55)*smoothstep(0,2.6,(gap-8)/closing);
     if (tracked?.wreck && cars.has(tracked) && hold<dwell) {
       hold+=dt;
-    } else {tracked=focus;hold=0;}
+    } else {
+      // Two side by side: the eye stays with the one it is on until the other is clearly nearer.
+      if (!(tracked && !tracked.wreck && cars.has(tracked) && focus && focus!==tracked && focus.s<tracked.s+3.2 && truck.s-tracked.s<48)) tracked=focus;
+      hold=0;
+    }
     const {yaw,speed}=truck,s=Math.sin(yaw),c=Math.cos(yaw);
     let side=0,back=0;
     if (tracked) {
@@ -126,17 +136,17 @@ export function createVisuals({stage,arena}) {
       const x=tracked.x-truck.x+clamp(((tracked.vx ?? 0)-(truck.vx ?? 0))*predict,-.65,.65);
       const z=tracked.z-truck.z+clamp(((tracked.vz ?? 0)-(truck.vz ?? 0))*predict,-.65,.65);
       side=x*c-z*s;back=-x*s-z*c;
+      // A motorcycle swings from side to side; the head does not swing with it.
+      if (tracked.variant==='motorcycle' && !tracked.wreck) side*=.62;
     }
     const aim=tracked?clamp(Math.atan2(lean-side,Math.max(.3,back-1.4)),-1.34,1.34):0;
     lean=damp(lean,clamp(side*.11,-.49,.49),4.3,dt);
     // Track a world bearing. Damping a relative pan would pass every
     // steering correction straight through to the player before compensating.
-    if (frame===1) {
-      heading=yaw;
-      if (from) {
-        approachDistance=(from.x-truck.x)*s+(from.z-truck.z)*c;
-        approachHeight=from.y-truck.y;
-      }
+    const first=fresh;
+    if (first) {
+      fresh=false;heading=yaw;
+      left=from && {x:from.x-bed.position.x,y:from.y-bed.position.y,z:from.z-bed.position.z};
     }
     const error=wrap(yaw+aim-heading),rate=throwing?6:9,decay=Math.exp(-rate*dt);
     const step=(turnRate-rate*error)*dt;
@@ -149,18 +159,22 @@ export function createVisuals({stage,arena}) {
     const range=Math.max(2.7,Math.hypot(side-lean,back-1.4));
     const down=tracked?Math.atan2(tracked.y+(tracked.lift ?? 0)+1.06-eye.y,range):truck.pitch ?? 0;
     const pitch=clamp(down*.75-.134,-.37,tracked?.tumbling?.23:.08);
-    tilt=frame===1?pitch:damp(tilt,pitch,6,dt);
+    tilt=first?pitch:damp(tilt,pitch,6,dt);
     bank=damp(bank,clamp((truck.roll ?? 0)*.22+lean*.016,-.04,.04),5,dt);
     let facing=heading+bump*.014*Math.sin(clock*26),angle=tilt+rise*.2,roll=bank+bump*.022*Math.sin(clock*29);
     let lens=fov+3*pace;
     if (from && blend<1) {
-      // Carry the model's last view with the moving truck, then descend
+      // Carry the opening's last view with the moving truck, then descend
       // over the cab. A fixed starting point would let it drive past the eye.
-      const k=smoothstep(0,1,blend),lift=smoothstep(0,.9,blend);
-      eye.x=lerp(bed.position.x+s*approachDistance,eye.x,lift);
-      eye.z=lerp(bed.position.z+c*approachDistance,eye.z,lift);
-      eye.y=lerp(bed.position.y+approachHeight,eye.y,k)+Math.sin(k*Math.PI)*.5;
-      angle=lerp(from.pitch,angle,k)-Math.sin(k*Math.PI)*.24;
+      const k=smoothstep(0,1,blend),lift=smoothstep(0,.94,blend);
+      eye.x=lerp(bed.position.x+left.x,eye.x,lift);
+      eye.z=lerp(bed.position.z+left.z,eye.z,lift);
+      eye.y=lerp(bed.position.y+left.y,eye.y,k)+Math.sin(k*Math.PI)*.75;
+      // The roof of the cab lies on the way.
+      const ahead=(eye.x-bed.position.x)*s+(eye.z-bed.position.z)*c,over=smoothstep(-1.5,-.7,ahead)*(1-smoothstep(2.4,3.6,ahead));
+      eye.y=Math.max(eye.y,bed.position.y+lerp(1.4,2.42,over));
+      facing=from.yaw+wrap(facing-from.yaw)*smoothstep(.08,.92,blend);
+      angle=lerp(from.pitch,angle,k)-Math.sin(k*Math.PI)*.16;
       roll*=k;lens=lerp(fov,lens,k);
     }
     camera.position.copy(eye);
@@ -190,9 +204,11 @@ export function createVisuals({stage,arena}) {
       bed.material.emissive.copy(flash).multiplyScalar(.055*(1-smoothstep(5,19,distance)));
       if (follow) watch(dt,truck,focus,arrivalPose,blend,thrown.some(s=>!s.deployed));
     },
+    /** The truck's entry in the fleet, for its door. */
+    door(car,angle) {const r=cars.get(car);if (r) r.entry.door=angle;},
     impact(strength) {bump=Math.max(bump,clamp(strength,0,1));},
     reset() {
-      frame=0;prune();bed.damage(100);bed.material.emissive.set(0);
+      frame=0;fresh=true;left=null;prune();bed.damage(100);bed.material.emissive.set(0);
       clock=bump=lean=heading=turnRate=tilt=bank=hold=0;tracked=null;
       camera.fov=fov;camera.updateProjectionMatrix();
     },

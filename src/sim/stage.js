@@ -18,7 +18,10 @@ import {createLamps} from '../render/lamps.js';
 import {createFleet} from '../game/vehicles/fleet.js';
 import {parkedPackets} from '../game/vehicles/parked.js';
 import {BROKEN,TILE} from '../world/world.js';
-import {prepare,prepared,prepareTick,prepareWith} from '../render/prepare.js';
+import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith} from '../render/prepare.js';
+import {createFirstPicture} from '../render/first-picture.js';
+import {drawOnce} from '../render/warm.js';
+import {otherwise} from '../render/add-light.js';
 import {Horizon} from '../world/horizon.js';
 import {placeSeason,setSeason,SUMMER} from '../render/season.js';
 
@@ -77,18 +80,36 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   warmWorld(scene,materials,ground);
   scene.add(horizon.standIns());
   fleet.loading.then(()=>fleet.prime());
-  let revision=0,compiled=-1;
-  world.onTile((kind,tile)=>{if (kind==='add') {revision++;prepare(tile.group.children);}});
+  world.onTile((kind,tile)=>{if (kind==='add') prepare(tile.group.children);});
   world.fitted=tile=>{const own=prepared(tile.group.children),things=instancer.ready(tile.instances,renderer);return own && things;};
-  world.onNear(()=>revision++);
   world.prepares=true; // world/reveal.js leaves the linking to prepare.js
-  horizon.onInstall=group=>{revision++;prepare([group]);};
+  horizon.onInstall=group=>prepare([group]);
   const mirror=reflects?createWaterMirror({renderer,scene,camera,world,skip:()=>[grass.object]}):null;
   world.plants=plants;
 
-  // Shaders compile in the background while the place is built, then once more when all of it stands.
-  let warming=null,warmedAt=0,warmed=null,startedAt=0;
+  // Shaders are linked in the background while the place is built, a few at a time. When all of it stands, what is left is linked, sent and
+  // drawn once, a little in each frame (render/first-picture.js): what the graphics card meets for the first time in play stops the picture.
+  const first=createFirstPicture(world.together,renderer.getContext()),links=Math.max(3,Math.min(4,Math.floor((globalThis.navigator?.hardwareConcurrency || 4)/4)));
+  const programOf=m=>renderer.properties.get(m).currentProgram,kindsOf=(met,most)=>drawOnce(scene,()=>view.render(),met,most,programOf,world.together);
+  let warmed=null,startedAt=0,askedAt=0;
   const forward=new THREE.Vector3(),focus=new THREE.Vector3();
+  /** Everything where the picture will find it. */
+  function set(dt) {
+    camera.getWorldDirection(forward);
+    forward.y=0;forward.normalize();
+    focus.copy(camera.position);
+    const g=world.groundAt(focus.x,focus.z);
+    if (g) focus.y=g.y+Math.min(30,Math.max(0,camera.position.y-g.y));
+    sky.stand(g?camera.position.y-g.y:Infinity);
+    signals.update(time.value);
+    localSky?.update(focus);
+    sun.update(focus,forward,world.castersDirty,instancer.changed);
+    world.castersDirty=instancer.changed=false;
+    sky.dome.position.copy(camera.position);
+    fleet.update(camera,dt,time.value);
+    lamps.update(camera,dt);
+    plants.update(camera,time.value);
+  }
   return {
     view,renderer,scene,camera,world,horizon,time,sky,fleet,grass,localSky,signals,
     get origin() {return origin;},
@@ -100,7 +121,8 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       setSeason(SUMMER);placeSeason(origin.centerLat,origin.centerLon,0);
       sky.choose(skyOver(origin));
       lightWorld(sky.hour,origin);
-      warmed=null;compiled=-1;warmedAt=0;startedAt=performance.now();
+      warmed=null;startedAt=performance.now();
+      first.reset();
       vx=vz=px=pz=0;
       plants.resetFelled?.();
       signals.reset();
@@ -110,8 +132,9 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       world.radius=Math.min(fullRadius,initialRadius);
       horizon.open();
     },
-    /** {fraction, note, ready}: how much of the place around the origin stands. Slow services may leave gaps, but never along the line to the target. */
-    loading(now,target) {
+    /** {fraction, note, ready}: how much of the place around the origin stands. Slow services may leave gaps, but never along the line to the target.
+     *  later: the caller has more to put into the scene and asks settle() for itself when all of it stands. */
+    loading(now,target,later=false) {
       const need=world.needed(0,0),done=[...need].filter(k=>world.tiles.has(k)).length,stuck=[...need].filter(k=>(world.failed.get(k)?.count ?? 0)>3).length;
       // Cover the skyline around the start and keep the old reach for long
       // shots. Horizon continues streaming beyond this during the fade.
@@ -120,22 +143,53 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       const elapsed=(now-startedAt)/1000,dead=world.broken || stuck>need.size*.6;
       const complete=done+stuck>=need.size && farDone>=far.size,enough=elapsed>70 && done>=need.size*.6 && [...need].every(k=>world.tiles.has(k) || (world.failed.get(k)?.count ?? 0)>3 || !onLine(k,target));
       let ready=false;
-      if (sky.ready && world.tiles.size && (complete || enough) && !dead && !world.queue.length && !world.fresh && !world.near?.wanted && !instancer.dirty.size) {
-        if (!warmed) {
-          const mine=warmed={at:now,done:false};
-          Promise.resolve(warming).then(()=>{if (warmed===mine) return view.warm();}).catch(()=>{}).then(()=>{mine.done=true;});
-        }
-        // A driver that never reports must not keep the player waiting.
-        ready=warmed.done || now-warmed.at>25000;
-      } else if (!warmed && !warming && revision!==compiled && now-warmedAt>=2500 && world.tiles.size>=3) {
-        // A slow survey can leave the same scene standing for several seconds.
-        // Save repeated full scene walks, but always compile the final scene above.
-        compiled=revision;warmedAt=now;
-        warming=view.warm().catch(error=>{compiled=-1;console.warn('compile',error);}).finally(()=>{warming=null;});
+      if (sky.ready && world.tiles.size && (complete || enough) && !dead && !world.queue.length && !world.fresh && !world.near?.wanted && !instancer.dirty.size) ready=later || this.settle(now);
+      if ((later || !ready) && !warmed) {
+        prepareWith(view,scene,camera);
+        // A third of the frame, however long the machine takes over one: with a few fixed milliseconds a slow one had hundreds left at the end.
+        prepareLoading(links,Math.max(6,Math.min(60,(now-askedAt)*.3)));
       }
+      askedAt=now;
       return {fraction:done/need.size*.8+(far.size?farDone/far.size:1)*.2,ready,dead,
         note:world.broken?BROKEN:dead?'The survey services are not answering for this place. Try again shortly or choose another.':`${done} of ${need.size} tiles`};
     },
+    /** Asked in every frame behind the loading screen: a little more of what the first picture needs is made. True when nothing is left. */
+    settle(now) {
+      if (warmed?.done) return true;
+      if (!warmed) {
+        warmed={at:now,since:now,spent:0,all:0,forced:false,made:'',sent:false,once:false,held:0,done:false};
+        prepareWith(view,scene,camera);prepare([scene]);
+      }
+      // A driver that never reports must not keep the player waiting; one that is slow, but gets on, may take its time.
+      // (A frame counts for a quarter of a second at most: on a busy machine few of them say little.)
+      const gone=Math.min(250,now-warmed.at),linking=warmed.forced?0:prepareLoading(links*4,Math.max(12,Math.min(90,gone*.45)))+prepareState().waiting;
+      const made=[linking,renderer.info.memory.textures,warmed.sent,first.stats.slices,first.stats.pieces].join();
+      if (made!==warmed.made) {warmed.made=made;warmed.spent=0;}
+      const late=(warmed.spent+=gone)>15000 || (warmed.all+=gone)>90000 || now-warmed.since>(warmed.forced?25000:100000);
+      warmed.at=now;
+      if (late) {
+        if (warmed.forced) return warmed.done=true;
+        // Not waited for any longer, but still drawn once here, where a standing picture is not seen.
+        warmed.forced=true;warmed.spent=warmed.all=0;warmed.since=now;
+      }
+      if (linking) return false;
+      if (!warmed.sent && !(warmed.sent=view.send(14))) return false;
+      if (first.busy) return false;
+      if (warmed.once && first.over) return warmed.done=true;
+      set(.016);
+      if (!warmed.once) {
+        // (Not for ever: something whose look changes in every frame would always be new.)
+        prepare([scene]);
+        if (!warmed.forced && prepareState().waiting && warmed.held++<5) return false;
+        warmed.held=0;
+        const kinds=()=>first.kinds(kindsOf);
+        warmed.once=kinds() && otherwise(kinds);
+      } else first.piece(()=>view.render());
+      world.castersDirty=true;
+      return false;
+    },
+    /** For tools. */
+    get warmth() {return {...warmed,...prepareState(),...first.stats,left:first.left};},
     /** Streams around a point that may be moving fast (a ball in the air). heading: its way over the ground, m/s, when the caller knows it better. */
     update(at,dt,quick=false,heading=null) {
       if (!quick && world.radius!==fullRadius) {
@@ -153,20 +207,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
     },
     tick(now) {view.turn();time.value=now/1000;env.uTime.value=time.value;props.clock.value=time.value;},
     draw(dt) {
-      camera.getWorldDirection(forward);
-      forward.y=0;forward.normalize();
-      focus.copy(camera.position);
-      const g=world.groundAt(focus.x,focus.z);
-      if (g) focus.y=g.y+Math.min(30,Math.max(0,camera.position.y-g.y));
-      sky.stand(g?camera.position.y-g.y:Infinity);
-      signals.update(time.value);
-      localSky?.update(focus);
-      sun.update(focus,forward,world.castersDirty,instancer.changed);
-      world.castersDirty=instancer.changed=false;
-      sky.dome.position.copy(camera.position);
-      fleet.update(camera,dt,time.value);
-      lamps.update(camera,dt);
-      plants.update(camera,time.value);
+      set(dt);
       // Blades stand only tens of metres about the eye: one crossing them in a fraction of a second sees none of them, and the
       // ground under it read again every frame would stop the picture. They rest until it slows, and are read once then.
       const resting=rest?.();

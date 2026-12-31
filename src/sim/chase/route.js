@@ -1,5 +1,6 @@
 // Metres along the chosen road. Keep its exact stations for time and distance;
 // soften the centre and heading through junctions over roughly one truck length.
+// lead, tail: the first metres of it lie before the start, the last ones past the finish. run: what lies between.
 export function routeFrom(path) {
   const last=path.length-1,stations=new Float64Array(path.length);
   // Prefix integrals of the piecewise linear coordinates. The moving average
@@ -11,8 +12,8 @@ export function routeFrom(path) {
     areaX[i]=areaX[i-1]+(a.x+b.x)*d/2;
     areaZ[i]=areaZ[i-1]+(a.z+b.z)*d/2;
   }
-  const length=stations[last];
-  if (!(length>=200)) throw new Error('Choose a longer chase. The road route must be at least 200 m.');
+  const length=stations[last],lead=path[0]?.lead ?? 0,tail=path[last]?.tail ?? 0,run=length-lead-tail;
+  if (!(run>=200)) throw new Error('Choose a longer chase. The road route must be at least 200 m.');
   function sample(s) {
     let lo=1,hi=last;
     while (lo<hi) {
@@ -23,7 +24,7 @@ export function routeFrom(path) {
     const x=a.x+(b.x-a.x)*t,z=a.z+(b.z-a.z)*t;
     return {x,z,road:b,prev:a,ax:areaX[lo-1]+(a.x+x)*d/2,az:areaZ[lo-1]+(a.z+z)*d/2};
   }
-  return {length,at(distance) {
+  return {length,lead,tail,run,at(distance) {
     const s=Math.max(0,Math.min(length,distance)),p=sample(s);
     const r=Math.min(s,length-s,5.5),a=r>.01?sample(s-r):p.prev,b=r>.01?sample(s+r):p.road;
     const dx=b.x-a.x,dz=b.z-a.z,l=Math.hypot(dx,dz),{width,oneway,bridge}=p.road;

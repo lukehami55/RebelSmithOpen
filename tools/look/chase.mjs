@@ -4,7 +4,7 @@ import {mkdir} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {arg,flag,launch} from './lib.mjs';
 
-const out=arg('out','work/chase'),at=arg('at','44.9778,-93.265'),to=arg('to','44.9759,-93.261');
+const out=arg('out','work/chase'),at=arg('at','44.9778,-93.265'),to=arg('to',flag('lose')?'44.9620,-93.2480':'44.9759,-93.261'); // (On a sprint four of five get away with a few strips; over two kilometres hardly anyone does.)
 await mkdir(out,{recursive:true});
 const session=await launch(),page=await session.context.newPage(),errors=[];
 page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
@@ -31,8 +31,8 @@ try {
     window.chrome=Object.assign(window.chrome ?? {},{webview:{postMessage:m=>posts.push(m),addEventListener:(type,f)=>window.send=data=>f({data})}});
     window.posts=posts;
   });
-  await page.goto(session.url.replace(/index\.html$/,'')+'simulator.html?mode=chase&qa&quality='+arg('quality','low'));
-  await page.waitForFunction(()=>window.chase?.setup.map);
+  await page.goto(session.url.replace(/index\.html$/,'')+'simulator.html?mode=chase&qa&quality='+arg('quality','low'),{timeout:180000});
+  await page.waitForFunction(()=>window.chase?.setup.map,null,{timeout:120000});
   await page.evaluate(([a,b])=>{
     const [lat,lon]=a;
     window.chase.setup.map.fly({lat,lon},15);
@@ -45,15 +45,27 @@ try {
   assert.ok(await page.locator('.play').isEnabled(),status);
   await shoot('route');
   await page.click('.play');
-  assert.deepEqual(await page.evaluate(()=>window.posts),[]);
-  await page.waitForFunction(()=>['arrival','playing','setup'].includes(window.chase.state),null,{timeout:260000});
+  // What it is at while it loads: on a busy machine that is minutes.
+  const began=Date.now(),tell=setInterval(()=>page.evaluate(()=>{const {state,stage}=window.chase,w=stage?.warmth ?? {};return [state,document.querySelector('.arrival .status')?.textContent,'waiting '+w.waiting,'drawn '+w.kinds+' '+w.slices+' '+w.pieces,w.forced?'forced':''].join(' | ');}).then(s=>console.log('  ',Math.round((Date.now()-began)/1000),s),()=>{}),20000);
+  // The camera is asked for at once: it needs seconds to wake.
+  assert.deepEqual(await page.evaluate(()=>window.posts),['tracker:connect']);
+  // A throw means: get on with it. It is no strip yet. (Thrown from inside the page, the moment the opening is there: on a busy machine
+  // a picture and a few questions from out here take longer than the whole opening.)
+  await page.waitForFunction(()=>{
+    const {state,game,opening}=window.chase;
+    if (state!=='opening') return state==='setup';
+    window.start={s:game.truck.s,speed:game.truck.speed,phase:state};
+    window.send({type:'shot',x:.5,y:.4,speed:11});
+    Object.assign(window.start,{hurried:opening.hurried,throws:game.stats.throws});
+    return true;
+  },null,{timeout:900000,polling:'raf'}).finally(()=>clearInterval(tell));
   assert.notEqual(await state(),'setup',await page.locator('.setup .status').textContent());
+  await shoot('opening');
   await checkRoute();
-  const start=await page.evaluate(()=>({s:window.chase.game.truck.s,speed:window.chase.game.truck.speed,posts:window.posts,phase:window.chase.state}));
-  assert.ok(start.speed>0);
-  if (start.phase==='arrival') assert.deepEqual(start.posts,[]);
-  await page.waitForFunction(()=>window.chase.game.truck.s>10);
-  await shoot('fade');
+  const start=await page.evaluate(()=>window.start);
+  assert.equal(start.speed,0);
+  assert.equal(start.phase,'opening');
+  assert.ok(start.hurried && start.throws===0);
   await page.waitForFunction(()=>['playing','setup'].includes(window.chase.state),null,{timeout:260000});
   assert.equal(await state(),'playing',await page.locator('.setup .status').textContent());
   assert.ok(await page.evaluate(s=>window.chase.game.truck.s>s && window.chase.game.health===100,start.s));
@@ -68,6 +80,8 @@ try {
   await page.waitForFunction(()=>window.chase.game.focus && window.chase.game.truck.s-window.chase.game.focus.s<18);
   await page.keyboard.press('Space');
   assert.ok(await page.evaluate(()=>window.chase.game.stats.throws===1));
+  // Two at once, one far to the side, one whose speed nobody could read: three strips.
+  assert.equal(await page.evaluate(()=>{for (const m of [{x:.5,speed:9},{x:.05,speed:9},{x:.7}]) window.send({type:'shot',y:.4,...m});return window.chase.game.stats.throws;}),4);
   await page.waitForFunction(()=>{
     const {game}=window.chase;
     if (game.score || game.result) return true;
@@ -110,6 +124,8 @@ try {
   const result=await page.evaluate(()=>{const {score,result,health}=window.chase.game;return {score,result,health,posts:window.posts};});
   console.log(result);
   assert.deepEqual(result.posts,['tracker:connect','tracker:pause','tracker:connect','tracker:pause']);
+  // The look has gone on behind the title until it came to rest.
+  assert.ok(await page.evaluate(()=>window.chase.stage.camera.position.y-window.chase.game.truck.y>2.6));
   assert.equal(result.result,flag('lose')?'lost':'won');
   await checkRoute();
   assert.match(await ending.locator('.chase-rating strong').textContent(),/^[SABCD]$/);

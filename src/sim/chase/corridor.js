@@ -14,7 +14,7 @@ export function chaseCorridor(route) {
       }
     }
   }
-  let lastCount=0,advancedAt;
+  let lastCount=0,advancedAt,movedAt,last='';
   return {
     cells,
     // The scheduler starts at the truck and follows the line from index 1.
@@ -24,14 +24,19 @@ export function chaseCorridor(route) {
       return line.slice(i,i+100);
     },
     progress(world,now) {
-      let done=0,failed=false;
+      let done=0,failed=false,stages='';
       for (const key of cells.keys()) {
         if (world.tiles.has(key)) done++;
-        else if (world.failed.get(key)?.count>=5) failed=true;
+        else {
+          if (world.failed.get(key)?.count>=5) failed=true;
+          stages+=`${key} ${world.pending?.get(key)?.stage} `;
+        }
       }
       if (advancedAt===undefined || done!==lastCount) {lastCount=done;advancedAt=now;}
+      // On a busy machine a section can take minutes. As long as one of them gets further, nothing is lost.
+      if (movedAt===undefined || stages!==last) {last=stages;movedAt=now;}
       const total=cells.size,ready=done===total;
-      return {done,total,ready,dead:!ready && (failed || now-advancedAt>120000)};
+      return {done,total,ready,dead:!ready && (failed || now-Math.max(advancedAt,movedAt)>120000 || now-advancedAt>420000)};
     }
   };
 }

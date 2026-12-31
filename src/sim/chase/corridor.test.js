@@ -38,6 +38,16 @@ test('a missing finish blocks launch, recovers on install and times out only aft
   assert.equal(road.progress(world,240002).dead,true);
 });
 
+test('a section that is still being made on a slow machine is waited for',()=>{
+  const road=chaseCorridor(drive([128,128],[3020,128])),world={tiles:new Map(road.cells),failed:new Map(),pending:new Map()};
+  world.tiles.delete('11,0');
+  const at=(t,stage)=>{world.pending.set('11,0',{stage});return road.progress(world,t).dead;};
+  assert.equal(at(0,'fetch'),false);
+  assert.equal(at(100000,'evidence'),false);
+  assert.equal(at(200000,'build'),false);
+  assert.equal(at(330000,'build'),true);
+});
+
 test('scenery prediction takes the planned junction instead of continuing straight',()=>{
   const road=chaseCorridor(drive([0,0],[800,0],[800,800]));
   const [,x,z]=pathOf({x:700,z:0,vx:20,vz:0,road:road.ahead(700)}).at(-1);

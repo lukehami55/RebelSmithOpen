@@ -57,8 +57,8 @@ Anything that is not a valid shot is ignored. The page posts strings (`TryGetWeb
 
 | Message | When |
 |---|---|
-| `tracker:connect` | A round begins, or play resumes |
-| `tracker:pause` | The menu opens, play finishes, the chase waits for road data, the player returns to setup, or the page is hidden or left |
+| `tracker:connect` | A round begins, or play resumes. Getaway already asks when its route is chosen, so that the camera is awake for the first throw |
+| `tracker:pause` | The menu opens, play finishes, the player returns to setup, or the page is hidden or left |
 | `rs:whole` | Only where the launcher has set `window.rebelsmith={whole:true}` before the page's own scripts: the page has a header and a way out of its own, so the launcher may give it the whole window |
 | `rs:exit` | Only there too: the player chose Exit, on the setup or in a menu |
 | `rs:ball:golf` and the like | Only where `balls` is set as well: the ball the player chose, before `tracker:connect` |
@@ -81,14 +81,16 @@ Run `node tools/look/disc-golf.mjs` in the same Chrome test environment as the o
 
 ## Getaway
 
-Open `simulator.html?mode=chase`. Choose Start and Finish on the map, review the green route and the time at its end, then choose **Play**. The loading view descends into the truck bed. The driver follows the route and the camera turns toward the nearest pursuing cruiser.
+Open `simulator.html?mode=chase`. Choose Start and Finish on the map, review the green route and the time at its end, then choose **Play**. The loading view comes down to a robbery beside the road, follows whoever runs with the bag to the truck, goes on over the cab into the bed and turns toward the pursuit: one look from the first picture to the end title, without a cut or a fade.
+
+- **Opening.** What is robbed comes from the map about the start pin (`scene.js`): a shop or filling station, a home, a farm, a yard, an office, a school or church; where there is no door in reach, a security van on the verge. The truck waits up to 56 m along the route from the pin. A throw, **Space** or **Esc** makes all of it go by quickly.
 
 - **Pins.** Place them 250 m to 8 km apart. Each snaps to a drivable street within 150 m. The route must be at least 200 m long. The planner follows mapped connections and one-way directions. If it cannot find a route in the surrounding streets, move a pin. The time estimate assumes about 20 m/s. Corners, traffic and impacts can slow the truck.
-- **Throws.** Use the usual WebView2 shot message. For example, `{"type":"shot","x":0.5,"y":0.45,"speed":12}` throws toward the cruiser in view. Screen contact shifts the throw left or right and controls hang time. Speed affects range. Strips unfold after landing and never run out. For a keyboard test press **Space** once per throw. **Esc** pauses or resumes.
-- **Win.** Reach the finish with health remaining. Each ram takes 20% off the truck and knocks it off line before the driver recovers. The score counts cruisers disabled, including pileups. Retry the same drive or return to the map to change the pins.
+- **Throws.** Use the usual WebView2 shot message. For example, `{"type":"shot","x":0.5,"y":0.45,"speed":12}` throws toward the cruiser in view. Screen contact shifts the throw left or right and controls hang time. Speed affects range. Every message with `type` `shot` is one strip, however soon it follows another, in slow motion too, and also when its speed could not be read. A strip comes down where it was thrown; only near a cruiser it is drawn toward it. Strips unfold after landing and never run out. Throws made while the road is waited for are kept. For a keyboard test press **Space** once per throw. **Esc** pauses or resumes.
+- **Win.** Reach the finish with health remaining. Each ram damages the truck and knocks it off line before the driver recovers. Motorcycle officers weave between the cars, go round most strips and do less damage; a spiked one goes down on its side and the officer rolls clear. The score counts cruisers disabled, including pileups. Retry the same drive or return to the map to change the pins.
 - **Launcher.** Configure the tracker for the physical beanbag on the simulator computer. Getaway needs the same shot fields and connect/pause messages as the other games. No new projectile model or message type is required.
 
-For a full browser check with simulated tracker messages, run `node tools/look/chase.mjs` on a machine with Chrome and internet access. It uses the same test harness as Destruction.
+For a full browser check with simulated tracker messages, run `node tools/look/chase.mjs` on a machine with Chrome and internet access. `tools/look/chase-opening.mjs` shows the opening of any place as a strip of pictures, `tools/look/chase-frames.mjs` measures how even the picture is from its first moment.
 
 ## Fire Brigade
 
