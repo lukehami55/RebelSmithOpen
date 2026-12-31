@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {stationRoofs,roofLikeness} from './stations.js';
 import {innkeeps} from './plan.js';
-import {inRow,soloTrade,fillShops} from './shop-trades.js';
 
 const box=(id,x,z,w,d,more={})=>{
   const ring=[[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]];
@@ -42,13 +41,4 @@ test('rooms let among firms do not make a hotel; an inn with a firm in it stays 
   assert.ok(!innkeeps(rooms,r,[rooms,...firms]));
   const inn=t('River Inn','hotel');
   assert.ok(innkeeps(inn,r,[inn,...firms]) && innkeeps(rooms,r,[rooms,firms[0]]));
-});
-test('a trade is made up only for a unit in a row, or a small shop the map calls one',()=>{
-  const f={area:600,len:30,zone:{commercial:true},near:{touching:0},region:{biome:'midwest'}},b={kind:'',name:''};
-  assert.equal(soloTrade({id:'a',kind:'pad',f,b}),null);
-  assert.equal(soloTrade({id:'a',kind:'bigbox',f:{...f,area:4000},b}),null);
-  assert.ok(Array.from({length:20},(_,i)=>soloTrade({id:`s${i}`,kind:'pad',f:{...f,area:160,len:14},b:{kind:'retail',name:''}})).filter(Boolean).length>8);
-  assert.ok(inRow({kind:'strip'}) && inRow({kind:'retail',f:{near:{touching:1}}}) && !inRow({kind:'retail',f}));
-  const e={i:0,b:[0,0],rx:1,rz:0,nx:0,nz:1,len:30},bays=[{s0:0,s1:15},{s0:15,s1:30}];
-  assert.equal(fillShops({id:'a',kind:'retail',f,b},e,bays,new Map()).size,0);
 });

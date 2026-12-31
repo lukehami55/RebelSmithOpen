@@ -16,7 +16,7 @@ import {joinsOn} from './skyways.js';
 import {awning} from './retail.js';
 import {shopOpening,shopGlass,shopSign,storeAnchor} from './storefront.js';
 import {mainFront,nearestDoor,diningBay} from './frontage.js';
-import {fillShops,measuredShops,soloTrade} from './shop-trades.js';
+import {fillShops,measuredShops} from './shop-trades.js';
 import {glassRoom,roomFor} from './glassroom.js';
 import {stationGlass} from './stationfront.js';
 
@@ -265,7 +265,7 @@ export function shopWall(sink,p,e,edges,{floor,top,pal,random,seed,kind,primary,
 const lounge=p=>p.finish?.generation==='earlier' && p.brand!=='tacobell' && p.f.area>210 || p.brand==='fast-food' && p.f.year>=1976 && p.f.year<2000 && p.f.area>180;
 /** The customers' side of a building with one business: an entrance piece, long glazing, its name. */
 export function soleFront(sink,p,e,{floor,top,pal,random,seed,primary,pitch,ground,form,high,roofSkirt}) {
-  const r=frontRecipe(p),H=top-floor,t=p.biz?.anchor ?? soloTrade(p),name=r?.text || t?.text || '';
+  const r=frontRecipe(p),H=top-floor,t=p.biz?.anchor ?? null,name=r?.text || t?.text || '';
   const food=Boolean(t?.food || r?.food),station=Boolean(r?.fuel || p.biz?.fuel);
   const display=shopPane(sink,e.F,floor,seed,food,t);
   // A raised cabinet can bridge the shallow painted bands. Keep a
