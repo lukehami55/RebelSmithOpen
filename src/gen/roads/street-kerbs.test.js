@@ -30,11 +30,17 @@ test('a clear band of a walk helps, a lack of one does not settle it',()=>{
   assert.ok(settledOdds({alone:.97,band:-20})>.5);
 });
 
-test('turf standing above the pavement speaks for a kerb, a ditch and lush grass against one; what was not read says nothing',()=>{
-  const plain=settledOdds({alone:.5});
+test('turf standing above the pavement speaks for a kerb, a ditch and lush grass against one',()=>{
+  const plain=settledOdds({alone:.5,step:0});
   assert.ok(settledOdds({alone:.5,step:.08,green:.1})>plain+.15);
   assert.ok(settledOdds({alone:.5,step:-.15,green:.1})<.25);
   assert.ok(settledOdds({alone:.5,step:0,green:.35})<plain-.3);
-  assert.equal(settledOdds({alone:.5,step:null,green:null,band:null}),plain);
   assert.equal(settledOdds({alone:.5,step:-9}),settledOdds({alone:.5,step:-.25}),'a cliff beside a road counts as a ditch');
+});
+
+test('where the ground\'s step is not known a green verge never takes a kerb away',()=>{
+  // A town street of 1992 with grass under trees behind its kerb, as it was read.
+  const seen={alone:.472,meets:.582,band:5.155};
+  assert.ok(Math.abs(settledOdds({...seen,step:null,green:.2})-.66)<.005);
+  for (const green of [null,-.1,.1,.35,.6]) assert.equal(settledOdds({...seen,step:null,green}),settledOdds(seen));
 });
