@@ -44,7 +44,15 @@ export function buildPitchedCampus(sink,p,tile) {
   const v=front?.len>4 && m.span(front).forward;
   if (front?.len>4) campusDoor(sink,front,{s:at,main:true},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:m.top(front),steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
   for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) (q.grand?campusDoor:campusSideDoor)(sink,edges[q.i],q.grand?{s:q.s}:q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
-  for (const {c,near,s,eave,w,gable} of m.dormers) {
+  drawDormers(sink,p,floor,m.dormers);
+  roofTower(sink,p,floor,pitch.eave);
+  sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+  return true;
+}
+/** The windows of those small gables. */
+export function drawDormers(sink,p,floor,dormers) {
+  const look=p.campus,{seed}=p;
+  for (const {c,near,s,eave,w,gable} of dormers) {
     // F runs along the wall below: its middle, up, and out.
     const F=(a,y,o)=>{const u=s%2?c+a*(s===1?1:-1):(near+o)*(s?-1:1),v=s%2?(near+o)*(s===1?1:-1):c-a*(s===0?1:-1),[x,z]=p.reg.frame.world(u,v);return [x,floor+y,z];};
     if (gable) {
@@ -57,16 +65,13 @@ export function buildPitchedCampus(sink,p,tile) {
     }
     pane(sink,F,0,eave-1.32,w*.62,1.22,OPEN.hung,[.86,.84,.78],seed,.08);
   }
-  roofTower(sink,p,floor,pitch.eave);
-  sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
-  return true;
 }
 
 /**
  * Attic windows of the years before the war: a row of small gables, hipped where the roof is, over both long walls of a steep roof. The survey is
  * too thin to show them; six in ten such halls have them.
  */
-function attic(p,pitch) {
+export function attic(p,pitch) {
   const main=pitch.solids[0],{age,use}=p.campus,out=[];
   if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || pitch.partial || main.rot || main.type!=='gable' || main.slope<.4) return out;
   const long=main.axis==='u'?0:1,[lo,hi]=[main.span[long],main.span[long+2]],deep=(main.span[3-long]-main.span[1-long])/2,w=1.9,set=.9,eave=main.eave+main.slope*set+1.45,slope=main.hipped?.55:.85;

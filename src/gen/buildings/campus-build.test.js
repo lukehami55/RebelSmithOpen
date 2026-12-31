@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings} from './index.js';
 import {belowRidge,blockPitch,measuredPitch,outbuildingSolids} from './massroof.js';
-import {ridgeOf} from './roof.js';
+import {ridgeOf,solid} from './roof.js';
 import {pitchedCampus} from './campus-build.js';
 import {hydrate} from './plan.js';
 

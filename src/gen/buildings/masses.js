@@ -4,7 +4,9 @@ import {area,cleanRing,edgeDistance,orientedBox,segmentDistance} from './poly.js
 import {convexHull} from './roof.js';
 import {areaOf,fromRing,intersect,offset,polygonRegion,subtract,toPolygons,union} from '../ground/clip.js';
 
-const STEP=1.5,LEAST=70,MOST=14,BAY=3.6;
+const STEP=1.5,LEAST=70,MOST=14;
+/** What a part is wide at the least. */
+export const BAY=3.6;
 /** What a lower or higher part of a small building or a shop differs by at the least: a storey. */
 export const STOREY=2.7;
 
@@ -188,20 +190,26 @@ export function massParts(b,reg,obs,isInside,storey=0) {
     const all=lattice.filter(p=>isInside(...frame.world(p.u,p.v),q.ring)),seen=all.filter(p=>p.seen);
     return seen.length>=all.length*.5 && seen.filter(p=>!at(p,y) && [...levels,...upper].some(l=>l.y!==y && at(p,l.y))).length<=seen.length/3;
   };
-  let solids=[];const bits=[],loose=[],lower=subtract(all,...upper.map(q=>q.region));
-  for (const l of [...levels,...upper]) {
-    let region=l.region;
-    if (!region) {
-      const rects=l.list.map(p=>polygonRegion([{outer:[[p.rect[0],p.rect[1]],[p.rect[2],p.rect[1]],[p.rect[2],p.rect[3]],[p.rect[0],p.rect[3]]].map(([u,v])=>frame.world(u,v)),holes:[]}]));
-      region=levels.length===1?lower:offset(offset(intersect(lower,union(...rects.map(r=>offset(r,.02)))),.03),-.03);
-    }
+  const lower=subtract(all,...upper.map(q=>q.region)),solids=shapeParts([...levels,...upper].map(l=>({y:l.y,region:l.region ?? (levels.length===1?lower:regionIn(lower,frame,l.list.map(p=>p.rect)))})),obs.ground,storey,own);
+  return solids && massesOf(solids,frame.angle,obs.ground);
+}
+/** The part of an outline that lies in some rectangles of the building's frame. */
+export function regionIn(whole,frame,rects) {
+  const all=rects.map(r=>polygonRegion([{outer:[[r[0],r[1]],[r[2],r[1]],[r[2],r[3]],[r[0],r[3]]].map(([u,v])=>frame.world(u,v)),holes:[]}]));
+  return offset(offset(intersect(whole,union(...all.map(r=>offset(r,.02)))),.03),-.03);
+}
+/** Regions at their heights -> straight-sided solids, largest first, or null. storey, own: as massParts has them. */
+export function shapeParts(levels,ground,storey,own) {
+  let solids=[];const bits=[],loose=[];
+  for (const l of levels) {
+    let {region}=l;
     // A cut a hand beside a wall of the outline, or a wall a little askew, leaves a part a strip along its neighbour: a loose wall with a wedge of roof.
     if (storey) {
       const wide=offset(offset(region,-BAY/2,{round:false}),BAY/2+.01,{round:false}),strips=toPolygons(subtract(region,wide)).map(p=>polygonRegion([{outer:fromRing(p.outer),holes:p.holes.map(fromRing)}]));
       if (strips.some(q=>orientedBox(fromRing(q[0])).w>1)) {region=intersect(region,wide);loose.push(...strips.filter(q=>orientedBox(fromRing(q[0])).d>.1));}
     }
     for (const p of toPolygons(region)) {
-      const q=solidOf(p,Math.max(3,l.y-obs.ground+.55),storey);
+      const q=solidOf(p,Math.max(3,l.y-ground+.55),storey);
       if (q && storey && (q.area<20 || q.span<BAY || !own(q,l.y))) bits.push(q);
       else if (q?.area>=12) solids.push(q);
     }
@@ -218,11 +226,14 @@ export function massParts(b,reg,obs,isInside,storey=0) {
   }
   solids.forEach((s,i)=>{s.id=`m${i}`;});
   if (solids.length<2 || solids.length>60) return null;
-  solids.sort((p,q)=>q.area-p.area);
+  return solids.sort((p,q)=>q.area-p.area);
+}
+/** Solids over `ground` as a building of masses. */
+export function massesOf(solids,angle,ground) {
   const sum=solids.reduce((t,s)=>t+s.area,0),byHeight=solids.slice().sort((p,q)=>p.y1-q.y1);
   let left=sum*.5,body=byHeight[0].y1;
   for (const s of byHeight) {body=s.y1;if ((left-=s.area)<=0) break;}
-  return {solids,body,top:Math.max(...solids.map(s=>s.y1)),angle:frame.angle,masses:true,ground:obs.ground,form:{relief:byHeight.at(-1).y1-byHeight[0].y1,raised:false,formed:0,crown:false,tower:0}};
+  return {solids,body,top:Math.max(...solids.map(s=>s.y1)),angle,masses:true,ground,form:{relief:byHeight.at(-1).y1-byHeight[0].y1,raised:false,formed:0,crown:false,tower:0}};
 }
 
 const whole=(ring,holes,y1,o={})=>{
