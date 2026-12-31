@@ -5,6 +5,7 @@ import {believable,beyondVerge} from './hard-shape.js';
 import {MAKES,dryTurf,makeScores,paveScore} from './hard-model.js';
 import {readHardGround} from './hard.js';
 import {hillsides,dropLots} from './hillside.js';
+import * as clip from './clip.js';
 import {rectRegion} from './clip.js';
 
 const of=values=>Float32Array.from(FEATURES,k=>values[k] ?? 0);
@@ -44,6 +45,12 @@ function tile(tx) {
   const bounds=[tx*256,0,tx*256+256,256],padded=bounds.map((v,i)=>i<2?v-64:v+64),hall={outer:[[220,60],[290,60],[290,88],[220,88]],holes:[],box:[220,60,290,88],area:1960};
   return {t:{bounds,padded,imagery:picture,region:{arid:false},vectors:{zones:[{kind:'industrial',subtype:'developed',outer:[[150,0],[400,0],[400,200],[150,200]],holes:[],box:[150,0,400,200]}],nearBuildings:[hall],built:[hall],water:[],farmland:[],woods:[],land:[],sand:[],wetland:[],golf:[],pitches:[],playgrounds:[]}},hall};
 }
+test('where a sealed street of homes ends or turns, what is paved round it is that street\'s and not gravel',()=>{
+  const {t}=tile(0),road=rectRegion([0,150,512,158]),stony=turns=>{const h=readHardGround(t,{taken:[road],paved:[road],turns});return clip.intersect(clip.union(h.gravel ?? [],h.dirt ?? []),rectRegion([241,111,259,129])).length;};
+  t.imagery={...picture,color(x,z,out=[0,0,0]) {picture.color(x,z,out);if (out[0]===138) {out[0]=165;out[1]=157;out[2]=146;}return out;}};
+  assert.ok(stony([]));
+  assert.equal(stony([{x:250,z:120,make:'asphalt'}]),0);
+});
 test('a bare crop survey and its verge do not become a gravel yard beside a road',()=>{
   const {t}=tile(0),road=rectRegion([0,150,512,158]);
   t.vectors.zones=[];t.vectors.nearBuildings=[];t.vectors.built=[];

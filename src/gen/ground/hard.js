@@ -14,14 +14,16 @@ import {enclosedPads} from './pads.js';
 import {metres} from './pixels.js';
 
 const SURE=.62,SOME=.42,NARROW=2.1,LEAST=70,AREA=8,MAKE_REACH=11,GAP=9,HOLE=48,SLIVER=5.2,LATTICE=2;
+/** How far round a place where cars turn at the end or corner of a sealed street what is paved is that street's. */
+export const TURN=18;
 export const HARD=['asphalt','concrete','gravel','dirt'];
 const LAWN=/^(grass|meadow|village_green|garden|grassland)$/;
 
 /**
  * lots: those of `paved` that are lots. streets: those that are streets. taken: regions the map or another kit accounts for; paved: those of them that are pavement; keep: regions left alone besides
- * (decks overhead, woods). Returns {asphalt,concrete,gravel,dirt} regions and {score} for tests and tools, or null.
+ * (decks overhead, woods); turns: places where a sealed street turns or ends ({x,z,make}). Returns {asphalt,concrete,gravel,dirt} regions and {score} for tests and tools, or null.
  */
-export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[]}) {
+export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[],turns=[]}) {
   if (!tile.imagery) return null;
   const grid=createGrid(tile.padded,1,Uint8Array),pave=createGrid(tile.padded,1,Uint8Array),fill=(list,g)=>{for (const region of list) if (region?.length) fillRegion(g,region,1);};
   // What the map does outline (aprons, runways, squares) is sure, and the rest is read round it.
@@ -89,6 +91,14 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[]}) {
   const total=makes.map(m=>{for (let o=0;o<size;o++) if (!kept[o]) m[o]=0;return boxSum(m,C,R,MAKE_REACH);}),make=new Uint8Array(size),beside=boxSum(asphalt,C,R,MAKE_REACH);
   for (let o=0;o<size;o++) total[0][o]+=beside[o];
   for (let o=0;o<size;o++) if (kept[o]) {let best=0;for (let k=1;k<total.length;k++) if (total[k][o]>total[best][o]) best=k;make[o]=best+1;}
+  // Worn asphalt in the sun reads as gravel; nobody strews stone on the turning circle of a sealed street.
+  for (const {x,z,make:own} of turns) {
+    const k=MAKES.indexOf(own)+1;
+    for (let r=Math.max(0,Math.ceil((z-TURN-n)/LATTICE));r<R && n+r*LATTICE<=z+TURN;r++) for (let c=Math.max(0,Math.ceil((x-TURN-w)/LATTICE));c<C && w+c*LATTICE<=x+TURN;c++) {
+      const o=r*C+c;
+      if (make[o] && !sureAt.data[o] && /gravel|dirt/.test(MAKES[make[o]-1]) && Math.hypot(w+c*LATTICE-x,n+r*LATTICE-z)<=TURN) make[o]=k;
+    }
+  }
   const out={score:{...step,data:p},make:{...step,data:make}};
   // Planted islands stay.
   const leafy=ring=>{let g=0;for (const [x,z] of ring) {const c=Math.floor((x-w)/LATTICE),r=Math.floor((z-n)/LATTICE);if (c>=0 && r>=0 && c<C && r<R && green[r*C+c]) g++;}return g>ring.length*.4;};
