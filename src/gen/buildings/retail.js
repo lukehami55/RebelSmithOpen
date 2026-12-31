@@ -11,7 +11,6 @@ import {area as ringArea,inside} from './poly.js';
 import {asStore,blockAt,doorLevel,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
 import {emitPitch,measuredPitch,raisedDecks,wallTop} from './massroof.js';
 import {tenantsOn,shopWall,soleFront,driveWindow,putSign,skirt2,supportedBays} from './shopfront.js';
-import {soloTrade} from './shop-trades.js';
 import {stripForm,stripFront,walkRing} from './stripfront.js';
 import {cutFace,secondFront,sideWindows,toFront} from './corner-shop.js';
 import {stationPiers,stationPosts} from './stationfront.js';
@@ -367,7 +366,7 @@ export function bigBoxWall(sink,p,e,{floor,top,roofY,pal,random,seed,grade,main,
     const plot=!store && gardenEnd(p,e,c);
     if (plot) garden(sink,p,e,plot,{floor,top,pal,hi,roofY:roofY ?? top-1});
     // A coffee counter inside does not name the hall: a chain far too small for it has its sign beside the doors.
-    const anchor=p.biz?.anchor,within=!r && recipeById(anchor?.brand)?.fit?.[1]*2.5<p.f?.area,name=r?.text || (within?p.b.name || '':ownName(p)) || (store?'':soloTrade(p)?.text ?? '');
+    const anchor=p.biz?.anchor,within=!r && recipeById(anchor?.brand)?.fit?.[1]*2.5<p.f?.area,name=r?.text || (within?p.b.name || '':ownName(p)) ;
     if (name) putSign(sink,new Face(e),{text:name,brand:r?.id ?? ''},[region(a,z,head+.1,up-.2,{o:d+.07,wall:pal.accent,at:.45,maxW:w*.88})],{h:Math.min(2.2,(up-head)*.4),seed});
     if (r?.stripes) {stripes(sink,e,0,a,hi+.02,r.stripes,.32);stripes(sink,e,z,e.len,hi+.02,r.stripes,.32);}
     // A bank, a coffee shop or a pharmacy within carries its own small name beside the doors.

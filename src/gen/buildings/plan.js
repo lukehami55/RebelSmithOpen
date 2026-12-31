@@ -29,6 +29,8 @@ import {assignPlaces,isFuel,recipeFor,tenant} from '../brands/match.js';
 import {rowShell,provesRow,keepAnchor,withoutCounters} from './row-evidence.js';
 import {confirmShops} from './confirmed-shops.js';
 import {premisesOf,fullOfDesks,schoolHouse} from './premises.js';
+import {publicUse} from './public-house.js';
+import {namedOnly,tallShops} from './tall-shop.js';
 import {fold,sameBusiness,signText,unfit} from '../brands/names.js';
 import {stationRoofs} from './stations.js';
 import {wharves} from './waterfront.js';
@@ -290,6 +292,7 @@ export function planBuildings(tile) {
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
   // A congregation's own place record must not turn its hall into a shop.
   const rowsOfShops=trade(records.filter(r=>!r.worship && (!r.campus || r.campus.town)),tile.vectors.places ?? []);
+  for (const r of records) if (!r.worship && (!r.campus || r.campus.town)) {const biz=namedOnly(r);if (biz) r.biz=biz;}
   // Shops have headroom: what the survey finds lower than a door is a trellis or a sun roof over tables.
   for (const r of records) if (/^(pad|retail)$/.test(r.kind) && !r.biz && !r.b.name && r.obs?.flat && r.f.height>=2 && r.f.height<2.8 && r.f.area<400) r.kind='canopy';
   // Where no survey was flown the height is a guess from the photo, and shade makes it tall: a shop on its own lot has one storey.
@@ -300,6 +303,7 @@ export function planBuildings(tile) {
   }
   joinStreet(records);
   roadPads(records);
+  tallShops(records.filter(r=>!r.worship && !r.campus));
   for (const r of records) streetBlock(r);
   historicRows(records,tile.housing);
   // A row must not change the use of its neighbour. Resolve it after
@@ -454,6 +458,10 @@ function trade(records,places) {
   for (const r of records) if (namedBranch(r,places)) r.kind='pad';
   const own=premisesOf(records,places);
   for (const [r,q] of own) if (q.kind!==r.kind) {r.kind=q.kind;r.parts=null;}
+  for (const r of records) {
+    const use=own.has(r)?null:publicUse(r,places);
+    if (use) {r.kind=use.kind;r.parts=null;r.publicUse=use.use;}
+  }
   const desks=new Set(records.filter(r=>!own.has(r) && fullOfDesks(r,places)));
   for (const r of desks) {r.kind='office';r.parts=null;}
   for (const r of records) if (!own.has(r) && r.kind!=='school' && schoolHouse(r,places)) {r.kind='school';r.parts=null;}
@@ -703,7 +711,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   // Homes of five to seven floors are built like the lower ones, not like offices.
   const kind=r.kind==='midrise' && !r.parts && !b.part && FLATS.test(b.kind) && f.wid<34 && (f.levels || Math.round(f.height/3.1))<=7?'apartment':r.kind;
   // A low clinic opens across its long side onto the patient lot.
-  const frontageKind=r.clinic && kind==='civic'?'pad':kind;
+  const frontageKind=(r.clinic || r.publicUse) && kind==='civic'?'pad':kind;
   const lots=RESIDENTIAL.has(kind) && kind!=='apartment'?null:lotSides(ctx,reg.frame,reg.box,aisles,['strip','retail','bigbox','pad'].includes(frontageKind));
   const seenSide=kind==='house' && r.seenSide || streetSide(frontageKind,reg,reg.box,roads,lots),score=seenSide.score,hint=tile.driveHints?.get(b.id);
   const side=r.front ?? (kind==='house'?driveFront(reg,seenSide.side,hint):kind==='mobilehome'?longFront(reg,f,seenSide.side):seenSide.side);
@@ -725,6 +733,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   if (r.zero && own?.street && !['house','mobilehome','garage','shed','barn','tank','canopy'].includes(kind) && (!tile.region.arid || r.face.run>1 || own.street.d<13)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && s.street.d<22 && s.green<.4 && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];
   if (r.storage) p.storage=true;
   if (r.clinic) p.clinic=true;
+  if (r.publicUse) p.publicUse=r.publicUse;
   if (r.letters) p.letters=r.letters;
   if (r.premises==='library') p.branch='library';
   if (r.premises==='storage' || r.salesOffice) p.premises=r.premises;

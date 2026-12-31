@@ -36,6 +36,7 @@ function useOf(p,finish) {
   if (kind==='hotel') return place==='motel'?'motel':'';
   if (kind==='office') return finish.use==='office' && finish.form!=='brutalist' && (p.massing.height ?? 20)<=24?'office':'';
   if (p.clinic) return 'clinic';
+  if (p.publicUse==='clubhouse') return 'clubhouse';
   if (p.branch==='library' || b.kind==='library') return 'library';
   if (place==='post_office' || b.kind==='post_office') return 'post';
   return '';
@@ -59,6 +60,7 @@ function choice(p,use,random) {
     const sunny=warm || p.f.region.biome==='southeast';
     return sunny && p.f.area<=1000 && p.obs?.good && !p.obs.flat && p.obs.eave<6.5?render:null;
   }
+  if (use==='clubhouse') return warm?render:pick(random,brick);
   if (use==='post' && west) return pick(random,westernPost);
   if (use==='library' && !warm && !west && p.f.area<1600) return pick(random,brick);
   if (early && (use==='office' || use==='post')) return pick(random,brick);
