@@ -176,5 +176,5 @@ test('hay lies in rows only where the picture shows them, and stands like a mead
   assert.equal(planField(o,t).pieces.length,0);
   assert.ok(planField({...o,windrows:true},t).pieces.length>10);
   assert.equal(fieldFinish({crop:'hay',depth:.5},{}).cls,CLASS.rough);
-  assert.equal(fieldFinish({crop:'hay',dormant:true,depth:.5},{arid:true}).cls,CLASS.dry);
+  assert.equal(fieldFinish({crop:'hay',dormant:true,depth:.5},{arid:true}).cls,CLASS.lawn);
 });

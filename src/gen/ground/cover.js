@@ -438,9 +438,9 @@ function box(src,cols,rows,r) {
 export const MOWN_ROW=252;
 /** Finish of one planted field: class, how deep its green, and how its rows lie (0..250 for half a turn; 255: farmed, nobody knows with what). */
 export function fieldFinish({crop,block,dormant,windrows,yaw=0,depth=.6},region={}) {
-  // (Hay stands like a meadow but for the days it lies cut; in dry country what is brown was never watered.)
-  if (crop==='hay' && windrows) return {cls:CLASS.lawn,depth:115,lie:255};
-  if (crop==='pasture' || crop==='hay' && !(region.arid && dormant)) return {cls:CLASS.rough,depth:Math.round(255*depth),lie:255};
+  // (Hay stands like a meadow but for the days it lies cut; in dry country it is watered, and a brown one has just been cut.)
+  if (crop==='hay' && (windrows || region.arid)) return {cls:CLASS.lawn,depth:windrows?115:150,lie:255};
+  if (crop==='pasture' || crop==='hay') return {cls:CLASS.rough,depth:Math.round(255*depth),lie:255};
   // The canopy is instanced separately. Use climate and dormancy only
   // if the photo could not resolve the exposed alley between rows.
   if (crop==='vineyard' || crop==='orchard') {
@@ -448,7 +448,7 @@ export function fieldFinish({crop,block,dormant,windrows,yaw=0,depth=.6},region=
     const bare=block?.alley?block.alley==='soil':dormant || region.arid || region.biome==='california';
     return {cls:bare?CLASS.soil:CLASS.dry,depth:bare?140:40,lie:MOWN_ROW};
   }
-  const cls=crop==='bare'?CLASS.soil:crop==='grain' || crop==='hay' || dormant?CLASS.dry:CLASS.crop;
+  const cls=crop==='bare'?CLASS.soil:crop==='grain' || dormant?CLASS.dry:CLASS.crop;
   return {cls,depth:Math.round(255*(cls===CLASS.crop?depth:cls===CLASS.dry?.2:.55)),lie:Math.round((yaw/Math.PI%1+1)%1*250)};
 }
 function plantedFields(tile,fields) {
@@ -650,8 +650,8 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     const width=grassy || turf && seen?(1-.25*low)*(1-.6*town)*(1-.9*yard)*(seen?.wide ?? 1):Math.max(1.3,seen?.wide ?? 0)+.65*low;
     // The mower goes along a country road one width of its bar; behind that the grass stands until the autumn, with the weeds.
     if (grassy && mown && town<.4) {
-      // (verge.js says how far, or that it never comes; the line it leaves wanders, and what stands behind it runs together in drifts.)
-      const mow=seen?.mow ?? 2.5,never=mow<.5,cut=(1-ramp(d+(seen && !never?wander(...fixedOf(x,z,tile.origin)):0),mow,mow+(never?.4:1.2)))*(1-town)*(cls===CLASS.forest?.35:1),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
+      // (verge.js says how far, or that it never comes; the line it leaves wanders, and what stands behind it runs together in drifts. Where the whole strip is cut it is so under trees too.)
+      const mow=seen?.mow ?? 2.5,never=mow<.5,cut=(1-ramp(d+(seen && !never?wander(...fixedOf(x,z,tile.origin)):0),mow,mow+(never?.4:1.2)))*(1-town)*(cls===CLASS.forest && mow<8?.35:1),tall=(1-cut)*(mown.home(x,z)<=0?.85:0)*(1-town),put=(from,to,k)=>{const v=Math.round(a[o+from]*k);a[o+from]-=v;a[o+to]+=v;};
       put(2,0,cut);put(3,0,cut);put(1,0,cut*.8);put(0,2,tall);put(1,2,tall*.6);
     }
     // Salt, grit and the plough: what grows next to the paving is thin and pale, half of it straw.
