@@ -120,7 +120,7 @@ function decision(tile,p,other,fromLabels=false) {
   const samples=fromLabels?[]:probes(p,commonWindow(p.box),5),light=sampleLight(tile.imagery);
   if (samples.length && tile.imagery) {
     const trees=crop==='orchard' || crop==='vineyard';
-    measurement=stripes(light,...samples[samples.length>>1],yaw,2,trees?10:crop==='hay'?9:5,!trees && crop!=='hay');
+    measurement=stripes(light,...samples[samples.length>>1],yaw,2,trees?10:5,!trees);
     // Rows run along an edge of the field unless the picture says otherwise, and clearly.
     if (measurement.confidence>.45) {
       yaw+=Math.round((measurement.yaw-yaw)/(Math.PI/2))*Math.PI/2;
@@ -161,8 +161,6 @@ function decision(tile,p,other,fromLabels=false) {
   // cropYear) as a field of ordinary green. Small grain is off by midsummer and stays as it was seen.
   const unread=dormant && sownYearly(crop,tile.region),seen=unread?null:fresh;
   if (unread) dormant=false;
-  // Hay lies in rows for some days of a summer: only where the picture shows them. At other times it stands, a meadow like any other.
-  const windrows=crop==='hay' && measurement.across>=3.4;
   const depth=clamp(.36+(seen ?? .1)*1.5+(DEPTH[crop] ?? 0),.08,.95);
   // The plants are as deep a green as the ground beneath them is drawn (render/ground-materials.js).
   const tint=TINT[crop]?.map((v,k)=>v*([1.24,1.12,1][k]*(1-depth)+[.76,.9,.98][k]*depth)*(fromLabels?[.91,.74,.80][k]:1)) ?? [1,1,1];
@@ -173,7 +171,7 @@ function decision(tile,p,other,fromLabels=false) {
   const circle=fromLabels || block?null:p.csb?p.circle:p.kind==='farm'?pivotCircle(p.outer):null;
   decide(tile,'field',key,`${crop} ${dormant?'dormant':'green'} ${yaw.toFixed(3)} ${across.toFixed(2)} ${growth.toFixed(2)} ${tint.map(v=>v.toFixed(2)).join()} ${circle?circle.r.toFixed(0):''}`);
   return {id:p.id,key,shape:p,other,depth,box:subset(p.box,tile.bounds),crop,yaw,across,block,along:parseFloat(p.raw?.plant_spacing) || block?.along || 5,phase:[0,0],
-    growth,tint,dormant,circle,fromLabels,unread,windrows,confidence:fromLabels?(crop==='farmland'?.55:.8):.9};
+    growth,tint,dormant,circle,fromLabels,unread,confidence:fromLabels?(crop==='farmland'?.55:.8):.9};
 }
 const DEPTH={soybean:.14,cotton:-.1,sorghum:-.1,vegetable:-.04};
 // Linear multipliers that bring the leaf atlas to the tone of a field seen from above.
