@@ -507,5 +507,7 @@ export function imagerySampler(blocks) {
     ndvi:(x,z)=>{const c=at('cir',x,z,scratch);return c && (c[0]-c[1])/(c[0]+c[1]+1);},
     nir:(x,z)=>at('cir',x,z,scratch)?.[0] ?? null,
     blockAt:(bx,bz)=>byKey.get(`${bx},${bz}`) ?? null,
+    /** Is this spot on the photograph every block should read, infrared and all? Not on another service's, nor on the mosaic that stands in for one. */
+    preferred:(x,z)=>{const b=byKey.get(`${Math.floor(x/BLOCK)},${Math.floor(z/BLOCK)}`);return b?.source==='naip' && b.survey===PREFERRED;},
   };
 }
