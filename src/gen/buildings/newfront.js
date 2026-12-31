@@ -57,7 +57,7 @@ export function composeFront(plan,look,garage,door,random) {
   }
   // The door in a piece of its own, two floors high under a steep gable. Where single returns were at hand and showed none there is none.
   const wall=d && solids[door.run.solid];
-  if (d && wall && !wall.pop && !wall.low && wall.type==='gable' && !(plan.measured && plan.dotted) && plan.storeys>=2 && random()<want.entry) {
+  if (d && wall && !wall.pop && !wall.low && !wall.lift && wall.type==='gable' && !(plan.measured && plan.dotted) && plan.storeys>=2 && random()<want.entry) {
     const w=2.7+random()*.7,R=d.R,[lo,hi]=span(wall.rect,f),at=fitted(Math.max(lo,d.t-w/2),Math.min(hi,d.t+w/2),R,lo,hi,.5);
     const deep=(wall.rect[3-k]-wall.rect[1-k])/2,free=at && !masses.some(i=>over(at[0]-.25,at[1]+.25,...span(solids[i].rect,f))>0) && clear(at[0],at[1],R,-1);
     if (free && Math.abs(R-reachOf(wall.rect,f))<.12) {

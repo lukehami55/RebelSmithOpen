@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {solid,heightAt,ridgeOf,ridgeLine,slopeOver,topAt} from './roof.js';
+import {openEnds,closeEnds,runBack} from './roofends.js';
+import {rng} from '../../core/rng.js';
+
+const main=solid({rect:[0,0,14,9],eave:3,slope:.5,axis:'u',type:'gable',main:true}),what=l=>openEnds(l).map(e=>e.what);
+/** Returns of a roof, one to every three quarters of a metre. */
+const seen=(l,[u0,v0,u1,v1],step=.75)=>{const out=[];for (let u=u0+.3;u<u1;u+=step) for (let v=v0+.3;v<v1;v+=step) {const h=topAt(l,u,v);if (h>-1e3) out.push([u,v,h]);}return out;};
+
+test('a saltbox has one pitch, two eaves and its ridge nearer the high one',()=>{
+  const s=solid({rect:[0,0,10,8],eave:3,slope:.5,axis:'u',type:'gable',lift:[0,2]});
+  assert.equal(ridgeLine(s),6);assert.equal(ridgeOf(s),6);
+  assert.equal(heightAt(s,5,0),3);assert.equal(heightAt(s,5,8),5);assert.equal(heightAt(s,5,6),6);
+  assert.deepEqual(slopeOver(s,3),{eave:3,deep:6});assert.deepEqual(slopeOver(s,1),{eave:5,deep:2});
+  assert.deepEqual(what([s]),[]);
+  assert.deepEqual(slopeOver(main,1),{eave:3,deep:4.5});assert.equal(ridgeLine(main),4.5);
+});
+
+test('half a gable and a slope against a wall are found, proper ends are not',()=>{
+  const wing=o=>solid({rect:[-6,0,0,9],eave:3,slope:.7,type:'shed',rise:0,parent:0,...o});
+  assert.deepEqual(what([main]),[]);
+  assert.deepEqual(what([main,wing()]),['sheer']);
+  assert.deepEqual(what([main,wing({type:'gable',axis:'u',slope:.5})]),[]);
+  // A lean-to under the gable wall.
+  assert.deepEqual(what([main,solid({rect:[-3,2,0,7],eave:2.4,slope:.25,type:'shed',rise:0,parent:0})]),[]);
+  // Two gables side by side, the low one falling against the wall of the tall one.
+  const tall=solid({rect:[0,0,14,9],eave:6,slope:.5,axis:'u',type:'gable'}),low=solid({rect:[0,9,14,14],eave:3,slope:.5,axis:'u',type:'gable',parent:0});
+  assert.deepEqual(what([tall,low]),['trap']);
+});
+
+test('half a gable gets its other half where the house goes on, a short one at an outer wall',()=>{
+  const half=solid({rect:[-5,0,0,9],eave:3,slope:.7,type:'shed',rise:0,parent:0}),l=[main,half],pair=solid({rect:[-5,0,5,9],eave:3,slope:.7,axis:'v',type:'gable'}),got=closeEnds(l,seen([main,pair],[-5,0,14,9]),l,[.5]);
+  assert.deepEqual(openEnds(got),[]);assert.equal(got[1].type,'gable');assert.ok(got[1].rect[2]>1,'it runs on over the main roof');
+  assert.ok(Math.abs(heightAt(got[1],-4,4)-heightAt(half,-4,4))<.05,'the slope that was measured stays');
+  const alone=solid({rect:[0,0,7,9],eave:3,slope:.7,type:'shed',rise:0,main:true}),box=closeEnds([alone],seen([alone],[0,0,7,9]),[alone],[.7]);
+  assert.deepEqual(openEnds(box),[]);assert.deepEqual(box[0].rect,alone.rect);
+});
+
+test('a true single slope stays, and so does half of a pair of homes',()=>{
+  const low=solid({rect:[0,0,6,16],eave:3,slope:.25,type:'shed',rise:0,main:true}),dots=seen([low],[0,0,6,16]);
+  assert.equal(closeEnds([low],dots,[low],[.25])[0],low);
+  // Nobody saw it: a roof like any other.
+  assert.notEqual(closeEnds([low],[],[low],[.25])[0].type==='shed' && what(closeEnds([low],[],[low],[.25])).length,1);
+  const steep=solid({rect:[0,0,6,16],eave:3,slope:.6,type:'shed',rise:0,main:true}),on=seen([steep],[0,0,6,16]);
+  assert.equal(closeEnds([steep],on,[steep],[.6],u=>u>6)[0],steep);
+  assert.notEqual(closeEnds([steep],on,[steep],[.6])[0],steep);
+});
+
+test('a strip beside a taller wall leans on it, two measured gables of unequal height stay',()=>{
+  const tall=solid({rect:[0,0,14,9],eave:6,slope:.5,axis:'u',type:'gable',main:true}),strip=solid({rect:[0,9,14,12],eave:3,slope:.5,axis:'u',type:'gable',parent:0});
+  const lean=solid({rect:[0,9,14,12],eave:2.8,slope:.33,type:'shed',rise:3}),got=closeEnds([tall,strip],seen([tall,lean],[0,0,14,12]),[tall,strip],[.5]);
+  assert.deepEqual(openEnds(got),[]);assert.equal(got[1].type,'shed');assert.equal(got[1].rise,3);
+  const wide=solid({rect:[0,9,14,17],eave:3,slope:.5,axis:'u',type:'gable',parent:0}),pair=[tall,wide];
+  assert.equal(closeEnds(pair,seen(pair,[0,0,14,17]),pair,[.5])[1],wide);
+});
+
+test('whatever a fit brings, no slope is left standing in the air',()=>{
+  const r=rng(77),pick=(a,b)=>a+(b-a)*r();
+  for (let n=0;n<160;n++) {
+    const l=[solid({rect:[0,0,pick(7,16),pick(6,12)],eave:pick(2.6,5.5),slope:pick(.3,.9),axis:r()<.5?'u':'v',type:'gable',main:true})],[,,W,D]=l[0].rect;
+    for (let k=0;k<1+r()*3;k++) {const u=pick(-5,W-1),v=pick(-5,D-1);l.push(solid({rect:[u,v,u+pick(1.5,8),v+pick(1.5,8)],eave:pick(2.4,5),slope:pick(.36,1),type:r()<.7?'shed':'gable',rise:Math.floor(r()*4),axis:r()<.5?'u':'v',hip:[false,false],parent:0}));}
+    assert.deepEqual(openEnds(closeEnds(l,n%2?seen(l,[-5,-5,20,20],1.2):[],l,[.5])).filter(e=>e.what==='sheer'),[],`${n}`);
+  }
+});
+
+test('a gable across a slope runs back until its ridge dies into the roof, or is not built',()=>{
+  const hipped=solid({rect:[0,0,14,9],eave:3,slope:.5,axis:'u',type:'gable',hip:[true,true]}),set=(u,slope)=>solid({rect:[u-2.5,0,u+2.5,4.5],eave:3,slope,axis:'v',type:'gable',side:3,decor:true});
+  const plain=set(7,.8);assert.equal(runBack([hipped],plain),plain);
+  // Higher than the house: no higher than its ridge, and as far back as that.
+  const over=runBack([hipped],set(7,.95));
+  assert.ok(Math.abs(ridgeOf(over)-5.25)<.05 && over.rect[3]>4.4,`${over.rect}`);
+  // Over the hip end the roof is lower where the gable would stop, and higher a little farther on.
+  const end=solid({rect:[0,2,4.5,7],eave:3,slope:.8,axis:'u',type:'gable',side:2,decor:true}),long=runBack([solid({rect:[0,0,14,14],eave:3,slope:.4,axis:'u',type:'gable',hip:[true,true]})],end);
+  assert.ok(long.rect[2]>4.5 && heightAt(long,long.rect[2]-.01,4.5)<3+.4*4.5+.05,`${long.rect}`);
+  assert.equal(runBack([hipped],set(.6,1.2)),null);
+});

@@ -1,5 +1,5 @@
 // Front-of-house pieces chosen by the builder's model: cross gables, porches, garage eyebrows.
-import {solid} from './roof.js';
+import {solid,slopeOver} from './roof.js';
 import {WALL} from './style.js';
 
 const boxOf=(a,b)=>[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];
@@ -28,7 +28,7 @@ export function addFrontGable(plan,o,list,garage,door) {
   const run=kind==='entry'?door?.run.solid===0 && door.run.len>5.5 && door.run:list.find(r=>r.solid===0 && r.len>(kind==='steep'?6.6:7.5));
   if (!run) return;
   // Over the end of a hipped roof a gable runs back as far as that slope goes.
-  const depth=(main.axis==='u'?main.rect[3]-main.rect[1]:main.rect[2]-main.rect[0])/2,tone=o.model.tone,spots=[];
+  const own=main.lift && slopeOver(main,front),depth=own?own.deep:(main.axis==='u'?main.rect[3]-main.rect[1]:main.rect[2]-main.rect[0])/2,tone=o.model.tone,spots=[];
   // Away from the door, on the wider half of the wall.
   const free=door && door.run===run?(door.s>run.len/2?.27:.73):tone%2?.27:.73;
   if (kind==='entry') spots.push({s:door.s,w:2.7,slope:1.5});
@@ -49,7 +49,7 @@ export function addFrontGable(plan,o,list,garage,door) {
     const slope=Math.min(t.slope ?? plan.slope*1.12,plan.slope*depth*.94/(w/2));
     const over=[plan.ov,plan.ov,plan.ov,plan.ov];
     over[front]=Math.min(.32,plan.ov);over[(front+2)%4]=0;
-    plan.solids.push(solid({rect:boxOf(at(run,s-w/2,t.nest ?? 0),at(run,s+w/2,-depth)),eave:main.eave-(t.nest?.28:0),slope,axis:front%2?'v':'u',type:'gable',over,storeys:main.storeys,decor:true,parent:0,side:front}));
+    plan.solids.push(solid({rect:boxOf(at(run,s-w/2,t.nest ?? 0),at(run,s+w/2,-depth)),eave:(own?own.eave:main.eave)-(t.nest?.28:0),slope,axis:front%2?'v':'u',type:'gable',over,storeys:main.storeys,decor:true,parent:0,side:front}));
   }
 }
 
@@ -60,15 +60,15 @@ export function addFrontGable(plan,o,list,garage,door) {
 export function addDormers(plan,o,random) {
   const main=plan.solids[0],front=plan.front,want=o.look?.dormer;
   if (!want?.n || main.rot || main.type!=='gable' || plan.solids.some((s,i)=>i && s.side===front && (s.dormer || s.decor || !s.low && s.walls && s.parent===0))) return;
-  const alongFront=front%2===1?'u':'v',[u0,v0,u1,v1]=main.span,len=alongFront==='u'?u1-u0:v1-v0,deep=(alongFront==='u'?v1-v0:u1-u0)/2;
+  const alongFront=front%2===1?'u':'v',[u0,v0,u1,v1]=main.span,len=alongFront==='u'?u1-u0:v1-v0,{deep,eave:foot}=main.lift?slopeOver(main,front):{deep:(alongFront==='u'?v1-v0:u1-u0)/2,eave:main.eave};
   if (main.axis!==alongFront && !main.hipped || len<6 || deep<2.4) return;
   let {n:count}=want;
   const rise=main.slope*(main.axis===alongFront?deep:Math.min(deep,len/2)),tall=want.kind==='shed'?1.05:1.2,set=.7,slope=want.kind==='shed'?.16:want.kind==='hip'?.5:want.w<1.8?.9:.55;
   let w=Math.min(want.w,plan.measured?2.3:9,len*.4);
   if (count>1 && len<8.2) count=random()<.5?1:0;
-  const eave=main.eave+main.slope*set+tall,top=eave+slope*(want.kind==='shed'?deep-set:w/2)-main.eave;
+  const eave=foot+main.slope*set+tall,top=eave+slope*(want.kind==='shed'?deep-set:w/2)-foot;
   // It has to fit under the ridge.
-  if (!count || top>rise-.08 && !(want.kind==='hip' && (w=Math.min(w,1.9)) && eave+slope*w/2-main.eave<rise-.05)) return;
+  if (!count || top>rise-.08 && !(want.kind==='hip' && (w=Math.min(w,1.9)) && eave+slope*w/2-foot<rise-.05)) return;
   const reach=main.hipped?len/2-(set+tall/main.slope)*.8:len/2-1,step=count===3?Math.min(3.4,reach-w/2):Math.min(len*.25,reach-w/2);
   if (reach<w/2) return;
   for (let k=0;k<count;k++) {
