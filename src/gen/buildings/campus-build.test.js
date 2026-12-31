@@ -4,7 +4,8 @@ import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
 import {belowRidge,blockPitch,measuredPitch,outbuildingSolids} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
-import {pitchedCampus} from './campus-build.js';
+import {pitchedCampus,stretches} from './campus-build.js';
+import {campusWall} from './campus-kit.js';
 import {hydrate} from './plan.js';
 import {pitched} from './far.js';
 import {Sink} from './mesh.js';
@@ -100,6 +101,44 @@ test('a slope closed against the wall beside it does not stand up as a gable ove
   const m=measuredPitch(p,.5);
   assert.ok(m?.solids.length>2);
   for (const s of m.solids) assert.ok(ridgeOf(s)<12.5,`${s.axis} ${ridgeOf(s)}`);
+});
+test('a long front with a low lean-to at one end keeps its rows of windows along the rest',()=>{
+  const e={len:35},low=s=>s>29?2.9:7,list=stretches(e,2.9,low);
+  assert.deepEqual(list.map(w=>[Math.round(w.s0),Math.round(w.s1),w.y1]),[[0,29,7],[29,35,2.9]]);
+  assert.ok(list[0].s1<=29,'no window reaches over the lean-to');
+  // In the middle, at both ends, and too short or too little to matter; the pieces always make up the whole wall.
+  assert.deepEqual(stretches(e,2.9,s=>s>12 && s<20?2.9:7).map(w=>w.y1),[7,2.9,7]);
+  assert.deepEqual(stretches(e,2.9,s=>s>4 && s<9?7:2.9),[{s0:0,s1:35,y1:2.9}]);
+  assert.deepEqual(stretches(e,2.9,s=>s>12?5:2.9).map(w=>w.y1),[2.9]);
+  assert.deepEqual(stretches(e,2.9,()=>7),[{s0:0,s1:35,y1:7}]);
+  for (const f of [low,s=>s%14>5?8:3,s=>s<.2?3:9]) {const l=stretches(e,2.9,f);assert.ok(l[0].s0===0 && l.at(-1).s1===35 && l.every((w,i)=>!i || w.s0===l[i-1].s1));}
+  assert.deepEqual(stretches({len:.4},2.9,()=>7),[{s0:0,s1:.4,y1:7}]);
+});
+test('a hall under eaves of one low storey has windows',()=>{
+  const wall=y1=>campusWall({use:'class',age:'mid',scheme:.4,seed:3,floors:2,fh:4.1,pitched:true,wall:{code:1,colour:[.4,.2,.15]},stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:2,bay:3.2}},{len:30,y0:0,y1,body:8,role:'front',ground:true,crown:true,pitched:true,main:true,door:15,long:60,glassAt:null}).fields.filter(f=>f.bay);
+  assert.ok(wall(2.9).length && wall(2.9).every(f=>f.hi<=2.9));
+  assert.equal(wall(2.3).length,0);
+});
+test('a low flat wing before a taller hall has a row of windows; that of a stage stays bare but for its glass doors',()=>{
+  for (const age of ['old','mid','new']) for (const H of [2.9,3.2,3.6,4]) {
+    const glass=(use,o)=>campusWall({use,age,scheme:.4,seed:3,floors:3,fh:4.1,wall:{code:1,colour:[.4,.2,.15]},stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:2,bay:3.2}},{len:30,y0:0,y1:H,body:H,role:'side',ground:true,crown:true,main:false,door:null,long:60,glassAt:null,...o}).fields.filter(f=>f.bay);
+    const w=glass('class');
+    assert.ok(w.length && w.every(f=>f.lo>=0 && f.hi<=H),`${age} ${H}`);
+    assert.equal(glass('arts').length,0,`${age} ${H}`);
+    assert.ok(glass('arts',{main:true,role:'front',door:15}).every(f=>f.a>4 && f.b<26),`${age} ${H}`);
+    // A plant: small windows high in the wall, a door, a door for goods; nothing over another.
+    for (const len of [19,30,48]) for (const door of [3,len/2,len-3]) {
+      const l=campusWall({use:'plant',age,scheme:.4,seed:3,floors:2,fh:4.1,wall:{code:1,colour:[.4,.2,.15]},stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:2,bay:3.2}},{len,y0:0,y1:H,body:H,role:'front',ground:true,crown:true,main:true,door,long:60,glassAt:null}).fields,g=l.filter(f=>f.bay),area=g.reduce((s,f)=>s+(f.b-f.a)*(f.hi-f.lo),0);
+      assert.ok(g.length>2 && area<len*H*.4,`${len} ${door} ${area}`);
+      assert.ok(Math.abs(l.reduce((s,f)=>s+(f.b-f.a)*(f.hi-f.lo),0)-len*H)<.1,`${len} ${door} ${H}`);
+    }
+  }
+});
+test('windows of a hall stand in fields a floor high at least: the wall draws none in a lower one',()=>{
+  const miss=new Map();
+  for (const use of ['class','main','hall','lab','library','union','rec','arts','museum','plant']) for (const age of ['old','mid','new']) for (const modern of age==='new'?[null,'slab','frame','plain']:[null]) for (const n of [1,2,3,5]) for (const scheme of [.1,.45,.9]) for (const H of [3,4.4,6.2,8,11,15.5]) for (const o of [{role:'front',main:true,door:17},{role:'side',main:false,door:null},{role:'side',main:false,door:null,open:true}]) for (const foot of use==='rec' && age!=='old'?[null,{code:1,colour:[.3,.3,.3]}]:[null])
+    for (const f of campusWall({use,age,scheme,seed:3,floors:n,fh:4.1,modern,foot,wall:{code:1,colour:[.4,.2,.15]},stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:2,bay:3.2}},{len:36,y0:0,y1:H,body:H,ground:true,crown:true,long:60,glassAt:null,...o}).fields) if (f.bay && (f.hi-f.lo)/f.fh<.98) miss.set([use,age,modern].join(),[n,scheme,H,o.role,f.style,f.lo,f.hi,f.fh].map(v=>+v || v).join());
+  assert.deepEqual([...miss],[]);
 });
 test('a garage has the roof the survey saw, but where the survey met something of several storeys it stays a garage',()=>{
   const of=eave=>{const up=eave+1.5;return outbuildingSolids({kind:'garage',front:0,f:{area:36,seed:7},district:{pitch:.5,hip:0},reg:{orthogonal:true,local:[[-3,-3],[3,-3],[3,3],[-3,3]]},

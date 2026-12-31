@@ -18,6 +18,24 @@ export function pitchedCampus(p,tile) {
   if (!laid.has(p)) laid.set(p,layPitched(p,tile));
   return laid.get(p);
 }
+/**
+ * A wall under roofs of unequal height: [{s0,s1,y1}], y1 where its windows end. One stretch up to the lowest eave over it, `least` or more; but where at least
+ * six metres of it stand a storey higher, as beside a lean-to at one end, those are a stretch of their own. eaveAt(s): the eave over it there.
+ */
+export function stretches(e,least,eaveAt) {
+  const low=Math.min(...[.08,.3,.5,.7,.92].map(k=>eaveAt(e.len*k))),y=low>least+.5?low:least,n=Math.max(1,Math.floor(e.len)),d=e.len/n,list=[],over=[];
+  for (let i=0;i<=n;i++) over.push(eaveAt(Math.max(.05,Math.min(e.len-.05,d*i))));
+  let s=0;
+  for (let i=0,j;i<n;i=j+1) {
+    for (j=i;j<=n && over[j]>y+2.5;j++);
+    if ((j-1-i)*d<6) continue;
+    const s0=d*i,s1=j>n?e.len:d*(j-1);
+    if (s0>s) list.push({s0:s,s1:s0,y1:y});
+    list.push({s0,s1,y1:Math.min(...over.slice(i,j))});s=s1;
+  }
+  if (s<e.len) list.push({s0:s,s1:e.len,y1:y});
+  return list;
+}
 function layPitched(p,tile) {
   const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
   if (!pitch) return null;
@@ -25,11 +43,12 @@ function layPitched(p,tile) {
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
   // Roofs of one hall can start at different heights: a wall goes up to the eave over it, not to the lowest of them.
-  const roofs=pitch.solids.filter(s=>s.walls && !s.decor),tops=new Map(edges.map(e=>[e,Math.max(pitch.eave,Math.min(...[.08,.3,.5,.7,.92].map(k=>{
-    const [u,v]=p.reg.frame.local(...e.at(e.len*k,-.3));
+  const roofs=pitch.solids.filter(s=>s.walls && !s.decor),eaveAt=(e,s)=>{
+    const [u,v]=p.reg.frame.local(...e.at(s,-.3));
     return Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v)).map(s=>s.eave));
-  })))])),top=e=>tops.get(e)>pitch.eave+.5?tops.get(e):pitch.eave,body=Math.max(...edges.filter(e=>e.len>6).map(top),pitch.eave);
-  return {g,edges,floor,pitch,dormers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
+  },walls=new Map(edges.map(e=>[e,stretches(e,pitch.eave,s=>eaveAt(e,s))])),body=Math.max(...edges.filter(e=>e.len>6).flatMap(e=>walls.get(e).map(w=>w.y1)),pitch.eave);
+  return {g,edges,floor,pitch,dormers,front,at,look,top:e=>walls.get(e).find(w=>at<=w.s1 || w.s1===e.len).y1,walls:(e,o)=>walls.get(e).map(({s0,s1,y1})=>({s0,F:y1>pitch.eave?shifted(e,o):e,
+    layout:campusWall(look,{len:s1-s0,y0:0,y1,body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4 && at>=s0 && at<=s1?at-s0:null,long:p.f.len,glassAt:glassEnd(look,e,s0,s1)})}))};
 }
 export function buildPitchedCampus(sink,p,tile) {
   const m=pitchedCampus(p,tile);
@@ -39,9 +58,9 @@ export function buildPitchedCampus(sink,p,tile) {
   if (pitch.partial) courtyards(sink,p.b.holes,{y0:g.lo-.4,floor,top,code,colour,seed,facade:{floorH:pitch.eave/look.floors,bay:look.win.bay,style:look.win.style+16}});
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
-    drawCampusWall(sink,m.face(e,.03),0,floor,m.span(e),seed);
+    for (const w of m.walls(e,.03)) drawCampusWall(sink,w.F,w.s0,floor,w.layout,seed);
   }
-  const v=front?.len>4 && m.span(front).forward;
+  const v=front?.len>4 && m.walls(front,0).find(w=>w.layout.forward)?.layout.forward;
   if (front?.len>4) campusDoor(sink,front,{s:at,main:true},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:m.top(front),steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
   for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) (q.grand?campusDoor:campusSideDoor)(sink,edges[q.i],q.grand?{s:q.s}:q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
   for (const {c,near,s,eave,w,gable} of m.dormers) {
