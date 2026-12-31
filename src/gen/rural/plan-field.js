@@ -8,9 +8,9 @@ import {HEIGHT,ROWS} from './read-field.js';
 export function planField(obs,tile,options={}) {
   const {shape,box}=obs,crop=options.crop ?? obs.crop,yaw=options.yaw ?? obs.yaw;
   const r=recipe(crop,obs.id);
-  // Unknown and fallow parcels have a ground finish only.
-  if ((crop==='bare' || crop==='farmland' || crop==='pasture') && !options.crop) return r;
-  if (crop==='hay' && !options.crop && !obs.windrows) return r;
+  // Unknown and fallow parcels have a ground finish only. So has hay: it lies in rows a few days of the year, in curves as the machine went,
+  // and what the photo seemed to say of rows was wrong each time on sixteen fields read by eye first.
+  if (/^(bare|farmland|pasture|hay)$/.test(crop) && !options.crop) return r;
   const orchard=crop==='orchard',vine=crop==='vineyard',across=options.across ?? obs.across;
   const n=orchard?1:vine?4:ROWS[crop] ?? 6;
   const along=orchard?(options.along ?? obs.along):vine?(options.along ?? obs.block?.along ?? 12):Math.max(8,49/(across*n));
