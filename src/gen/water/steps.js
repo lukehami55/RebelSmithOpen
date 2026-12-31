@@ -126,18 +126,22 @@ export function fallsInSurvey({raw,use,size,at,near,dry=()=>NaN}) {
     let sum=0,t=0;
     for (let j=Math.max(0,r-2);j<=Math.min(size-1,r+2);j++) for (let i=Math.max(0,c-2);i<=Math.min(size-1,c+2);i++) if (use[j*size+i]) {const g=1/((i-c)**2+(j-r)**2);sum+=raw[j*size+i]*g;t+=g;}
     return t?sum/t-m || 1e-4:NaN;
-  },out=[];
+  },out=[],ends=new Map();
   for (let r=0;r<size-1;r++) for (let c=0;c<size-1;c++) {
     if (Number.isNaN(middle[r*size+c])) continue;
-    const v=[[c,r],[c+1,r],[c+1,r+1],[c,r+1]],f=v.map(p=>over(...p)),cuts=[];
+    const v=[[c,r],[c+1,r],[c+1,r+1],[c,r+1]],f=v.map(p=>over(...p)),cuts=[],sides=[];
     if (f.some(Number.isNaN)) continue;
     for (let k=0;k<4;k++) {
       const a=f[k],b=f[(k+1)%4];
       if (a>0===b>0) continue;
       const t=a/(a-b),q=v[k],s=v[(k+1)%4];
-      cuts.push(at(q[0]+(s[0]-q[0])*t,q[1]+(s[1]-q[1])*t));
+      sides.push([`h${c},${r}`,`v${c+1},${r}`,`h${c},${r+1}`,`v${c},${r}`][k]);cuts.push(at(q[0]+(s[0]-q[0])*t,q[1]+(s[1]-q[1])*t));
     }
-    if (cuts.length===2 && Math.hypot(cuts[1][0]-cuts[0][0],cuts[1][1]-cuts[0][1])>.4) out.push(cuts);
+    if (cuts.length===2 && Math.hypot(cuts[1][0]-cuts[0][0],cuts[1][1]-cuts[0][1])>.4) {
+      out.push({cuts,sides,rim:c===RIM || r===RIM || c===size-RIM-2 || r===size-RIM-2});
+      for (const k of sides) ends.set(k,(ends.get(k) ?? 0)+1);
+    }
   }
-  return out;
+  // A lone piece of a few metres is a boulder or a seam in the survey, never yet a fall. (At the rim the next piece may lie out of sight.)
+  return out.filter(f=>f.rim || f.sides.some(k=>ends.get(k)>1)).map(f=>f.cuts);
 }

@@ -5,7 +5,7 @@ import {hashPoint,rng} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {overlaps} from '../../data/geography.js';
 import {COLOURS,PATTERN} from '../recreation/builder.js';
-import {halfOf,stepAt} from './falls.js';
+import {halfOf,stepAt,stretches} from './falls.js';
 import {lineOf} from './steps.js';
 import * as clip from '../ground/clip.js';
 import {meshRegion} from '../ground/mesh.js';
@@ -26,7 +26,7 @@ export function buildWorks(tile,plan,build,put,collide) {
   }
   // Level on either side of a line, and the foot of the body between them.
   function wall(f,spec) {
-    const half=halfOf(f),list=samples(f.points,4),steps=list.map((b,i)=>{const a=list[i-1],l=a?Math.hypot(b.x-a.x,b.z-a.z):0;return l<.2?null:stepAt(plan,f,(a.x+b.x)/2,(a.z+b.z)/2,(b.x-a.x)/l,(b.z-a.z)/l);});
+    const half=halfOf(f),list=stretches(f.points,4),steps=list.map((b,i)=>{const a=list[i-1],l=a?Math.hypot(b.x-a.x,b.z-a.z):0;return l<.2?null:stepAt(plan,f,(a.x+b.x)/2,(a.z+b.z)/2,(b.x-a.x)/l,(b.z-a.z)/l);});
     // At the bank, where water stands on one side only, it is as high as the stretch beside it: that is its abutment.
     const beside=i=>[1,-1,2,-2,3,-3].map(k=>steps[i+k]).find(s=>s?.both);
     for (let i=1;i<list.length;i++) {

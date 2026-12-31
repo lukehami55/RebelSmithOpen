@@ -1,7 +1,7 @@
 // Meshes: the water surface with what its shader needs at every vertex, and the
 // bed beneath it. Fine along the shore, coarse in the open.
 import * as clip from '../ground/clip.js';
-import {meshRegion,rimPacket,surfacePacket} from '../ground/mesh.js';
+import {meshRegion,mergePackets,rimPacket,surfacePacket} from '../ground/mesh.js';
 import {boundsOf} from '../recreation/builder.js';
 import {CODE,KINDS,SALT} from './kinds.js';
 import {waterField} from './field.js';
@@ -10,7 +10,7 @@ import {evidenceOf} from '../../world/feature-evidence.js';
 import {bodyFields} from './bodies.js';
 import {S} from './shore.js';
 import {CUT} from './steps.js';
-import {around,fallSheets,fallsOf,landings,whiteAt} from './falls.js';
+import {around,fallRock,fallSheets,fallsOf,landings,whiteAt,whites} from './falls.js';
 
 const BAND=9,DEEP=30,TUCK=.9,SWASH=9;
 const BED_TONE={sand:248,gravel:185,soil:101};
@@ -28,7 +28,10 @@ export function waterMeshes(tile,plan,field) {
     const bed=(x,z)=>plan.bed(x,z,field.height(x,z,true));
     const beds=[[clip.subtract(regions.all,inner),4],[middle,8]].map(([r,cell])=>surfacePacket(meshRegion(within(edges.length?clip.subtract(r,edges):r),bounds,cell),'bed',field,{heightAt:bed})).filter(Boolean);
     // Closed from below along the tile's edge, as the ground is.
-    out.push(...beds,rimPacket(beds,bounds,1.5));
+    const rim=rimPacket(beds,bounds,1.5),rock=beds.length?fallRock(falls,bounds,tile.origin):null;
+    // The rock that water falls over is a part of the bed.
+    if (rock) beds[0]=mergePackets([beds[0],{...beds[0],position:Float32Array.from(rock.position),normal:Int16Array.from(rock.normal,v=>Math.round(v*32767)),index:rock.index,bounds:boundsOf(rock.position)}]);
+    out.push(...beds,rim);
     // Solid, never drawn: the water over it is opaque.
     out.push(surfacePacket(meshRegion(within(deep),bounds,16),'bedDeep',field,{roadway:true}));
   }
@@ -37,10 +40,11 @@ export function waterMeshes(tile,plan,field) {
   const reach=clip.union(clip.offset(fresh,TUCK),clip.offset(salt,SWASH),regions.all);
   const open=[...regions.byKind.keys()].some(k=>k==='river' || k==='stream' || k==='canal')?8:16;
   // Where water lands the surface is meshed fine, for the white of it.
-  const land=falls.length?within(clip.intersect(reach,clip.union([...landings(falls),...around(falls)].map(clip.toRing)))):[],gone=[...land,...edges],cut=region=>gone.length?clip.subtract(region,gone):region;
+  const land=falls.length?within(clip.intersect(reach,clip.union([...landings(falls),...around(falls)].map(clip.toRing)))):[],below=land.length?clip.subtract(within(clip.intersect(clip.intersect(reach,inner),clip.union(whites(falls).map(clip.toRing)))),[...land,...edges]):[],gone=[...land,...below,...edges],cut=region=>gone.length?clip.subtract(region,gone):region;
   const parts=[meshRegion(within(cut(clip.subtract(reach,inner))),bounds,2),meshRegion(within(cut(middle)),bounds,8)];
   if (land.length) parts.push(meshRegion(clip.subtract(land,edges),bounds,2));
-  const sheets=fallSheets(falls,bounds);
+  if (below.length) parts.push(meshRegion(below,bounds,8));
+  const sheets=fallSheets(falls,bounds,{origin:tile.origin,beside:(x,z)=>plan.distance(x,z)<0?plan.level(x,z):field.height(x,z,true)});
   if (sheets) parts.push(sheets);
   out.push(surface(tile,plan,field,parts,'water',falls),surface(tile,plan,field,[meshRegion(within(cut(deep)),bounds,open)],'waterDeep'));
   return out.filter(Boolean);
@@ -70,7 +74,7 @@ function surface(tile,plan,field,parts,material,falls=[]) {
       let y=part.y?.[k/2] ?? plan.level(x,z);
       if (Number.isNaN(y)) y=ground-.5;
       const beach=salt?plan.shore.beach(x,z)*plan.surf(x,z):0;
-      const depth=part.y?1:y-ground;
+      const depth=part.depth?.[k/2] ?? y-ground;
       // Where waves run up a beach the sheet lies on the sand.
       if (d>0 && beach>.05) y=Math.max(y,ground+.035);
       position[v*3]=x;position[v*3+1]=y;position[v*3+2]=z;
@@ -79,7 +83,7 @@ function surface(tile,plan,field,parts,material,falls=[]) {
       if (part.flow) {f[0]=part.flow[k];f[1]=part.flow[k+1];} else plan.flow(x,z,f);
       const [gx,gz]=code===CODE.river || code===CODE.stream?plan.steep(x,z):[0,0],fall=Math.hypot(gx,gz);
       const churn=Math.min(1,Math.max(0,fall-.014)*20)*Math.max(0,Math.min(1,(-d-1)/4));
-      motion.set([f[0],f[1],part.white?.[k/2] ?? (falls.length?Math.max(churn,whiteAt(falls,x,z)):churn),beach],v*4);
+      motion.set([f[0],f[1],part.white?.[k/2] ?? (falls.length?Math.max(churn,whiteAt(falls,x,z,tile.bounds)):churn),beach],v*4);
       const own=fields.body(x,z)?.tone;
       if (own) {q2[0]=own[0];q2[1]=own[1];} else tint(x,z,KINDS[code],q2);
       tone[v*4]=Math.round(q2[0]*127.5);tone[v*4+1]=Math.round(q2[1]*255);tone[v*4+2]=salt?0:Math.round(fields.plants(x,z,d,plan.fetch(x,z))*255);

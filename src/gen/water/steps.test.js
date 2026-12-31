@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {boundsOf} from '../recreation/geometry.js';
-import {fallSheets,fallsOf,landings,whiteAt} from './falls.js';
+import {fallRock,fallSheets,fallsOf,landings,stretches,whiteAt} from './falls.js';
+import {clearOf} from './brink.js';
 import {farLevel} from './far.js';
 import {waterLevels} from './levels.js';
 import {barriers,lineOf,mappedSteps} from './steps.js';
@@ -127,4 +128,43 @@ test('where a weir bends its falling sheet has neither a gap nor an overlap',()=
     // The last points of the piece before the bend are the first of the piece after it.
     for (let r=0;r<6;r++) {const a=((k-1)*12+r*2+1)*2,b=(k*12+r*2)*2;assert.ok(Math.hypot(p[a]-p[b],p[a+1]-p[b+1])<.08);}
   }
+});
+
+test('a stretch of a line never runs across a corner of it',()=>{
+  const list=stretches([[0,0],[7,0],[7,9]],4);
+  assert.ok(list.some(p=>p.x===7 && p.z===0));
+  assert.ok(list.every((p,i)=>!i || Math.hypot(p.x-list[i-1].x,p.z-list[i-1].z)<6));
+  assert.equal(stretches([[0,0],[5,.1],[10,0],[15,.1]],4).length,5,'a slight bend is none');
+});
+
+test('over rock the sheet is broken: thick and thin, one edge where two pieces meet, rock behind it, its open ends turned down',()=>{
+  const plan={found:[[[0,0],[0,8]],[[0,8],[2,16]],[[2,16],[2,24]]],distance:()=>-9,level:x=>x<1?106:100},tile={vectors:{},padded:[-99,-99,99,99]},falls=fallsOf(tile,plan),box=[-50,-50,50,50];
+  assert.equal(falls.length,3);
+  assert.deepEqual(falls.map(f=>f.free.filter(Boolean).length).sort(),[0,1,1]);
+  const s=fallSheets(falls,box,{beside:()=>103}),rock=fallRock(falls,box,null);
+  assert.ok(s.depth.some(v=>v<.05) && s.depth.some(v=>v>.9),'some of it is thin, some thick');
+  // Row by row: the last column of a piece is the first of the next.
+  const rows=falls.map(f=>{const q=fallSheets([f],box,{beside:()=>103}),n=q.y.length/6;return [0,1,2,3,4,5].map(r=>{const at=c=>[q.p[(r*n+c)*2],q.y[r*n+c],q.p[(r*n+c)*2+1]];return [at(f.free[0]?1:0),at(n-1-(f.free[1]?1:0))];});}),apart=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+  assert.ok([0,1,2,3,4,5].every(r=>[[0,1],[1,2],[1,0],[2,1]].filter(([i,j])=>apart(rows[i][r][1],rows[j][r][0])<.1).length===2));
+  for (const [p,y,i] of [[s.p,s.y,s.i],[rock.position.filter((_,k)=>k%3!==1),rock.position.filter((_,k)=>k%3===1),rock.index]]) {
+    assert.ok(y.every(Number.isFinite) && Math.max(...y)<107 && Math.min(...y)>98);
+    // The drop faces down the river and up, wherever it is not a turned-down end.
+    let up=0;
+    for (let k=0;k<i.length;k+=3) {const v=[0,1,2].map(q=>[p[i[k+q]*2],y[i[k+q]],p[i[k+q]*2+1]]),u=v[1].map((q,j)=>q-v[0][j]),w=v[2].map((q,j)=>q-v[0][j]);if (u[2]*w[0]-u[0]*w[2]>-1e-6) up++;}
+    assert.ok(up>i.length/3*.85,`${up} of ${i.length/3}`);
+  }
+});
+
+test('the white a fall sends down the river is the same from either side of a tile border',()=>{
+  const plan={found:[[[238,0],[238,8]],[[238,8],[238,16]]],distance:()=>-9,level:x=>x<238?108:100},falls=fallsOf({vectors:{},padded:[-99,-99,400,99]},plan),far=falls.map(f=>({...f,x:f.x-14}));
+  for (const list of [falls,far]) for (const z of [2,8,13]) assert.ok(Math.abs(whiteAt(list,256,z,[0,0,256,256])-whiteAt(list,256,z,[256,0,512,256]))<1e-9);
+  assert.ok(whiteAt(falls,250,8,[0,0,256,256])>.7);
+  assert.equal(whiteAt(far,262,8,[256,0,512,256]),whiteAt([],0,0),'what a neighbour cannot see it does not whiten');
+});
+
+test('nobody keeps a boat in the last stretch above a fall, nor in the white of it below',()=>{
+  const plan={found:[[[0,0],[0,8]],[[0,8],[0,16]]],distance:()=>-9,level:x=>x<0?106:100},{brinks}=fallsOf({vectors:{},padded:[-99,-99,99,99]},plan);
+  assert.ok(clearOf(brinks,-10,8)<0 && clearOf(brinks,-50,8)<0 && clearOf(brinks,-75,8)>0,'above');
+  assert.ok(clearOf(brinks,10,8)<0 && clearOf(brinks,40,8)>0,'below');
+  assert.equal(clearOf([],0,0),Infinity);
 });
