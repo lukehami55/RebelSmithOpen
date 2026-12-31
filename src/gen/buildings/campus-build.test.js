@@ -6,6 +6,8 @@ import {belowRidge} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
 import {pitchedCampus,templeRoof} from './campus-build.js';
 import {hydrate} from './plan.js';
+import {pitched} from './far.js';
+import {Sink} from './mesh.js';
 
 function hall(name,width,depth,height,levels,year,o={}) {
   const t=site(),b={...rectangle(width,depth),kind:'university',height,levels,minHeight:0,year_built:year,start_date:String(year),name,...o};
@@ -86,4 +88,24 @@ test('the roof over a temple front starts at the eaves of its hall, and the wall
     assert.equal(pitch.solids[0].eave,want);assert.equal(pitch.eave,want);assert.equal(pitch.solids[1].eave,12.4);
     if (low<12) assert.ok(ridgeOf(pitch.solids[0])<ridgeOf(pitch.solids[1])+.01);
   }
+});
+const roofed=(rect,eave,axis,slope)=>solid({rect,eave,slope,axis,type:'gable',hip:[false,false],over:[.4,.4,.4,.4]});
+test('no gable stands behind a balustrade, and the one behind a pediment stays',()=>{
+  const edges=[{len:12,F:(s,y,o=0)=>[36-s,y,22+o],at:(s,o=0)=>[36-s,22+o]}],tile={surfaceAt:()=>'ground',height:()=>0};
+  for (const [use,scheme,flat] of [['hall',.2,true],['main',.9,false]]) for (const low of [5,12.4]) {
+    const p={campus:{way:{i:0,s:6},step:12,age:'old',portico:true,use,scheme,fh:3.5,floors:3,wall:{code:0},stone:[.6,.6,.5]},reg:{frame:{local:(x,z)=>[x,z]}}},pitch={eave:low,solids:[roofed([24,14,36,22],low,'v',.9),roofed([0,0,60,18],12.4,'u',.55)]};
+    templeRoof(p,pitch,edges,tile);
+    const rise=ridgeOf(pitch.solids[0])-12.4;
+    assert.ok(flat?rise<.7:rise>1.5,`${use} ${low}: ${rise}`);assert.equal(pitch.eave,12.4);
+  }
+});
+test('the distant shell closes the wall over a lower wing',()=>{
+  const sink=new Sink();
+  pitched(sink,{reg:{frame:{local:(x,z)=>[x,z],world:(u,v)=>[u,v],angle:0,c:1,s:0}}},0,{eave:6,solids:[roofed([0,0,60,18],12,'u',.5),roofed([24,14,36,30],6,'v',.5)]},{roofCode:0,roof:[.3,.3,.3]},[.5,.3,.2]);
+  let area=0;
+  for (const m of sink.output().meshes) for (let i=0;i<m.index.length;i+=3) {
+    const [a,b,c]=[0,1,2].map(k=>{const j=m.index[i+k]*3;return [m.position[j],m.position[j+1],m.position[j+2]];});
+    if ([a,b,c].every(q=>Math.abs(q[2]-18)<.05 && q[0]>23.9 && q[0]<36.1)) area+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]))/2;
+  }
+  assert.ok(area>45,`${area}`);
 });
