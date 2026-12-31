@@ -105,7 +105,7 @@ function todayOf(p,{wall,stone,metal,floors}) {
   const other=weighted(r,brick?red?[[block,.48],[plate,.3],[dark,.22]]:[[clay,.36],[block,.3],[plate,.34]]:[[deep,.34],[plate,.36],[clay,.3]]),foot=weighted(r,brick?[[block,.6],[red?dark:clay,.4]]:[[deep,.5],[clay,.25],[own(WALL.stone,WALLS.stone),.25]]);
   const order=low?n<.5?0:1:n<.34?0:n<.78?1:2,k=r(),way=r();
   return {order,other,foot,base:low?k<.45?1:0:k<.28?2:k<.52?1:0,band:mix(stone,PALE,.4),bay:order===2?5.2+r()*1.6:order===1?low?6.4+r()*2.4:7.6+r()*3.6:0,pier:1+r()*1.1,style:order===2?null:r()<(order?.55:.42)?{style:PAIR,bay:3.6}:order?{style:SASH,bay:3.1}:{style:RIBBON,bay:3.2},
-    way:way<.22?'slab':way<.46?'block':floors<4 && way<(p.f.zone?.campus?.5:.62)?'gable':'',rise:.9+r()*1.1,tower:!low && r()<.32?r()<.5?-1:1:0,shaft:r()<.4,mass:r()<.5,top:floors>2 && order!==2 && r()<.3,brow:r()<.22?1.1:0};
+    way:way<.22?'slab':way<.46?'block':floors<4 && way<(p.f.zone?.campus?.5:.62)?'gable':'',rise:.9+r()*1.1,tower:!low && r()<.32?r()<.5?-1:1:0,shaft:r()<.4,mass:r()<.5,top:floors>2 && order!==2 && r()<.3,brow:r()<.22?.75:0};
 }
 /** What the aerial says of a steep roof: red ones are of clay tile, green and blue ones of painted or weathered metal. Null: as the region has them. */
 export function campusRoofing(tint) {
@@ -455,8 +455,8 @@ function todayWall(look,w,out,{lo,hi,rows,R,street,floorY,L,la,lb,front,flat,win
   const {len,y0,y1}=w,{wall,metal,quiet:K}=look,{fields,trims}=out,D=w.door,free=w.crown && !w.pitched && !w.gabled && street,cuts=[],clear=(a,b,m=1.2)=>a>=0 && b<=len && !cuts.some(q=>a-m<q.b && b+m>q.a) && !w.ways?.some(s=>s>a-2.2 && s<b+2.2);
   const base=K.base===2 && street && rows>1,up=Math.min(hi,floorY(base || rows>1 && street?1:0)),roof=w.crown && !w.pitched && !look.brim;
   // The way in: of the second stuff, with the name on it; under a slab, a gable, or between the walls as a piece of glass two floors high.
-  const wide=Math.max(7.6,Math.min(12.5,len*.24));
-  if (L && free && K.way && len>wide+5) {const a=Math.max(.7,Math.min(len-wide-.7,D-wide/2));if (D-a>3 && a+wide-D>3) cuts.push({a,b:a+wide,kind:'way'});}
+  const wide=Math.min(len-1.4,Math.max(7.6,Math.min(12.5,len*.24)));
+  if (L && free && K.way && wide>6.4) {const a=Math.max(.7,Math.min(len-wide-.7,D-wide/2));if (D-a>3 && a+wide-D>3) cuts.push({a,b:a+wide,kind:'way'});}
   if (L && !cuts.length) cuts.push({a:la,b:lb,kind:'door'});
   if (free && rows>1) {
     // One stair tower, by an end of the front; the short sides have a shaft of the second stuff in their middle.

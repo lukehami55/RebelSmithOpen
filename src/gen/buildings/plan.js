@@ -639,8 +639,8 @@ export function eligibleWaterTank(p) {
  * ones, one in five elsewhere), and what the survey did not find yet is younger than that.
  */
 export function townToday({kind,f,b,obs,unseen},homes) {
-  if (!/^(school|civic|office)$/.test(kind) || b.part || b.parts?.length || f.downtown || f.near?.touching || !(f.area>(kind==='school'?700:900)) || SERVICES.test(`${b.kind} ${b.name}`) ||
-    (obs?.good?!obs.flat:!unseen && obs) || b.roofShape && b.roofShape!=='flat' || (f.height || 0)>19) return null;
+  if (!/^(school|civic|office)$/.test(kind) || b.part || f.downtown || f.near?.touching || !(f.area>(kind==='school'?700:900)) || SERVICES.test(`${b.kind} ${b.name}`) ||
+    obs?.good && !obs.flat || b.roofShape && b.roofShape!=='flat' || (f.height || 0)>19) return null;
   const late=f.year?f.year>1985:unseen || homes?.year>=1995;
   return late?{use:'class',on:false,town:true,age:'new',sure:.7}:null;
 }
@@ -674,14 +674,14 @@ function readCampus(r,tile,mine) {
   if (c.greek && r.obs?.eave<5.2 && r.obs.ridge>8.5) {f.height=r.b.height>0?r.b.height:r.obs.ridge*.67+.01;r.obs=null;}
   const {obs}=r;
   if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
-  const guess=obs?.good?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area,greek:c.greek});
+  const guess=obs && (obs.good || c.town)?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area,greek:c.greek});
   if (guess) f.height=guess;
   // One pitched roof wider than any classroom block needs: a hall to play in.
   if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
   const {age,sure}=c.town?c:campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,told:tile.housing?.hall?.(r.b.outer),roll:(f.seed%997)/997});
   // A house cut open for a drive has its walls already: its floors stand under those eaves.
   const walls=r.parts && !r.b.parts?.length && !obs?.good?Math.max(...r.parts.solids.map(s=>s.y1-s.rh)):0;
-  const height=walls || (obs?.good?obs.flat?f.height:obs.eave:guess);
+  const height=walls || (obs?.good?obs.flat?f.height:obs.eave:c.town && obs?f.height:guess);
   Object.assign(c,{age,sure},campusStoreys(c.use,age,height,said>1 && said<40?said:f.levels,obs?.flat?obs.ridge:0,c.greek?2.3:2.7));
   if (!obs?.good) {
     f.height=c.h;
