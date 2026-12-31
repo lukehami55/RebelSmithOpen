@@ -141,7 +141,10 @@ export function edgeReader({roads,paths,imagery,housing}) {
     // Out of town the pale strip beside a road is its gravel shoulder, not a walk. (By the people around: tiles count houses differently.)
     const open=housing?.town && !housing.town(x,z);
     const walks=[0,1].map(k=>({share:mapped.share[k],off:mapped.off[k],tag:told[k],band:paleBand(stretch,section.half,k?1:-1,open?null:imagery)}));
-    const sure=walks.some(w=>w.share>.5 || w.tag),seen=Math.max(...walks.map(w=>ramp((w.band.score-4)/12))),year=housing?.at?.(x,z)?.year;
+    // A centre lane the photograph gave (centre-lane.js) moves the pavement's edge out, past a walk right behind the kerb: that is looked for
+    // from where the edge was as well.
+    const within=section.addCentre && section.centre && !open?[1,-1].map(side=>paleBand(stretch,section.half-section.centre/2,side,imagery)):[];
+    const sure=walks.some(w=>w.share>.5 || w.tag),seen=Math.max(...[...walks.map(w=>w.band),...within].map(b=>ramp((b.score-4)/12))),year=housing?.at?.(x,z)?.year;
     const near=habit(x,z);
     return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),band:Math.max(...walks.map(w=>w.band.score)),walks,near,year,line:paint && !road.oneway && QUIET.test(road.cls) && centreShows(stretch,imagery)};
   };
