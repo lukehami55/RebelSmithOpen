@@ -125,10 +125,10 @@ async function spansOver(vectors,bounds,origin,signal,source=null,without=()=>si
 async function far(source,geo,bounds,origin,context) {
   const [base]=await Promise.allSettled([source.map.theme('base',geo,context)]);
   if (base.status!=='fulfilled' && !context.allow) throw base.reason;
-  const empty={water:[],woods:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
+  const empty={water:[],woods:[],canopy:[],farmland:[],wetland:[],sand:[],zones:[],roads:[],parking:[],nearBuildings:[],buildings:[]};
   if (base.status!=='fulfilled') return empty;
-  for (const tile of base.value.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods']]) for (const f of list ?? []) {
-    if (f.type!==3 || target==='woods' && !/^(wood|forest)$/.test(f.tags.class)) continue;
+  for (const tile of base.value.tiles) for (const [list,target] of [[tile.water,'water'],[tile.land,'woods'],[tile.land_cover,'canopy']]) for (const f of list ?? []) {
+    if (f.type!==3 || target==='woods' && !/^(wood|forest)$/.test(f.tags.class) || target==='canopy' && f.tags.subtype!=='forest') continue;
     for (const p of f.geom) {
       const outer=p.outer.map(([a,b])=>toWorld(a,b,origin)),box=extent(outer);
       if (overlaps(box,bounds)) empty[target].push({outer,holes:p.holes.map(h=>h.map(([a,b])=>toWorld(a,b,origin))),box,kind:target});
@@ -177,6 +177,13 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const wet=farWater(v.water,bounds,heightAt,{lon:region.lon,step:STEP[level],tone:bodyTone(evidence,held.around?.water ?? v.water)});
   // What lies under a sheet of water is never lawn.
   cover.grid.data.forEach((c,i)=>{if (!c && taken.data[i]) cover.grid.data[i]=CLASS.forest;});
+  // The coarse picture seldom tells the dark needles of a far hill from its bare side, and few of the West's woods are drawn on the map: there
+  // the land cover the satellites read says where trees stand.
+  if (v.canopy?.length) {
+    const crowned=createGrid(bounds,STEP[level],Uint8Array);
+    for (const p of v.canopy) fillPolygon(crowned,[p.outer,...p.holes],1);
+    cover.grid.data.forEach((c,i)=>{if (crowned.data[i] && !taken.data[i] && OPEN.has(c)) cover.grid.data[i]=CLASS.forest;});
+  }
   const maps=weightMaps(cover,bounds,COVER[level]);
   const wooded=createGrid(bounds,8,Uint8Array),homes=createGrid(bounds,8,Uint8Array);
   if (level===0) {
@@ -211,7 +218,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
     water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places,looks,facades?Math.hypot((w+bounds[2])/2,(nz+bounds[3])/2)<OUTLINED?2:1:0),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
-const TILE=256;
+const TILE=256,OPEN=new Set([CLASS.lawn,CLASS.dry,CLASS.rough,CLASS.soil,CLASS.gravel]);
 /** part {position, index}: the index reordered, triangles wholly inside one cell (size m, edges included) together; part.cells =
  *  [cx, cz, start, count, ...] in index units after the first part.mixed indices, which span cells and are always drawn. */
 export function byCell(part,size) {
