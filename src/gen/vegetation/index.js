@@ -13,7 +13,7 @@ import {markFoot,markGround,ringOf} from './ground-marks.js';
 import {waysOf} from './ways.js';
 import {markTurf} from './turf.js';
 import {mownOf} from '../ground/mown.js';
-import {markLawns,markLots} from './lawn-marks.js';
+import {markLawns,markLots,markVerge} from './lawn-marks.js';
 import {PALM} from './palms.js';
 import {CONIFERS,FORM_SIZE,PALMS,PINES,SPECIES,reachOf,evergreenLeaf,seasonSeed,shrubSeed} from './species.js';
 
@@ -137,6 +137,7 @@ export function generateVegetation(tile) {
       markTurf(tile.cover,observations.site,observations.canopy,(x,z)=>!mown || mown.home(x,z)>0 || mown.town(x,z)>.4);
       markLawns(tile,observations.canopy,recipe.trees.filter(t=>CONIFERS.has(t.form) || evergreenLeaf(t.species)));
       markLots(tile);
+      markVerge(tile,observations.canopy);
       markFoot(tile,recipe.planting);
       tile.fieldSurface?.mark(tile.cover);
     }

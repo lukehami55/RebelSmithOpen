@@ -4,6 +4,8 @@ import {hashPoint} from '../../core/rng.js';
 import {gapTo} from '../../world/clearance.js';
 import {rectFrame} from '../recreation/geometry.js';
 import {LOT,TURNS,lotCode} from '../../core/lawn-code.js';
+import {fixedOf} from '../../core/fixed.js';
+import {slow} from '../ground/verge.js';
 
 export function markLawns(tile,canopy,evergreens=[]) {
   const {size,data,bounds:[w,n,e]}=tile.cover,plane=size*size*4,cell=(e-w)/size;
@@ -77,5 +79,37 @@ export function markLots(tile) {
     if (data[o+2]<128 || data[i*4]+data[i*4+1]<90 || data[plane+i*4+3]) continue;
     const u=(k+.5)*cell/G+M,v=(r+.5)*cell/G+M,a=Math.floor(u),b=Math.floor(v),s=u-a,t=v-b,q=b*side+a;
     data[o]=Math.max(0,Math.min(255,Math.round(data[o]+(wet[q]*(1-s)+wet[q+1]*s)*(1-t)+(wet[q+side]*(1-s)+wet[q+side+1]*s)*t)));
+  }
+}
+
+const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
+/**
+ * The edge of a road without a kerb, where it rains: dead blades, earth and litter, a hand of it nearly everywhere and up to a metre and a half
+ * by chance. By eye on some thirty kerbless roads more than a foot lies so at three edges of four under trees, one of three before houses, one of
+ * five in open country. More of it inside bends (rub: ground/verge.js) and where a drive comes in, none where the lawn is fed. The picture from the
+ * air does not show it.
+ */
+export function markVerge(tile,canopy) {
+  const {size,data,bounds:[w,n,e]}=tile.cover,plane=size*size*4,cell=(e-w)/size,{grid,seg}=canopy ?? {};
+  if (!tile.verge || tile.region?.arid || data.length<plane*3) return;
+  for (let r=0,o=0;r<size;r++) for (let k=0;k<size;k++,o+=4) {
+    const b=o+plane,c=b+plane,edge=(data[c+2]-128)/32,x=w+(k+.5)*cell,z=n+(r+.5)*cell;
+    if (edge<-1 || data[b+3]) continue;
+    const at=tile.verge.at(x,z);
+    if (!at || at.d>4) continue;
+    // Something else is nearer than the road: the corner a drive makes with it, or whatever stands there.
+    const corner=edge>=0 && at.d-.5>edge+.9,d=corner?at.d-.5:edge,lot=data[c+3]-LOT,kind=lot>=0 && lot<5*TURNS?Math.floor(lot/TURNS):-1;
+    let crown=0;
+    if (canopy) for (let a=0;a<9;a++) {const q=a?a%2?1.6:3.4:0,i=grid.index(x+Math.cos(a*.785)*q,z+Math.sin(a*.785)*q);if (i>=0 && seg.mask[i]) crown+=1/9;}
+    const [X,Z]=fixedOf(x,z,tile.origin),much=.85*at.rub+.25*slow(X,Z,7,307)+.22*crown+(corner?.25:0)+(kind<0?.13*crown-.13:[-.35,-.04,.03,.06,.2][kind]),reach=1.6*ramp(much,.44,1.18)+(kind?.16:0);
+    if (reach<.04 || d>reach+1.3) continue;
+    const share=Math.min(.92,.5+.5*reach)*(1-ramp(d,reach-.6,reach+.7)),dry=.75*Math.min(1,reach*2)*(1-ramp(d,reach-.2,reach+1.3));
+    let bare=0;
+    for (let t=0;t<4;t++) {const v=Math.round(data[o+t]*share);data[o+t]-=v;bare+=v;}
+    const litter=Math.round(bare*.35*crown);
+    data[b]=Math.min(255,data[b]+bare-litter);data[o+3]+=litter;
+    // (A trace of grit, by which the ground knows the strip: render/ground-materials.js, gSide.)
+    data[b+1]=Math.max(data[b+1],6);
+    for (const t of [0,2]) {const v=Math.round(data[o+t]*dry*(t?.6:1));data[o+t]-=v;data[o+1]+=v;}
   }
 }

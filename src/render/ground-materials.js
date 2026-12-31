@@ -259,14 +259,15 @@ ${WORN?`      // Along paving the cells say how near that is, not whose the gras
     float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
     A/=total;B/=total;
     // Beside a road (gen/ground/verge.js) grit and grass do not blend: tufts stand in the grit and tongues of it run into the grass.
-    float gGrit=B.y,gSide=B.y>.01?1.-smoothstep(3.3,3.9,(C.b*255.-128.)/32.):0.;
+    float gGrit=B.y,gSide=B.y>.01?1.-smoothstep(3.3,3.9,(C.b*255.-128.)/32.):0.,gWorn=gSide*min(1.,4.*B.x);
     if (gSide>0. && pixel<.7) {
-      float grit=B.y*(1.+.65*(1.-B.y)*(1.-2.*smoothstep(.2,.9,(C.b*255.-128.)/32.)));
+      // (Earth worn bare there while things grow frays with it: gen/vegetation/lawn-marks.js, markVerge.)
+      float earth=B.x*min(1.,uTurf.x+uTurf.y),bared=B.y+earth,grit=bared*(1.+.65*(1.-bared)*(1.-2.*smoothstep(.2,.9,(C.b*255.-128.)/32.)));
       // As much of the ground is grit as the cover says: a tenth of it is a patch here and there, not nothing.
-      float frayed=smoothstep(.36,.64,.5+.105*log((grit+.012)/(1.012-grit))+(gNoise(w*.9+3.)*.5+gNoise(w*3.3+21.)*.32+gNoise(w*9.1+5.)*.18-.5)*1.15),left=1.-B.y;
-      frayed=mix(B.y,left>.03?frayed:B.y,gSide*(1.-smoothstep(.25,.7,pixel)));
+      float frayed=smoothstep(.36,.64,.5+.105*log((grit+.012)/(1.012-grit))+(gNoise(w*.9+3.)*.5+gNoise(w*3.3+21.)*.32+gNoise(w*9.1+5.)*.18-.5)*1.15),left=1.-bared;
+      frayed=mix(bared,left>.03?frayed:bared,gSide*(1.-smoothstep(.25,.7,pixel)));
       float rest=left>.03?(1.-frayed)/left:1.;
-      A*=rest;B.xzw*=rest;B.y=frayed;
+      A*=rest;B.zw*=rest;B.x=(B.x-earth)*rest+earth/bared*frayed;B.y*=frayed/bared;
     }
     // Dry patches: the read condition shifted by noise at three scales, so their edges wander like real ones.
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
@@ -276,7 +277,7 @@ ${WORN?`      // Along paving the cells say how near that is, not whose the gras
     wet=mix(wet,clamp(.98-gStraw+(patchy-.5)*.3+(macro-.5)*.2,0.,1.),gWild);
     // Where and while it rains a mown lawn is green to its edges: the picture from the air only says which part is the better one. Where summers
     // are dry a lawn is let go, but for the one in four that is fed and what is far greener than all round it (season-climate.js, uTurf).
-    A.xy+=vec2(1.,-1.)*A.y*.85*uTurf.x;
+    A.xy+=vec2(1.,-1.)*A.y*.85*uTurf.x*(1.-gWorn);
     wet=mix(wet,mix(.74,1.,wet),.8*uTurf.x);
     wet*=1.-uTurf.y*(gLot>=0. && gLot<9.?.25:1.)*(1.-smoothstep(.8,.95,C.r))*mix(.72,1.,patchy);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
@@ -315,8 +316,8 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
     cLawn=mix(vec3(dot(cLawn,vec3(.3,.6,.1))),cLawn,mix(.78,1.,gRest));
     cLawn*=mix(vec3(1.),vec3(.72,.97,.72),(1.-gRest)*(1.-smoothstep(.2,.55,wet)))*mix(vec3(1.),mix(mix(vec3(.68,.76,.8),vec3(.84,.88,.86),uTurf.x*.55),mix(vec3(1.36,1.24,1.06),vec3(1.1,1.12,1.04),uTurf.x*.55),smoothstep(.2,.8,swell)),1.-.5*gRest)*mix(vec3(1.),vec3(.88,1.,.78),uTurf.x);
 `:''}${WORN?`    // Dry and green run into one another while the grass grows; there is no line round a dry patch.
-    cDry=mix(cDry,cLawn,.7*(1.-gRest));
-`:'    cDry=mix(cDry,cLawn,.7*uTurf.x*(1.-gRest));\n'}    if (gLot>=0.) {vec3 own=mix(vec3(1.),lawnTone(gLot,gRest),(1.-smoothstep(.5,1.6,pixel))*(1.-.25*uTurf.x));cLawn*=own;cDry*=mix(vec3(1.),own,.7);}
+    cDry=mix(cDry,cLawn,.7*(1.-gRest)*(1.-gWorn));
+`:'    cDry=mix(cDry,cLawn,.7*uTurf.x*(1.-gRest)*(1.-gWorn));\n'}    if (gLot>=0.) {vec3 own=mix(vec3(1.),lawnTone(gLot,gRest),(1.-smoothstep(.5,1.6,pixel))*(1.-.25*uTurf.x));cLawn*=own;cDry*=mix(vec3(1.),own,.7);}
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet)*(1.-.5*uTurf.x))*mix(.72,1.2,clump)*mix(.92,1.08,broad)*mix(vec3(1.),vec3(.86,1.02,.8),uTurf.x*(1.-uWild.a));
     // Tall grass stands dead and tan from autumn until the new growth has hidden it.
     vec3 gTall=pal[2];
@@ -333,6 +334,7 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
     cGravel=mix(cGravel*1.04,pal[4],.34*(1.-deposit));
     // What lies beside a road is its own crumbs, sand and earth: greyer and duller than a yard's clean stone.
     if (gSide>0.) cGravel=mix(cGravel,mix(mix(vec3(dot(pal[5],vec3(.33)))*vec3(1.05,1.,.92),pal[5],.4)*.66,pal[4]*1.15,.08+.34*gNoise(w*.47+41.))*mix(.8,1.14,patchy),gSide);
+    cSoil=mix(cSoil,trodden(cSoil),gSide);
     ${FIELD_SURFACE}
     // Mowing leaves faint stripes; each lawn its own way.
     if (gLot>=0. && A.x>.1) cLawn*=1.+lawnStripe(n,gLot,normalize(cameraPosition.xz-w+1e-3),pixel)*(1.-.6*gRest);
