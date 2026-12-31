@@ -60,6 +60,20 @@ test('a strip beside a taller wall leans on it, two measured gables of unequal h
   assert.equal(closeEnds(pair,seen(pair,[0,0,14,17]),pair,[.5])[1],wide);
 });
 
+test('the gable end of a wing does not stand in the slope of the house: the wing runs on into it, unless the returns say otherwise',()=>{
+  const house=solid({rect:[0,0,14,9],eave:3,slope:.5,axis:'u',type:'gable',main:true}),wing=o=>solid({rect:[4,9,10,14],eave:3,slope:.5,axis:'v',type:'gable',parent:0,...o}),l=[house,wing()];
+  assert.deepEqual(what(l),['trap']);
+  const valley=[house,wing({rect:[4,6,10,14]})];
+  // Seen or not, two valleys come of it.
+  for (const dots of [seen(valley,[0,0,14,14]),[]]) {const got=closeEnds(l,dots,l,[.5]);assert.deepEqual(openEnds(got),[]);assert.equal(got[1].type,'gable');assert.ok(got[1].rect[1]<6.1 && heightAt(got[1],7,8)>4.4,`${got[1].rect}`);}
+  // A wing fitted a little higher than the ridge comes down to it.
+  const high=[house,wing({eave:4})],low=closeEnds(high,seen([house,wing({rect:[4,4.6,10,14],eave:3.7})],[0,0,14,14]),high,[.5]);
+  assert.deepEqual(openEnds(low),[]);assert.ok(ridgeOf(low[1])<=ridgeOf(house)+.01);
+  // Two storeys over one stay two houses side by side.
+  const tall=[house,wing({eave:6})];
+  assert.equal(closeEnds(tall,seen(tall,[0,0,14,14]),tall,[.5])[1].eave,6);
+});
+
 test('whatever a fit brings, no slope is left standing in the air',()=>{
   const r=rng(77),pick=(a,b)=>a+(b-a)*r();
   for (let n=0;n<160;n++) {

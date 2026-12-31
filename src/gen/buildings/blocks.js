@@ -3,7 +3,7 @@ import {buildRetail} from './retail.js';
 import {buildMainstreet} from './mainstreet.js';
 import {buildHighrise,buildParking} from './highrise.js';
 import {buildApartment} from './apartment.js';
-import {buildRingHouse} from './residential.js';
+import {buildRingHouse,ringRoof} from './residential.js';
 import {buildHouse} from './house.js';
 import {exposedTables} from '../rooftop/flush.js';
 import {buildGarden} from '../rooftop/gardens.js';
@@ -67,9 +67,8 @@ export function buildBlock(sink,recipe,tile,ctx,plan) {
   if (p.trade && buildTrade(sink,p,tile,ctx)!==false) return;
   switch (p.kind) {
     case 'mobilehome': if (p.design) buildHouse(sink,p,tile,ctx);else buildRingHouse(sink,p,tile,ctx,'poly');return carport(sink,p,tile,ctx);
-    case 'house': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,p.flat?'flat':'poly');
-    case 'rowhouse': case 'townhouse': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,'flat');
-    case 'tripledecker': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,'flat');
+    case 'house': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,ringRoof(p));
+    case 'rowhouse': case 'townhouse': case 'tripledecker': return p.design?buildHouse(sink,p,tile,ctx):buildRingHouse(sink,p,tile,ctx,ringRoof(p));
     case 'apartment': return buildApartment(sink,p,tile,ctx);
     case 'tower': case 'midrise': case 'office': case 'hotel': return buildHighrise(sink,p,tile,plan,ctx);
     case 'parking': return buildParking(sink,p,tile);

@@ -50,6 +50,15 @@ export function runBack(solids,g) {
   return solid({...g,rect,slope});
 }
 
+/**
+ * The wing whose gable end stands as a wall in the slope of the roof it meets, run back into that roof with its eave at `eave`: two valleys
+ * instead. null: it cannot, as its ridge is higher than what stands behind it.
+ */
+function runIn(solids,w,side,eave) {
+  const end=side<2?1:0,hip=[0,1].map(i=>i!==end && Boolean(w.hip?.[i])),open=solid({...w,eave,hip,side:(side+2)%4}),t=runBack(solids.filter(s=>s!==w),open);
+  return t && t!==open && t.slope===w.slope?solid({...t,side:w.side,joins:[...new Set([...w.joins ?? [],side])]}):null;
+}
+
 const PLAIN={hip:[false,false],rise:null,buried:null,joins:[],lift:null};
 /**
  * How well one piece of a roof explains the returns within `box`, the others staying: {miss(piece), eaves(piece) (the heights its eave could have)}.
@@ -109,6 +118,20 @@ export function closeEnds(solids,dots,ground,slopes,next=()=>false) {
     for (const slope of [.35,.25,.17,.1,.04]) if (slope<s.slope) free({type:'shed',rise:s.rise,slope,buried:s.buried});
     const to=put(now,i,tries,all.length);
     if (to) now=to;else {now=now.slice();now[i]=solid({...s,slope:Math.min(s.slope,.45/deep)});kept.add(i);}
+  }
+  // A slope that falls against the gable end of a wing: the wing runs on until its ridge dies into that slope. Its eave may move to where
+  // the returns have it, or by half a metre at most to where the ridge meets the other; all of it only if the returns do not object.
+  const tried=new Set();
+  for (let turn=0;turn<8;turn++) {
+    const all=openEnds(now),e=all.find(e=>e.what==='trap' && !tried.has(now[e.wall]));
+    if (!e) break;
+    const i=e.wall,w=now[i];
+    tried.add(w);
+    if (w.type!=='gable' || w.decor || w.rot || (w.axis==='u')!==(e.side%2===0)) continue;
+    const {mine,eaves}=judge(now,i,w.rect,dots),seat=eaves(w),runs=[0,.15,.3,.45].flatMap(d=>[w.eave,...mine.length>4?seat:[]].map(y=>runIn(now,w,e.side,Math.max(1.9,y-d)))).filter(t=>t && Math.abs(t.eave-w.eave)<.6);
+    if (!runs.length) continue;
+    const far=runs.reduce((b,t)=>b.map((v,k)=>k<2?Math.min(v,t.rect[k]):Math.max(v,t.rect[k])),w.rect),{miss}=judge(now,i,far,dots);
+    now=put(now,i,runs.map((t,k)=>({t,e:miss(t)+k*1e-4})),all.length,miss(w)+.01) ?? now;
   }
   // A slope that falls against a taller wall: a lean-to or a gable end there, where the returns are no farther from it. Where they do show
   // two gables side by side of unequal height, those were built.
