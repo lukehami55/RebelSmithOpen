@@ -10,6 +10,7 @@ import {placement} from './shell.js';
 import {envelope,joined,planeAt,polygonRoof} from './roof.js';
 import {wallFaces} from './faces.js';
 import {unitCuts} from './types.js';
+import {ringRoof} from './residential.js';
 import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap,deckCap} from './flat.js';
@@ -401,7 +402,7 @@ function farBlock(sink,p,tile,plan) {
     // An outbuilding of an odd outline is built as such a house is.
     default: {
       // Ring houses, rows and triple-deckers.
-      const slab=isSlab(tile.region) && kind!=='rowhouse',site=houseFloor(tile,reg.ring,p.door,slab,p.raise),floor=site.floor,n=Math.max(1,Math.round(p.massing.storeys)),flat=p.flat || kind==='rowhouse' || kind==='tripledecker';
+      const slab=isSlab(tile.region) && kind!=='rowhouse',site=houseFloor(tile,reg.ring,p.door,slab,p.raise),floor=site.floor,n=Math.max(1,Math.round(p.massing.storeys)),flat=ringRoof(p)==='flat';
       const measured=p.obs?.good?p.obs.eave-p.lift:0,fh=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):kind==='house'?2.74:2.95,top=flat && measured>2.6?measured+.3:n*fh+(flat?.35:.02),c=farWall(finish.code,finish.colour);
       const {ring}=block(sink,p,{base:site.lo-.4,floor,top:floor+top,roofY:flat?floor+top-.4:undefined,roof,colour:()=>c,windows:e=>e.len>2 && e.role!=='side'?{bay:kind==='house'?3:1.9,fh,rows:n,w:1.1,h:1.5,sill:.7}:null});
       if (!flat) {

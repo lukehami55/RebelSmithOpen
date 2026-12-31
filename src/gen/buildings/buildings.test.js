@@ -8,6 +8,7 @@ import {wallFaces} from './faces.js';
 import {Sink} from './mesh.js';
 import {emitRoof,placement} from './shell.js';
 import {classify,massing} from './classify.js';
+import {ringRoof} from './residential.js';
 import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
 import {regionAt} from '../../core/region.js';
 import {rng} from '../../core/rng.js';
@@ -140,6 +141,11 @@ test('joined facets are the same roof in fewer triangles',()=>{
   const ring=[[-8,-8],[6,-10],[12,2],[0,12],[-10,3]],cut=polygonRoof(ring,3,.5,.4,q=>{const t=earcut(q.flat(),null,2),o=[];for (let i=0;i<t.length;i+=3) o.push([q[t[i]],q[t[i+1]],q[t[i+2]]]);return o;},offset).pieces;
   assert.ok(Math.abs(size(cut)-size(joined(cut)))<.02);
   assert.ok(now<was);
+});
+
+test('a row of an odd outline is flat, unless the survey shows its slopes',()=>{
+  assert.equal(ringRoof({kind:'townhouse'}),'flat');assert.equal(ringRoof({kind:'townhouse',obs:{good:true,flat:true}}),'flat');
+  assert.equal(ringRoof({kind:'townhouse',obs:{good:true,flat:false}}),'poly');assert.equal(ringRoof({kind:'house'}),'poly');assert.equal(ringRoof({kind:'house',flat:true}),'flat');
 });
 
 test('garages, barns and houses of odd outline have one roof from near and from afar',()=>{

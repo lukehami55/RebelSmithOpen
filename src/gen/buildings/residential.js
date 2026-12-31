@@ -49,7 +49,9 @@ export function edgeWindows(sink,e,o) {
 
 export function ringGrade(tile,e) {return (s,o=.35)=>{const [x,z]=e.at(s,o);return tile.height(x,z);};}
 
-/** kind: 'poly' (hip over any outline), 'flat' (parapet). */
+/** The roof of a home of an odd outline, near and far alike: a row is flat unless the survey shows a townhouse with slopes. */
+export const ringRoof=p=>p.flat || p.kind==='rowhouse' || p.kind==='tripledecker' || p.kind==='townhouse' && !(p.obs?.good && !p.obs.flat)?'flat':'poly';
+/** mode: 'poly' (hip over any outline), 'flat' (parapet). */
 export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   const {reg,style,random,seed,district}=p,ring=reg.ring,slab=isSlab(tile.region),row=p.kind==='rowhouse',deck3=p.kind==='tripledecker';
   const site=houseFloor(tile,ring,p.door,slab && !row,p.raise),floor=site.floor,storeys=Math.max(1,Math.round(p.massing.storeys)),storey=p.obs?.good && p.obs.flat?Math.max(2.5,(p.obs.eave-p.lift-.05)/Math.max(1,Math.round(p.massing.storeys))):row || deck3?2.95:STOREY;
