@@ -105,7 +105,8 @@ export function fallsInSurvey({raw,use,size,at,near,dry=()=>NaN}) {
     const d=hi-lo;
     if (list.at(-1)>hi+.6+Math.max(0,d-5)*.3) {bar[r*size+c]=1;continue;}
     const low=list.filter(y=>y<lo+d*.2).length,high=list.filter(y=>y>hi-d*.2).length;
-    if (d<DROP || low+high<list.length*.7 || Math.min(low,high)<list.length*.2) continue;
+    // Ten metres and more is a fall on fewer readings: rock and spray hide much of it, and its line is bent.
+    if (d<DROP || low+high<list.length*(d>10?.5:.7) || Math.min(low,high)<list.length*(d>10?.08:.2)) continue;
     if (bank(c,r,hi-d*.2)) {bar[r*size+c]=1;continue;}
     middle[r*size+c]=(lo+hi)/2;any=true;
   }

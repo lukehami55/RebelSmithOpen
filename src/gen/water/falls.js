@@ -78,7 +78,7 @@ export function fallsOf(tile,plan) {
     const l=Math.hypot(b[0]-a[0],b[1]-a[1]),x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l,s=stepAt(plan,{kind:'weir',width:0,half:.3},x,z,dx,dz,true);
     if (!s?.spill) continue;
     // All of them the same way round, the lower water on one side: so each finds the next by where it ends.
-    const piece=s.o>0?pieceOf(s,x,z,dx,dz,l):pieceOf({...s,o:1},x,z,-dx,-dz,l);
+    const piece=pieceOf({...s,o:1,wild:true},x,z,dx*s.o,dz*s.o,l);
     if (s.o<0) [a,b]=[b,a];
     out.push(piece);starts.set(key(a),piece);ends.set(key(b),piece);
   }
@@ -101,6 +101,8 @@ export function whiteAt(falls,x,z) {
 }
 /** Rings of the ground a fall whitens, to be meshed fine. */
 export const landings=falls=>falls.map(f=>[[-1,f.half],[1,f.half],[1,lands(f)],[-1,lands(f)]].map(([k,u])=>endOf(f,k,u,.05)));
+/** The same round falls the survey alone shows: their line may break off in the river, and the slope past its end is steep. Fine and coarse meshes must meet on level water. */
+export const around=falls=>falls.filter(f=>f.wild).map(f=>[[-1,-14],[1,-14],[1,Math.max(16,lands(f))],[-1,Math.max(16,lands(f))]].map(([k,u])=>[f.x-f.dz*f.o*u+f.dx*k*(f.l/2+18),f.z+f.dx*f.o*u+f.dz*k*(f.l/2+18)]));
 
 /** The sheets of the falls a tile owns, as a part of its water: {p:[x,z], i, y, white, flow}. null where nothing falls. */
 export function fallSheets(falls,[w,n,e,s]) {

@@ -10,7 +10,7 @@ import {evidenceOf} from '../../world/feature-evidence.js';
 import {bodyFields} from './bodies.js';
 import {S} from './shore.js';
 import {CUT} from './steps.js';
-import {fallSheets,fallsOf,landings,whiteAt} from './falls.js';
+import {around,fallSheets,fallsOf,landings,whiteAt} from './falls.js';
 
 const BAND=9,DEEP=30,TUCK=.9,SWASH=9;
 const BED_TONE={sand:248,gravel:185,soil:101};
@@ -37,9 +37,9 @@ export function waterMeshes(tile,plan,field) {
   const reach=clip.union(clip.offset(fresh,TUCK),clip.offset(salt,SWASH),regions.all);
   const open=[...regions.byKind.keys()].some(k=>k==='river' || k==='stream' || k==='canal')?8:16;
   // Where water lands the surface is meshed fine, for the white of it.
-  const land=falls.length?within(clip.intersect(reach,clip.union(landings(falls).map(clip.toRing)))):[],gone=[...land,...edges],cut=region=>gone.length?clip.subtract(region,gone):region;
+  const land=falls.length?within(clip.intersect(reach,clip.union([...landings(falls),...around(falls)].map(clip.toRing)))):[],gone=[...land,...edges],cut=region=>gone.length?clip.subtract(region,gone):region;
   const parts=[meshRegion(within(cut(clip.subtract(reach,inner))),bounds,2),meshRegion(within(cut(middle)),bounds,8)];
-  if (land.length) parts.push(meshRegion(land,bounds,2));
+  if (land.length) parts.push(meshRegion(clip.subtract(land,edges),bounds,2));
   const sheets=fallSheets(falls,bounds);
   if (sheets) parts.push(sheets);
   out.push(surface(tile,plan,field,parts,'water',falls),surface(tile,plan,field,[meshRegion(within(cut(deep)),bounds,open)],'waterDeep'));
