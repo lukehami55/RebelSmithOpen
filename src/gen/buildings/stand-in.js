@@ -1,7 +1,7 @@
 // What stands for a building until its tile is there: the tile's own planner, asked of what a far patch has read (the same map, the same
 // housing survey), says how it is walled and roofed. A block in these colours does not change them when the finished house takes its place.
 import {planBuildings} from './plan.js';
-import {farWall,farRoof} from './far.js';
+import {farWall,farRoof} from './mean-tones.js';
 import {ROOF,mix} from './style.js';
 import {area} from './poly.js';
 

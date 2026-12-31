@@ -132,25 +132,6 @@ function step(p,b,i,n,pal,top) {
 }
 /** How far one shop stands up out of a long fascia. */
 const lift=(p,b,i,n)=>b.anchor?1.25:(i+(p.seed>>>4))%3===0 && n>3?.65:0;
-/** The same front from afar: the steps, the skirt and the shade under the walk, in the colours of the near one. */
-export function stripFar(b,p,e,edges,{floor,top,form,pal,wall,roof}) {
-  const X=[0,0,0,0],F=e.F,bays=shopBays(p,e,edges,true),n=bays.length,head=floor+Math.min(3.05,top-floor-1.05),L=e.len;
-  if (form!=='steps') {
-    polygon(b,[F(.4,floor,.03),F(L-.4,floor,.03),F(L-.4,head,.03),F(.4,head,.03)],[.085,.08,.075],null,X);
-    if (form==='skirt') {
-      const s=skirtOf(p),y0=head+.25,y1=top+.4,out=1.05;
-      polygon(b,[F(0,y0,out),F(L,y0,out),F(L,y1,0),F(0,y1,0)],roof(ROOF[s.roof],s.tint),null,[0,0,0,2]);
-      for (const q of [0,L]) {const t=[F(q,y0,0),F(q,y0,out),F(q,y1,0)];polygon(b,q?t.reverse():t,wall(pal.code,pal.upper),null,X);}
-    } else for (const [i,q] of bays.entries()) {const h=lift(p,q,i,n);if (h) box(b,F,q.s0+.05,q.s1-.05,head,top+h,-.3,.32,wall(pal.code,pal.upper),X,'d');}
-    return;
-  }
-  for (const [i,q] of bays.entries()) {
-    const s=step(p,q,i,n,pal,top),c=wall(s.code,s.colour);
-    if (s.proud) box(b,F,q.s0+.04,q.s1-.04,head,s.up,-.3,s.proud,c,X,'d');
-    polygon(b,[F(q.s0+.7,floor,s.proud+.03),F(q.s1-.7,floor,s.proud+.03),F(q.s1-.7,head,s.proud+.03),F(q.s0+.7,head,s.proud+.03)],[.1,.105,.105],null,X);
-    if (s.proud>.1) for (const [l,r] of [[q.s0+.04,q.s0+.7],[q.s1-.7,q.s1-.04]]) box(b,F,l,r,floor-.2,head,0,s.proud,c,X,'bud');
-  }
-}
 function skirtOf(p) {
   const k=p.seed>>>4,warm=/^(desert|florida|california|highdesert)$/.test(p.district?.group) || /^(california|desert|highdesert|florida)$/.test(p.f.region?.biome);
   const roof=warm?'tile':k%2?'shingle':'seam',list=SKIRTS[roof];

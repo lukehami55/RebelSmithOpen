@@ -1,5 +1,5 @@
 // Buildings drawn as 3D parts: capitols, churches, stadiums, towers with setbacks. One recipe, one floor, one finish
-// family, one id. plan -> {solids, style, finish}; buildParts (near) and farParts share the same solids.
+// family, one id. plan -> {solids, style, finish}; buildParts draws it.
 import {centroid,edgeDistance,frame as makeFrame,inside} from './poly.js';
 import {courtPrisms} from './parts-roof.js';
 import {readParts,partAngle,shapely} from './parts-read.js';
@@ -9,8 +9,7 @@ import {column,facets,finial,grid,loft,panel,ribs,stairs,STONE,trim} from './par
 import {churchWall,classicalWall,drum,facadeWall} from './parts-dress.js';
 import {piers,streetLevel,towerBalconies} from './highrise.js';
 import {seats,stadiumParts} from './parts-stadium.js';
-import {stripFar} from './stripfront.js';
-import {blockAt,doorLevel,gate,gateOn,skylit,storeFronts,tinted} from './mall.js';
+import {skylit,storeFronts,tinted} from './mall.js';
 import {ringEdges,cap} from './flat.js';
 import {emitPlant} from '../rooftop/plant.js';
 import {gradeAlong,groundAt,neighbourClearance} from './site.js';
@@ -27,13 +26,11 @@ import {towerFinish} from './finishes.js';
 import {roofSample,deckTone,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
-import {schoolHall,schoolRows,isSchool} from './classrooms.js';
-import {archEnd,campusBelow,campusLetters,drawCampusWall,campusRoof,farCampusWall,farFront} from './campus-kit.js';
-import {campusSpan,kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
-import {shedFields,shedScheme} from './shedwall.js';
+import {archEnd,campusBelow,campusLetters,drawCampusWall,campusRoof} from './campus-kit.js';
+import {kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
 import {storeysBelow} from './ground-storeys.js';
 import {formalApproach,portico,porticoWall} from './parts-portico.js';
-import {civicWing,wingOrder} from './civic-wing.js';
+import {civicWing} from './civic-wing.js';
 import {cross} from './worship-tops.js';
 import {formalGrounds} from './formal-grounds.js';
 
@@ -663,100 +660,6 @@ function colliders(sink,p,list,floor,g,slabs) {
   for (const q of slabs) sink.colliders.push({type:'prism',ring:q.ring,y0:g.lo-1,y1:q.y,kind:'steps'});
 }
 
-/** A big store's wall from afar: its foot, its field and its head in their own colours. */
-export function farStore(b,e,q,{b0,b1,floor},pal,farWall) {
-  const t0=floor+q.t0,t1=floor+q.t1,h=Math.min(t0,t1)-Math.max(b0,b1),X=[0,0,0,0],face=(l0,l1,h0,h1,c)=>polygon(b,[e.F(q.s0,l0),e.F(q.s1,l1),e.F(q.s1,h1),e.F(q.s0,h0)],c,null,X);
-  const lo=q.ground && h>5?1.7:0,hi=h>5?Math.min(1.6,h*.18):0;
-  if (lo) face(b0,b1,b0+lo,b1+lo,farWall(pal.base?.code ?? pal.code,pal.base?.colour ?? scale(pal.wall,.72)));
-  face(b0+lo,b1+lo,t0-hi,t1-hi,farWall(pal.code,pal.wall));
-  if (hi) face(t0-hi,t1-hi,t0,t1,farWall(pal.code,pal.upper));
-}
 
-/** The entrance block of a big store from afar. */
-export function farPortal(b,{e,s,len},floor,top,pal,farWall,width=20,lift=1.3) {
-  if (len<14) return;
-  const w=Math.min(len*.36,width),X=[0,0,0,0];
-  box(b,e.F,s-w/2,s+w/2,floor-.4,top+lift,-.5,1.6,farWall(WALL.eifs,pal.accent),X,'d');
-  polygon(b,[e.F(s-w*.3,floor,1.63),e.F(s+w*.3,floor,1.63),e.F(s+w*.3,floor+3.5,1.63),e.F(s-w*.3,floor+3.5,1.63)],[.1,.12,.13],null,X);
-}
 
-/** Distant shell: the same solids, roofs and colours. */
-export function farParts(sink,p,tile,{farWall,farRoof}) {
-  const {parts,floor,base}=partFloor(p,tile),list=settled(parts,tile,floor),walls=exposedWalls(list),b=sink.buf('bldgFar','far',false),fin=parts.finish,PLAIN=[0,0,0,0],ROOFED=[0,0,0,2];
-  const byte=v=>Math.max(0,Math.min(255,Math.round(v*255))),gates=[];
-  const shops=shopRows(p,parts,walls,list),fronts=p.mall && storeFronts(p,walls.flatMap(w=>w.hole?[]:w.spans.filter(q=>q.ground).map(q=>({...w.edge,...facing(p,w.edge),key:q,len:q.s1-q.s0,at:(t,d)=>w.edge.at(t+q.s0,d)}))));
-  if (fronts) for (const [k,e] of fronts) fronts.set(k,e.key);
-  const shed=parts.use==='shed' && !p.wharf && !p.storage?shedScheme(p,skinOf(p)):null;
-  if (parts.use==='campus') campusSides(list,walls);
-  const campus=parts.use==='campus'?{doors:doorsOf(p,list,walls),main:frontSpan(p,list,walls)?.q}:null;
-  for (const w of walls) {
-    const s=list[w.solid],e=w.edge;
-    if (s.skirt || s.finial && s.y1-s.foot<4) continue;
-    const a=parts.approach;
-    if (a && a.solid===w.solid && a.edge===e.i && !w.hole) portico(sink,e,a,floor,floor+s.y1,farWall(WALL.concrete,fin.trim),tile,true);
-    const skin=parts.use?skinOf(p):null,kindLook=skin && (parts.use==='school' || parts.use==='terminal')?lookOf(parts.use,skin,p.seed):null;
-    const look=skin?kindLook && {...kindLook,style:kindLook.style%16,colour:parts.use==='terminal'?kindLook.colour:farWall(skin.code,skin.colour)}:parts.tower?wallLook(parts.tower,s,parts.style):null,colour=look?look.colour:skin?farWall(skin.code,skin.colour):farWall(s.wallF.code===WALL.brick?WALL.brick:WALL.concrete,s.wallF.colour);
-    for (const q of w.spans) {
-      const b0=q.ground?base:floor+q.b0,b1=q.ground?base:floor+q.b1,y0=floor+Math.max(q.b0,q.b1),y1=floor+Math.min(q.t0,q.t1),H=y1-y0,len=q.s1-q.s0;
-      const block=p.mall && blockAt(p,...e.at((q.s0+q.s1)/2,-1));
-      if (block) {farStore(b,e,q,{b0,b1,floor},block.pal,farWall);if (fronts?.get(block)===q) farPortal(b,{e,s:(q.s0+q.s1)/2,len:q.s1-q.s0},doorLevel(floor,groundAt(tile,...e.at((q.s0+q.s1)/2,.5))),floor+q.t0,block.pal,farWall);continue;}
-      const row=shops.get(q);
-      if (row) stripFar(b,p,row,[...shops.values()],{floor:y0,top:y1,form:'steps',pal:p.finish.pal,wall:farWall,roof:farRoof});
-      const way=p.mall && q.ground && len>6 && H>4.2 && gateOn(p,{...e,...facing(p,e),len,at:(t,d)=>e.at(t+q.s0,d)},gates);
-      if (way) gate(sink,{...e,F:(t,y,d)=>e.F(t+q.s0,y,d)},way.s,way.w,{floor:doorLevel(floor,groundAt(tile,...e.at(way.s+q.s0,.5))),top:floor+q.t0,colour:p.finish.pal.wall,far:true});
-      if (shed && q.ground && H>=4 && len>=3) {
-        polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
-        for (const f of shedFields(shed,len,H,p.seed)) polygon(b,[e.F(q.s0+f.a,y0+f.lo),e.F(q.s0+f.b,y0+f.lo),e.F(q.s0+f.b,y0+f.hi),e.F(q.s0+f.a,y0+f.hi)],farWall(f.foot?WALL.block:skin.code,f.colour),null,PLAIN);
-        continue;
-      }
-      const reveal=deckReturn(list,e,q,parts.style);
-      if (reveal) polygon(b,[e.F(q.s0,y0-reveal),e.F(q.s1,y0-reveal),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
-      if (campus && q.end) farCampusWall(sink,e,0,floor,archEnd(p.campus,q.end.caps,q.end.base),farWall);
-      if (campus && !s.steps && !s.column && !s.finial && !q.plain) {
-        if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
-        const crown=s.shape!=='skillion' && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12;
-        const layout=campusSpan(p,{e,s0:q.s0,s1:q.s1,y0,y1:crown?Math.min(y1,floor+s.top.eave):y1,floor,ground:q.ground,crown,q,doors:campus.doors.get(w)},{role:facing(p,e).role,body:parts.body,main:q===campus.main,s});
-        farCampusWall(sink,e,q.s0,floor,layout,farWall);
-        const way=q.ground && campus.doors.get(w)?.find(d=>d.main && d.s>q.s0 && d.s<q.s1);
-        if (way) farFront(sink,e,way,{look:p.campus,top:y1-y0,floor,tile,s0:q.s0,forward:layout.forward,letters:layout.letters},farWall);
-        if (q.arched && q.caps) farCampusWall(sink,e,0,floor,archEnd(p.campus,q.caps,s.top.eave),farWall);
-        for (const c of q.caps ?? [q]) if (Math.max(c.t0,c.t1)+floor>y1+.06) polygon(b,[e.F(c.s0,y1),e.F(c.s1,y1),e.F(c.s1,floor+c.t1),e.F(c.s0,floor+c.t0)],colour,null,PLAIN);
-        continue;
-      }
-      const hall=parts.use==='school' && schoolHall(p,s,parts.body,facing(p,e).role,len),plain=hall || skin && !kindLook || q.plain || s.seating || s.steps || s.column || s.finial || H<2.6 || len<2 && !s.round;
-      if (plain) {polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,floor+q.t1),e.F(q.s0,floor+q.t0)],colour,null,PLAIN);continue;}
-      if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
-      else if (Math.abs(q.b0-q.b1)>.06) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
-      const fine=look?{bay:look.bay,fh:look.floorH,w:look.style===3?.92:look.style===2?.95:.55,h:look.style===3?.8:.5,sill:.22}:{bay:parts.style==='church'?4.6:3.9,fh:parts.style==='church'?Math.max(5,H):5,w:.4,h:.6,sill:.22};
-      const wing=parts.style==='classical' && q.ground && !s.round && len>=11 && H>=13 && H<=42 && wingOrder(len,H);
-      const rows=wing?wing.rows+1:isSchool(p)?schoolRows(H):Math.max(1,Math.round(H/fine.fh)),n=wing?wing.n:s.round?Math.max(1,Math.round(Math.PI*2*s.round.r/fine.bay))/s.ring.length:Math.max(1,Math.round(len/fine.bay));
-      if (wing) {
-        box(b,e.F,q.s0,q.s1,y0+wing.base-.55,y0+wing.base+.15,0,.48,scale(colour,.81),PLAIN,'b');
-        box(b,e.F,q.s0,q.s1,y1-.55,y1+.04,0,.56,colour,PLAIN,'b');
-      }
-      polygon(b,[e.F(q.s0,y0),e.F(q.s1,y0),e.F(q.s1,y1),e.F(q.s0,y1)],colour,(_,i)=>[i%3?n:0,i<2?0:rows],[byte(fine.w),byte(fine.h),byte(fine.sill),look?.style===3 || look?.style===2?4:1]);
-      if (Math.abs(q.t0-q.t1)>.06) polygon(b,[e.F(q.s0,y1),e.F(q.s1,y1),e.F(q.s1,floor+q.t1),e.F(q.s0,floor+q.t0)],colour,null,PLAIN);
-    }
-  }
-  list.forEach((s,i)=>{
-    if (s.column || s.finial) return;
-    if (s.seating) {seats.bowl(sink,s,floor,0,'far',tile);return;}
-    towerCross(sink,p,s,floor,true);
-    const roof=s.roofF?farRoof(s.roofF.code,s.roofF.colour):null;
-    if (s.skirt) passageRoof(sink,p,s,floor,farRoof);
-    else if (s.top.kind==='loft') loft(sink,s,s.top,floor,{...s.roofF,colour:roof},0,'far');
-    else if (s.top.kind!=='flat') for (const q of s.top.pieces()) polygon(b,q.poly.map(([x,z])=>[x,floor+q.at(x,z),z]).reverse(),s.steps?farWall(WALL.concrete,s.wallF.colour):roof,null,ROOFED);
-    else {
-      const deck=deckFinish(s,parts);
-      const y=floor+s.y1,rim=deckRim(s,parts.style);
-      for (const q of openDeck(list,i)) for (const k of coverings(p,parts,s,q,deck)) cap(b,k.outer,k.holes,y-rim,farRoof(deck.code,k.colour),ROOFED,true);
-      if (s.screen) for (const e of ringEdges(s.ring))
-        box(b,e.F,0,e.len,y-rim,y,-.38,.1,farWall(WALL.metal,s.wallF.colour),PLAIN,'dlr');
-    }
-    if (s.foot>2) for (const q of openDeck(list,i,false)) cap(b,q.outer,q.holes,floor+s.foot,scale(s.wallF.colour,.6),ROOFED,false);
-  });
-  if (parts.style==='stadium') seats.fittings(sink,p,list,floor,true,tile);
-  if (campus) campusRoof(sink,p,p.campus,campusDecks(list,floor,parts.style),{base:floor,far:farWall});
-  if (p.mall) skylit(sink,p,deckAt(list,floor,parts.style),true);
-}
 export {samples,grid,FADE,STONE};

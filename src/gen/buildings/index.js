@@ -5,7 +5,6 @@ import {createContext} from './context.js';
 import {planBuildings} from './plan.js';
 import {buildBlock} from './blocks.js';
 import {bindPorchLamps} from './porch-light.js';
-import {generateFarBuildings} from './far.js';
 import {structureOf,materialOf} from './structure.js';
 import {buildLandmarks} from '../landmarks/index.js';
 import {placeSiteSigns} from '../brands/site-sign.js';
@@ -17,7 +16,7 @@ import {spaceOf} from '../../world/clearance.js';
 import {groundClaims} from './claims.js';
 import {underfoot} from './underfoot.js';
 
-export {planBuildings,generateFarBuildings};
+export {planBuildings};
 export {houseFloor} from './site.js';
 
 /** What is built on a pier stands on its deck, not on the bed under it. */

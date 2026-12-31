@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {area,frame,inside} from './poly.js';
-import {partFloor,buildParts,farParts,planParts,partsOf} from './parts.js';
+import {partFloor,buildParts,planParts,partsOf} from './parts.js';
 import {planServiceCourts,divisionCaps,courtStock} from './service-courts.js';
 import {roofLevels} from './massroof.js';
 import {Sink} from './mesh.js';
@@ -127,12 +127,10 @@ test('a raised tower crown keeps the same rim in both shells and fits paired coo
     assert.ok(!bank.some(o=>o!==q && overlapsRect(o,q)));
     assert.ok(decks.some(k=>Math.abs(k.y-q.y)<.4 && fits(q.x,q.z,q.w,q.d,q.angle,k.outer,k.holes,1)));
   }
-  for (const far of [true,false]) {
-    const sink=new Sink();
-    if (far) farParts(sink,p,t,{farWall:(_,c)=>c,farRoof:(_,c)=>c});else buildParts(sink,p,t,{});
-    const ys=sink.output().meshes.flatMap(m=>Array.from(m.position).filter((_,i)=>i%3===1));
-    assert.ok(ys.some(y=>Math.abs(y-d.y)<.01) && ys.some(y=>Math.abs(y-116.04)<.01));
-  }
+  const sink=new Sink();
+  buildParts(sink,p,t,{});
+  const ys=sink.output().meshes.flatMap(m=>Array.from(m.position).filter((_,i)=>i%3===1));
+  assert.ok(ys.some(y=>Math.abs(y-d.y)<.01) && ys.some(y=>Math.abs(y-116.04)<.01));
 });
 
 test('formal grounds follow the entrance, admit rear access and stop at the road and stall bank',()=>{
