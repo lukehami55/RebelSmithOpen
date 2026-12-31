@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {boundsOf} from '../recreation/geometry.js';
 import {fallRock,fallSheets,fallsOf,landings,stretches,whiteAt} from './falls.js';
+import {whiten} from './surface.js';
 import {clearOf} from './brink.js';
 import {farLevel} from './far.js';
 import {waterLevels} from './levels.js';
@@ -179,4 +180,10 @@ test('a line that rock breaks is joined, and runs on while the water beside it s
   const part=fallsInSurvey({raw,use,size,at,near:(x,z)=>z<96 || z>136}),z=part.flat().map(p=>p[1]);
   assert.ok(Math.min(...z)<92 && Math.max(...z)>140,`${Math.min(...z)} ${Math.max(...z)}`);
   assert.deepEqual(fallsInSurvey({raw,use,size,at,near:(x,z)=>z<96 || z>104}),[],'one piece alone is none');
+});
+
+test('water that comes down steeply past the end of a fall is white, but not on the tile\'s edge nor where it is level',()=>{
+  const position=new Float32Array([0,8,10, 1,0,10, 1,0,12, 20,0,10, 20,0,20, 30,0,10]),motion=new Float32Array(24);
+  whiten(position,motion,[0,1,2,3,4,5],0,6,[0,0,50,50]);
+  assert.deepEqual([0,1,2,3,4,5].map(i=>motion[i*4+2]),[0,5,5,0,0,0]);
 });

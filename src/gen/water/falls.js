@@ -188,6 +188,7 @@ export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
   for (const f of falls) {
     if (!owns(f,bounds)) continue;
     const o=y.length,columns=columnsOf(f,origin),rows=f.wild?BROKEN:ROWS;
+    const free=c=>f.wild && (c.tail || c.k===-1 && f.free[0] || c.k===1 && f.free[1]);
     for (const t of rows) for (const c of columns) {
       const q=spot(f,c,t<0?-f.half-.4:outAt(f,c,t)),much=f.wild?muchAt(c,Math.max(0,t)):1,by=t===1 || c.tail?beside(...q):NaN;
       let h=t<0?(f.wild?mix(...f.tops,(c.k+1)/2):c.top)+.01:c.top+.02-(c.top-c.foot+.12)*t*t;
@@ -195,9 +196,9 @@ export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
       // No foot hangs over the water it falls into.
       else if (by<h) h=by-.1;
       p.push(...q);y.push(h);
-      white.push(t<0?.2:f.wild?5.8*ease(.02,.36,much)*Math.min(1,.4+t*4):1.4+2.6*Math.min(1,t*2));
+      white.push(t<0?free(c)?5:.2:f.wild?5.8*ease(.02,.36,much)*Math.min(1,.4+t*4):1.4+2.6*Math.min(1,t*2));
       // A film a few centimetres deep, which the shader has clear: rock shows where it is thin. What is not clear is white, or it would mirror the sky.
-      depth.push(f.wild && t>=0?.008+.075*ease(.1,.6,much):1);
+      depth.push(t<0 && free(c)?.083:f.wild && t>=0?.008+.075*ease(.1,.6,much):1);
       flow.push(-f.dz*f.o*(1+t),f.dx*f.o*(1+t));
     }
     weave(index,o,rows.length,columns.length,f.o<0);

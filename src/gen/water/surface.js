@@ -101,10 +101,23 @@ function surface(tile,plan,field,parts,material,falls=[]) {
       }
     }
     for (let k=0;k<part.i.length;k++) index[at++]=part.i[k]+base;
+    if (falls.length && !part.y) whiten(position,motion,index,at-part.i.length,at,tile.bounds);
   }
   return {material,position,normal,uv:null,color:null,index,castShadow:false,receiveShadow:false,lod:'all',bounds:boundsOf(position),
     extra:{aBody:{array:body,itemSize:4,normalized:false},aMotion:{array:motion,itemSize:4,normalized:false},
       aTone:{array:tone,itemSize:4,normalized:true},aRimA:{array:rimA,itemSize:4,normalized:true},aRimB:{array:rimB,itemSize:4,normalized:true}}};
+}
+
+// Past the end of a fall the surface itself comes down from the upper water to the lower, all in a triangle or two. Water that stands so
+// steep is white. (Not on the tile's edge, where the neighbour may have no such triangle.)
+export function whiten(position,motion,index,from,to,[w,n,e,s]) {
+  for (let k=from;k<to;k+=3) {
+    const [a,b,c]=[index[k]*3,index[k+1]*3,index[k+2]*3],h=q=>position[q+1],tall=Math.max(h(a),h(b),h(c))-Math.min(h(a),h(b),h(c));
+    if (tall<.8) continue;
+    const X=q=>position[q]-position[a],Y=q=>h(q)-h(a),Z=q=>position[q+2]-position[a+2],flat=Math.abs(X(b)*Z(c)-Z(b)*X(c));
+    if (flat>1.4*Math.hypot(Y(b)*Z(c)-Z(b)*Y(c),X(b)*Y(c)-Y(b)*X(c))) continue;
+    for (const q of [a,b,c]) if (position[q]>w && position[q]<e && position[q+2]>n && position[q+2]<s) motion[q/3*4+2]=Math.max(5,motion[q/3*4+2]);
+  }
 }
 
 const STEP=4;
