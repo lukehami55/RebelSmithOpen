@@ -7,11 +7,11 @@ import {measureAmbient} from './ambient.js';
 import {FAR_KIND} from './far-trees.js';
 import {Felling,treePlace} from './felling.js';
 import {TREES} from './species.js';
-import {SHRUB_SHADOW,TREE_REFERENCE} from './glsl.js';
+import {FAINTER,shrubWhole,TREE_REFERENCE} from './glsl.js';
 import {withModel} from './grove.js';
 import {leafOn} from './season.js';
 import {hashPoint} from '../../core/rng.js';
-import {innermost,mapOf,nearestAt} from '../../render/cascades.js';
+import {mapAt,onlyInto,reaches} from '../../render/cascades.js';
 import {tell} from '../../render/casters.js';
 
 const CELL=32,squareOf=(i,j)=>i*1000003+j;
@@ -35,9 +35,10 @@ function rowsFrom(g,buffer,which,n) {
   g.setAttribute('iForm',new THREE.InterleavedBufferAttribute(which,1,n));
 }
 
+const row=new Float32Array(STRIDE);
 /** Growable instanced mesh fed from packet rows. */
 class Pool {
-  constructor(parent,geometry,material,{shadow=null,prepass=null,order=2,name=''}={}) {
+  constructor(parent,geometry,material,{shadow=null,into=0,prepass=null,order=2,name=''}={}) {
     this.base=geometry;
     this.count=0;
     this.mesh=new THREE.Mesh(new THREE.InstancedBufferGeometry(),material);
@@ -51,9 +52,9 @@ class Pool {
     if (shadow) {
       // Present only in shadow maps: the main pass draws no instances of it.
       this.mesh.customDepthMaterial=shadow;
-      // The rows in the finest map come first (castFrom): it is drawn every frame, and reaches forty metres.
-      this.inner=0;
-      this.mesh.onBeforeShadow=(renderer,object,camera,shadowCamera)=>{this.mesh.geometry.instanceCount=mapOf(shadowCamera)===0?this.inner:this.count;};
+      // One map's own list (cast): the finest is drawn every frame and reaches forty metres, the next rests.
+      onlyInto(this.mesh,into);
+      this.mesh.onBeforeShadow=()=>{this.mesh.geometry.instanceCount=this.count;};
       this.mesh.onBeforeRender=()=>{this.mesh.geometry.instanceCount=0;};
       this.mesh.blank=()=>true; // render/together.js
     }
@@ -78,6 +79,13 @@ class Pool {
     release(this.mesh.geometry);
     this.mesh.geometry=g;
     if (this.first) this.first.geometry=g;
+  }
+  /** A row at another size. */
+  pushAt(source,o,size) {
+    if (size===1) {this.push(source,o);return;}
+    for (let k=0;k<STRIDE;k++) row[k]=source[o+k];
+    row[4]*=size;row[5]*=size;row[6]*=size;
+    this.push(row,0);
   }
   push(source,o) {
     if (this.count===this.capacity) this.allocate(this.capacity*2);
@@ -138,7 +146,9 @@ export class VegetationLod {
     // The numbers of those that can come into reach before the eye has gone CELL metres from where they were picked out: see near().
     this.close=[];this.closeAt=new THREE.Vector3(Infinity);
     // Counts what is done to the plants (changed()), and what the rows in the pools were last chosen for.
-    this.edits=0;this.chosen={edits:-1,numbers:new Float64Array(39)};
+    this.edits=0;this.chosen={edits:-1,numbers:new Float64Array(37)};
+    // The cells whose bushes stand in the middle shadow map, and where the first two maps lay when their lists were made (cast()).
+    this.shady=[];this.casts=[{edits:-1,at:[NaN,NaN,NaN,NaN]},{edits:-1,at:[NaN,NaN,NaN,NaN]}];
     // The same cells by the 32 m square they stand in, each with its number in the order they came: see about().
     this.squares=new Map();
     this.serial=0;
@@ -164,11 +174,11 @@ export class VegetationLod {
         return pool;
       }));
       this.kinds[form.name]={form,reach:last.range.w,pools:drawn.get(form.tiers),
-        shadow:shadows && form.shadow?cast.get(form.shadow) ?? new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,name:`veg:${form.models?'grown':form.name}:shadow`}):null};
+        shadow:shadows && form.shadow?cast.get(form.shadow) ?? [0,1].map(into=>new Pool(this.group,form.shadow.geometry,last.material,{shadow:form.shadow.depth,into,name:`veg:${form.models?'grown':form.name}:shadow${into || ''}`})):null};
       if (this.kinds[form.name].shadow) cast.set(form.shadow,this.kinds[form.name].shadow);
     }
     this.pools=[...drawn.values()].flat().flatMap(p=>p.bark?[p,p.bark,p.twigs]:[p]);
-    this.casters=[...cast.values()];
+    this.casters=[...cast.values()].flat();
     this.quad=new THREE.PlaneGeometry(1,1);
     this.stats={cells:0,instances:0,ms:0};
     this.felling=new Felling(this);
@@ -464,6 +474,7 @@ export class VegetationLod {
       mesh.visible=mesh.castShadow || (far?(d+radius>=horizon.x || this.late.has(key)) && d-radius<=limit.y:d-radius<=horizon.y);
     }
     uniforms.uTime.value=time%3600;
+    this.cast(eye);
     if (!this.moved(camera,uniforms)) {
       // The rows are what they were. The passes over the pools may have been left halfway by whoever drew last.
       for (const p of this.pools) p.flush(true);
@@ -475,25 +486,20 @@ export class VegetationLod {
     this.frustum.setFromProjectionMatrix(this.matrix,camera.coordinateSystem,camera.reversedDepth);
     const {sphere,frustum,buckets}=this;
     for (const p of this.pools) p.count=0;
-    for (const p of this.casters) p.count=0;
     for (const b of buckets) b.length=0;
     let instances=0,seen=0;
     const now=bare && {autumn:uniforms.uAutumn.value,leaf:uniforms.uLeaf.value,bloom:uniforms.uBloom.value};
     const {x:ex,y:ey,z:ez}=eye,{cells}=this,places=this.place();
-    const outer=this.outer ??=[];outer.length=0;
     for (const i of this.near(places,eye)) {
       const o=i*4,dx=places[o]-ex,dy=places[o+1]-ey,dz=places[o+2]-ez,d2=dx*dx+dy*dy+dz*dz;
       if (d2>places[o+3]) continue;
       const c=cells[i],far=Math.sqrt(d2)-c.r;
-      if (c.kind.shadow && far<SHRUB_SHADOW) {if (innermost(c.x,c.y,c.z,c.r)===0) this.castFrom(c,eye);else outer.push(c);}
       if (far>c.reach) continue;
       sphere.center.set(c.x,c.y,c.z);
       sphere.radius=c.r;
       if (!frustum.intersectsSphere(sphere)) continue;
       buckets[Math.min(BUCKETS-1,Math.max(0,far/14|0))].push(c);
     }
-    for (const p of this.casters) p.inner=p.count;
-    for (const c of outer) this.castFrom(c,eye);
     // Nearest cells first: their leaves hide what would otherwise be shaded behind.
     for (const bucket of buckets) for (const c of bucket) {
       const {data,count,kind:{form,pools}}=c,tiers=form.tiers;
@@ -533,8 +539,6 @@ export class VegetationLod {
     for (let i=0;i<16;i++) {is(i,view[i]);is(16+i,lens[i]);}
     is(32,camera.coordinateSystem);is(33,camera.reversedDepth?1:0);
     is(34,uAutumn?.value ?? 0);is(35,uLeaf?.value ?? 1);is(36,uBloom?.value ?? 0);
-    // The finest shadow map can move while the eye rests.
-    if (this.shadows) {const [u,v]=nearestAt();is(37,u);is(38,v);}
     return !same;
   }
   /** The cells worth looking at from here, in their order: those that can come into reach within CELL metres of where the list was made. */
@@ -556,16 +560,53 @@ export class VegetationLod {
     if (this.placed===cells && this.placedCount===cells.length) return this.places;
     if (this.places.length<cells.length*4) this.places=new Float64Array(cells.length*6);
     const p=this.places;
-    cells.forEach((c,i)=>{const most=Math.max(c.reach,c.kind.shadow?SHRUB_SHADOW:0)+c.r;p[i*4]=c.x;p[i*4+1]=c.y;p[i*4+2]=c.z;p[i*4+3]=most*most*1.000001;});
+    cells.forEach((c,i)=>{const most=c.reach+c.r;p[i*4]=c.x;p[i*4+1]=c.y;p[i*4+2]=c.z;p[i*4+3]=most*most*1.000001;});
     this.placed=cells;this.placedCount=cells.length;
     this.closeAt.x=Infinity;
     return p;
   }
-  castFrom(c,eye) {
-    const {data,count,kind}=c;
-    for (let i=0,o=0;i<count;i++,o+=STRIDE) {
-      const dx=data[o]-eye.x,dy=data[o+1]-eye.y,dz=data[o+2]-eye.z;
-      if (dx*dx+dy*dy+dz*dz<SHRUB_SHADOW*SHRUB_SHADOW) kind.shadow.push(data,o);
+  /**
+   * Which bushes stand in the first two shadow maps, each map with its own list, made anew when that map moves or a plant changes. The middle map
+   * rests between its steps, and a bush whose size went by the metres to the eye in every frame stood in it at the size of the last step: its shade
+   * grew and shrank in jerks. So all of them stand in that map whole as far as it answers, and where it hands over to the widest, which has none,
+   * their shade goes softly (chunks.js). Toward a low sun a map reaches much further along the ground: there they shrink with the metres, so slowly that a step
+   * of the map is less than a dot of the picture. By the metres along the ground, whatever the height of the eye.
+   */
+  cast(eye) {
+    if (!this.shadows || !this.casters.length) return;
+    const {casts,shady}=this;
+    if (this.stale(casts[1],1)) {
+      shady.length=0;
+      for (const c of this.cells) {
+        if (!c.kind.shadow) continue;
+        const dx=c.x-eye.x,dz=c.z-eye.z,most=shrubWhole(3)*FAINTER+c.r;
+        if (dx*dx+dz*dz<most*most && reaches(1,c.x,c.y,c.z,c.r)) shady.push(c);
+      }
+      this.castInto(1,shady,eye);
+      casts[0].edits=-1;
+    }
+    // (The finest lies within the middle one.)
+    if (this.stale(casts[0],0)) this.castInto(0,shady,eye);
+  }
+  /** Has map k moved, or a plant changed, since `last`? It is noted. */
+  stale(last,k) {
+    const now=mapAt(k);
+    let same=last.edits===this.edits;
+    last.edits=this.edits;
+    for (let i=0;i<4;i++) if (last.at[i]!==now[i]) {last.at[i]=now[i];same=false;}
+    return !same;
+  }
+  castInto(k,cells,eye) {
+    for (const {shadow} of Object.values(this.kinds)) if (shadow) shadow[k].count=0;
+    for (const c of cells) {
+      if (k===0 && !reaches(0,c.x,c.y,c.z,c.r)) continue;
+      const {data,count,kind:{shadow,form:{height}}}=c,pool=shadow[k];
+      for (let i=0,o=0;i<count;i++,o+=STRIDE) {
+        const x=data[o],y=data[o+1],z=data[o+2],h=height*data[o+5];
+        if (!(h>0) || !reaches(k,x,y+h/2,z,h*.8+2)) continue;
+        const whole=shrubWhole(h),far=Math.sqrt((x-eye.x)*(x-eye.x)+(z-eye.z)*(z-eye.z))/whole;
+        if (far<FAINTER) pool.pushAt(data,o,far<=1?1:(FAINTER-far)/(FAINTER-1));
+      }
     }
   }
 
