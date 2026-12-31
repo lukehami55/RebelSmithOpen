@@ -342,7 +342,7 @@ export function generateProps(tile) {
   const shopWalk=shopStreet(put);
   // The lines before the lamps: a street with poles hangs its lamps on them.
   const lampStreet=edge=>edge.density>=.6 || edge.facts?.tags?.lit==='yes';
-  const wants=sideLamps(edges).filter(q=>overlaps([q.p.x,q.p.z,q.p.x,q.p.z],tile.bounds,40) && lampStreet(q.edge));
+  const wants=sideLamps(edges,(x,z)=>tile.housing?.at?.(x,z)?.year ?? null).filter(q=>overlaps([q.p.x,q.p.z,q.p.x,q.p.z],tile.bounds,40) && lampStreet(q.edge));
   const {lamps:onPoles,hung}=poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnder,wants,
     lit:(edge,p,spot)=>edge.density>=.6 && lampFrontage(edge,p,fields,roofs) && !illuminated(...spot,30)});
   // Side streets: at the corners first, before the main street spaces its own past them.
