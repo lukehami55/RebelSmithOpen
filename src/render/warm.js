@@ -67,9 +67,9 @@ const known=new WeakMap(); // the kinds met -> the objects looked at for them
 const blended=m=>m.transparent || m.blending!==THREE.NormalBlending?[m.blending,m.blendSrc,m.blendDst,m.blendEquation].join():'';
 export function createWeights(programOf,lengthOf,taken=new WeakSet()) {
   const lengths=new WeakMap(),drawn=new WeakMap();
-  return (o,take=false,ours=false)=>{
+  const weigh=(o,take=false,ours=false)=>{
     const g=o.geometry;
-    let sum=o.castShadow?.2:.1;
+    let sum=o.castShadow?.2:.1,slow=0;
     if (take) {if (g) taken.add(g);} else if (g && !taken.has(g)) for (const k in g.attributes) sum+=((g.attributes[k].array ?? g.attributes[k].data?.array)?.byteLength ?? 0)/2e6;
     for (const m of [o.material].flat()) {
       const p=programOf(m);
@@ -78,10 +78,14 @@ export function createWeights(programOf,lengthOf,taken=new WeakSet()) {
       if (take) {had.add(way);continue;}
       if (had.has(way)) continue;
       if (!lengths.has(p)) lengths.set(p,lengthOf(p));
-      sum+=lengths.get(p)/1e5*(m.userData.slowLink?4:1)*(ours?2:1);
+      const own=lengths.get(p)/1e5*(ours?2:1);
+      sum+=own;if (m.userData.slowLink) slow+=3*own;
     }
-    return sum;
+    // (A turn is measured by the plain length: the first draw of a long one may well cost no more than that says, and the price sank by it.)
+    weigh.plain=sum;
+    return sum+slow;
   };
+  return weigh;
 }
 /** How long a program is, by its picture part, for createWeights. (Kept on the page's side: no question to the card.) */
 export const lettersOf=renderer=>p=>{const gl=renderer.getContext();return gl.getShaderSource(p.fragmentShader)?.length ?? 1e5;};
@@ -97,7 +101,7 @@ export const lettersOf=renderer=>p=>{const gl=renderer.getContext();return gl.ge
 export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,together=null,ready=null,weigh=null) {
   const uses=m=>{const p=programOf?.(m);return p?.isReady?.()?p.getAttributes():null;};
   const look=m=>{const p=programOf?.(m);return p==null?m.uuid+m.blending:[p.id,m.side,m.blending,m.transparent,m.depthWrite,m.depthTest,m.polygonOffset,m.shadowSide,m.alphaTest>0,m.alphaToCoverage,Boolean(m.map),Boolean(m.alphaMap)].join('/');};
-  let sum=0;
+  let sum=0,plainly=0;
   const seen=met ?? new Set(),over=known.get(seen) ?? known.set(seen,new WeakMap()).get(seen),group=new THREE.Group(),counts=[],list=[],lit=new Set();
   scene.traverse(o=>{
     if (met && o.isLight) {let top=o;while (top.parent && top.parent!==scene) top=top.parent;lit.add(top);}
@@ -113,7 +117,7 @@ export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,toge
     if (seen.has(key)) {passed();return;}
     const weight=weigh?weigh(o,false,ours):1;
     if (list.length && sum+weight>most) return; // in a turn of its own
-    sum+=weight;
+    sum+=weight;plainly+=weigh?.plain ?? weight;
     seen.add(key);passed();weigh?.(o,true,ours);
     const m=standIn(o);
     if (m) list.push(m);
@@ -122,7 +126,7 @@ export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,toge
     const g=o.geometry;
     if (m && g.isInstancedBufferGeometry && g.instanceCount===0) {counts.push(g);g.instanceCount=1;}
   });
-  if (weigh) weigh.last=sum;
+  if (weigh) weigh.last=plainly;
   if (met && !list.length) return 0;
   // Shadows share one material, whose program is chosen anew only where an instanced caster follows a plain one or the
   // other way about: taken in turn, every kind gets its own.

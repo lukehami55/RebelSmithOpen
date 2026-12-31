@@ -90,7 +90,7 @@ test('a turn holds as much as it is told to by how long the programs are: a long
   const a=add('a');add('b');add('car',true);add('c');
   const weigh=createWeights(programOf,p=>lengths[p.name]),turn=most=>{let l=[];drawOnce(scene,()=>{l=scene.children.at(-1).children.map(m=>m.material.name);},met,most,programOf,null,null,weigh);return l;};
   assert.deepEqual(turn(2.3),['a','b']);
-  assert.deepEqual(turn(2.3),['car']);
+  assert.deepEqual(turn(2.3),['car']);assert.ok(weigh.last<2,'it goes alone, but what the turn cost is laid to its length');
   assert.deepEqual(turn(2.3),['c']);
   assert.deepEqual(turn(2.3),[]);
   const floats=n=>({attributes:{position:new THREE.BufferAttribute(new Float32Array(3*n),3)}}),bytes={attributes:{position:new THREE.BufferAttribute(new Uint8Array(3),3)}};
