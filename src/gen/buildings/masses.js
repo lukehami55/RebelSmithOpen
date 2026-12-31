@@ -4,7 +4,9 @@ import {area,cleanRing,edgeDistance,orientedBox} from './poly.js';
 import {convexHull} from './roof.js';
 import {areaOf,fromRing,intersect,offset,polygonRegion,subtract,toPolygons,union} from '../ground/clip.js';
 
-const STEP=1.5,LEAST=70,MOST=14;
+const STEP=1.5,LEAST=70,MOST=14,BAY=3.6;
+/** What a lower or higher part of a small building or a shop differs by at the least: a storey. */
+export const STOREY=2.7;
 
 /** Where a ring crosses the line z: a spot x lies inside when an odd number of these lie beyond it (as inside() counts). */
 const crossings=(ring,z)=>{
@@ -121,8 +123,14 @@ function upperDecks(lattice,cells,whole,frame,ground,isInside) {
   return decks;
 }
 
-/** -> {solids, body, top, angle, form, masses:true, ground} or null where the roof is one level. */
-export function massParts(b,reg,obs,isInside) {
+/** A polygon of the outline as a flat part of that height, or null. */
+function solidOf(p,y1) {
+  const ring=cleanRing(fromRing(p.outer),.12),holes=p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2 && Math.abs(area(q))>4);
+  return ring.length<3?null:whole(ring,holes,y1);
+}
+/** -> {solids, body, top, angle, form, masses:true, ground} or null where the roof is one level.
+ *  storey: every part is at least that much higher or lower than the others and a bay wide; without it any clear step counts. */
+export function massParts(b,reg,obs,isInside,storey=0) {
   const cells=obs?.cells;
   if (!cells) return null;
   const frame=reg.frame,lattice=roofLattice(cells,frame,b.outer,b.holes ?? []);
@@ -130,8 +138,8 @@ export function massParts(b,reg,obs,isInside) {
   let lowest=Infinity,highest=-Infinity;
   for (const p of lattice) {lowest=Math.min(lowest,p.y);highest=Math.max(highest,p.y);}
   if (highest-lowest<2.1) return null;
-  const whole=polygonRegion([{outer:reg.ring,holes:b.holes ?? []}]);
-  const upper=obs.tree>.25 || lattice.length<55?[]:upperDecks(lattice,cells,whole,frame,obs.ground,isInside);
+  const all=polygonRegion([{outer:reg.ring,holes:b.holes ?? []}]);
+  const upper=obs.tree>.25 || lattice.length<55?[]:upperDecks(lattice,cells,all,frame,obs.ground,isInside);
   const lines={u:[],v:[]},R=reg.local;
   for (let i=0;i<R.length;i++) {
     const p=R[i],q=R[(i+1)%R.length];
@@ -149,8 +157,23 @@ export function massParts(b,reg,obs,isInside) {
     if (l && p.y-l.y<STEP) {l.y=(l.y*l.n+p.y*p.n)/(l.n+p.n);l.n+=p.n;l.list.push(p);}
     else levels.push({y:p.y,n:p.n,list:[p]});
   }
+  // Less than a storey is a step in the roof, not another part: the two nearest levels become one until all are a storey apart.
+  while (storey && levels.length>1) {
+    let k=1;
+    for (let i=2;i<levels.length;i++) if (levels[i].y-levels[i-1].y<levels[k].y-levels[k-1].y) k=i;
+    const l=levels[k-1],h=levels[k];
+    if (h.y-l.y>=storey) break;
+    levels.splice(k-1,2,{y:l.n<h.n*.5?h.y:h.n<l.n*.5?l.y:(l.y*l.n+h.y*h.n)/(l.n+h.n),n:l.n+h.n,list:[...l.list,...h.list]});
+  }
   if (levels.length<2 && !upper.length) return null;
-  const solids=[],lower=subtract(whole,...upper.map(q=>q.region));
+  if (storey) {
+    // What stands a floor or so over the roof of a taller house, on little of it, is a hut, a lift house or plant: the roof's furniture, no part of the house.
+    const every=[...levels,...upper.map(q=>({y:q.y,n:areaOf(q.region)/(cell*cell)}))].sort((p,q)=>p.y-q.y),sum=every.reduce((t,l)=>t+l.n,0);
+    if (every.filter((l,i)=>!i || every[i-1].y-obs.ground<8.5 || l.y-every[i-1].y>6 || l.n>sum*.3).length<2) return null;
+  }
+  // Whether the survey met at least half of a part.
+  const met=q=>{let n=0,all=0;for (const p of lattice) if (isInside(...frame.world(p.u,p.v),q.ring)) {all++;n+=p.seen;}return n>=all*.5;};
+  const solids=[],bits=[],lower=subtract(all,...upper.map(q=>q.region));
   for (const l of [...levels,...upper]) {
     let region=l.region;
     if (!region) {
@@ -158,15 +181,19 @@ export function massParts(b,reg,obs,isInside) {
       region=levels.length===1?lower:offset(offset(intersect(lower,union(...rects.map(r=>offset(r,.02)))),.03),-.03);
     }
     for (const p of toPolygons(region)) {
-      const ring=cleanRing(fromRing(p.outer),.12),holes=p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2 && Math.abs(area(q))>4);
-      const A=Math.abs(area(ring))-holes.reduce((sum,h)=>sum+Math.abs(area(h)),0);
-      if (ring.length<3 || A<12) continue;
-      const o=orientedBox(ring);
-      solids.push({id:`m${solids.length}`,ring,holes,y0:0,y1:Math.max(3,l.y-obs.ground+.55),stated:true,shape:'flat',rh:0,dir:null,across:false,
-        flatSaid:true,wall:'',roof:'',wallMat:'',roofMat:'',name:'',kind:'',round:null,area:A,span:o.d,length:o.w,
-        box:ring.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity])});
+      const q=solidOf(p,Math.max(3,l.y-obs.ground+.55));
+      if (q && storey && (q.area<20 || q.span<BAY || !met(q))) bits.push(p);
+      else if (q?.area>=12) solids.push(q);
     }
   }
+  // What is no bay wide, or was hardly met by the survey, goes to the part it lies along.
+  for (const p of bits) {
+    const bit=polygonRegion([p]),near=offset(bit,.15),at=solids.map(s=>areaOf(intersect(near,polygonRegion([{outer:s.ring,holes:s.holes}])))),k=at.indexOf(Math.max(...at));
+    if (!(at[k]>.1)) return null;
+    const joined=toPolygons(offset(offset(union(polygonRegion([{outer:solids[k].ring,holes:solids[k].holes}]),bit),.06),-.06)).map(q=>solidOf(q,solids[k].y1)).filter(Boolean).sort((q,r)=>r.area-q.area);
+    solids[k]=joined[0];
+  }
+  solids.forEach((s,i)=>{s.id=`m${i}`;});
   if (solids.length<2 || solids.length>60) return null;
   solids.sort((p,q)=>q.area-p.area);
   const sum=solids.reduce((t,s)=>t+s.area,0),byHeight=solids.slice().sort((p,q)=>p.y1-q.y1);

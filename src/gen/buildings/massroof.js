@@ -271,14 +271,14 @@ export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   }
 }
 
-/** Decks measured above the main one. o: {y0 (world roof height), ground, code, colour, roof:{code,colour}, facade|null} */
+/** Decks measured above the main one. o: {y0 (world roof height), on (r) -> whether it stands on this roof, ground, code, colour, roof:{code,colour}, facade|null} */
 export function raisedDecks(sink,p,o) {
   const levels=roofLevels(p),avoid=[];
   if (!levels) return avoid;
   const f=p.reg.frame;
   for (const r of levels.raised) {
     const top=p.obs.ground+r.y+.45;
-    if (top<o.y0+1.4) continue;
+    if (top<o.y0+1.4 || o.on && !o.on(r)) continue;
     const ring=[[r.u-r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v+r.d/2],[r.u-r.w/2,r.v+r.d/2]].map(q=>f.world(...q));
     flatRoof(sink,{ring,y:top-.45,parapet:.45,thick:.2,code:o.roof.code,colour:o.roof.colour,coping:scale(o.colour,.6),seed:p.seed,frame:f,inner:scale(o.colour,.8)});
     const windows=o.facade && top-o.y0>5 && r.w*r.d>110,levelsUp=windows?Math.max(1,Math.round((top-.8-o.y0)/o.facade.floorH)):0;

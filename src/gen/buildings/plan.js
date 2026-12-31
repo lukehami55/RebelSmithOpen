@@ -44,7 +44,9 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {massParts,oneMass} from './masses.js';
+import {massParts,STOREY,oneMass} from './masses.js';
+import {stepShop} from './shop-steps.js';
+import {NAMED} from '../../data/lidar/cells.js';
 import {pitchRefused} from './massroof.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
@@ -321,6 +323,11 @@ export function planBuildings(tile) {
     }
     r.kind='strip';
     r.biz=biz;
+  }
+  // Small flat roofs at two heights, once every use is settled: a house of the kit of masses, or a shop of a main street with its fronts. A chain keeps its own form, a small store its windows.
+  for (const r of records) if (!r.parts && r.f.area>=NAMED && owned.has(key(r.b)) && r.obs?.good && r.obs.flat && !r.b.part && !r.wharf) {
+    if (r.kind==='mainstreet') stepShop(r);
+    else if (r.f.area<=700 && MASSED.has(r.kind) && !/^(retail|strip|bigbox)$/.test(r.kind) && !r.campus?.vault && !recipeById(r.biz?.anchor?.brand)) r.parts=massParts(r.b,r.reg,{...r.obs,cells:r.obs.cells ?? r.obs.low},inside,STOREY);
   }
   houseForms(records,tile);
   // Houses with a measured roof come first: the rest are roofed like them.
@@ -758,6 +765,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
   if (raise) p.raise=raise;
+  if (r.steps && kind==='mainstreet') p.steps=r.steps;
   if (kind==='rowhouse' && built?.year<1946) p.porchSeen=porchSeen(tile.lidar?.vehicles,reg,side);
   if (eligibleWaterTank(p) && !r.parts) p.waterTank=true;
   if (kind==='church') p.worship=r.worship;
@@ -1056,7 +1064,7 @@ function strip(p) {
   const {cx,cz,angle}=p.reg.frame;
   p.reg={ring:p.reg.ring,local:p.reg.local,box:p.reg.box,orthogonal:p.reg.orthogonal,moved:p.reg.moved,cx,cz,angle};
   delete p.random;
-  if (p.obs?.dots) p.obs={...p.obs,dots:null};
+  if (p.obs?.dots || p.obs?.low) p.obs={...p.obs,dots:null,low:null};
 }
 /** A recipe ready for assembly. */
 export function hydrate(p) {
