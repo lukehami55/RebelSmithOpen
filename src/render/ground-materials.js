@@ -83,6 +83,8 @@ uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
 uniform float coverMarks; // texels across, 0 where the cover has no marks layer
 uniform float roadFilm,roadRain,roadMirror,roadNight,roadPools;
 uniform vec3 uCrop;uniform vec4 uRest,uWild;uniform vec2 uTurf;uniform float uDay; // the season's grass and fields (environment.js)
+// Earth between thin grass is dulled by last year's straw and dust: in red country, too, no orange patch lies in a green lawn.
+vec3 trodden(vec3 c){return mix(c,dot(c,vec3(.3,.6,.1))*vec3(1.25,.98,.72),.7*uTurf.x);}
 uniform mediump sampler2DArray detailColor;
 uniform mediump sampler2DArray detailNormal;
 uniform sampler2D stoneGrain;
@@ -212,7 +214,7 @@ const GROWN=/* glsl */`
         // Worn thin: brown patches a stride or two across with ragged edges, dead stalks and earth. Few on a kept lawn in its growth, many at rest.
         float care=gLot<0.?.5:gHash(vec2(gLot,7.)),thin=gNoise(n*.37+gLot)*.5+gNoise(n*1.27+3.)*.3+gNoise(n*4.7)*.2;
         // Worn most a stride from the kerb and at the foot of a tree, where it is trodden and dry.
-        float tired=smoothstep(-.07,.07,thin-.82+.1*care+.21*gRest+.2*(1.-smoothstep(.1,1.1,seasonEdge))+.3*smoothstep(.35,1.,under))*turfy*${WORN?'(.4+.4*gRest)*(1.-.88*uTurf.x)':'.8*(1.-.88*uTurf.x)'};
+        float tired=smoothstep(-.07,.07,thin-.82+.1*care+.21*gRest+.2*(1.-smoothstep(.1,1.1,seasonEdge))+.3*smoothstep(.35,1.,under))*turfy*${WORN?'mix(.4+.4*gRest,.8*gWear,uTurf.x)':'.8*(1.-.88*uTurf.x)'};
         blades=mix(blades,mix(vec3(dot(pal[4],vec3(.3,.6,.1)))*vec3(1.2,.98,.68),pal[1]*.9,.35+.45*gNoise(n*9.))/max(flatColor,vec3(.02))*mix(1.,y,.75),tired)*light*mix(vec3(1.),vec3(1.16,1.,.74),deep*${WORN?'(.45+.55*gRest)':'1.'}); // down between the blades lies thatch, not green
         lean*=.35*turfy*green;
       }
@@ -275,7 +277,7 @@ ${WORN?`      // Along paving the cells say how near that is, not whose the gras
     // Where and while it rains a mown lawn is green to its edges: the picture from the air only says which part is the better one. Where summers
     // are dry a lawn is let go, but for the one in four that is fed and what is far greener than all round it (season-climate.js, uTurf).
     A.xy+=vec2(1.,-1.)*A.y*.85*uTurf.x;
-    wet=mix(wet,mix(.74,1.,wet),.9*uTurf.x);
+    wet=mix(wet,mix(.74,1.,wet),.8*uTurf.x);
     wet*=1.-uTurf.y*(gLot>=0. && gLot<9.?.25:1.)*(1.-smoothstep(.8,.95,C.r))*mix(.72,1.,patchy);
     vec3 turf=mix(pal[1],mix(mix(pal[1],pal[0],.62)*vec3(1.04,1.,.9),pal[0],smoothstep(.42,.8,wet)),smoothstep(.12,.5,wet));
     float gRest=0.;
@@ -311,10 +313,10 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
     // light it is yellower. While it grows its dry places are pale green; straw is for the ones at rest.
     float swell=gNoise(n*.27+51.)*.5+gNoise(n*.58+7.)*.33+gNoise(n*1.31+3.)*.17;
     cLawn=mix(vec3(dot(cLawn,vec3(.3,.6,.1))),cLawn,mix(.78,1.,gRest));
-    cLawn*=mix(vec3(1.),vec3(.72,.97,.72),(1.-gRest)*(1.-smoothstep(.2,.55,wet)))*mix(vec3(1.),mix(mix(vec3(.68,.76,.8),vec3(.84,.88,.86),uTurf.x),mix(vec3(1.36,1.24,1.06),vec3(1.1,1.12,1.04),uTurf.x),smoothstep(.2,.8,swell)),1.-.5*gRest)*mix(vec3(1.),vec3(.88,1.,.78),uTurf.x);
+    cLawn*=mix(vec3(1.),vec3(.72,.97,.72),(1.-gRest)*(1.-smoothstep(.2,.55,wet)))*mix(vec3(1.),mix(mix(vec3(.68,.76,.8),vec3(.84,.88,.86),uTurf.x*.55),mix(vec3(1.36,1.24,1.06),vec3(1.1,1.12,1.04),uTurf.x*.55),smoothstep(.2,.8,swell)),1.-.5*gRest)*mix(vec3(1.),vec3(.88,1.,.78),uTurf.x);
 `:''}${WORN?`    // Dry and green run into one another while the grass grows; there is no line round a dry patch.
     cDry=mix(cDry,cLawn,.7*(1.-gRest));
-`:'    cDry=mix(cDry,cLawn,.7*uTurf.x*(1.-gRest));\n'}    if (gLot>=0.) {vec3 own=mix(vec3(1.),lawnTone(gLot,gRest),(1.-smoothstep(.5,1.6,pixel))*(1.-.45*uTurf.x));cLawn*=own;cDry*=mix(vec3(1.),own,.7);}
+`:'    cDry=mix(cDry,cLawn,.7*uTurf.x*(1.-gRest));\n'}    if (gLot>=0.) {vec3 own=mix(vec3(1.),lawnTone(gLot,gRest),(1.-smoothstep(.5,1.6,pixel))*(1.-.25*uTurf.x));cLawn*=own;cDry*=mix(vec3(1.),own,.7);}
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet)*(1.-.5*uTurf.x))*mix(.72,1.2,clump)*mix(.92,1.08,broad)*mix(vec3(1.),vec3(.86,1.02,.8),uTurf.x*(1.-uWild.a));
     // Tall grass stands dead and tan from autumn until the new growth has hidden it.
     vec3 gTall=pal[2];
@@ -339,17 +341,19 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
       float a=gHash(id+11.)*3.1416,s=dot(w,vec2(cos(a),sin(a)))*2.9,edge=at.x*(1.-at.x)*at.y*(1.-at.y)*16.;
       cLawn*=1.+(.05+.09*smoothstep(.3,.7,lwNoise(n*.023+3.)))*sin(s)*smoothstep(.1,.5,edge)*smoothstep(.2,.6,wet)*(1.-smoothstep(35.,69.,range))*step(.25,gHash(id+5.));
     }
-    float gCrown=0.;
+    float gCrown=0.,gWear=.12;
     if (A.x+A.y>.05 && range<260.) {
       // Under crowns, a step off the paving (nearer, that channel is the paving's).
       gCrown=C.g*smoothstep(.45,.9,(C.b*255.-128.)/32.);
-      vec4 mixed=lawnMix(n,gCrown,gLot);
+      // While it grows a lawn is worn where nobody keeps it, under crowns and within a stride of the paving, and whole elsewhere: of 37 summer
+      // streets half show next to no brown grass, a quarter over an eighth, one in ten over a third. The picture from the air does not tell which.
+      vec4 mixed=lawnMix(n,gCrown+uTurf.x*(.9*gCrown+.6*(1.-smoothstep(.1,1.,(C.b*255.-128.)/32.))),gLot);gWear+=mixed.y;
       float shown=1.-smoothstep(130.,260.,range);
-      mixed.y*=mix(mix(${WORN?'.4':'1.'},.05,uTurf.x),1.,gRest); // what is thin fills up while it grows
+      ${WORN?'mixed.y*=mix(.4,1.,max(gRest,uTurf.x));':''}
       vec2 heads=lawnBloom(uDay);
       // Clover: darker and bluer than the grass, paler while it flowers. Thin turf lets last year's straw and the earth through.
       cLawn=mix(cLawn,cLawn*vec3(.74,.97,.84)+vec3(.02,.021,.016)*heads.x,mixed.x*.85*shown*(1.-gRest));
-      vec3 thinned=mix(pal[1]*.95,pal[4],.12+.36*patchy);
+      vec3 thinned=mix(pal[1]*.95,trodden(pal[4]),.12+.36*patchy);
       cLawn=mix(cLawn,thinned,mixed.y*(gLot>=36.?.78:.46)*shown);
       cDry=mix(cDry,thinned,mixed.y*(gLot>=36.?.7:.4)*shown);
       cLawn*=1.+(.16*mixed.z*(patchy-.45)-.05*mixed.w)*shown;
@@ -405,7 +409,7 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
           bare=smoothstep(.22+.5*trod,.02,edgeD+(gNoise(w*5.3)-.5)*.2)*(A.x+A.y+A.z*.6)*close*mix(.42,.72,trod);${WORN?`
           // While it grows, grass stands in most of it.
           bare*=mix(smoothstep(.42,.66,gNoise(w*2.7+13.)*.55+gNoise(w*8.3+3.)*.45),1.,.25+.6*gRest);`:''}
-          bare*=1.-.93*uTurf.x;
+          bare*=mix(1.,gWear,uTurf.x);
         }
         // Round every trunk: what falls there, what is spread there, and the shade at its foot.
         vec2 tx=(w-coverBox.xy)*coverBox.zw*coverMarks;
@@ -438,7 +442,7 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
         }
       }
       flatColor=mix(flatColor,mix(pal[3]*1.15,cSoil,.35),feet);
-      flatColor=mix(flatColor,cSoil*.82,bare);
+      flatColor=mix(flatColor,trodden(cSoil)*.82,bare);
       flatColor=mix(flatColor,pal[3]*vec3(1.42,1.16,.95)*mix(.85,1.15,clump),needle);
       flatColor=mix(flatColor,pal[8]*mix(.8,1.18,clump),bed);
       // The edge is cut a little below the turf.
