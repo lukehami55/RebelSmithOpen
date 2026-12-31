@@ -78,6 +78,8 @@ export function createWeights(programOf,lengthOf,taken=new WeakSet()) {
     return sum;
   };
 }
+/** How long a program is, by its picture part, for createWeights. (Kept on the page's side: no question to the card.) */
+export const lettersOf=renderer=>p=>{const gl=renderer.getContext();return gl.getShaderSource(p.fragmentShader)?.length ?? 1e5;};
 /** Draws one of everything the scene holds, seen or not, along with whatever render() draws. Nobody may be looking.
  *  met, most: only that many of the kinds that are not in met yet, and nothing else of the scene but its lights: all kinds in one frame kept
  *  the card busy for one to three seconds, and the loading picture stood. Returns how many it drew; 0: every kind has been, nothing was drawn.

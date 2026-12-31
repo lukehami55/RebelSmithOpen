@@ -12,7 +12,7 @@ import {setAnchor} from './render/anchor.js';
 import {createWaterMirror} from './render/water-mirror.js';
 import {createLocalSky} from './render/local-sky.js';
 import {createView} from './render/view.js';
-import {createWeights,drawOnce} from './render/warm.js';
+import {createWeights,drawOnce,lettersOf} from './render/warm.js';
 import {otherwise} from './render/add-light.js';
 import {nextFrame} from './render/send-layers.js';
 import {createFirstPicture} from './render/first-picture.js';
@@ -677,7 +677,7 @@ function ahead(now,stands) {
   world.castersDirty=true;
 }
 const programOf=m=>renderer.properties.get(m).currentProgram;
-const weigh=createWeights(programOf,p=>{const gl=renderer.getContext();return gl.getShaderSource(p.fragmentShader)?.length ?? 1e5;}); // (kept on the page's side: no question to the card)
+const weigh=createWeights(programOf,lettersOf(renderer));
 const PASSES=2; // of the frame's own passes, new ones in one picture nobody sees
 /** Draws kinds that are not in `met` yet, up to a weight of `most`: how many it drew. */
 const kindsOf=(met,most,ready=null)=>drawOnce(scene,()=>withoutUnlinked(()=>view.render(most<Infinity?PASSES:Infinity)),met,most,programOf,world.together,ready,weigh);
