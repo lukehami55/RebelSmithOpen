@@ -39,7 +39,7 @@ try {
     const p=at.split(',').map(Number);
     await page.evaluate(p=>window.sandbox.setup.map.fly({lat:p[0],lon:p[1]},16.6),p);
     await page.waitForTimeout(5500);
-    const box=await page.locator('.map').boundingBox(),[x,y]=await page.evaluate(p=>window.sandbox.setup.map.project({lat:p[0],lon:p[1]}),p);
+    const box=await page.locator('.setup-map').boundingBox(),[x,y]=await page.evaluate(p=>window.sandbox.setup.map.project({lat:p[0],lon:p[1]}),p);
     await page.mouse.click(box.x+x,box.y+y);
     await page.waitForTimeout(1500);
     await shoot('pin');
@@ -193,14 +193,13 @@ try {
   })));
   if (flag('setup')) {
     await page.keyboard.press('Escape');
-    await page.click('text=Start over');
-    check('starting over pauses the tracker',(await posts()).at(-1)==='tracker:pause');
+    await page.click('text=New location');
+    check('leaving goes back to setup and pauses the tracker',await page.evaluate(()=>window.sandbox.state==='setup' && !document.querySelector('.setup').hidden) && (await posts()).at(-1)==='tracker:pause');
+    await page.click('.play');
     await ready(260000);
-    check('and begins with an ordinary disc where nothing is broken',await page.evaluate(()=>window.sandbox.disc.diameter===window.sandbox.START && window.sandbox.destruct.state().gone===0 && window.sandbox.wrecks.list.length===0));
+    check('and the next game begins with an ordinary disc where nothing is broken',await page.evaluate(()=>window.sandbox.disc.diameter===window.sandbox.START && window.sandbox.destruct.state().gone===0 && window.sandbox.wrecks.list.length===0));
     await shoot('again');
     await page.keyboard.press('Escape');
-    await page.click('text=New location');
-    check('leaving goes back to setup',await page.evaluate(()=>window.sandbox.state==='setup' && !document.querySelector('.setup').hidden));
   }
   const p=await posts();
   check('connect and pause always alternate',p.every((m,i)=>m===(i%2?'tracker:pause':'tracker:connect')));

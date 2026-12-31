@@ -116,3 +116,13 @@ test('moss: on bare trees of the rainy Northwest alone, and none seen under the 
   assert.ok(y.at(.1).moss>.9 && y.at(.54).moss===0);
   for (const p of ['north','south','desert']) assert.equal(at(p,.1).moss,0);
 });
+
+test('a mown lawn grows while it rains, and is let go straw only where winter rain brings it back', () => {
+  const july=(...p)=>yearOf(...p).at(.54),humid=[[43.3,-72,200],[40.5,-83,280],[35.4,-80.8,230],[42.5,-92.4,280],[33.1,-96.8,200],[26.6,-81.9,3]];
+  for (const p of humid) {const s=july(...p);assert.ok(s.lush>.95 && s.thirst<.02,String(p));}
+  for (const p of [[47.3,-122.4,90],[45.5,-122.8,60]]) {const s=july(...p);assert.ok(s.lush<.05 && s.thirst>.55,String(p));}
+  // What is a lawn in the dry interior is watered, or it would not be there.
+  for (const p of [[40.7,-111.9,1300],[38.9,-104.8,1900]]) {const s=july(...p);assert.ok(s.lush<.05 && s.thirst<.1,String(p));}
+  // At rest in winter it is neither.
+  const s=at('north',.05);assert.ok(s.lush<.01 && s.thirst<.05);
+});

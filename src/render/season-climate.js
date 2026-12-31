@@ -20,7 +20,7 @@ export function climateOf(lat,lon,height=0) {
   const swing=(4.9+Math.max(0,lat-25.4)*.62-salt*(.6+2.6*ramp(30,40,lat))+desert*1.5-Math.min(2.6,height*.0008))*(1-sea)+(3.4+Math.max(0,lat-33)*.21)*sea;
   // West of the high plains the ocean's air and the chinook keep northern winters far milder than the plains' own.
   const chinook=ramp(-101,-112,lon)*ramp(39,45,lat)*(1-.55*sea);
-  return {lat,lon,height,mean:mean+3*chinook,swing:Math.max(2.2,swing-3.4*chinook),late:30+sea*18+salt*6,rain:(1.15+.95*ramp(-96,-84,lon)+.8*salt+3.2*sea*ramp(34,44,lat)-.4*basin)*(1+1.1*ramp(1500,3000,height)*basin)};
+  return {lat,lon,height,basin,mean:mean+3*chinook,swing:Math.max(2.2,swing-3.4*chinook),late:30+sea*18+salt*6,rain:(1.15+.95*ramp(-96,-84,lon)+.8*salt+3.2*sea*ramp(34,44,lat)-.4*basin)*(1+1.1*ramp(1500,3000,height)*basin)};
 }
 /** Mean temperature of a day (0 = 1 January). */
 export const warmth=(c,day)=>c.mean+c.swing*Math.cos((day-172-c.late)/DAYS*2*Math.PI);
@@ -133,6 +133,10 @@ export function yearOf(lat,lon,height=0) {
       const snow=lying(base),depth=sample(thick,d),rested=sample(dormancy,d),parch=strawOf(d,rested),
         // A lawn is fed and cut, but it is the same grass: where the roadsides stay green in winter, ryegrass and clover stand in the lawns too.
         dormant=rested*(usual?.45+.55*Math.min(1,onDay(usual,d)/.12):1);
+      // Mown grass where nothing says it is watered. While the roadsides stay green all of it grows, whatever it looked like on the day it was
+      // photographed from the air (lush). Where they burn (thirst) a lawn is let go straw if winter rain brings it back by itself, as in the
+      // Northwest; where it would die of it people water it or have none.
+      const awake=1-ramp(.08,.5,dormant),lush=awake*(1-ramp(.05,.4,parch)),thirst=awake*Math.min(1,1.35*ramp(.08,.45,parch)*(.3+.7*grows))*(1-here.basin);
       // As the last banks recede, their runoff still wets the exposed paving.
       const runoff=Math.max(0,lying(logit(sample(own.cover,d-5)))-snow);
       const wet=clamp(ramp(.01,.9,snow)*(.1+.9*ramp(-9,2,t))+.75*runoff*ramp(-2,4,t));
@@ -144,7 +148,7 @@ export function yearOf(lat,lon,height=0) {
         tan=Math.max(sample(cured,d)*(1-.7*grow(-58,-26))*(usual?.15+.85*Math.min(1,parch/.35):1),usual?.85*ramp(.4,.85,parch)*(1-rains):0),flush=rains*ramp(325,375,d<MID?d+DAYS:d)*(1-(late?0:ramp(105,150,d)));
       const mix3=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k),rest=mix3(mix3([.172,.16,.1],[.202,.176,.113],ramp(.6,1,dormant)),[.276,.239,.152],south);
       const wild=flush>0?[.11,.135,.074]:mix3(mix3([.25,.205,.136],[.252,.181,.117],moist),[.22,.193,.14],old*.7);
-      return {phase,day:d,parch,since:ring(d-green+150)-150,tempC:t,rest,wild,cured:Math.max(tan,flush),moss:grows*(1-leaf),field:field.at(d),snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
+      return {phase,day:d,parch,lush,thirst,since:ring(d-green+150)-150,tempC:t,rest,wild,cured:Math.max(tan,flush),moss:grows*(1-leaf),field:field.at(d),snow,snowDepth:swe*.0042+snow*.04,snowBase:base,snowSlope:slope,snowLine:high,autumn,leaf,bloom,litter,dormant,
         hills:lying(Math.max(base+slope*300,(height+(lon<-102?2000:400)-high)/SHED)),ice:sample(ice,d),iceDepth:depth,
         wet,cold:ramp(3,-2,t)};
     }};

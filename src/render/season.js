@@ -44,7 +44,7 @@ export function setSeason(next) {
   env.uAutumn.value=s.autumn;env.uLeaf.value=s.leaf;env.uIce.value=s.ice;
   env.uBloom.value=s.bloom;env.uDormant.value=s.dormant;env.uLitter.value=s.litter;
   env.uDay.value=s.since;
-  env.uMoss.value=s.moss;env.uRest.value.set(...s.rest,s.parch);env.uWild.value.set(...s.wild,s.cured);env.uCrop.value.set(s.field.grown,s.field.ripe,s.field.stubble);
+  env.uMoss.value=s.moss;env.uRest.value.set(...s.rest,s.parch);env.uTurf.value.set(s.lush,s.thirst);env.uWild.value.set(...s.wild,s.cured);env.uCrop.value.set(s.field.grown,s.field.ripe,s.field.stubble);
   Object.assign(env.season,{phase,month:m.index,label:`${m.name} ${m.day}`,name:nameOf(phase),tempC:s.tempC,height:c.height,rain:c.rain,snowDepth:s.snowDepth,ice:s.iceDepth,snowy:s.snow,warm:year.keep});
   years={snow:s.snow,snowBase:s.snowBase,snowSlope:s.snowSlope,hills:s.hills,height:c.height};
   env.season.lon=c.lon;
