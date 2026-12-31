@@ -5,6 +5,7 @@
 // the card still has to draw, is asked at the start of a frame once a fence says the card has caught up (then it costs nothing).
 // Whoever is about to show something asks prepared() first: a draw that met a program before its first question asked it then and there.
 import * as THREE from 'three';
+import {checkLink} from './shader-check.js';
 
 const done=new Set(),shaded=new Set(),queue=[],early=[],slow=[],met=new WeakMap(),unread=[];
 // What prepared() goes by: the objects still in line, what each draws with, and the programs those looks are waiting for.
@@ -14,7 +15,8 @@ const LATE=1000; // ms a linked program waits for an idle card; then it is asked
 // Met again when what decides its program changes (a pool's colours or geometry often come after the pool).
 const same=o=>{const w=met.get(o);return w && w[0]===o.material && w[1]===o.geometry && w[2]===o.instanceColor;},meet=o=>met.set(o,[o.material,o.geometry,o.instanceColor]);
 let link=null,looked=0,counted=-1,fence=null,target=null,linking=null,rest=0;
-const stats={queued:0,compiled:0,skipped:0,shadows:0,asked:0,ms:0,askMs:0};
+const stats={queued:0,compiled:0,skipped:0,shadows:0,asked:0,ms:0,askMs:0,hard:0}; // hard: programs the driver worked on for long (HARD): it is making them, not fetching them from an earlier visit
+const HARD=600,begunAt=new WeakMap();
 // (perf audit) ?read=0: first questions asked in the frame that first draws, as before; ?shade=0: shadow passes not linked here.
 const flag=k=>typeof location==='undefined' || new URLSearchParams(location.search).get(k)!=='0',READ=flag('read'),SHADE=flag('shade');
 
@@ -54,6 +56,8 @@ function shadeAll(list) {
   } finally {r.setRenderTarget(was);scene.fog=fog;}
 }
 
+/** Its first questions, and whether it linked at all. */
+function question(p) {p.getUniforms();p.getAttributes();stats.asked++;checkLink(link.view.renderer.getContext(),p);}
 // --- first questions ---------------------------------------------------------------------------------------------------------
 // The fence is set after the frame's last drawing (the scene's onAfterRender) and looked at before the next frame's first.
 function ask(now) {
@@ -65,7 +69,7 @@ function ask(now) {
   let late=!idle;
   for (const [p,at] of unread.splice(0)) {
     if (!p.program) continue;
-    if (idle && performance.now()-t0<2 || late && now-at>LATE) if (p.isReady()) {p.getUniforms();p.getAttributes();stats.asked++;late=false;continue;}
+    if (idle && performance.now()-t0<2 || late && now-at>LATE) if (p.isReady()) {question(p);late=false;continue;}
     left.push([p,at]);
   }
   unread.push(...left);
@@ -83,7 +87,7 @@ function newcomers(now) {
 /** Once the world is shown: view (createView's), its scene and camera; calm(): may the slow lane go on now (main.js: not moving fast, nothing waiting to go in). */
 export function prepareWith(view,scene,camera,calm=null) {
   if (link?.scene===scene) {link.camera=camera;return;}
-  link={view,scene,camera,calm};
+  link={view,scene,camera,calm};view.asks=false;
   const gl=view.renderer.getContext(),after=scene.onAfterRender;
   scene.onAfterRender=function(...a) {
     after.apply(this,a);
@@ -148,8 +152,10 @@ export function prepareLoading(most,ms=5,now=performance.now()) {
   const {view,camera,scene}=link,programs=view.renderer.info.programs,t0=performance.now(),casts=[];
   const open=p=>{
     if (!p.program) return false;
+    if (!begunAt.has(p)) begunAt.set(p,now);
     if (!p.isReady()) return true;
-    p.getUniforms();p.getAttributes();stats.asked++;known.add(p);
+    if (now-begunAt.get(p)>HARD) stats.hard++;
+    question(p);known.add(p);
     return false;
   };
   flying=flying.filter(open);lone=lone.filter(open);

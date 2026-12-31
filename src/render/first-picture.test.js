@@ -56,6 +56,9 @@ test('a few quick turns do not lead to a turn that would be long for dear kinds,
   assert.equal(pace.n,16);
   for (let k=0;k<6;k++) fresh.after(.1,true);
   assert.equal(fresh.n,64);
+  const made=createPace(4,1,64,16);made.hold(); // the driver is known to be making its programs
+  for (let k=0;k<9;k++) made.after(.1,true);
+  assert.equal(made.n,8);
 });
 test('a busy machine, slow whatever it is given, gets more at a time',()=>{
   const pace=createPace(4,1,64);let turns=0;

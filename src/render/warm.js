@@ -59,21 +59,42 @@ function standIn(o) {
 }
 
 const known=new WeakMap(); // the kinds met -> the objects looked at for them
+/** weigh() for drawOnce: what a driver has to do at a first draw goes by how long the program is, a hundred thousand letters being one; far more
+ *  where the program is known for it (userData.slowLink), less where it was drawn before and only its numbers lie otherwise. A shape that has not
+ *  been drawn goes to the card with it: two megabytes are one too. */
+export function createWeights(programOf,lengthOf,taken=new WeakSet()) {
+  const lengths=new WeakMap();
+  return (o,take=false)=>{
+    const g=o.geometry;
+    let sum=.1;
+    if (take) {if (g) taken.add(g);} else if (g && !taken.has(g)) for (const k in g.attributes) sum+=((g.attributes[k].array ?? g.attributes[k].data?.array)?.byteLength ?? 0)/2e6;
+    for (const m of [o.material].flat()) {
+      const p=programOf(m);
+      if (!p) {sum+=1;continue;}
+      if (take) {taken.add(p);continue;}
+      if (!lengths.has(p)) lengths.set(p,lengthOf(p));
+      sum+=lengths.get(p)/1e5*(m.userData.slowLink?4:1)*(taken.has(p)?.4:1);
+    }
+    return sum;
+  };
+}
 /** Draws one of everything the scene holds, seen or not, along with whatever render() draws. Nobody may be looking.
  *  met, most: only that many of the kinds that are not in met yet, and nothing else of the scene but its lights: all kinds in one frame kept
  *  the card busy for one to three seconds, and the loading picture stood. Returns how many it drew; 0: every kind has been, nothing was drawn.
  *  Then what waits for a program the driver is still linking is passed over, to be met another time: drawn now, the page would wait for it.
  *  programOf(material): its program, if it has one: what the driver makes ready is a program and how it is set, whoever's material it is
  *  (each tile has its own ground).
+ *  weigh(object): how much of `most` it takes, 1 if nobody says; one is always drawn, however heavy.
  *  ready(object): may it be drawn already? What may not is passed over too.
  *  together: the still town's (render/together.js); what is drawn by it is drawn once from a shelf as well. */
-export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,together=null,ready=null) {
+export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,together=null,ready=null,weigh=null) {
   const uses=m=>{const p=programOf?.(m);return p?.isReady?.()?p.getAttributes():null;};
   const look=m=>{const p=programOf?.(m);return p==null?m.uuid+m.blending:[p.id,m.side,m.blending,m.transparent,m.depthWrite,m.depthTest,m.polygonOffset,m.shadowSide,m.alphaTest>0,m.alphaToCoverage,Boolean(m.map),Boolean(m.alphaMap)].join('/');};
+  let sum=0;
   const seen=met ?? new Set(),over=known.get(seen) ?? known.set(seen,new WeakMap()).get(seen),group=new THREE.Group(),counts=[],list=[],lit=new Set();
   scene.traverse(o=>{
     if (met && o.isLight) {let top=o;while (top.parent && top.parent!==scene) top=top.parent;lit.add(top);}
-    if (list.length>=most) return;
+    if (sum>=most) return;
     if (!o.material || !o.geometry?.attributes?.position) return;
     // Three thousand objects were read for every few that were drawn: what was met is known by what it is made of.
     const {material}=o,ours=Boolean(together?.members.has(o.geometry)),plain=!Array.isArray(material),p=plain?programOf?.(material):null,was=plain?over.get(o):null;
@@ -81,9 +102,12 @@ export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,toge
     if (most<Infinity && [material].flat().some(m=>programOf?.(m)?.isReady?.()===false)) return;
     if (ready && !ready(o)) return;
     const key=same(o,look,uses)+ours;
-    if (plain) over.set(o,[material,o.geometry,o.instanceColor,p,material.blending,o.castShadow,ours]);
-    if (seen.has(key)) return;
-    seen.add(key);
+    const passed=()=>{if (plain) over.set(o,[material,o.geometry,o.instanceColor,p,material.blending,o.castShadow,ours]);};
+    if (seen.has(key)) {passed();return;}
+    const weight=weigh?weigh(o):1;
+    if (list.length && sum+weight>most) return; // in a turn of its own
+    sum+=weight;
+    seen.add(key);passed();weigh?.(o,true);
     const m=standIn(o);
     if (m) list.push(m);
     if (m && ours) m.onAfterRender=(r,s,c,g,material)=>together.shelved(g,material);

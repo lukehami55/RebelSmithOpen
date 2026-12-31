@@ -1,6 +1,7 @@
 // Leaf, needle, frond and bark textures, made at startup into two texture
 // arrays: albedo+alpha (sRGB) and surface (normal.xy, transmission): the leaves of trees modelled and photographed (sprays.js), the rest
 // painted (paint.js), barks from CC0 photographs. Main thread only.
+import {nextFrame,sendLayers} from '../../render/send-layers.js';
 import * as THREE from 'three';
 import {rng} from '../../core/rng.js';
 import {PAINTERS} from './paint.js';
@@ -131,7 +132,10 @@ export async function createVegetationTextures({renderer,size=512,base='assets/v
   photos.rough=await Promise.all([photo(base+'bark-color.jpg'),photo(base+'bark-normal.jpg')]);
   const means={};
   const stems=canvas();
-  LAYERS.forEach((name,layer)=>{
+  let since=performance.now();
+  for (const [layer,name] of LAYERS.entries()) {
+    // The page has other things to do meanwhile, and a picture to move.
+    if (renderer && performance.now()-since>30) {await nextFrame();since=performance.now();}
     const opaque=OPAQUE.has(name),spray=sprays[name];
     let data,sdata,bare;
     if (spray) ({colour:data,surface:sdata,bare}=spray);
@@ -164,7 +168,8 @@ export async function createVegetationTextures({renderer,size=512,base='assets/v
       surface.mips[l].data.set(level,layer*s*s*4);
       if (s>1) {sdata=halve(sdata,s);bare=shrink(bare,s);}
     }
-  });
-  albedo.texture.needsUpdate=surface.texture.needsUpdate=true;
+  }
+  if (renderer) {await sendLayers(renderer,albedo.texture);await nextFrame();await sendLayers(renderer,surface.texture);}
+  else albedo.texture.needsUpdate=surface.texture.needsUpdate=true;
   return {albedo:albedo.texture,surface:surface.texture,means,flecks:await flecks};
 }

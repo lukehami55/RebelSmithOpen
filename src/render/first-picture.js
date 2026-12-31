@@ -12,9 +12,12 @@ const STUCK=3000,ASKED=30; // a card that has said nothing after so many ms and 
  *  every shader, comes down to one or two kinds a turn; a busy evening goes up to dozens. easy: how far quick turns alone lead: after some cheap
  *  kinds may come dear ones. Where no turn was ever slow and SURE of that size were quick, all was made before: then on to the most. */
 export function createPace(start,least,most,easy=most) {
+  const whole=easy;
   let n=start,before=0,sure=0; // sure: quick turns of the easy size in a row; none any more once one was slow
   return {
     get n() {return n;},
+    /** On quick turns alone never more than half the easy size. */
+    hold() {sure=-Infinity;easy=Math.max(least,whole/2);n=Math.min(n,easy);},
     /** cost: what the last turn took, as a share of what is too much; quick: there was room. */
     after(cost,quick) {
       if (cost>1) {
@@ -82,6 +85,8 @@ export function createFirstPicture(together,gl=null) {
       return first.left;
     },
     get share() {return share.n;},
+    /** The driver is making its programs, not fetching them from an earlier visit: quick turns tell nothing of the next. */
+    hold() {few.hold();},
     /** Kinds a turn takes. */
     get turn() {return few.n;},
   };
