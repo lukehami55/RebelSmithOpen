@@ -7,11 +7,12 @@ import {SPECS} from '../../game/vehicles/specs.js';
 import {PARTS} from '../../game/vehicles/wear.js';
 import {contact} from './contact.js';
 import {support} from './tumble.js';
+import {BIKE} from './motorcycles.js';
 
 // Remember how hard the wreck hit, but wait for the last bounce before
 // deciding whether it burns. Repeated contacts get no extra lottery draws.
 export function ignition(car,impactSpeed=0,random=Math.random) {
-  if (car.exploded || !car.wreck || car.kind!=='police') return false;
+  if (car.exploded || !car.wreck || car.kind!=='police' || car.variant==='motorcycle') return false;
   if (impactSpeed>=12) {
     car.impactAt ??= car.wreckTime;
     car.impactSpeed=Math.max(car.impactSpeed ?? 0,impactSpeed);
@@ -146,8 +147,16 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
     } else if (type==='roll') {
       effects.sparks(x,y+.1,z,0,0,1.25,17);
       effects.tyreSmoke(x,y,z,e.car.vx,e.car.vz,1.3,'road');
+    } else if (type==='spill') {
+      effects.sparks(x,y+.2,z,0,0,1.1,14);
+      effects.tyreSmoke(x,y,z,e.car.vx,e.car.vz,.8,'road');
     } else if (type==='spike') {
       effects.sparks(x,y+.1,z,0,0,1);
+    } else if (type==='crash' && e.car?.variant==='motorcycle') {
+      // It slides into something: a knock, and what is loose there goes over. Nothing bursts and nothing burns.
+      const {dx,dz}=e,at={x:hit?.px ?? x,y:y+.35,z:hit?.pz ?? z};
+      effects.sparks(at.x,at.y,at.z,-dx,-dz,1.1,14);effects.dust(at.x,y+.1,at.z,1,'concrete',8,-dx,-dz);
+      if (hit?.collider && hit.collider.kind!=='car') destruct.damage({...at,...hit,dx,dz,speed,mass:BIKE.mass,weapon:'car'});
     } else if (type==='crash') {
       const {dx,dz}=e,at={x:hit?.px ?? x,y:y+.7,z:hit?.pz ?? z};
       effects.crash(at.x,at.y,at.z,-dx,-dz,1.4,'vehicle');
@@ -179,6 +188,14 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
         size:.15,sizeEnd:1.2,r:.12,g:.13,b:.14,alpha:.36,life:.9,drag:1.4,lift:.4,spin:.6});
     }
     for (const car of game.cars) if (car.wreck && car.speed>2) {
+      if (car.variant==='motorcycle') {
+        // Pegs, bars and the crash bar on the road.
+        if (car.wreckTime<.34) continue;
+        const {x,y,z,yaw,vx,vz,speed,laid}=car,s=Math.sin(yaw),c=Math.cos(yaw),out=-laid*.55,px=x+out*c+.2*s,pz=z-out*s+.2*c;
+        if (Math.random()<dt*42) effects.sparks(px,y+.05,pz,-vx/speed,-vz/speed,.9,5);
+        if (Math.random()<dt*14) effects.tyreSmoke(px,y,pz,vx,vz,.45,'road');
+        continue;
+      }
       const {x,y,z,yaw,vx,vz}=car,dx=Math.sin(yaw),dz=Math.cos(yaw);
       if (car.tumbling && (!car.landed || Math.cos(car.roll)<0)) {
         if (car.struck && car.lift<=support(car)+.035 && Math.random()<dt*36)
@@ -197,5 +214,13 @@ export function createImpacts({stage,arena,detail,visuals,sound,hud,onExplosion}
     }
     effects.update(dt,camera);
   }
-  return {obstacle,parkedContact,emit,update,reset,clearTransient,replayExplosion,landing,updateReplay};
+  /** Every effect of a chase once, unheard. */
+  function rehearse(car) {
+    const {x,y,z}=car;
+    replayExplosion({car});landing({car,strike:true});
+    effects.crash(x,y+.6,z,1,0,1,'vehicle');effects.glass(x,y+1,z,0,.3,1,1.5,12);effects.tyreSmoke(x,y,z,4,0,1,'road');
+    effects.sparks(x,y+.1,z,1,0,1,9);effects.dust(x,y+.1,z,1,'concrete',8,1,0);
+    effects.skids.add({},x,y,z,0,1,0,1,0,.2,.88);
+  }
+  return {destruct,rehearse,obstacle,parkedContact,emit,update,reset,clearTransient,replayExplosion,landing,updateReplay};
 }

@@ -36,7 +36,7 @@ export const FALLS={
     key(1,{hips:[4,-4,-92],spine:[14,0,0],neck:[14,0,6],L:[-34,0],l:48,R:[-52,4],r:84,aL:[.2,-.15,1,-.1,.75,.6],aR:[.2,-.75,.6,-.15,-.6,.75],at:[.8,.05]})],
 };
 const swap={L:'R',R:'L',l:'r',r:'l',aL:'aR',aR:'aL'};
-const mirror=p=>Object.fromEntries(Object.entries(p).map(([k,v])=>[swap[k] ?? k,/^(hips|spine|neck)$/.test(k)?[v[0],-v[1],-v[2]]:k==='at'?[-v[0],v[1]]:v]));
+export const mirror=p=>Object.fromEntries(Object.entries(p).map(([k,v])=>[swap[k] ?? k,/^(hips|spine|neck)$/.test(k)?[v[0],-v[1],-v[2]]:k==='at'?[-v[0],v[1]]:k==='log'?-v:v]));
 FALLS.fallR=FALLS.fallL.map(([t,p])=>[t,mirror(p)]);
 
 // Up from the left side: prop on the forearm and hand, swing round onto a hand and both knees, a foot under, stand. `x`,`z` where the hips lie.
@@ -68,6 +68,8 @@ function set(p,k) {
   // Turn about the ground first, then how the body lies, then its roll along itself.
   p.get('hips').setFromEuler(e.set(0,k.hips[1]*D,0));
   p.get('hips').multiply(q.setFromEuler(e.set(0,0,k.hips[2]*D))).multiply(q.setFromEuler(e.set(k.hips[0]*D,0,0)));
+  // Rolling over and over: turned about its own length, whichever way it lies.
+  if (k.log) p.get('hips').multiply(q.setFromAxisAngle(a.set(0,1,0),k.log*D));
   turn('spine',k.spine,.5);turn('chest',k.spine,.5);turn('neck',k.neck,.4);turn('head',k.neck,.6);
   for (const side of 'LR') {
     const s=side==='L'?1:-1,r=p.rest[side],[t,out]=k[side],shin=k[side.toLowerCase()],arm=k['a'+side];

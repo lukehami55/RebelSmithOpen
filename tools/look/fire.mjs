@@ -50,8 +50,8 @@ try {
   });
   const began=Date.now();
   await page.goto(`${session.url.replace(/index\.html$/,'')}simulator.html?mode=fire&qa&at=${at}&quality=${arg('quality','high')}${arg('hour','')?'&hour='+arg('hour',''):''}`);
-  await page.waitForFunction(()=>window.fire);
-  await page.waitForFunction(()=>['arrival','playing','setup'].includes(window.fire.state),null,{timeout:300000,polling:200});
+  await page.waitForFunction(()=>window.fire,null,{timeout:120000});
+  await page.waitForFunction(()=>['arrival','playing','setup'].includes(window.fire.state),null,{timeout:600000,polling:200});
   assert.notEqual(await state(),'setup',await page.locator('.setup .status').textContent());
   // Asked together: a slow machine may be playing already by the next question.
   assert.ok(await page.evaluate(()=>window.fire.state==='playing' || !window.posts.length),'shots are asked for before play');

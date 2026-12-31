@@ -10,7 +10,7 @@ const moved=(a,n=3)=>{const o=a.slice();for (let i=0;i<o.length;i+=n) {o[i]-=X;o
 /** The first view of the world, as the page's glide expects it: behind and above where the player will stand. */
 export function poseOf(start) {
   const s=Math.sin(start.yaw),k=Math.cos(start.yaw),back=start.back ?? 52,up=start.up ?? 27;
-  return {x:start.x-s*back,y:start.y+up,z:start.z-k*back,yaw:start.yaw,pitch:PITCH};
+  return {x:start.x-s*back,y:start.y+up,z:start.z-k*back,yaw:start.yaw,pitch:start.pitch ?? PITCH};
 }
 
 export function createModel() {
