@@ -117,7 +117,7 @@ const ragged=(count,seed=17)=>{
   return out.filter(q=>area(q)>20);
 };
 test('the work of a roof over any outline is bounded, counted in cuts, and so are its pieces',()=>{
-  for (const ring of ragged(400)) {const {cuts,pieces}=polygonRoof(ring,3,.5,.4,cutUp);assert.ok(cuts<9000,`${ring.length} corners: ${cuts} cuts`);assert.ok(pieces.length<=80,`${ring.length} corners: ${pieces.length} pieces`);}
+  for (const ring of ragged(400)) {const {cuts,pieces}=polygonRoof(ring,3,.5,.4,cutUp);assert.ok(cuts<9000,`${ring.length} corners: ${cuts} cuts`);assert.ok(pieces.length<=90,`${ring.length} corners: ${pieces.length} pieces`);}
 });
 test('a roof over any outline has no hole and never lies below the head of a wall',()=>{
   const r=rng(23);

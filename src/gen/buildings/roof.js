@@ -335,7 +335,7 @@ function around(ring) {
 const turnsIn=ring=>ring.some((q,i)=>{const n=ring.length,a=ring[(i+n-1)%n],c=ring[(i+1)%n];return (q[0]-a[0])*(c[1]-q[1])-(q[1]-a[1])*(c[0]-q[0])<-1e-9;});
 
 // The work of one roof is counted in cuts of a polygon by a line, and ends at MOST of them whatever the outline.
-export const RINGS={corners:16,step:1,most:9000,wild:128};
+export const RINGS={corners:20,step:1,most:5000,wild:128};
 /** A convex polygon cut by a line; each corner [u,v,line] carries the line its next side lies on. */
 function cutBy(poly,h) {
   const out=[];
