@@ -276,53 +276,188 @@ function plain(ring,eps) {
   }
 }
 /**
- * The convex rooms an outline is made of, as large as they get, each bounded by lines of its walls only: an L is two rectangles that share
- * its corner. Together they cover it. -> [[inward half plane ...]...]
+ * The outline with fewer corners, only ever larger, so that a roof over it covers every wall. In a wall that steps back by less than `step`
+ * the outer line runs on; above `most` corners whatever moves the outline least goes: an inner corner is bridged, a cut corner squared.
+ * One that takes more than a fair share of the `work` gets the figure of sixteen sides round it.
  */
-function bodies(ring) {
-  const lines=ring.map((a,i)=>{const b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,p=-(b[1]-a[1])/l,q=(b[0]-a[0])/l;return [p,q,-p*a[0]-q*a[1]];});
-  const xs=ring.map(q=>q[0]),ys=ring.map(q=>q[1]),box=rectPoly([Math.min(...xs)-1,Math.min(...ys)-1,Math.max(...xs)+1,Math.max(...ys)+1]);
-  const cut=(half,poly)=>{for (const h of half) {if (poly.length<3) break;poly=clip(poly,...h);}return poly;};
-  // Inside the outline where no wall runs through the middle of it.
-  const fits=half=>ring.every((a,i)=>{
-    let t0=0,t1=1;const b=ring[(i+1)%ring.length];
-    for (const [p,q,k] of half) {const x=p*a[0]+q*a[1]+k-.02,y=p*b[0]+q*b[1]+k-.02;if (x<=0 && y<=0) return true;if (x<0) t0=Math.max(t0,x/(x-y));else if (y<0) t1=Math.min(t1,x/(x-y));}
-    return t1-t0<1e-6;
-  }) && cut(half,box).every(([u,v])=>u>box[0][0]+.5 && u<box[2][0]-.5 && v>box[0][1]+.5 && v<box[2][1]-.5);
-  const out=[],on=(h,u,v)=>h[0]*u+h[1]*v+h[2]>0;
-  // The body round a point (that stands on the wall `foot`): lines are let go one by one, the one that gives most room first.
-  const grow=(u,v,foot)=>{
-    let half=lines.filter(h=>on(h,u,v));
-    if (!fits(half)) return;
-    for (;;) {
-      let best=null,most=0;
-      for (const h of half) if (h!==foot) {const next=half.filter(x=>x!==h);if (fits(next)) {const A=Math.abs(area(cut(next,box)));if (A>most) {most=A;best=next;}}}
-      if (!best) break;
-      half=best;
+export function eased(ring,step,most,work={cuts:0}) {
+  let out=ring;
+  const until=work.cuts+RINGS.most/4;
+  const line=(a,b)=>{const l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,p=-(b[1]-a[1])/l,q=(b[0]-a[0])/l;return [p,q,-p*a[0]-q*a[1]];},off=(h,q)=>h[0]*q[0]+h[1]*q[1]+h[2];
+  const cross=(g,h)=>{const d=g[0]*h[1]-g[1]*h[0];return Math.abs(d)<.05?null:[(g[1]*h[2]-h[1]*g[2])/d,(h[0]*g[2]-g[0]*h[2])/d];};
+  for (;;) {
+    if (work.cuts>until) return around(ring);
+    const n=out.length,at=i=>out[(i+2*n)%n],many=n>most;let best=null;
+    const turn=i=>off(line(at(i-1),at(i)),at(i+1));
+    // `cut` corners from i on give way to `add`: the ground between must be free of the rest of the outline.
+    const offer=(i,cut,add,far)=>{
+      // How far the outline moves: at the walls that go, or at the new corner.
+      for (const x of add) {let d=Infinity;for (let k=0;k<=cut;k++) d=Math.min(d,segmentDistance(...x,at(i+k-1),at(i+k)));far=Math.max(far,d);}
+      if (!many && far>=step || far>=(best?.far ?? Infinity)) return;
+      work.cuts+=n/32;
+      const way=[at(i-1),...add,at(i+cut)],patch=[at(i-1),...add,...Array.from({length:cut+1},(_,k)=>at(i+cut-k))];
+      for (let k=1;k<way.length;k++) {
+        const h=line(way[k-1],way[k]);
+        for (let j=0;j<cut;j++) if (off(h,at(i+j))<-1e-6) return;
+        // A side that runs through all of the new ground crosses both new walls.
+        if (add.length) for (let j=cut+1;j<n-1;j++) {const a=at(i+j),b=at(i+j+1),g=line(a,b);if (off(h,a)*off(h,b)<0 && off(g,way[k-1])*off(g,way[k])<0) return;}
+      }
+      for (let k=1;k<n-cut-1;k++) if (inside(...at(i+cut+k),patch)) return;
+      best={far,i:(i+n)%n,cut,add};
+    };
+    for (let i=0;i<n && n>4;i++) {
+      const b=turn(i),c=turn(i+1);
+      if (b<0 && turn(i-1)>0 && c>0 || b<0 && turn(i+1)>0 && turn(i-1)>0) {
+        // A step: a wall set back between two that run on, on either hand.
+        for (const back of [true,false]) {
+          const wall=back?line(at(i+1),at(i+2)):line(at(i-2),at(i-1)),end=back?line(at(i-2),at(i-1)):line(at(i+1),at(i+2)),set=back?line(at(i-1),at(i)):line(at(i),at(i+1));
+          const far=Math.max(Math.abs(off(wall,at(i))),Math.abs(off(wall,back?at(i-1):at(i+1)))),x=cross(wall,end);
+          if (n>5 && x && wall[0]*set[0]+wall[1]*set[1]>.98 && off(wall,at(i))>0) offer(i-1,3,[x],far);
+        }
+      }
+      if (!many) continue;
+      if (b<0) offer(i,1,[],Math.abs(off(line(at(i-1),at(i+1)),at(i))));
+      if (b>0 && c>0) {
+        const x=cross(line(at(i-1),at(i)),line(at(i+1),at(i+2))),edge=line(at(i),at(i+1));
+        if (x && off(edge,x)<0) offer(i,2,[x],-off(edge,x));
+      }
     }
-    out.push(half);
-  };
-  const held=(u,v)=>out.some(H=>H.every(h=>on(h,u,v)));
-  ring.forEach((a,i)=>{const b=ring[(i+1)%ring.length],l=lines[i],u=(a[0]+b[0])/2+l[0]*.06,v=(a[1]+b[1])/2+l[1]*.06;if (!out.some(H=>H.includes(l) && H.every(h=>on(h,u,v)))) grow(u,v,l);});
-  for (let u=box[0][0]+1.3;u<box[2][0];u+=.7) for (let v=box[0][1]+1.3;v<box[2][1];v+=.7) if (inside(u,v,ring) && !held(u,v)) grow(u,v);
+    if (!best) return many && n>4 && turnsIn(out)?eased(convexHull(out),step,most,work):out;
+    const keep=Array.from({length:n-best.cut},(_,k)=>at(best.i+best.cut+k));
+    out=[...keep,...best.add];
+  }
+}
+function around(ring) {
+  const xs=ring.map(q=>q[0]),ys=ring.map(q=>q[1]);let out=rectPoly([Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]);
+  for (let i=0;i<16;i++) {const a=Math.cos(i/8*Math.PI),b=Math.sin(i/8*Math.PI);out=clip(out,a,b,-Math.min(...ring.map(q=>a*q[0]+b*q[1])));}
+  return plain(out,.02);
+}
+const turnsIn=ring=>ring.some((q,i)=>{const n=ring.length,a=ring[(i+n-1)%n],c=ring[(i+1)%n];return (q[0]-a[0])*(c[1]-q[1])-(q[1]-a[1])*(c[0]-q[0])<-1e-9;});
+
+// The work of one roof is counted in cuts of a polygon by a line, and ends at MOST of them whatever the outline.
+export const RINGS={corners:16,step:1,most:9000,wild:128};
+/** A convex polygon cut by a line; each corner [u,v,line] carries the line its next side lies on. */
+function cutBy(poly,h) {
+  const out=[];
+  for (let i=0;i<poly.length;i++) {
+    const p=poly[i],q=poly[(i+1)%poly.length],dp=h[0]*p[0]+h[1]*p[1]+h[2],dq=h[0]*q[0]+h[1]*q[1]+h[2];
+    if (dp>=-1e-7) out.push(dq<-1e-7 && dp<=1e-7?[p[0],p[1],h]:p);
+    if (dp>1e-7 && dq<-1e-7) {const t=dp/(dp-dq);out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,h]);}
+    else if (dp<-1e-7 && dq>1e-7) {const t=dp/(dp-dq);out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,p[2]]);}
+  }
   return out;
 }
 /**
- * Hip roof over any outline (u,v): a slope rises from every wall, valleys stand over the inner corners, and all eaves are level. Clipped to
- * the ring grown by `over`.
+ * The convex rooms an outline is made of, as large as they get, each bounded by lines of its walls only: an L is two rectangles that share
+ * its corner. Together they cover it. -> [{sides:[inward half plane], poly}], or null when `work` runs out.
  */
-export function polygonRoof(ring,eave,slope,over,triangulate,grow) {
-  const base=plain(area(ring)<0?ring.slice().reverse():ring,.15),rooms=bodies(base),planes=(rooms.length?rooms:bodies(convexHull(base))).map(half=>half.map(([p,q,k])=>[p*slope,q*slope,k*slope+eave])),pieces=[];
-  const reach=(over+.3)*slope;
-  for (const t of triangulate(grow(ring,over))) planes.forEach((P,i)=>P.forEach((p,k)=>{
-    let poly=area(t)<0?t.slice().reverse():t;
-    P.forEach((q,m)=>{if (m!==k && poly.length>2) poly=clip(poly,q[0]-p[0],q[1]-p[1],q[2]-p[2]+(m<k?-1e-6:0));});
-    poly=poly.length>2?clip(poly,p[0],p[1],p[2]-eave+reach):poly;
+function bodies(ring,parts,work) {
+  const lines=ring.map((a,i)=>{const b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,p=-(b[1]-a[1])/l,q=(b[0]-a[0])/l;return [p,q,-p*a[0]-q*a[1]];});
+  const xs=ring.map(q=>q[0]),ys=ring.map(q=>q[1]),box=rectPoly([Math.min(...xs)-1,Math.min(...ys)-1,Math.max(...xs)+1,Math.max(...ys)+1]).map(q=>[...q,null]);
+  const on=(h,u,v)=>h[0]*u+h[1]*v+h[2]>0,rooms=[];
+  // The room within some lines, if they close it and no wall runs through the middle of it.
+  const room=half=>{
+    let poly=box;
+    for (const h of half) {poly=cutBy(poly,h);work.cuts++;if (poly.length<3) return null;}
+    const sides=poly.map(q=>q[2]);
+    if (sides.includes(null)) return null;
+    for (let i=0;i<ring.length;i++) {
+      const a=ring[i],b=ring[(i+1)%ring.length];let t0=0,t1=1;
+      for (const [p,q,k] of sides) {const x=p*a[0]+q*a[1]+k-.02,y=p*b[0]+q*b[1]+k-.02;if (x<=0 && y<=0) {t1=-1;break;}if (x<0) t0=Math.max(t0,x/(x-y));else if (y<0) t1=Math.min(t1,x/(x-y));}
+      if (t1-t0>=1e-6) return null;
+    }
+    return {sides,poly,size:Math.abs(area(poly))};
+  };
+  // The room round a point (that stands on the wall `foot`): lines are let go one by one, the one that gives most room first. Only a line
+  // that bounds it gives any, and one that must stay stays: later rooms are only larger.
+  const grow=(u,v,foot)=>{
+    let half=lines.filter(h=>on(h,u,v)),now=room(half);
+    const stay=new Set([foot]);
+    while (now) {
+      let best=null;
+      for (const h of now.sides) if (!stay.has(h)) {const next=room(half.filter(x=>x!==h));if (!next) stay.add(h);else if (next.size>(best?.next.size ?? now.size)) best={h,next};}
+      if (!best) break;
+      half=half.filter(x=>x!==best.h);now=best.next;
+      if (work.cuts>work.most) return null;
+    }
+    return now;
+  };
+  let bare=parts;
+  const take=r=>{
+    if (!r) return false;
+    rooms.push(r);
+    bare=bare.flatMap(part=>{work.cuts+=r.sides.length;return subtract(part,r.sides);}).filter(part=>Math.abs(area(part))>1e-3);
+    return true;
+  };
+  for (let i=0;i<ring.length;i++) {
+    const a=ring[i],b=ring[(i+1)%ring.length],l=lines[i],u=(a[0]+b[0])/2+l[0]*.06,v=(a[1]+b[1])/2+l[1]*.06;
+    if (!rooms.some(r=>r.sides.includes(l) && r.sides.every(h=>on(h,u,v)))) take(grow(u,v,l));
+    if (work.cuts>work.most) return null;
+  }
+  // Whatever no room holds yet gets one of its own.
+  while (bare.length) {
+    let part=bare[0];
+    for (const q of bare) if (Math.abs(area(q))>Math.abs(area(part))) part=q;
+    if (!take(grow(part.reduce((n,q)=>n+q[0],0)/part.length,part.reduce((n,q)=>n+q[1],0)/part.length)) || work.cuts>work.most) return null;
+  }
+  return rooms;
+}
+/**
+ * Hip roof over any outline (u,v): a slope rises from every wall, valleys stand over the inner corners, and all eaves are level, `over` out
+ * from the walls. An outline of too many corners is eased first, and more so until the work keeps within its bound.
+ */
+export function polygonRoof(ring,eave,slope,over,triangulate) {
+  const work={cuts:0,most:0},first=ring.length>RINGS.wild?around(ring):plain(area(ring)<0?ring.slice().reverse():ring,.15);
+  let base=null,rooms=null;
+  for (let most=RINGS.corners;!rooms;most=Math.max(4,most-4)) {
+    base=eased(base ?? first,RINGS.step,most,work);
+    if (most===4 && base.length>4) base=convexHull(base);
+    work.most=work.cuts+RINGS.most;
+    rooms=bodies(base,triangulate(base).map(t=>area(t)<0?t.slice().reverse():t),work);
+    if (!rooms && most===4) {base=convexHull(base);const [a,b]=[base.map(q=>q[0]),base.map(q=>q[1])];base=rectPoly([Math.min(...a),Math.min(...b),Math.max(...a),Math.max(...b)]);work.most=Infinity;rooms=bodies(base,[base],work);}
+  }
+  const pieces=[],all=rooms.map(r=>{
+    // The room out to its eaves; those of a sharp corner end at twice their depth.
+    const tips=[];
+    r.poly.forEach((q,i)=>{
+      const g=r.sides[(i+r.sides.length-1)%r.sides.length],h=r.sides[i],l=Math.hypot(g[0]+h[0],g[1]+h[1]);
+      if (l>1e-6 && l<1) {const u=(g[0]+h[0])/l,v=(g[1]+h[1])/l;tips.push([u,v,2*over-u*q[0]-v*q[1]]);}
+    });
+    const xs=r.poly.map(q=>q[0]),ys=r.poly.map(q=>q[1]),far=2*over+1;
+    let grown=rectPoly([Math.min(...xs)-far,Math.min(...ys)-far,Math.max(...xs)+far,Math.max(...ys)+far]);
+    for (const [p,q,k] of r.sides) grown=clip(grown,p,q,k+over);
+    for (const t of tips) grown=clip(grown,...t);
+    work.cuts+=r.sides.length+tips.length;
+    return {planes:r.sides.map(([p,q,k])=>[p*slope,q*slope,k*slope+eave]),tips,grown,box:[Math.min(...grown.map(q=>q[0])),Math.min(...grown.map(q=>q[1])),Math.max(...grown.map(q=>q[0])),Math.max(...grown.map(q=>q[1]))]};
+  });
+  all.forEach((r,i)=>r.planes.forEach((p,k)=>{
+    let poly=r.grown;
+    r.planes.forEach((q,m)=>{if (m!==k && poly.length>2) {poly=clip(poly,q[0]-p[0],q[1]-p[1],q[2]-p[2]+(m<k?-1e-6:0));work.cuts++;}});
     let parts=poly.length>2?[poly]:[];
-    planes.forEach((Q,j)=>{if (j!==i && parts.length) {const e=j<i?1e-5:-1e-5,higher=Q.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+e]);parts=parts.flatMap(part=>subtract(part,higher));}});
+    all.forEach((t,j)=>{
+      if (j===i || !parts.length || t.box[0]>r.box[2] || t.box[2]<r.box[0] || t.box[1]>r.box[3] || t.box[3]<r.box[1]) return;
+      const e=j<i?1e-5:-1e-5,higher=[...t.planes.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+e]),...t.tips];
+      parts=parts.flatMap(part=>{work.cuts+=higher.length;return subtract(part,higher);});
+    });
     for (const part of parts) if (Math.abs(area(part))>.002) pieces.push({solid:0,plane:p,poly:part});
   }));
-  return {planes:[[0,0,eave]],pieces,over:[over,over,over,over],domain:[0,0,0,0],rect:[0,0,0,0]};
+  return {planes:[[0,0,eave]],pieces,cuts:Math.round(work.cuts),base,over:[over,over,over,over],domain:[0,0,0,0],rect:[0,0,0,0]};
+}
+/** The underside of such a roof along a wall from a to b: [[from, to, height, height]...], parts of its length. */
+export function roofAlong(roof,a,b) {
+  const out=[],du=b[0]-a[0],dv=b[1]-a[1];
+  for (const {plane,poly} of roof.pieces) {
+    const way=area(poly)<0?-1:1;let t0=0,t1=1;
+    for (let i=0;i<poly.length && t1>t0;i++) {
+      const p=poly[i],q=poly[(i+1)%poly.length],l=Math.hypot(q[0]-p[0],q[1]-p[1]) || 1,x=way*(p[1]-q[1])/l,y=way*(q[0]-p[0])/l,k=x*(a[0]-p[0])+y*(a[1]-p[1])+1e-4,d=x*du+y*dv;
+      if (Math.abs(d)<1e-9) {if (k<0) t1=-1;}else if (d>0) t0=Math.max(t0,-k/d);else t1=Math.min(t1,-k/d);
+    }
+    if (t1-t0>1e-3) out.push([t0,t1,planeAt(plane,a[0]+du*t0,a[1]+dv*t0),planeAt(plane,a[0]+du*t1,a[1]+dv*t1)]);
+  }
+  // A wall on the seam of two pieces lies in both.
+  const row=[];
+  for (const s of out.sort((p,q)=>p[0]-q[0] || q[1]-p[1])) {const was=row.at(-1);if (!was || s[1]>was[1]+1e-3) row.push(was && s[0]<was[1]?[was[1],s[1],s[2]+(s[3]-s[2])*(was[1]-s[0])/(s[1]-s[0]),s[3]]:s);}
+  return row;
 }
 export function convexHull(ring) {
   const pts=ring.slice().sort((a,b)=>a[0]-b[0] || a[1]-b[1]),cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);

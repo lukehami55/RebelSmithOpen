@@ -4,7 +4,7 @@ import {fitDoorNumber} from './house-joinery.js';
 import earcut from 'earcut';
 import {ringEdges,flatRoof,copingEdge,roofSpots,segmentDistance} from './flat.js';
 import {placement,emitRoof,wallPolygon,FADE} from './shell.js';
-import {polygonRoof} from './roof.js';
+import {polygonRoof,roofAlong} from './roof.js';
 import {pane,casing,dripTrim,OPEN,MUNTIN} from './openings.js';
 import {houseFloor,gradeAlong,neighbourClearance,roomBefore} from './site.js';
 import {lamp} from './house.js';
@@ -12,7 +12,7 @@ import {isSlab} from './plan.js';
 import {steps,railing} from './porch.js';
 import {layFlight,MAX_RISE} from './stairs.js';
 import {box,polygon} from './mesh.js';
-import {offset,area} from './poly.js';
+import {area} from './poly.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix} from './style.js';
 import {against,lettering} from './signs.js';
 import {STOREY} from './houseplan.js';
@@ -51,6 +51,20 @@ export function ringGrade(tile,e) {return (s,o=.35)=>{const [x,z]=e.at(s,o);retu
 
 /** The roof of a home of an odd outline, near and far alike: a row is flat unless the survey shows a townhouse with slopes. */
 export const ringRoof=p=>p.flat || p.kind==='rowhouse' || p.kind==='tripledecker' || p.kind==='townhouse' && !(p.obs?.good && !p.obs.flat)?'flat':'poly';
+// Both models stand under the same roof: it is found once for a building.
+const hips=new WeakMap();
+export function ringHip(p,eave) {
+  const {reg,district}=p,slope=Math.min(district.pitch,3.1/(Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1])/2)),was=hips.get(p.f);
+  let roof=was && was.slope===slope && was.over===district.over && was.ring===String(reg.ring)?was.roof:null;
+  if (!roof) hips.set(p.f,{slope,over:district.over,ring:String(reg.ring),roof:roof=polygonRoof(reg.ring.map(q=>reg.frame.local(...q)),0,slope,district.over,triangulate)});
+  return {...roof,planes:[[0,0,eave]],pieces:roof.pieces.map(q=>({...q,plane:[q.plane[0],q.plane[1],q.plane[2]+eave]}))};
+}
+/** Where the roof stands over the head of a wall of such a home, as the eave runs on over a step: [[s, s, height, height]...]. */
+export function ringRise(p,roof,e,eave) {
+  if (!roof) return [];
+  const rise=roofAlong(roof,p.reg.frame.local(...e.at(0)),p.reg.frame.local(...e.at(e.len)));
+  return rise.some(q=>Math.max(q[2],q[3])>eave+.1)?rise.map(([a,b,y,z])=>[a*e.len,b*e.len,Math.max(eave,y),Math.max(eave,z)]):[];
+}
 /** mode: 'poly' (hip over any outline), 'flat' (parapet). */
 export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   const {reg,style,random,seed,district}=p,ring=reg.ring,slab=isSlab(tile.region),row=p.kind==='rowhouse',deck3=p.kind==='tripledecker';
@@ -59,11 +73,9 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   const {code,colour,rowTrim}=p.finish;
   const masonry=code===WALL.brick || code===WALL.stone || Boolean(p.finish.smooth),stucco=code===WALL.stucco,reveal=masonry?.11:stucco?.13:.055;
   const trim=masonry?'sill':stucco?'none':'board',trimColour=p.finish.smooth?scale(colour,1.12):masonry?[.5,.47,.42]:style.trim,old=p.built?.year<1946,flats=!row && !deck3 && old && masonry && mode==='flat',shared=rowOf(p);
-  const loc=ring.map(q=>reg.frame.local(...q));
   let roof=null;
   if (mode==='poly') {
-    const span=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]),slope=Math.min(district.pitch,3.1/(span/2));
-    roof=polygonRoof(loc,eaveRel,slope,district.over,triangulate,offset);
+    roof=ringHip(p,eaveRel);
     emitRoof(sink,{place:placement(reg.frame,floor),solids:[roof],pieces:roof.pieces,style,seed,fascia:.18});
   }
   const onEdge=e=>p.door?segmentDistance(p.door.x,p.door.z,e.a,e.b):9;
@@ -78,6 +90,8 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   for (const e of edges) {
     const topAt=()=>floor+eaveRel,grade=ringGrade(tile,e),top=floor+eaveRel-.012;
     wallPolygon(sink,(s,y)=>e.F(s,y),[[0,base],[e.len,base],[e.len,top],[0,top]],topAt,[{to:floor-.12,code:WALL.concrete,colour:style.foundation},{code,colour}],seed,0);
+    for (const [a,b,y,z] of ringRise(p,roof,e,eaveRel)) if (b-a>.02 && Math.max(y,z)>eaveRel+.02)
+      wallPolygon(sink,(s,h)=>e.F(s,h),[[a,top],[b,top],[b,floor+z],[a,floor+y+.001]],s=>floor+y+(z-y)*(s-a)/(b-a),[{code,colour}],seed,0);
     const mid=e.at(e.len/2,0),gap=neighbourClearance(ctx,p.id,mid[0],mid[1],e.nx,e.nz,3);
     if (gap<.9) continue;
     const blocked=[],laid=[],lamps=[];

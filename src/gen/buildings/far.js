@@ -7,10 +7,10 @@ import {createContext} from './context.js';
 import {planBuildings,hydrate,isSlab} from './plan.js';
 import {floorsFor,SIDE} from './houseplan.js';
 import {placement} from './shell.js';
-import {envelope,joined,planeAt,polygonRoof} from './roof.js';
+import {envelope,joined,planeAt} from './roof.js';
 import {wallFaces} from './faces.js';
 import {unitCuts} from './types.js';
-import {ringRoof} from './residential.js';
+import {ringRoof,ringHip,ringRise} from './residential.js';
 import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap,deckCap} from './flat.js';
@@ -26,7 +26,7 @@ import {apartmentSolids} from './apartment.js';
 import {flatBays,flatRelief,lowerFloors,walkAt} from './flats.js';
 import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highrise.js';
 import {mansard} from '../brands/pieces.js';
-import {area,cleanRing,inside,offset,segmentDistance} from './poly.js';
+import {area,cleanRing,inside,segmentDistance} from './poly.js';
 import {farParts,farPortal,farStore} from './parts.js';
 import {buildBellTower,buildGlasshouse,farCampusWall,farFront,pitchedCampus,roofTower} from './campus-build.js';
 import {blockAt,doorLevel,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
@@ -37,7 +37,6 @@ import {stripFar,stripForm} from './stripfront.js';
 import {bodyWall,massesOf} from './bodyform.js';
 import {shedFields,shedScheme} from './shedwall.js';
 import {recipeById} from '../brands/catalogue.js';
-import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
 import {tradeTop,stationShell} from './trades.js';
 import {isSchool,schoolRows} from './classrooms.js';
@@ -137,11 +136,6 @@ function farHouse(sink,p,tile) {
   }
 }
 
-const triangulate=ring=>{
-  const t=earcut(ring.flat(),null,2),out=[];
-  for (let i=0;i<t.length;i+=3) out.push([ring[t[i]],ring[t[i+1]],ring[t[i+2]]]);
-  return out;
-};
 /** Drops corners that move an outline less than `eps`. */
 function coarse(ring,eps) {
   let out=cleanRing(ring,.05);
@@ -406,10 +400,11 @@ function farBlock(sink,p,tile,plan) {
     default: {
       // Ring houses, rows and triple-deckers.
       const slab=isSlab(tile.region) && kind!=='rowhouse',site=houseFloor(tile,reg.ring,p.door,slab,p.raise),floor=site.floor,n=Math.max(1,Math.round(p.massing.storeys)),flat=ringRoof(p)==='flat';
-      const measured=p.obs?.good?p.obs.eave-p.lift:0,fh=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):kind==='house'?2.74:2.95,top=flat && measured>2.6?measured+.3:n*fh+(flat?.35:.02),c=farWall(finish.code,finish.colour);
-      const {ring}=block(sink,p,{base:site.lo-.4,floor,top:floor+top,roofY:flat?floor+top-.4:undefined,roof,colour:()=>c,windows:e=>e.len>2 && e.role!=='side'?{bay:kind==='house'?3:1.9,fh,rows:n,w:1.1,h:1.5,sill:.7}:null});
+      const measured=p.obs?.good?p.obs.eave-p.lift:0,fh=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):kind==='rowhouse' || kind==='tripledecker'?2.95:2.74,top=flat && measured>2.6?measured+.3:n*fh+(flat?.35:.02),c=farWall(finish.code,finish.colour);
+      const {edges}=block(sink,p,{base:site.lo-.4,floor,top:floor+top,roofY:flat?floor+top-.4:undefined,roof,colour:()=>c,windows:e=>e.len>2 && e.role!=='side'?{bay:kind==='house'?3:1.9,fh,rows:n,w:1.1,h:1.5,sill:.7}:null});
       if (!flat) {
-        const local=reg.ring.map(q=>reg.frame.local(...q)),span=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]),r=polygonRoof(local,top,Math.min(p.district.pitch,3.1/(span/2)),p.district.over,triangulate,offset);
+        const r=ringHip(p,top);
+        for (const e of edges) for (const [a,b,y,z] of ringRise(p,r,e,top)) part(sink,(s,h)=>e.F(s,h),[[a,floor+top],[b,floor+top],[b,floor+z],[a,floor+y]],c,PLAIN,0,0);
         roofFacets(sink,placement(reg.frame,floor),r.pieces,farRoof(style.roofCode,style.roof));
       }
     }
