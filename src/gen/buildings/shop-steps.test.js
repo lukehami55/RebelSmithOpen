@@ -38,6 +38,19 @@ test('only the taller part shows a wall over the roof beside it, facing that roo
   assert.ok(walls[0].e.nx<-.99 && Math.abs(walls[0].e.len-21)<.2);
   assert.ok(r.steps.parts[walls[0].part].h>r.steps.parts[walls[0].low].h);
 });
+test('a wall a hand beside the cut, or a little askew, leaves the taller part no spike along the lower one',()=>{
+  for (const ring of [[[12,0],[30,0],[30,21],[0,21],[0,10.3],[12,10.6]],[[12,0],[29,0],[29,10.52],[30,10.52],[30,21],[0,21],[0,10.48],[12,10.48]],[[12,0],[30,0],[30,21],[0,21],[0,9.6],[12,9.6]]]) {
+    const r=shop((x,z)=>z<10.5?109:104.5),A=Math.abs(area(ring));
+    r.reg={ring,local:ring,box:[0,0,30,21],frame};r.b={outer:ring,holes:[],area:A,box:[0,0,30,21]};
+    for (let i=0;i<r.obs.low.y.length;i++) if (!inside((i%20+.5)*1.5,(Math.floor(i/20)+.5)*1.5,ring)) r.obs.low.y[i]=NaN;
+    stepShop(r);
+    assert.equal(r.steps.parts.length,2);
+    const tall=r.steps.parts.reduce((p,q)=>p.h>q.h?p:q);
+    assert.ok(Math.min(...tall.ring.map(p=>p[0]))>11.8,JSON.stringify(tall.ring));
+    assert.ok(Math.abs(r.steps.parts.reduce((t,p)=>t+Math.abs(area(p.ring)),0)-A)<1,'the parts still fill the outline');
+    assert.ok(innerWalls(r.steps,r.reg.ring).every(w=>w.e.len<18.5));
+  }
+});
 test('a strip narrower than a bay goes to the part beside it, and the parts still fill the outline',()=>{
   // From the low side a wing 3 m wide runs along the high side, with a gap between: beyond the cut it hangs on nothing but the low side.
   const ring=[[0,0],[30,0],[30,18],[12,18],[12,21],[30,21],[30,24],[0,24]],r=shop(()=>0),A=Math.abs(area(ring));

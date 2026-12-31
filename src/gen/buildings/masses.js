@@ -1,6 +1,6 @@
 // Masses of a large flat-roofed building, cut from the surveyed heights of its roof: towers, wings, halls and low links,
 // each a straight-sided piece of the outline with one height. Plain data in the form readParts gives.
-import {area,cleanRing,edgeDistance,orientedBox} from './poly.js';
+import {area,cleanRing,edgeDistance,orientedBox,segmentDistance} from './poly.js';
 import {convexHull} from './roof.js';
 import {areaOf,fromRing,intersect,offset,polygonRegion,subtract,toPolygons,union} from '../ground/clip.js';
 
@@ -123,9 +123,20 @@ function upperDecks(lattice,cells,whole,frame,ground,isInside) {
   return decks;
 }
 
+// cleanRing drops all points that lie nearly on the line past them at once: of two a hand apart at a corner both, and the corner with them. One at a time, the flattest first.
+function single(ring) {
+  const out=ring.slice();
+  while (out.length>3) {
+    let k=0,least=Infinity;
+    out.forEach((p,i)=>{const d=segmentDistance(p[0],p[1],out[(i+out.length-1)%out.length],out[(i+1)%out.length]);if (d<least) {least=d;k=i;}});
+    if (least>.12) break;
+    out.splice(k,1);
+  }
+  return out;
+}
 /** A polygon of the outline as a flat part of that height, or null. */
-function solidOf(p,y1) {
-  const ring=cleanRing(fromRing(p.outer),.12),holes=p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2 && Math.abs(area(q))>4);
+function solidOf(p,y1,storey) {
+  const ring=storey?cleanRing(single(fromRing(p.outer)),.001):cleanRing(fromRing(p.outer),.12),holes=p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2 && Math.abs(area(q))>4);
   return ring.length<3?null:whole(ring,holes,y1);
 }
 /** -> {solids, body, top, angle, form, masses:true, ground} or null where the roof is one level.
@@ -177,27 +188,33 @@ export function massParts(b,reg,obs,isInside,storey=0) {
     const all=lattice.filter(p=>isInside(...frame.world(p.u,p.v),q.ring)),seen=all.filter(p=>p.seen);
     return seen.length>=all.length*.5 && seen.filter(p=>!at(p,y) && [...levels,...upper].some(l=>l.y!==y && at(p,l.y))).length<=seen.length/3;
   };
-  const solids=[],bits=[],lower=subtract(all,...upper.map(q=>q.region));
+  let solids=[];const bits=[],loose=[],lower=subtract(all,...upper.map(q=>q.region));
   for (const l of [...levels,...upper]) {
     let region=l.region;
     if (!region) {
       const rects=l.list.map(p=>polygonRegion([{outer:[[p.rect[0],p.rect[1]],[p.rect[2],p.rect[1]],[p.rect[2],p.rect[3]],[p.rect[0],p.rect[3]]].map(([u,v])=>frame.world(u,v)),holes:[]}]));
       region=levels.length===1?lower:offset(offset(intersect(lower,union(...rects.map(r=>offset(r,.02)))),.03),-.03);
     }
+    // A cut a hand beside a wall of the outline, or a wall a little askew, leaves a part a strip along its neighbour: a loose wall with a wedge of roof.
+    if (storey) {
+      const wide=offset(offset(region,-BAY/2,{round:false}),BAY/2+.01,{round:false}),strips=toPolygons(subtract(region,wide)).map(p=>polygonRegion([{outer:fromRing(p.outer),holes:p.holes.map(fromRing)}]));
+      if (strips.some(q=>orientedBox(fromRing(q[0])).w>1)) {region=intersect(region,wide);loose.push(...strips.filter(q=>orientedBox(fromRing(q[0])).d>.1));}
+    }
     for (const p of toPolygons(region)) {
-      const q=solidOf(p,Math.max(3,l.y-obs.ground+.55));
+      const q=solidOf(p,Math.max(3,l.y-obs.ground+.55),storey);
       if (q && storey && (q.area<20 || q.span<BAY || !own(q,l.y))) bits.push(q);
       else if (q?.area>=12) solids.push(q);
     }
   }
   // What is no bay wide, or no part to the survey, goes to the part it lies along.
   const regionOf=s=>polygonRegion([{outer:s.ring,holes:s.holes}]);
-  for (const q of bits) {
-    const bit=regionOf(q),near=offset(bit,.15),at=solids.map(s=>areaOf(intersect(near,regionOf(s)))),k=at.indexOf(Math.max(...at));
-    if (!(at[k]>.1)) return null;
-    const joined=toPolygons(offset(offset(union(regionOf(solids[k]),bit),.06,{round:false}),-.06,{round:false})).map(q=>solidOf(q,solids[k].y1)).filter(Boolean).sort((q,r)=>r.area-q.area);
+  for (const bit of [...bits.map(regionOf),...loose]) {
+    const near=offset(bit,.15),at=solids.map(s=>areaOf(intersect(near,regionOf(s)))),k=at.indexOf(Math.max(...at));
+    if (!(at[k]>.1)) {if (areaOf(bit)<1) continue;return null;}
+    // Parts of one height on either side of it become one, else a kerb would run across their roof.
+    const one=solids.filter((s,i)=>at[i]>.1 && s.y1===solids[k].y1),joined=toPolygons(offset(offset(union(...one.map(regionOf),bit),.06,{round:false}),-.06,{round:false})).map(q=>solidOf(q,one[0].y1,storey)).filter(Boolean).sort((q,r)=>r.area-q.area);
     if (!joined.length) return null;
-    solids[k]=joined[0];
+    solids=[...solids.filter(s=>!one.includes(s)),joined[0]];
   }
   solids.forEach((s,i)=>{s.id=`m${i}`;});
   if (solids.length<2 || solids.length>60) return null;
