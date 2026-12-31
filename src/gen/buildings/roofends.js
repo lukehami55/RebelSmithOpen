@@ -2,7 +2,7 @@
 // leaves half a gable standing in the air; one that falls against a taller wall drains into the house. The survey shows either now and
 // then, where a tree, a gap in the returns or an outline drawn too tight hides the other half. No builder makes them, so the kit has no
 // such piece: whatever was fitted is completed here to the piece of the catalogue that explains the returns best.
-import {solid,within,heightAt,planeAt,sideNormal} from './roof.js';
+import {solid,within,heightAt,planeAt,sideNormal,ridgeOf} from './roof.js';
 
 const STEP=.3,LEAST=.9,DROP=.5,CLIMB=.12,CAP=1.3;
 const slopeAt=(s,u,v)=>{let h=Infinity,g=s.planes[0];for (const p of s.planes) {const y=planeAt(p,u,v);if (y<h) {h=y;g=p;}}return g;};
@@ -58,6 +58,16 @@ function runIn(solids,w,side,eave) {
   const end=side<2?1:0,hip=[0,1].map(i=>i!==end && Boolean(w.hip?.[i])),open=solid({...w,eave,hip,side:(side+2)%4}),t=runBack(solids.filter(s=>s!==w),open);
   return t && t!==open && t.slope===w.slope?solid({...t,side:w.side,joins:[...new Set([...w.joins ?? [],side])]}):null;
 }
+
+/**
+ * A slope closed against a wall must not stand up over the survey, say as the gable of a whole long side: a piece that rose so stays as it was, one that was
+ * as high before comes down to it. limit: how high.
+ */
+export const keepUnder=(was,now,limit)=>now.map((s,i)=>{
+  const top=ridgeOf(s);
+  if (s===was[i] || !(top>limit)) return s;
+  return top>ridgeOf(was[i])+.6?was[i]:s.eave<limit-.3?solid({...s,slope:s.slope*(limit-s.eave)/(top-s.eave)}):s;
+});
 
 const PLAIN={hip:[false,false],rise:null,buried:null,joins:[],lift:null};
 /**
