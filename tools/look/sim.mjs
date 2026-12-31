@@ -29,7 +29,7 @@ const shots={golf:{type:'shot',x:.53,y:-.025,speed:62,motion:[.2,7,61.6],depth:3
 try {
   await page.goto(`${root}simulator.html?projectile=${named}&qa=1`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.sim?.setup.map,null,{timeout:60000});
-  check('opens on the setup screen with its ball',await page.evaluate(()=>!document.querySelector('.setup').hidden && document.querySelector('.setup h1').textContent.includes(window.sim.ball.name)));
+  check('opens on the setup screen with its ball',await page.evaluate(()=>!document.querySelector('.setup').hidden && document.querySelector('.setup h1').textContent==='Target Trek') && await page.evaluate(()=>window.sim.ball.id)===projectile);
   check('nothing is asked of the tracker yet',(await posts()).length===0);
   check('no test shot button under a launcher',await page.evaluate(()=>![...document.querySelectorAll('.key')].some(b=>/test/i.test(b.textContent))));
   await send(shots[projectile]);
@@ -43,7 +43,7 @@ try {
   }
   await page.evaluate(([a,b])=>window.sim.setup.map.fly({lat:(a[0]+b[0])/2,lon:(a[1]+b[1])/2},Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])>.004?14:16.6),[from,to]);
   await page.waitForTimeout(5500);
-  const box=await page.locator('.map').boundingBox();
+  const box=await page.locator('.setup-map').boundingBox();
   for (const p of [from,to]) {
     const [x,y]=await page.evaluate(p=>window.sim.setup.map.project({lat:p[0],lon:p[1]}),p);
     await page.mouse.click(box.x+x,box.y+y);
@@ -186,8 +186,8 @@ try {
   check('connect and pause always alternate',p.every((m,i)=>m===(i%2?'tracker:pause':'tracker:connect')));
   // The same page, left while playing.
   await page.goto(`${root}index.html`,{waitUntil:'domcontentloaded'});
-  await page.waitForSelector('.sheet input[type=text]',{timeout:60000});
-  check('the ordinary entry still opens on its own start screen',await page.locator('.sheet input[type=text]').count()===1);
+  await page.waitForSelector('.sheet input[type=text]:visible',{timeout:60000});
+  check('the ordinary entry still opens on its own start screen',await page.locator('.sheet input[type=text]:visible').count()===1);
 } catch (error) {
   console.log('FAIL',error);process.exitCode=1;
   await shoot('error').catch(()=>{});

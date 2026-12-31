@@ -10,6 +10,6 @@ export const brand=()=>el('div',{className:'brand'},el('img',{src:`${import.meta
 /** A small drawing: its box, its class, what is in it. */
 export const picture=(viewBox,className,body)=>el('span',{className,innerHTML:`<svg viewBox="${viewBox}" aria-hidden="true">${body}</svg>`});
 /** The way out, at the top right of a setup as in RebelSmith's other games. */
-export const exitButton=(label,onclick)=>el('button',{type:'button',className:'rs-exit','aria-label':label,title:label,innerHTML:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 7V4.5h-9v15h9V17M9 12h11.5M17 8.4 20.6 12 17 15.6"/></svg>',onclick});
+export const exitButton=(label,onclick)=>el('button',{type:'button',className:'rs-exit rs-frame','aria-label':label,innerHTML:'<svg viewBox="-25 -25 50 50" aria-hidden="true"><path d="M2-6V-10H-11V10H2V6M-4 0H13M7-6 13 0 7 6"/></svg>',onclick});
 /** For a pause or an end: back to the launcher, where the page has its whole window; else nothing (its own header has the way back). */
 export const exitChoice=()=>whole()?el('button',{type:'button',className:'btn',onclick:leave},el('span',{textContent:'Exit'})):null;

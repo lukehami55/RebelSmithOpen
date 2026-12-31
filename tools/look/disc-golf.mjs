@@ -17,19 +17,23 @@ await page.addInitScript(()=>{
 const ready=()=>page.waitForFunction(()=>window.sim.state==='ready',null,{timeout:160000,polling:200});
 try {
   const root=session.url.replace(/index\.html$/,'');
+  const list=page.waitForResponse(r=>r.url().endsWith('disc-courses.json'));
   await page.goto(root+'simulator.html?mode=disc-golf&projectile=frisbee&qa&quality=low&radius=170');
-  await page.waitForSelector('.disc-options button');
+  await (await list).finished();
+  await page.waitForSelector('[aria-label=Holes] .rs-card');
   await page.fill('#place','O\'Brien Park');
   await page.locator('.suggest li').filter({hasText:'Generated layout'}).first().click();
-  await page.getByRole('button',{name:'18 holes',exact:true}).click();
+  await page.locator('[aria-label=Holes] [aria-label="18"]').click();
+  await page.waitForSelector('.play:enabled',{timeout:120000}); // the number may be chosen while the course is laid out
   assert.equal(await page.locator('.tee-pin').count(),18);
   await page.waitForTimeout(1000);
   await shot('generated');
   await page.fill('#place','Wabun');
   await page.locator('.suggest li').filter({hasText:'mapped holes'}).first().click();
-  await page.getByRole('button',{name:'3 holes',exact:true}).click();
+  await page.locator('[aria-label=Holes] [aria-label="3"]').click();
   await page.waitForTimeout(1700);
   await shot('preview');
+  await page.waitForSelector('.play:enabled',{timeout:120000});
   assert.equal(await page.locator('.tee-pin').count(),3);
   await page.getByRole('button',{name:'Play',exact:true}).click();
   console.log('waiting for tee');

@@ -1,82 +1,55 @@
+// Disc golf's setup: a course on the map, and how many of its holes. A click on a tee plays that hole alone.
 import {el} from '../dom.js';
-import {feet,generate,hole} from './course.js';
+import {createChoice} from '../cards.js';
+import {generate,hole} from './course.js';
+
+const COUNTS=[1,3,9,18],picture=n=>`setup/holes-${COUNTS.findLast(c=>c<=n)}`;
+const cards=list=>list.map(n=>({id:n,name:String(n),picture:picture(n)}));
 
 export function coursePicker() {
-  const title=el('strong'),info=el('p'),choices=el('div',{className:'disc-options'});
-  const panel=el('div',{className:'disc-picker'},title,info,choices);
-  let map,say,note,play,catalog=[],pending=null,course=null,selected=[];
+  const choice=createChoice({label:'Holes',options:cards(COUNTS),chosen:9,onPick(n) {wished=n;if (course) choose(course.holes.slice(0,n));}});
+  let map,say,place,change=()=>{},catalog=[],pending=null,busy=false,course=null,selected=[],wished=9;
   function choose(round) {
     selected=round;
-    map.layout(round);
-    for (const button of choices.children) button.setAttribute('aria-pressed',String(Number(button.value)===round.length));
-    const par=round.reduce((s,h)=>s+h.par,0),length=round.reduce((s,h)=>s+h.length,0);
-    say(`Par ${par} · ${feet(length)}`+(round.some(h=>h.estimated)?' · Estimated par':''));
-    play.disabled=false;
+    map.layout(round,h=>choose([h]));
+    change();
   }
-  function intro() {
-    title.textContent='Play the map';
-    info.textContent='Green dots have mapped holes. Gold dots use a generated layout. Zoom in and click open land to create your own course.';
-    note.textContent='Choose a course or search for a park';
-    choices.replaceChildren();
-    for (const site of catalog.filter(s=>s.routes.length>=9 && s.name!=='Disc golf course').slice(0,3)) {
-      choices.append(el('button',{textContent:site.name,title:site.region,onclick:()=>pick(site)}));
-    }
+  function clear() {
+    pending?.abort();pending=course=null;busy=false;selected=[];
+    if (!map) return;
+    map.layout([]);map.put('start',null);place('');change();
   }
   async function pick(site) {
-    pending?.abort();
+    clear();
     const request=pending=new AbortController();
-    course=null;selected=[];play.disabled=true;
-    map.layout([]);map.put('start',null);choices.replaceChildren();
-    title.textContent=site.name || 'Custom course';
-    info.textContent=site.region || 'Play anywhere';
-    note.textContent='Choose another dot or click open land to change locations';
-    say('Checking fairways and tee positions…');
+    say('');place(site.name || 'New course');map.put('start',site);busy=true;change();
     try {
-      const found=site.routes?.length?{name:site.name,holes:site.routes.map(hole),mapped:true}:
-        await generate(site,request.signal);
+      const found=site.routes?.length?{name:site.name,holes:site.routes.map(hole),mapped:true}:await generate(site,request.signal);
       if (request.signal.aborted) return;
-      course=found;
-      title.textContent=course.name;
-      const count=course.holes.length;
-      info.textContent=[site.region,course.mapped?'Mapped holes':'Generated layout',count+' available'].filter(Boolean).join(' · ');
-      for (const n of new Set([1,3,9,18,count])) {
-        if (n>count) continue;
-        choices.append(el('button',{type:'button',value:n,textContent:n===1?'Practice':n+' holes',onclick:()=>choose(course.holes.slice(0,n))}));
-      }
-      const single=el('select',{'aria-label':'Practice hole'});
-      for (const h of course.holes) single.append(el('option',{textContent:'Hole '+h.number,value:h.number}));
-      single.onchange=()=>choose([course.holes[single.selectedIndex]]);
-      choices.firstChild.onclick=()=>choose([course.holes[single.selectedIndex]]);
-      if (count>1) choices.append(single);
-      choose(course.holes.slice(0,Math.min(9,count)));
-      note.textContent='Numbered tees · Gold baskets';
+      course=found;busy=false;
+      place(course.name);map.put('start',null);
+      const count=course.holes.length,list=[...new Set([...COUNTS.filter(n=>n<=count),count])],n=list.includes(wished)?wished:Math.min(9,count);
+      choice.set(cards(list),list.includes(n)?n:count);
+      choose(course.holes.slice(0,choice.value));
     } catch (error) {
-      if (!request.signal.aborted) {
-        say(error.message?.startsWith('No open')?error.message:'Survey unavailable. Try again or choose a green dot.',true);
-        map.fly(site,15);
-        map.put('start',site);
-      }
+      if (request.signal.aborted) return;
+      busy=false;place('');change();
+      say(error.message?.startsWith('No open')?error.message:'Survey unavailable. Try again or choose a green dot.',true);
+      map.fly(site,15);
     }
   }
   return {
-    panel,pick,
-    clear() {
-      pending?.abort();pending=course=null;
-      selected=[];
-      if (!map) return;
-      play.disabled=true;
-      map.layout([]);map.put('start',null);intro();
-    },
+    rows:[el('h2',{textContent:'Holes'}),choice.node],pick,clear,
+    get ready() {return Boolean(course && selected.length);},
+    get busy() {return busy;},
     async init(ui) {
-      ({map,say,note,play}=ui);
-      intro();
+      ({map,say,place,change}=ui);
       try {
         const r=await fetch(import.meta.env.BASE_URL+'disc-courses.json');
-        if (!r.ok) throw new Error();
+        if (!r.ok) throw new Error(`Course list ${r.status}`);
         catalog=await r.json();
         map.courses(catalog,pick);
-        if (!pending) intro();
-      } catch {if (!pending) say('Course list unavailable. Click open land to generate a layout.',true);}
+      } catch (error) {console.warn(error);if (!pending) say('Course list unavailable. Click open land to generate a layout.',true);}
     },
     search(text) {
       const terms=text.toLowerCase().split(/\s+/);
