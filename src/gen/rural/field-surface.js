@@ -47,7 +47,8 @@ export function fieldSurface(tile,fields) {
   }
   function vigor(id,x,z,d) {
     let value=0;
-    if (photo?.color) {
+    // (A picture of bare soil tells nothing of how well what is sown there grows.)
+    if (photo?.color && !plots[id-1].unread) {
       const i=Math.floor(x/8),j=Math.floor(z/8),a=x/8-i,b=z/8-j;
       if (single) {
         const k=(j-top)*width+i-left;

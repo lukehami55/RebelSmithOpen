@@ -13,6 +13,8 @@ import {readShore} from './read-shore.js';
 import {planRural,generateRural} from './index.js';
 import {createRuralPrototypes} from './pieces.js';
 import {rural} from '../../catalogue/rural.js';
+import {sownYearly} from '../farm/sown.js';
+import {CLASS,fieldFinish} from '../ground/cover.js';
 
 const shape=(w,l)=>area(rect(0,0,0,w,l));
 const tile=(sites=[],im=null,bounds=[-128,-128,128,128])=>({vectors:{sites},bounds,padded:bounds,imagery:im,rawHeight:(x,z)=>8+x*.005+z*.01,height:(x,z)=>8+x*.005+z*.01,surfaceAt:()=> 'ground',region:{}});
@@ -160,4 +162,19 @@ test('fallback rows leave a photo-coloured avenue between mapped vineyard banks'
   const {out,lanes}=readFields(t);
   assert.ok(lanes.some(p=>p.bare && inside(p,0,0)));
   assert.equal(out.flatMap(o=>planField(o,t).pieces).some(p=>Math.abs(p.x)<3.8 && Math.abs(p.z)<40),false);
+});
+test('a field photographed bare is sown all the same; the wheat and fallow of the plains stay as they were seen',()=>{
+  const im={color:(x,z,out=[])=>{out[0]=150;out[1]=128;out[2]=104;return out;},ndvi:()=>-.05,nir:()=>120};
+  const read=(crop,region)=>{const t=tile([site('farm',300,300,crop?{crop}:{})],im);t.sites=t.vectors.sites;t.region=region;return readFields(t).out[0];};
+  const corn=read('corn',{lon:-83,lat:40});
+  assert.equal(corn.crop,'corn');assert.equal(corn.dormant,false);assert.ok(corn.growth>.8);
+  assert.equal(sownYearly('farmland',{lon:-83,lat:40}),true);assert.equal(sownYearly('farmland',{lon:-117.2,lat:46.8}),false);
+  assert.equal(sownYearly('farmland',{lon:-83,lat:40,arid:true}),false);assert.equal(sownYearly('grain',{lon:-83,lat:40}),false);
+});
+test('hay lies in rows only where the picture shows them, and stands like a meadow at other times',()=>{
+  const p=site('farm',200,200),t=tile(),o={id:'h',shape:p,box:p.box,crop:'hay',yaw:0,across:4.8,growth:1};
+  assert.equal(planField(o,t).pieces.length,0);
+  assert.ok(planField({...o,windrows:true},t).pieces.length>10);
+  assert.equal(fieldFinish({crop:'hay',depth:.5},{}).cls,CLASS.rough);
+  assert.equal(fieldFinish({crop:'hay',dormant:true,depth:.5},{arid:true}).cls,CLASS.dry);
 });
