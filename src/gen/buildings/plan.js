@@ -713,7 +713,7 @@ function readCampus(r,tile,mine,slopes) {
     if (form) {r.b={...r.b,roofShape:form,height:0};c.slope=leans?Math.min(1,Math.tan(leans*Math.PI/180)):age==='old'?.62:.5;}
   }
   // A walk that ends at a wall marks the door, and with it the front.
-  const way=walkEnd(r.reg.ring,tile.vectors.paths);
+  const way=walkEnd(r.reg.ring,tile.vectors.paths,c.on);
   if (way) {
     const [du,dv]=r.reg.frame.localDir(way.nx,way.nz);
     c.way=way;

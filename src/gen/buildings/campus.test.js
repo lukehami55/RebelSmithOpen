@@ -490,3 +490,16 @@ test('a hall keeps the slope the survey met, and one never surveyed is roofed li
   assert.equal(form(flat),'flat','never seen, among flat ones');
   assert.equal(form({...flat,a:roof({confidence:.3})},{roofShape:'flat'}),'flat','the word of the map comes first');
 });
+
+test('the main door stands where halls have it: at a walk that many see, in the short piece in the middle of a long side, not in a long blank end',()=>{
+  // Sixty metres by twenty, with a bay of eight that steps out two metres in the middle of its north side.
+  const ring=[[0,0],[26,0],[26,-2],[34,-2],[34,0],[60,0],[60,20],[0,20]],to=(x,z,X,Z)=>({points:[[X,Z],[x,z]]});
+  assert.equal(walkEnd(ring,[]),null,'nothing leads there: off a campus nothing is said');
+  assert.equal(walkEnd(ring,[],true).i,2,'by its shape alone');
+  assert.ok(Math.abs(walkEnd(ring,[],true).x-30)<.1);
+  // Two walks: the one to the end of the building leads to a side door.
+  const both=walkEnd(ring,[to(60,10,90,10),to(30,-2,30,-40)],true);
+  assert.equal(both.i,2);assert.ok(both.more.some(d=>d.i===5));
+  // A walk to the end alone is worth more than the shape.
+  assert.equal(walkEnd(ring,[to(60,10,90,10)],true).i,5);
+});
