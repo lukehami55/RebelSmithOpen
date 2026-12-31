@@ -9,6 +9,8 @@ import {wetAt} from './around.js';
 import {evidenceOf} from '../../world/feature-evidence.js';
 import {bodyFields} from './bodies.js';
 import {S} from './shore.js';
+import {CUT} from './steps.js';
+import {fallSheets,fallsOf,landings,whiteAt} from './falls.js';
 
 const BAND=9,DEEP=30,TUCK=.9,SWASH=9;
 const BED_TONE={sand:248,gravel:185,soil:101};
@@ -31,8 +33,13 @@ export function waterMeshes(tile,plan,field) {
   const salt=[...regions.byKind].filter(([k])=>SALT.has(k)).flatMap(([,r])=>r),fresh=[...regions.byKind].filter(([k])=>!SALT.has(k)).flatMap(([,r])=>r);
   const reach=clip.union(clip.offset(fresh,TUCK),clip.offset(salt,SWASH),regions.all);
   const open=[...regions.byKind.keys()].some(k=>k==='river' || k==='stream' || k==='canal')?8:16;
-  out.push(surface(tile,plan,field,[meshRegion(within(clip.subtract(reach,inner)),bounds,2),meshRegion(within(middle),bounds,8)],'water'),
-    surface(tile,plan,field,[meshRegion(within(deep),bounds,open)],'waterDeep'));
+  // Nothing spans a step: the surface is cut along it, under what stands there. Where water lands it is meshed fine, for the white of it.
+  const falls=fallsOf(tile,plan),land=falls.length?within(clip.intersect(reach,clip.union(landings(falls).map(clip.toRing)))):[],gone=[...land,...(plan.bars?.lines ?? []).flatMap(l=>clip.corridor(l,CUT))],cut=region=>gone.length?clip.subtract(region,gone):region;
+  const parts=[meshRegion(within(cut(clip.subtract(reach,inner))),bounds,2),meshRegion(within(cut(middle)),bounds,8)];
+  if (land.length) parts.push(meshRegion(land,bounds,2));
+  const sheets=fallSheets(falls,bounds);
+  if (sheets) parts.push(sheets);
+  out.push(surface(tile,plan,field,parts,'water',falls),surface(tile,plan,field,[meshRegion(within(cut(deep)),bounds,open)],'waterDeep'));
   return out.filter(Boolean);
 }
 
@@ -41,7 +48,7 @@ function toneField(tile) {
   if (!fieldsOf.has(tile)) {const ev=evidenceOf(tile);fieldsOf.set(tile,waterField(ev.coarseColor,wetAt(ev.around?.water ?? tile.vectors.water)));}
   return fieldsOf.get(tile);
 }
-function surface(tile,plan,field,parts,material) {
+function surface(tile,plan,field,parts,material,falls=[]) {
   const count=parts.reduce((n,p)=>n+p.p.length/2,0),indices=parts.reduce((n,p)=>n+p.i.length,0);
   if (!indices) return null;
   const position=new Float32Array(count*3),normal=new Int16Array(count*3),body=new Float32Array(count*4),motion=new Float32Array(count*4),rimA=new Uint8Array(count*4),rimB=new Uint8Array(count*4),tone=new Uint8Array(count*4),tint=toneField(tile),fields=bodyFields(tile),q2=[0,0];
@@ -51,18 +58,19 @@ function surface(tile,plan,field,parts,material) {
     const base=v;
     for (let k=0;k<part.p.length;k+=2,v++) {
       const x=part.p[k],z=part.p[k+1],ground=plan.bed(x,z,field.height(x,z,true)),d=plan.distance(x,z),code=plan.kindAt(x,z),salt=code===CODE.ocean || code===CODE.bay;
-      let y=plan.level(x,z);
+      let y=part.y?.[k/2] ?? plan.level(x,z);
       if (Number.isNaN(y)) y=ground-.5;
       const beach=salt?plan.shore.beach(x,z)*plan.surf(x,z):0;
-      const depth=y-ground;
+      const depth=part.y?1:y-ground;
       // Where waves run up a beach the sheet lies on the sand.
       if (d>0 && beach>.05) y=Math.max(y,ground+.035);
       position[v*3]=x;position[v*3+1]=y;position[v*3+2]=z;
       normal[v*3+1]=32767;
       body.set([depth,d,code,0],v*4);
-      plan.flow(x,z,f);
+      if (part.flow) {f[0]=part.flow[k];f[1]=part.flow[k+1];} else plan.flow(x,z,f);
       const [gx,gz]=code===CODE.river || code===CODE.stream?plan.steep(x,z):[0,0],fall=Math.hypot(gx,gz);
-      motion.set([f[0],f[1],Math.min(1,Math.max(0,fall-.014)*20)*Math.max(0,Math.min(1,(-d-1)/4)),beach],v*4);
+      const churn=Math.min(1,Math.max(0,fall-.014)*20)*Math.max(0,Math.min(1,(-d-1)/4));
+      motion.set([f[0],f[1],part.white?.[k/2] ?? (falls.length?Math.max(churn,whiteAt(falls,x,z)):churn),beach],v*4);
       const own=fields.body(x,z)?.tone;
       if (own) {q2[0]=own[0];q2[1]=own[1];} else tint(x,z,KINDS[code],q2);
       tone[v*4]=Math.round(q2[0]*127.5);tone[v*4+1]=Math.round(q2[1]*255);tone[v*4+2]=salt?0:Math.round(fields.plants(x,z,d,plan.fetch(x,z))*255);

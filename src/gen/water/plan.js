@@ -13,6 +13,7 @@ import {flowLines} from './lines.js';
 import {waterRegions} from './region.js';
 import {waterRim} from './rim.js';
 import {readShores} from './shore.js';
+import {barriers,mappedSteps} from './steps.js';
 
 // WALL, QUAY: least and greatest height of a wall over the water. FOOT: how far out the land's height is held, so that the smooth ground is up by the edge.
 const EASE=10,SHUT=200,WALL=.75,QUAY=4.2,FOOT=1.7,smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
@@ -49,12 +50,13 @@ export function planWater(tile,ground={}) {
   const flats=clip.toPolygons(clip.union(...[...regions.byKind].filter(([k])=>!MOVING.has(k) && !SALT.has(k)).map(([,r])=>r)))
     .map(p=>({outer:p.outer.map(q=>[q.X/clip.SCALE,q.Y/clip.SCALE]),holes:p.holes.map(h=>h.map(q=>[q.X/clip.SCALE,q.Y/clip.SCALE]))}))
     .map(p=>({...p,box:boundsOf(p.outer)})).filter(p=>p.box[2]-p.box[0]<54 && p.box[3]-p.box[1]<54 && p.box[0]>w+1 && p.box[1]>n+1 && p.box[2]<tile.padded[2]-1 && p.box[3]<tile.padded[3]-1);
-  const salt=new Set([...SALT].map(k=>CODE[k])),levels=waterLevels(dem,mask.data,core,{flats,sea:seaLevel(tile.region.lon),salt});
+  const mapped=barriers(mappedSteps(tile,(x,z)=>mask.data[Math.floor((z-box[1])/step)*side+Math.floor((x-box[0])/step)]>0));
+  const salt=new Set([...SALT].map(k=>CODE[k])),levels=waterLevels(dem,mask.data,core,{flats,sea:seaLevel(tile.region.lon),salt,rivers:new Set([CODE.river]),still:new Set(['pond','lake','basin'].map(k=>CODE[k])),bars:mapped,falls:new Set(['river','canal','lake'].map(k=>CODE[k]))}),{bars}=levels;
   // Swell reaches a shore that is open to the sea and not shut in by what lies round it.
   const surf=(x,z)=>tile.exposure?tile.exposure(x,z)*smooth(190,290,fetch(x,z)):0;
   if (tile.still?.size) {
     const ev=evidenceOf(tile);
-    holdStill(levels,[w,n],LATTICE,tile.vectors.water.flatMap(f=>{const level=overlaps(f.box,tile.padded)?tile.still.get(keyOf(f.id,ev.shape(f).box)):undefined;return level===undefined?[]:[{outer:f.outer,holes:f.holes,box:f.box,level}];}));
+    holdStill(levels,[w,n],LATTICE,tile.vectors.water.flatMap(f=>{const held=overlaps(f.box,tile.padded)?tile.still.get(keyOf(f.id,ev.shape(f).box)):null;return held?[{outer:f.outer,holes:f.holes,box:f.box,level:held.y,firm:held.firm}]:[];}),bars);
   }
   // The bank, launch slab and collision surface all use the settled level.
   fitLaunches(tile,levels.sample);
@@ -120,7 +122,7 @@ export function planWater(tile,ground={}) {
     const level=levels.sample(x,z);
     return Number.isNaN(level)?y:y+(Math.min(y,level-Math.min(1.15,deep(x,z)*.6))-y)*smooth(.25,.75,k);
   };
-  const plan={origin:tile.origin,fetch,surf,bed,rim:rimAt,hasSalt,regions,distance,level:levels.sample,steep:levels.steep,kindAt,shore,flow,carve,deep};
+  const plan={origin:tile.origin,bars,found:levels.found,fetch,surf,bed,rim:rimAt,hasSalt,regions,distance,level:levels.sample,steep:levels.steep,kindAt,shore,flow,carve,deep};
   tile.water=plan;
   tile.waterLevel=levels.sample;
   return plan;
