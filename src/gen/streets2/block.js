@@ -60,7 +60,8 @@ export function blockPlan(tile) {
   } catch (error) {out.error=String(error.message ?? error);}
   out.ms=Math.round(performance.now()-t);
   decoded('streets',key,out.ms); // the tools count blocks planned twice
-  held.set(key,out);
+  // Planned without what the road facts say it is this tile's own: its neighbours, and itself made again, plan it whole.
+  if (!tile.degraded?.some(d=>/^(road facts|transportation)/.test(d))) held.set(key,out);
   if (held.size>KEEP) held.delete(held.keys().next().value);
   return out;
 }
