@@ -14,7 +14,7 @@ import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
 import {regionAt} from '../../core/region.js';
-import {townToday} from './plan.js';
+import {planBuildings,townToday} from './plan.js';
 
 const f=(o={})=>({area:1500,len:50,wid:20,fill:.95,height:0,levels:3,zone:{campus:true},...o});
 
@@ -472,4 +472,21 @@ test('in a town the walls of today go to large flat buildings for many that the 
   assert.ok(townToday(r({},{year:2004}),homes(1960))?.town);assert.ok(townToday(r(),homes(1998)));assert.ok(townToday(r({obs:null,unseen:true}),homes(1960)));
   for (const q of [r({},{year:1964}),r({kind:'house'}),r({},{area:300}),r({obs:{good:true,flat:false}}),r({},{downtown:true}),r({},{},{roofShape:'gabled'}),r({kind:'civic'},{},{kind:'fire_station',name:''}),r({kind:'office'},{height:40})]) assert.equal(townToday(q,homes(1998)),null);
   assert.equal(townToday(r(),homes(1980)),null);assert.equal(townToday(r(),null),null);
+});
+
+test('a hall keeps the slope the survey met, and one never surveyed is roofed like the halls about it',()=>{
+  const box=(id,x,z,o={})=>({id,kind:'university',name:'',outer:[[x,z],[x+40,z],[x+40,z+15],[x,z+15]],holes:[],box:[x,z,x+40,z+15],area:600,height:0,levels:3,...o});
+  const roof=(o={})=>({points:400,confidence:.8,ground:0,eave:9,ridge:12.5,p95:12,flat:false,pitch:28,axis:0,treeCover:0,planes:[],cells:null,...o}),low={flat:true,pitch:0,ridge:9.4};
+  const form=(roofs,more={})=>{
+    const list=[box('a',0,0,more),box('b',0,60),box('c',70,0),box('d',70,60)],vectors=Object.fromEntries('paths rails water streams woods land parking pitches pools playgrounds farmland wetland sand golf crossings stops signals treeRows landmarks trees addresses roads places'.split(' ').map(k=>[k,[]]));
+    const R=[-300,-300],S=[400,400],zone={kind:'university',subtype:'education',outer:[R,[S[0],R[1]],S,[R[0],S[1]]],holes:[],box:[...R,...S]};
+    const t={bounds:[...R,...S],padded:[...R,...S],origin:{lat:42,lon:-93},seed:1,region:regionAt(42,-93),vectors:{...vectors,zones:[zone],buildings:list,nearBuildings:list},height:()=>0,rawHeight:()=>0,surfaceAt:()=>'ground',clearance:()=>12,imagery:null,lidar:{roofs,stats:{}}};
+    return planBuildings(t).buildings.find(p=>p.b.id==='a').b.roofShape ?? 'flat';
+  };
+  const flat={b:roof(low),c:roof(low),d:roof(low)},steep={b:roof(),c:roof(),d:roof()};
+  assert.match(form({...flat,a:roof({confidence:.3})}),/gabled|hipped/,'seen poorly, but sloped');
+  assert.equal(form({...steep,a:roof({...low,confidence:.3})}),'flat','seen poorly, and flat');
+  assert.match(form(steep),/gabled|hipped/,'never seen, among sloped roofs');
+  assert.equal(form(flat),'flat','never seen, among flat ones');
+  assert.equal(form({...flat,a:roof({confidence:.3})},{roofShape:'flat'}),'flat','the word of the map comes first');
 });

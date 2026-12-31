@@ -240,6 +240,8 @@ export function planBuildings(tile) {
   const scale=small.length>5 && typical>(dense?10.4:7.6)?expect/typical:1;
   if (scale<1) for (const r of records) if (homely(r) && r.f.height<30) r.f.height*=scale;
   readFaces(records,ctx,tile);
+  // What the survey says of the roofs of a campus: whether each slopes.
+  const slopes=records.filter(r=>r.obs?.good && r.f.area>160 && (r.f.zone?.campus || /^(university|college|dormitory)$/.test(r.b.kind))).map(r=>({x:r.f.x,z:r.f.z,up:!r.obs.flat && r.obs.pitch>=12}));
   const letters=chapters(records,tile.vectors.places,(r,x,z)=>inside(x,z,r.reg.ring)?0:edgeDistance(x,z,r.reg.ring));
   typicalHeights(records);
   for (const r of records) {
@@ -253,7 +255,7 @@ export function planBuildings(tile) {
       if (letters.has(r)) r.b={...r.b,name:letters.get(r)};
       // What is no larger than a home stays one, with the letters on it.
       r.letters=r.kind==='house' && homeSized(r)?lettersOf(r.b.name):null;
-      if (!r.letters) readCampus(r,tile,owned.has(key(r.b)));
+      if (!r.letters) readCampus(r,tile,owned.has(key(r.b)),slopes);
     }
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
@@ -653,11 +655,24 @@ export function townToday({kind,f,b,obs,unseen},homes) {
   return late?{use:'class',on:false,town:true,age:'new',sure:.7}:null;
 }
 const SERVICES=/fire|police|post_office|worship|church|grange|glass|parking|residential|apartment|dormitory|hotel/i;
+const sloped=f=>f.seed%7<4?'gabled':'hipped';
+/**
+ * Whether a hall under 1500 m2 that the survey never saw has a sloped roof: as half or more of those within 250 m have. Undefined where fewer than two are
+ * known. Counted by hiding every surveyed hall of 37 campuses in turn: tools/housing/halls/README.md.
+ */
+function slopedRound({f},slopes) {
+  const near=slopes.filter(q=>Math.hypot(q.x-f.x,q.z-f.z)<250);
+  return near.length>1?f.area<1500 && near.filter(q=>q.up).length>=near.length/2:undefined;
+}
 /** What the name, the ground and the roof say of a university's or a large public building; its years and its floors with it. */
-function readCampus(r,tile,mine) {
+function readCampus(r,tile,mine,slopes) {
   if (/^(canopy|parking|tank|stadium)$/.test(r.kind) || /^(stadium|grandstand)$/.test(r.b.kind)) return;
   const c=campusUse(r.f,r.b,(tile.vectors.zones ?? []).some(z=>z.subtype==='education' && /^(university|college)$/.test(z.kind))) ?? townToday(r,tile.housing?.at(r.f.x,r.f.z));
-  if (!c) return;
+  if (!c) {
+    // Small ones that nothing is said of follow the halls about them.
+    if (mine && !r.obs && !r.parts && !r.b.roofShape && r.f.zone?.campus && r.f.area<480 && r.reg.orthogonal && slopedRound(r,slopes)) r.b={...r.b,roofShape:sloped(r.f)};
+    return;
+  }
   if (c.use==='farm') {r.kind=/\b(barns?|livestock|dairy|sheep|beef|horses?|swine|equine)\b/i.test(r.b.name) && r.f.area<1800?'barn':'warehouse';return;}
   if (c.use==='glass') {r.kind='greenhouse';return;}
   if (!c.town) r.kind='school';
@@ -670,7 +685,8 @@ function readCampus(r,tile,mine) {
   }
   // The next tile reads its own buildings; from here they are only neighbours.
   if (c.use==='bell' || !mine) return;
-  const {f}=r,said=Number(r.b.levels) || 0;
+  // A slope the survey met stays one, also where too few returns or a count of floors take the word of the rest from it.
+  const {f}=r,said=Number(r.b.levels) || 0,leans=r.obs && !r.obs.flat && r.obs.pitch>=(r.obs.good?18:12) && r.obs.pitch<56?r.obs.pitch:0;
   // Floors somebody counted win over a roof the survey saw too low to hold them: it flew before the building stood, or met glass.
   if (said>1 && said<40 && r.obs && !r.b.parts?.length && !/^(rec|arts|plant|museum)$/.test(c.use)) {
     const top=Math.max(f.height,r.obs.ridge),box=r.obs.good && !r.obs.flat && (r.obs.eave-.4)/said<2.3 && (r.obs.eave-.4)/Math.max(1,said-1)<2.6;
@@ -693,8 +709,8 @@ function readCampus(r,tile,mine) {
   Object.assign(c,{age,sure},campusStoreys(c.use,age,height,said>1 && said<40?said:f.levels,obs?.flat?obs.ridge:0,c.greek?2.3:2.7));
   if (!obs?.good) {
     f.height=c.h;
-    const form=!obs && !r.b.parts?.length && !r.b.roofShape && r.reg.orthogonal && unseenRoof(c.use,age,{wid:f.wid,courts:Boolean(r.b.holes?.length || f.courts),roll:f.seed>>>4},c.n);
-    if (form) {r.b={...r.b,roofShape:form,height:0};c.slope=.62;}
+    const round=!obs && c.on?slopedRound(r,slopes):undefined,form=!r.b.parts?.length && !r.b.roofShape && r.reg.orthogonal && (leans && f.wid<60 || round?sloped(f):!obs && round===undefined && unseenRoof(c.use,age,{wid:f.wid,courts:Boolean(r.b.holes?.length || f.courts),roll:f.seed>>>4},c.n));
+    if (form) {r.b={...r.b,roofShape:form,height:0};c.slope=leans?Math.min(1,Math.tan(leans*Math.PI/180)):age==='old'?.62:.5;}
   }
   // A walk that ends at a wall marks the door, and with it the front.
   const way=walkEnd(r.reg.ring,tile.vectors.paths);

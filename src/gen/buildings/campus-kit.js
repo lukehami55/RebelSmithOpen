@@ -96,15 +96,16 @@ export function campusLook(p,c) {
 /**
  * What a building of today with windows in its walls is put together from, drawn once for all its walls. What such ones have in common, and how often, is
  * counted in tools/housing/halls/README.md (photos of dated ones on campuses and in towns).
- * order: how the windows stand: 0 floors parted by pale bands, 1 groups between broad piers, 2 upright strips over two floors and more.
+ * order: how the windows stand: 0 evenly, floors parted by pale bands (not when plain), 1 groups between broad piers, 2 upright strips over two floors
+ * and more. Long bands of glass are kept rare: where they are wrong they look worse than single windows that are wrong.
  */
 function todayOf(p,{wall,stone,metal,floors}) {
   const r=rng((p.f.seed^0x2b7d)>>>0),low=floors<2,n=r(),brick=wall.code===WALL.brick,red=wall.colour[0]>wall.colour[1]*1.65;
   const own=(code,list)=>({code,colour:pick(r,list)}),dark={code:WALL.brick,colour:mix(wall.colour,[.09,.06,.05],.5)},plate=own(WALL.panel,METALS),block={code:WALL.stone,colour:stone},clay=own(WALL.brick,WALLS.brick),deep={code:wall.code,colour:scale(wall.colour,.62)};
   // The second stuff of its walls: pale panels or stone by red brick, red brick by tan, metal, brick or a deeper shade of its own by plaster and stone.
   const other=weighted(r,brick?red?[[block,.48],[plate,.3],[dark,.22]]:[[clay,.36],[block,.3],[plate,.34]]:[[deep,.34],[plate,.36],[clay,.3]]),foot=weighted(r,brick?[[block,.6],[red?dark:clay,.4]]:[[deep,.5],[clay,.25],[own(WALL.stone,WALLS.stone),.25]]);
-  const order=low?n<.5?0:1:n<.34?0:n<.78?1:2,k=r(),way=r();
-  return {order,other,foot,base:low?k<.45?1:0:k<.28?2:k<.52?1:0,band:mix(stone,PALE,.4),bay:order===2?5.2+r()*1.6:order===1?low?6.4+r()*2.4:7.6+r()*3.6:0,pier:1+r()*1.1,style:order===2?null:r()<(order?.55:.42)?{style:PAIR,bay:3.6}:order?{style:SASH,bay:3.1}:{style:RIBBON,bay:3.2},
+  const order=low?n<.5?0:1:n<.42?0:n<.8?1:2,k=r(),way=r(),j=r();
+  return {order,other,foot,base:low?k<.45?1:0:k<.28?2:k<.52?1:0,band:mix(stone,PALE,.4),bay:order===2?5.2+r()*1.6:order===1?low?6.4+r()*2.4:7.6+r()*3.6:0,pier:1+r()*1.1,style:order===2?null:order?j<.55?{style:PAIR,bay:3.6}:{style:SASH,bay:3.1}:j<.18?{style:RIBBON,bay:3.2}:j<.5?{style:PAIR,bay:4.2}:{style:SASH,bay:4.6},plain:j>.6,
     way:way<.22?'slab':way<.46?'block':floors<4 && way<(p.f.zone?.campus?.5:.62)?'gable':'',rise:.9+r()*1.1,tower:!low && r()<.32?r()<.5?-1:1:0,shaft:r()<.4,mass:r()<.5,top:floors>2 && order!==2 && r()<.3,brow:r()<.22?.75:0};
 }
 /** What the aerial says of a steep roof: red ones are of clay tile, green and blue ones of painted or weathered metal. Null: as the region has them. */
@@ -472,7 +473,7 @@ function todayWall(look,w,out,{lo,hi,rows,R,street,floorY,L,la,lb,front,flat,win
   const lines=(a,b,from,to,skin,o=0)=>{
     // Floor over floor, each with a pale band at its foot.
     for (let y=from,k=Math.max(1,Math.round((to-from)/R.fh)),h=(to-from)/k,i=0;i<k;i++,y+=h) {
-      const s=i || from>lo || !street?.42:0;
+      const s=!K.plain && (i || from>lo || !street)?.42:0;
       if (s) flat(a,b,y,y+s,{code:WALL.stone,colour:K.band},o);
       const on=K.top && topped && i===k-1 && k>1 && !o?K.other:skin;
       if (b-a<1.1) flat(a,b,y+s,y+h,on,o);else fields.push({a,b,lo:y+s,hi:y+h,o,...on,...K.style,fh:h-s});
@@ -488,7 +489,7 @@ function todayWall(look,w,out,{lo,hi,rows,R,street,floorY,L,la,lb,front,flat,win
     if (K.order===1) {
       const top=K.top && topped && rows>2?floorY(rows-1):hi,p=Math.min(K.pier,d*.2);
       for (let i=0;i<n;i++) {const s=a+d*i;flat(s,s+p,from,top);win(s+p,s+d-p,from,top,K.style);flat(s+d-p,s+d,from,top);}
-      if (top<hi) win(a,b,top,hi,{style:RIBBON,bay:3},K.other);
+      if (top<hi) win(a,b,top,hi,{style:PAIR,bay:3},K.other);
       return;
     }
     // Upright strips: glass and panels of the second stuff in turn from the second floor to the eaves, windows at the ground.
