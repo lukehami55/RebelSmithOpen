@@ -25,6 +25,13 @@ test('every lane carries a ribbon measured from the middle of its own traffic',(
   assert.equal(new Set(row.filter(q=>q.k>0 && !(q.what&SHEET.shoulder)).map(q=>Math.floor(q.what/SHEET.lane)&3)).size,4);
 });
 
+test('a shared turn lane lies in the same mat as the lanes beside it, less driven on',()=>{
+  const edge=road({lanes:4});Object.assign(edge,{centre:3.6,half:9.4});
+  const row=corners(sheet(edge)).filter(q=>Math.abs(q.x-80)<.01 && q.u===0).sort((a,b)=>a.z-b.z),lanes=row.filter(q=>!(q.what&SHEET.shoulder)),middle=lanes.find(q=>Math.abs(q.z)<.3);
+  assert.equal(lanes.length,5);
+  assert.ok(middle && middle.k>0 && lanes.every(q=>q===middle || q.k>middle.k*2),JSON.stringify(lanes));
+});
+
 test('two tiles that share a street lay the same pattern on it',()=>{
   const edge=road({lanes:2}),at=(list,x)=>{
     // metres along the street of the pattern at x, read off the ribbon's middle row
