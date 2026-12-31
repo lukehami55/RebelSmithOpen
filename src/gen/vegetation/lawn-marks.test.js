@@ -31,3 +31,16 @@ test('hollows are greener and crowns drier than level ground',()=>{
   markLots(t);
   assert.ok(at(t,19,100,0)>136 && at(t,38,100,0)<120);
 });
+
+test('the grass between a street and its walk is the street\'s, and what lies behind the walk the owner\'s',()=>{
+  const t=tile(0,[house(100,100)]),paved=(z0,z1)=>{for (let z=z0;z<z1;z++) for (let i=0;i<SIZE;i++) t.cover.data[plane*2+((z+4)*SIZE+i)*4+2]=40;};
+  // A street eight metres wide along z=86, two metres of grass, a walk; on the other side no walk.
+  paved(82,90);paved(92,94);
+  t.network={edges:[{half:4,points:[[-20,86],[280,86]]}]};
+  markLots(t);
+  for (const x of [95,107,115]) {
+    assert.equal(at(t,x,90,3),255);assert.equal(at(t,x,91,3),255);
+    assert.ok(at(t,x,96,3)<LOT+KINDS*TURNS);
+    assert.ok(at(t,x,80,3)<LOT+KINDS*TURNS);
+  }
+});

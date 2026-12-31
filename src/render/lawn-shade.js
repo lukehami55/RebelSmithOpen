@@ -27,6 +27,13 @@ vec3 lawnTone(float lot,float rest){
   vec3 t=lot<0.?vec3(1.):lot<9.?vec3(.7,.92,.68):lot<18.?vec3(1.02,1.01,.99):lot<27.?vec3(1.36,1.17,1.):lot<36.?vec3(.86,1.02,.76):vec3(1.3,1.1,.98);
 ${look.has('worn')?'  t=mix(vec3(1.),t,.55); // seen from above, neighbours differ by a shade, not by a season\n':''}  return mix(t,vec3(1.)+(t-1.)*vec3(.55,.5,.4),rest);
 }
+// How far a mown place has gone to straw at the tips while all about it grows, 0..1, by whose it is and patch by patch. Of twenty lawns
+// photographed in July and August where it rains, twelve were one deep green, four thinner, four tipped with straw; of twenty-five strips, banks
+// and medians along streets, which nobody waters, twenty were duller than a kept lawn and six as much straw as green.
+float lawnTipped(vec2 n,float lot){
+  float by=lwNoise(n*.019+71.),much=lot<0.?mix(.06,.66,smoothstep(.2,.8,by)):lot<9.?.02:lot<18.?.22*smoothstep(.35,.7,by):lot<27.?.42:lot<36.?.2:.46;
+  return min(.8,much*(.25+1.5*smoothstep(.2,.8,lwNoise(n*.43+13.)*.55+lwNoise(n*1.7+4.)*.45)));
+}
 // Mower stripes: blades laid from the eye are paler than those laid toward it, so they show looking along them and fade looking across.
 // eye: from the point to the eye, flat and of length one; px: metres a pixel covers there.
 float lawnStripe(vec2 n,float lot,vec2 eye,float px){

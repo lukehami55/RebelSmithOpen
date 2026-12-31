@@ -38,6 +38,28 @@ export function markLawns(tile,canopy,evergreens=[]) {
   }
 }
 
+/** The grass between a street and the walk along it belongs to the street: nobody waters it, whoever lives behind. */
+function strips(tile,cell) {
+  const {data}=tile.cover,run=[];
+  for (const e of tile.network?.edges ?? []) {
+    if (e.foot || e.bridge || e.tunnel || !(e.half>0)) continue;
+    for (let i=1;i<(e.points?.length ?? 0);i++) {
+      const [ax,az]=e.points[i-1],[bx,bz]=e.points[i],l=Math.hypot(bx-ax,bz-az),ux=(bx-ax)/l,uz=(bz-az)/l;
+      for (let s=.35;s<l;s+=.7) for (const side of [1,-1]) {
+        run.length=0;
+        // From the kerb (it may stand a little further out than the plan says) over the grass to the next paving.
+        for (let o=e.half-.5;o<e.half+7;o+=.5) {
+          const c=cell(ax+ux*s-uz*o*side,az+uz*s+ux*o*side);
+          if (c<0) break;
+          if (data[c+2]>=128) {if (run.at(-1)!==c) run.push(c);}
+          else if (run.length) {for (const q of run) if (data[q+3]>=LOT) data[q+3]=255;break;}
+          if (!run.length && o>e.half+2) break;
+        }
+      }
+    }
+  }
+}
+
 // How lawns are kept, by hash of the house: fed, ordinary, dry, weedy, worn (lawn-shade.js), of a hundred.
 const SHARE=[24,34,14,16,12],REACH=32;
 /**
@@ -64,6 +86,7 @@ export function markLots(tile) {
       near[i]=d;data[o+3]=code;
     }
   }
+  strips(tile,(x,z)=>{const i=Math.floor(x-w),j=Math.floor(z-n);return i<0 || j<0 || i>=size || j>=size?-1:plane*2+(j*size+i)*4;});
   const h=tile.rawHeight;
   if (!h) return;
   const G=4,M=2,side=Math.ceil((e-w)/G)+1+2*M,H=new Float32Array(side*side),wet=new Float32Array(side*side);

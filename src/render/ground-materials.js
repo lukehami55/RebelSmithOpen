@@ -352,6 +352,9 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
       cLawn=mix(cLawn,thinned,mixed.y*(gLot>=36.?.78:.46)*shown);
       cDry=mix(cDry,thinned,mixed.y*(gLot>=36.?.7:.4)*shown);
       cLawn*=1.+(.16*mixed.z*(patchy-.45)-.05*mixed.w)*shown;
+      // Straw at the tips, by whose it is; from where that cannot be told, as much as there is on the whole.
+      float tipped=mix(lawnTipped(n,gLot),.14,smoothstep(.5,1.6,pixel))*uTurf.x*(1.-gRest)*(1.-smoothstep(130.,260.,range));
+      cLawn=mix(cLawn,vec3(.178,.155,.092),tipped);cDry=mix(cDry,vec3(.178,.155,.092),tipped);
     }
     // Where the last drawn trees end, a wood is its crowns seen from far off, not its floor.
     if (A.w>.02 && range>1700.) {
@@ -800,9 +803,10 @@ const ROAD_FINISH=/* glsl */`
       if (loose) {bite+=.6*smoothstep(.2,.75,gNoise(n*.37+23.))*(.55+.7*gNoise(n*1.9+9.));soft+=.16;}
       float over=1.-smoothstep(bite-soft,bite+soft,seasonEdge);
       float dust=(1.-smoothstep(0.,.55,seasonEdge-bite))*.34*gNoise(n*2.1+8.),lay=clamp(over*.94+dust,0.,1.)*(1.-smoothstep(110.,160.,range));
-      vec3 verge=mix(pal[5],pal[4],loose?.08:.42)*mix(loose?.84:.7,loose?1.06:.95,gNoise(n*1.3));
+      // (Crumbs of the road's own stone, grey, with a little of the earth in them: in red country, too, no orange line runs along a road.)
+      vec3 verge=mix(loose?pal[5]:mix(vec3(dot(pal[5],vec3(.33)))*vec3(1.05,1.,.92),pal[5],.4),pal[4],loose?.08:.13)*mix(loose?.84:.7,loose?1.06:.95,gNoise(n*1.3));
       // Grass takes the crumbs where nobody drives, and a crack runs along a stride in, where the wheels break the edge down.
-      verge=mix(verge,mix(pal[0],pal[1],.45)*.86,smoothstep(loose?.4:.5,.66,gNoise(n*.29+17.))*smoothstep(.35,.6,gNoise(n*2.9+1.))*.85);
+      verge=mix(verge,mix(pal[0],pal[1],.45)*.86,smoothstep(loose?.4:.5-.14*uTurf.x,.66,gNoise(n*.29+17.))*smoothstep(.35,.6,gNoise(n*2.9+1.))*.85);
       if (vFinish>5.5 && f<1.) {
         float run=abs(seasonEdge-bite-.34-.3*gNoise(n*.7+31.)-.05*gNoise(n*5.+3.));
         near*=1.-.55*poor*smoothstep(.45,.6,gNoise(n*.11+41.))*clamp((.5*(wide+.03)-run)/wide,0.,min(1.,.03/wide));

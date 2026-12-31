@@ -166,6 +166,9 @@ if (grassMown && (grassLot<0. || grassLot>=27.)) {
 if (grassMown) {
   grassTone.rgb=mix(grassTone.rgb,vec3(.083,.121,.052)*mix(vec3(1.),lawnTone(grassLot,grassRest),.5)*mix(.88,1.1,grassPatchy),.86*uTurf.x);
   grassTone.rgb=mix(grassTone.rgb,vec3(.24,.21,.134),uTurf.y*(grassLot>=0. && grassLot<9.?.25:.9)*mix(.72,1.,grassPatchy));
+  // Blade by blade near by, one shade further off.
+  float tipped=lawnTipped(grassXZ*uAnchor.xy+uAnchor.zw,grassLot)*uTurf.x*(1.-grassRest);
+  grassTone.rgb=mix(grassTone.rgb,vec3(.22,.192,.115),mix(tipped,step(fract(grassSeed*37.3),tipped),.6*(1.-smoothstep(6.,22.,grassFar))));
 }
 vec3 grassBase=grassTone.rgb*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
 grassBase*=mix(mix(vec3(1.18,1.055,.83),vec3(1.05,1.03,.92),grassMown?uTurf.x:0.),vec3(.87,.97,.96),grassDrift);
