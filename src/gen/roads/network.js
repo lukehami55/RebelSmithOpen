@@ -9,7 +9,8 @@ import {fitRoundabouts} from '../streetscape/roundabouts.js';
 import {alignGores,planTapers} from './gores.js';
 import {wallRoom} from './walls.js';
 import {evenLaneTags,medianOf,surveyedLanes} from './lane-count.js';
-import {centreAlong,centreQuestion} from './centre-lane.js';
+import {centreAlong,centreQuestion,centreShown} from './centre-lane.js';
+import {centreOdds} from './centre-read.js';
 import {alignRuns,placeLines} from './runs.js';
 import {fitDividedEntries} from './divided-entry.js';
 import {fitSlipTurns} from './slip-turn.js';
@@ -119,9 +120,9 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
   // A median the inventory knows on a street mapped as one line (a divided street is mapped as two).
   const middle=!oneway && !beside?.gap && !surveyed?.centre?medianOf(h,edge.facts?.divider):null;
   // A centre turn lane the survey's count left out, on evidence only (centre-lane.js): the inventory says so here, or on the street straight
-  // on with nothing between saying otherwise. A wider pavement alone is not evidence.
-  const question=centreQuestion(edge,surveyed,middle),evidence=question==='hpms'?'hpms':question==='read' && edge.centreNear?'near':null;
-  if (evidence) surveyed={...surveyed,centre:true};
+  // on with nothing between saying otherwise, or the photograph shows it. A wider pavement alone is not evidence.
+  const question=centreQuestion(edge,surveyed,middle),evidence=question==='hpms'?'hpms':edge.centreSeen && !middle && !beside?.gap?'photo':question==='read' && edge.centreNear?'near':null;
+  if (evidence) surveyed={...surveyed ?? {lanes:[1,1],sure:.6,source:'photo'},centre:true};
   if (surveyed) {
     // The survey says how many lanes; the photograph only how much lies beside them.
     const [f,b]=surveyed.lanes,W=laneOf(edge,freewayish),bike=sides.bikes.some(v=>/lane|track/.test(v ?? ''))?1.8:0;
@@ -131,7 +132,7 @@ function crossSection(edge,imagery,density,beside,room=Infinity) {
     // The inventory counts through lanes only: an arterial a lane wider than them, with no parking, keeps that room in its middle (unless it
     // says what turns). The street engine plans these streets from their tags, so this sets their width, never a turn band (addCentre).
     if (surveyed.source==='hpms' && !surveyed.centreKnown && !oneway && RANK[cls]>=5 && read!=null && read-need>=1.6 && !parked) {surveyed={...surveyed,centre:true};need+=1.8;}
-    else if (surveyed.centre && surveyed.source==='hpms') need+=1.8;
+    else if (surveyed.centre && surveyed.source==='hpms' && evidence!=='photo') need+=1.8;
     // The lanes set the width; the photograph only adjusts it within what may lie beside them: parking where the survey says cars stand
     // or on a local street (US local streets park), else half a metre each side (it also sees islands, turn bays and slip lanes).
     // A road with shoulders (the inventory's paved or gravel shoulder types, or out of town) keeps them: as wide as the inventory says.
@@ -361,6 +362,8 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   if (imagery) usable=usable.filter(road=>!road.construction || !read.has(road) || pavedAlong(road,imagery));
   // Pieces whose street, straight on, is surveyed with a shared centre lane their own record is silent on (centre-lane.js).
   for (const road of centreAlong(usable)) road.centreNear=true;
+  // Those the photograph shows one on. Judged like the widths, on the stretch of the whole mapped piece that every tile reads.
+  if (imagery) for (const road of centreShown(usable.filter(r=>read.has(r)),(r,lanes)=>centreOdds(readingStretch(r.read ?? r.points),imagery,{lanes,cls:r.cls,aadt:r.facts?.hpms?.aadt}))) road.centreSeen=true;
   // A short piece tagged fewer lanes than its street on both sides and the inventory (lane-count.js evenLaneTags).
   for (const [road,lanes] of evenLaneTags(usable)) road.facts={...road.facts,lanes,lanesFrom:'street'};
   for (const road of usable) {

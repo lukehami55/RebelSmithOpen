@@ -3,15 +3,16 @@
 // frame draws only what the card has not had yet, as much as a frame bears, and nobody sees it. What comes after that is a picture like any other.
 const LEAST=2e6,MOST=3.2e7,LONG=30,SHORT=14; // bytes a piece; ms of script that were too long, or left room
 const SLOW=90,QUICK=50; // ms the card took over a piece, likewise
+const SURE=2;
 const GAIN=.7; // half as much that still takes more than this share of the time: it is not the piece that is slow
 const STUCK=3000,ASKED=30; // a card that has said nothing after so many ms and so many questions never will: it is not waited for again
 
 /** How much to do at a time: half as much after a slow turn, twice as much after a quick one. Where half as much hardly took less, the machine
  *  is busy with something else, and small pieces only make it many slow ones: then four times as much. A first start, for which the driver makes
  *  every shader, comes down to one or two kinds a turn; a busy evening goes up to dozens. easy: how far quick turns alone lead: after some cheap
- *  kinds may come dear ones. */
+ *  kinds may come dear ones. Where no turn was ever slow and SURE of that size were quick, all was made before: then on to the most. */
 export function createPace(start,least,most,easy=most) {
-  let n=start,before=0;
+  let n=start,before=0,sure=0; // sure: quick turns of the easy size in a row; none any more once one was slow
   return {
     get n() {return n;},
     /** cost: what the last turn took, as a share of what is too much; quick: there was room. */
@@ -19,8 +20,8 @@ export function createPace(start,least,most,easy=most) {
       if (cost>1) {
         const vain=before && cost>before*GAIN;
         before=vain || n<=least?0:cost;
-        n=vain?n*4:n/2;
-      } else {before=0;if (quick) n=Math.min(easy,n*2);}
+        n=vain?n*4:n/2;sure=-Infinity;
+      } else {before=0;if (quick) {if (n>=easy) sure++;n=Math.min(sure>=SURE?most:easy,n*2);}}
       n=Math.max(least,Math.min(most,n));
     },
   };
@@ -81,6 +82,8 @@ export function createFirstPicture(together,gl=null) {
       return first.left;
     },
     get share() {return share.n;},
+    /** Kinds a turn takes. */
+    get turn() {return few.n;},
   };
   return first;
 }

@@ -4,8 +4,10 @@ import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
 import {belowRidge} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
-import {pitchedCampus,templeRoof} from './campus-build.js';
+import {pitchedCampus} from './campus-build.js';
 import {hydrate} from './plan.js';
+import {pitched} from './far.js';
+import {Sink} from './mesh.js';
 
 function hall(name,width,depth,height,levels,year,o={}) {
   const t=site(),b={...rectangle(width,depth),kind:'university',height,levels,minHeight:0,year_built:year,start_date:String(year),name,...o};
@@ -78,12 +80,14 @@ test('gables and dormers of old halls stay under the ridge and clear of each oth
   }
   assert.ok(gables>8 && dormers>20,`${gables} ${dormers}`);
 });
-test('the roof over a temple front starts at the eaves of its hall, and the walls with it',()=>{
-  const gable=(rect,eave,axis,slope)=>solid({rect,eave,slope,axis,type:'gable',hip:[false,false],over:[.4,.4,.4,.4]}),p={campus:{way:{i:0}},reg:{frame:{local:(x,z)=>[x,z]}}},edges=[{len:12,at:(s,o)=>[36-s,22+o]}];
-  for (const [low,want] of [[5,12.4],[12.2,12.2]]) {
-    const pitch={eave:low,solids:[gable([24,14,36,22],low,'v',.9),gable([0,0,60,18],12.4,'u',.55)]};
-    templeRoof(p,pitch,edges);
-    assert.equal(pitch.solids[0].eave,want);assert.equal(pitch.eave,want);assert.equal(pitch.solids[1].eave,12.4);
-    if (low<12) assert.ok(ridgeOf(pitch.solids[0])<ridgeOf(pitch.solids[1])+.01);
+const roofed=(rect,eave,axis,slope)=>solid({rect,eave,slope,axis,type:'gable',hip:[false,false],over:[.4,.4,.4,.4]});
+test('the distant shell closes the wall over a lower wing',()=>{
+  const sink=new Sink();
+  pitched(sink,{reg:{frame:{local:(x,z)=>[x,z],world:(u,v)=>[u,v],angle:0,c:1,s:0}}},0,{eave:6,solids:[roofed([0,0,60,18],12,'u',.5),roofed([24,14,36,30],6,'v',.5)]},{roofCode:0,roof:[.3,.3,.3]},[.5,.3,.2]);
+  let area=0;
+  for (const m of sink.output().meshes) for (let i=0;i<m.index.length;i+=3) {
+    const [a,b,c]=[0,1,2].map(k=>{const j=m.index[i+k]*3;return [m.position[j],m.position[j+1],m.position[j+2]];});
+    if ([a,b,c].every(q=>Math.abs(q[2]-18)<.05 && q[0]>23.9 && q[0]<36.1)) area+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]))/2;
   }
+  assert.ok(area>45,`${area}`);
 });

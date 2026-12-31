@@ -103,7 +103,7 @@ test('under a deck, only the cars the sun can reach through the open side cast s
     const casting=k=>{
       f.rule.shade=k;for (let i=0;i<40;i++) f.update(camera,0,0);
       const at=new Set();
-      for (const t of Object.values(f.tiers)) {const m=t.shadow.mesh.instanceMatrix.array;for (let i=0;i<t.shadow.count;i++) at.add(`${m[i*16+12].toFixed(2)},${m[i*16+13].toFixed(2)},${m[i*16+14].toFixed(2)}`);}
+      for (const t of new Set([...Object.values(f.tiers),...Object.values(f.traffic)])) for (const l of [t.shadow,t.shades[3]]) {const m=l.mesh.instanceMatrix.array;for (let i=0;i<l.count;i++) at.add(`${m[i*16+12].toFixed(2)},${m[i*16+13].toFixed(2)},${m[i*16+14].toFixed(2)}`);}
       return cars.filter(c=>at.has(`${c.x.toFixed(2)},${c.y.toFixed(2)},${c.z.toFixed(2)}`));
     };
     assert.equal(casting(0).length,cars.length,'every car casts without the rule');
@@ -295,7 +295,7 @@ test('near cells cast as one block: every shadow map gets the same casters withi
   const maps=(x,z)=>[{x,y:z,half:22,w:50,behind:1e4},{x,y:z,half:70,w:50,behind:1e4},{x,y:z,half:220,w:50,behind:1e4}];
   const R=26,inReach=(m,p)=>Math.abs(p[0]-m.x)<=m.half+R && Math.abs(p[2]-m.y)<=m.half+R;
   const casters=(f,k,mp)=>{
-    const s=new Set(),lists=[[f=>f.shadow,k===0],...[0,1,2].map(q=>[f=>f.shades[q],k>=1 && k>=q])];
+    const s=new Set(),lists=[[f=>f.shadow,k===0],...[0,1,2,3].map(q=>[f=>f.shades[q],q===3 || k>=1 && k>=q])];
     for (const t of [...Object.values(f.tiers),...Object.values(f.traffic)]) for (const [get,on] of lists) {if (!on) continue;const l=get(t),a=l.mesh.instanceMatrix.array;
       for (let i=0;i<l.count;i++) if (a[i*16+13]>-1e4) {const p=[a[i*16+12],a[i*16+13],a[i*16+14]];if (inReach(mp[k],p)) s.add((l===t.shadow?'low':'far')+p.join());}}
     return [...s].sort().join('|');
@@ -306,10 +306,10 @@ test('near cells cast as one block: every shadow map gets the same casters withi
     camera.position.set(ex,1.6,ez);camera.lookAt(ex,1.4,ez+10);camera.updateMatrixWorld();
     const mp=maps(ex,ez);setCascades(mp.map(m=>({...m,light:{shadow:{camera:{}}}})),new THREE.Vector3(1,0,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,1,0));
     f.rule.cellCasts=false;for (let i=0;i<2;i++) f.update(camera,0,0);
-    const each=[0,1,2].map(k=>casters(f,k,mp)),allEach=Object.values(f.tiers).reduce((n,t)=>n+t.shadow.count,0);
+    const each=[0,1,2].map(k=>casters(f,k,mp)),allEach=Object.values(f.traffic).reduce((n,t)=>n+t.shadow.count+t.shades[3].count,0);
     f.rule.cellCasts=true;for (let i=0;i<2;i++) f.update(camera,0,0);
     for (let k=0;k<3;k++) assert.equal(casters(f,k,mp),each[k],`map ${k}, eye at ${ex.toFixed(1)},${ez}`);
-    let rowsNow=0;for (const t of Object.values(f.tiers)) {const a=t.shadow.mesh.instanceMatrix.array;for (let i=0;i<t.shadow.count;i++) if (a[i*16+13]>-1e4) rowsNow++;}
+    let rowsNow=0;for (const t of Object.values(f.traffic)) for (const l of [t.shadow,t.shades[3]]) {const a=l.mesh.instanceMatrix.array;for (let i=0;i<l.count;i++) if (a[i*16+13]>-1e4) rowsNow++;}
     if (rowsNow>allEach) extra++;
     steps++;
   }

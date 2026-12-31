@@ -67,6 +67,8 @@ export function specLines(edge,spec=edge.laneSpec) {
       // Shared turn lane: solid outside, broken inside.
       const into=a.kind==='centre'?1:-1;
       line('middle',at,YELLOW,'solid');line('inner',at-into*.22,YELLOW,'dash');
+      // Which way the lane beside it drives: at a signal the shared lane is a left-turn pocket (sections.js paintLines).
+      out.at(-1).beside=out.at(-2).beside=(into>0?b:a).dir;
     } else if (a.kind==='lane' && b.kind==='median' || a.kind==='median' && b.kind==='lane') line('middle',at+(a.kind==='lane'?-.1:.1),YELLOW,'solid');
     else if (a.kind==='lane' || b.kind==='lane') {
       // A travel lane's outer edge beside a shoulder, bike lane, bus lane or parking; the bike and bus lanes paint their own (streetscape/paint.js).

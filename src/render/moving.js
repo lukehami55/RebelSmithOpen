@@ -64,9 +64,11 @@ precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D uFrom;flat in ivec2 vShift;
 void main(){gl_FragDepth=texelFetch(uFrom,ivec2(gl_FragCoord.xy)+vShift,0).r;}`;
 
-// Every how many frames each map gets its movers at the least. The widest shows only what is well over a hundred metres away, but a shadow there that
-// would have gone further than FAR (metres for each metre from the eye: about a dot of the picture) is moved at once.
-const EVERY=[0,1,3],FAR=.0011,MOST=512;
+// After how many frames each map gets its movers at the latest. The widest shows only what is well over a hundred metres away, but a shadow there that
+// would have gone further than a dot as the eye sees it, of a picture DOTS high, is moved at once.
+// Nearly all that far cars do is to drive along the look: turned to for every metre they went, the widest map was laid over in two frames of three.
+// THROWN: metres past the edge of the picture from which something may still throw its shadow into it.
+const EVERY=[0,1,3],DOTS=720,THROWN=40,MOST=512;
 /** Side of the squares that are put aside where the movers' own rectangles are too many or lie too much over one another. */
 const BLOCK=64;
 /** The card's part: copies rectangles of depth from one map to another. */
@@ -141,9 +143,9 @@ const at=[0,0],box=[0,0,0,0];
 export class Moving {
   constructor(renderer,lean) {
     this.renderer=renderer;this.lean=lean;
-    this.maps=[null,1,2].map(k=>k && {rows:new Float32Array(MOST*6),n:0,shelf:null,whole:0,own:null});
+    this.maps=[null,1,2].map(k=>k && {rows:new Float32Array(MOST*6),n:0,shelf:null,whole:0,own:null,laid:-9});
     this.frame=0;this.aside=null;
-    this.wants=[];this.sorted=[];this.balls=[];this.count=0;this.was=new Float32Array(0);this.wasCount=-1;
+    this.wants=[];this.sorted=[];this.sets=[null,[],[]];this.balls=this.sets[1];this.count=0;this.was=new Float32Array(0);this.wasCount=-1;this.met=-1;
     this.watch=new Watch();
     this.stats={saved:0,texels:0,drawn:[0,0,0],full:0,merged:0,watch:this.watch.stats};
   }
@@ -164,7 +166,7 @@ export class Moving {
     }
     // Once a frame, with the nearest map: another view of the same frame (a mirror) finds the maps as they are.
     if (!outer.length || !inner.some(l=>l.shadow?.needsUpdate)) {render(lights,casters.every());for (const l of fresh) this.maps[mapOf(l.shadow.camera)].n=0;return;}
-    this.frame++;
+    this.frame++;this.met=-1;
     const {renderer}=this,target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),level=renderer.getActiveMipmapLevel();
     render(inner,casters.every());
     // One that lay in a resting map has stirred: that map is drawn without it, once.
@@ -173,7 +175,8 @@ export class Moving {
       const k=mapOf(l.shadow.camera),m=this.maps[k];
       if (redraw&k && l.shadow.map && !l.shadow.needsUpdate) {l.shadow.needsUpdate=true;fresh.push(l);watch.stats.redraws++;}
       if (!l.shadow.map) continue;
-      m.due=l.shadow.needsUpdate || this.frame%EVERY[k]===0 || k===2 && this.far(scene,casters.eye);
+      m.due=l.shadow.needsUpdate || this.frame-m.laid>=EVERY[k] || k===2 && this.far(scene,casters.eye);
+      if (m.due) m.laid=this.frame;
       if (l.shadow.needsUpdate) m.n=0;
     }
     for (const l of fresh) {
@@ -220,12 +223,12 @@ export class Moving {
     m.shelf ??=createShelf(this.side,this.side*(k===1?3:1)/4);
     return this.aside;
   }
-  /** Spheres round all that moves and can show in map k: this.balls, [x,y,z,r,object] each. */
+  /** Spheres round all that moves and is drawn into map k: this.balls (each map has its own), [x,y,z,r,object] each. Of the widest map's once a frame, whoever asks. */
   collect(k,scene) {
-    const {balls,watch}=this;
+    const {watch}=this,balls=this.balls=this.sets[k];
+    if (k===2 && this.met>=0) return this.count=this.met;
     let n=0,object=null;
     const push=(x,y,z,r)=>{
-      if (k===2 && servedBefore(2,x,y,z,r)) return;
       const b=balls[n++] ??={x:0,y:0,z:0,r:0,object:null};
       b.x=x;b.y=y;b.z=z;b.r=r;b.object=object;
     };
@@ -234,23 +237,33 @@ export class Moving {
       object=entry.object;entry.each(push,k);
     }
     for (const o of watch.movers) if (watch.over(o,k)) {object=o;watch.spheres(o,push);}
-    this.count=n;
+    this.count=n;if (k===2) this.met=n;
     return n;
   }
-  /** Has one of those far away gone further than a dot of the picture since the widest map had them? */
+  /**
+   * Has the shadow of one of those far away gone further than a dot of the picture since the widest map had them? (One that the maps before it have
+   * only just ceased to answer for alone waits its turn: it is three frames until any of it is read from the widest.)
+   */
   far(scene,eye) {
     const n=this.collect(2,scene),{balls,was}=this,e=eye?.matrixWorld?.elements;
     if (n!==this.wasCount || !e) return n>0 || this.wasCount>0;
+    const p=eye.projectionMatrix?.elements,wide=p && p[11]===-1?Math.hypot(1/p[0],1/p[5]):Infinity,dot=wide<Infinity?2/(p[5]*DOTS):0; // (the way across the look for each metre from the eye)
     for (let i=0;i<n;i++) {
-      const b=balls[i],o=i*3,dx=b.x-was[o],dy=b.y-was[o+1],dz=b.z-was[o+2],ex=b.x-e[12],ey=b.y-e[13],ez=b.z-e[14];
-      if (dx*dx+dy*dy+dz*dz>FAR*FAR*(ex*ex+ey*ey+ez*ez)) return true;
+      const b=balls[i],o=i*3,dx=b.x-was[o],dy=b.y-was[o+1],dz=b.z-was[o+2];
+      if (dx===0 && dy===0 && dz===0) continue;
+      const ex=b.x-e[12],ey=b.y-e[13],ez=b.z-e[14],d2=ex*ex+ey*ey+ez*ez,ax=dy*ez-dz*ey,ay=dz*ex-dx*ez,az=dx*ey-dy*ex;
+      // The part of the way that lies across the look, over the distance.
+      if (ax*ax+ay*ay+az*az<=dot*dot*d2*d2) continue;
+      const deep=-(ex*e[8]+ey*e[9]+ez*e[10]);
+      if (Math.sqrt(Math.max(0,d2-deep*deep))>Math.max(0,deep)*wide+THROWN+b.r) continue; // out of the picture
+      if (!servedBefore(2,b.x,b.y,b.z,b.r)) return true;
     }
     return false;
   }
   /** Who is drawn into map k, and the texels under them: into m.rows, with a place on the shelf for each. */
   gather(k,m,shadow,scene) {
-    const {size=shadow.mapSize.x}=m,e=shadow.matrix.elements,half=shadow.camera.right,{wants,balls}=this;
-    const {whole}=m,top=k===1 || whole?0:this.side*3/4,met=this.collect(k,scene);
+    const {size=shadow.mapSize.x}=m,e=shadow.matrix.elements,half=shadow.camera.right,{wants}=this;
+    const {whole}=m,top=k===1 || whole?0:this.side*3/4,met=this.collect(k,scene),{balls}=this;
     if (k===2) {
       if (this.was.length<met*3) this.was=new Float32Array(met*3+96);
       for (let i=0;i<met;i++) {const b=balls[i];this.was[i*3]=b.x;this.was[i*3+1]=b.y;this.was[i*3+2]=b.z;}
@@ -260,6 +273,7 @@ export class Moving {
     this.refused=false;
     for (let i=0;i<met;i++) {
       const b=balls[i];
+      if (k===2 && servedBefore(2,b.x,b.y,b.z,b.r)) continue; // the maps before it answer for all of its shadow
       if (!texelsOf(e,size,half,b.x,b.y,b.z,b.r,box)) continue;
       const w=wants[n] ??={x:0,y:0,w:0,h:0,object:null};
       w.x=box[0];w.y=box[1];w.w=box[2];w.h=box[3];w.object=b.object;n++;

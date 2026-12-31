@@ -15,7 +15,7 @@ import {createView} from './render/view.js';
 import {drawOnce} from './render/warm.js';
 import {otherwise} from './render/add-light.js';
 import {createFirstPicture} from './render/first-picture.js';
-import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith} from './render/prepare.js';
+import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,framed,linkedOf,withoutUnlinked} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
@@ -389,7 +389,7 @@ function open(next,mode='drive') {
   state='loading';
   if (mode==='fly') world.look=null;
   if (match) game.prepareZombies();
-  warmed=null;arriveAt=null;entry=null;guessed=null;shortened=false;anyway=false;first.reset();toLink=0;streets.reset();glide.stop();
+  warmed=null;arriveAt=null;aheadAt=0;entry=null;guessed=null;shortened=false;anyway=false;first.reset();toLink=0;streets.reset();glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next,{night:sky.night,fov:settings.fov,flow:true,cold:!madeBefore()});
@@ -643,7 +643,8 @@ function warm(now) {
   prepareWith(view,scene,camera,calm);
   // A third of the frame, however long the machine takes over one: with a fixed few milliseconds a slow one linked a program a frame, and
   // hundreds were left when the last tile stood.
-  if (!prepareLoading(LINKS,Math.max(5,frameTime*300)) && !prepareState().waiting) rehearse(now);
+  // (The few that take the driver long are not waited for: what draws with them comes last.)
+  if (prepareLoading(LINKS,Math.max(5,frameTime*300))<=prepareState().lone && !prepareState().waiting) rehearse(now);else ahead(now,false);
   if (now-sentAt>2500 && view.send(6)) sentAt=now;
 }
 // The first picture took one to three seconds, in one frame: each program's first use, the buffers and pictures of all that stands, its vertex
@@ -661,9 +662,20 @@ function rehearse(now) {
   piecedAt=now;
   piece(once);
 }
+/** While programs are still being linked: some of the kinds whose own are, so that few are left when the place stands. The driver finishes a
+ *  program as it first draws, one after the other, and half of loading that part of it had nothing to do. */
+let aheadAt=0;
+function ahead(now,stands) {
+  if (!arriveAt || now<aheadAt || first.busy || !framed()) return;
+  aim();
+  const kinds=()=>first.kinds((met,most)=>kindsOf(met,most,linkedOf));
+  // (Where kinds are dear nothing but them is left to wait for once the place stands; cheap ones go many at a time, or the turns cost more than they.)
+  aheadAt=now+(kinds() && otherwise(kinds)?stands?200:700:stands && first.turn<16?0:120);
+  world.castersDirty=true;
+}
 const programOf=m=>renderer.properties.get(m).currentProgram;
 /** Draws up to `most` of the kinds that are not in `met` yet: how many it drew. */
-const kindsOf=(met,most)=>drawOnce(scene,()=>view.render(),met,most,programOf,world.together);
+const kindsOf=(met,most,ready=null)=>drawOnce(scene,()=>withoutUnlinked(()=>view.render()),met,most,programOf,world.together,ready);
 /** All stands where the first picture will find it. */
 function aim() {
   const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
@@ -688,7 +700,7 @@ function piece(once) {
     all=kinds() && otherwise(kinds);
     if (all) oncedAt=performance.now();
   }
-  else first.piece(()=>view.render());
+  else first.piece(()=>withoutUnlinked(()=>view.render()));
   world.castersDirty=true;
   return all;
 }
@@ -699,7 +711,7 @@ function piece(once) {
 function finish(now) {
   if (!warmed) {
     game.fleet.prime?.();prepareWith(view,scene,camera,calm);
-    warmed={at:now,spent:0,all:0,made:'',sent:false,once:false,done:false};
+    warmed={at:now,spent:0,all:0,made:'',sent:false,again:false,once:false,lone:0,done:false};
     for (const k in way) way[k]=0;
   }
   // A driver that never reports must not keep the player waiting; one that is slow, but gets on, may take its time: all at once it would
@@ -709,15 +721,20 @@ function finish(now) {
   const late=(warmed.spent+=gone)>15000 || (warmed.all+=gone)>90000;
   warmed.at=now;
   linking=prepareLoading(LINKS*4,12);
-  const left=linking+prepareState().waiting;
+  const {waiting,lone}=prepareState(),left=linking+waiting;
   toLink=Math.max(toLink,left);
-  if (left && !late) {way.link++;return false;}
+  if (left>lone && !late) {way.link++;ahead(now,true);return false;}
+  // One of the long ones is through: what draws with it is looked for again.
+  if (lone<warmed.lone) warmed.once=false;
+  warmed.lone=lone;
+  if (!warmed.again) {warmed.again=true;view.again();}
   if (!warmed.sent && !(warmed.sent=view.send(14))) {way.send++;return false;}
   if (!arriveAt) return true;
   way.programs=renderer.info.programs.length;
   // While the card is at it the ground about the first view is read for its grass: that is the page's own work.
   if (first.busy && !late) {way.card++;grass.update(camera,time.value,false,6);return false;}
   if ((!warmed.once || !first.over) && !late) {way.piece++;warmed.once=piece(!warmed.once) || warmed.once;return false;}
+  if (lone && !late) {way.link++;return false;}
   lamps.update(camera,frameTime);
   grass.update(camera,time.value,false,6);
   way.grass++;
@@ -828,7 +845,8 @@ function step(now) {
   }
   if (shell.arrival.on && (state==='loading' || state==='settle') && !free.on) shell.arrival.draw(now,dt,{world,horizon,home,start:arriveAt,source:game.hud.map.source,settling:state==='settle',even:settling?Math.min(1,settling.even/6):0});
   // A menu's own map needs the machine more than a still picture behind it does.
-  frames++;
+  frames++;view.turn();
+  if (state==='settle') view.cut(); // out of sight, and it hangs as programs are made: what then shows is metered as it is
   // While a picked season's shaders are linked the picture holds (pickSeason).
   // The player's first step in the place and its first picture are two frames' work.
   if (!seasonLoad && (state==='play' || state==='settle' && settling.frames>0 || state==='pause' && (!shell.busy || frames%4===0 || hourTo!==null || weather.awake) || free.on)) draw();
@@ -859,10 +877,10 @@ function draw() {
   const density=scene.fog.density;
   if (game.zombies) scene.fog.density=Math.max(density,.014);
   try {
-    // Only where the first picture was not made in pieces (nowhere to stand was known, a driver that took too long): one of everything now.
+    // Only where the first picture was not made in pieces (nowhere to stand was known, a driver that took too long): one of everything that has not been drawn yet now.
     if (settling && !settling.all) {
       settling.all=true;
-      if (oncedAt<startedAt) {const met=new Set(),kinds=()=>kindsOf(met,Infinity);kinds();otherwise(kinds);}
+      if (oncedAt<startedAt || prepareState().lone) {const kinds=()=>kindsOf(first.met,Infinity);kinds();otherwise(kinds);}
     }
     view.render();
   } finally {scene.fog.density=density;}
