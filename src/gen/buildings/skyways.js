@@ -263,23 +263,3 @@ function truss(sink,G,len,y0,y1,o=.09) {
   for (let i=0;i<n;i++) strut(T,G(i*step,i%2?y1-.12:y0+.12,o),G((i+1)*step,i%2?y0+.12:y1-.12,o),.07,TRUSS,METAL);
 }
 
-/** The same box, from afar. */
-export function farSkyways(sink,tile,plan) {
-  const [w,n,e,s]=tile.bounds,b=sink.buf('bldgFar','far',false),height=tile.height ?? tile.rawHeight;
-  for (const k of planSkyways(tile)) {
-    const [mx,mz]=midpoint(k.points,lengthOf(k.points));
-    if (mx<w || mx>=e || mz<n || mz>=s) continue;
-    const {points,floor,roof}=placeSkyway(k,{...tile,height},plan),W=k.width/2;
-    for (let i=1;i<points.length;i++) {
-      const a=points[i-1],c=points[i],l=Math.hypot(c[0]-a[0],c[1]-a[1]);
-      if (l<.3) continue;
-      const rx=(c[0]-a[0])/l,rz=(c[1]-a[1])/l,F=(t,y,o)=>[a[0]+rx*t-rz*o,y,a[1]+rz*t+rx*o];
-      for (const side of [-1,1]) {
-        const p=[F(0,floor-SKY.deck,side*W),F(l,floor-SKY.deck,side*W),F(l,roof,side*W),F(0,roof,side*W)];
-        polygon(b,side>0?p:p.reverse(),scale(GLASS,.9),null,[0,0,0,0]);
-      }
-      polygon(b,[F(0,roof,W),F(l,roof,W),F(l,roof,-W),F(0,roof,-W)],rgb('#8d8b86'),null,[0,0,0,2]);
-      polygon(b,[F(0,floor-SKY.deck,-W),F(l,floor-SKY.deck,-W),F(l,floor-SKY.deck,W),F(0,floor-SKY.deck,W)],DECK,null,[0,0,0,0]);
-    }
-  }
-}

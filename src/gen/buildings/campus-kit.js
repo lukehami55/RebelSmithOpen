@@ -697,32 +697,6 @@ function riser(sink,e,s0,floor,r,side,lid) {
   side((t,y)=>e.F(b-t,y,-r.deep),b-a,lo,hi);
   lid(r.colour?scale(r.colour,.75):[.35,.34,.32]);
 }
-const LOOKS={[PAIR]:[.72,.5,.2,1],[RIBBON]:[.94,.47,.23,4],[CURTAIN]:[.92,.8,.1,4],[PIERS]:[.82,.72,.2,1],[LOFT]:[.8,.72,.16,1],[PANELLED]:[.88,.66,.06,4],[SASH]:[.64,.62,.18,1],[STRIP]:[.5,.6,.2,1],[SLOTS]:[.34,.6,.2,1],[TWIN]:[.42,.6,.18,1]};
-const byte=v=>Math.max(0,Math.min(255,Math.round(v*255)));
-/** The same layout from afar. */
-export function farCampusWall(sink,e,s0,floor,layout,farWall) {
-  const b=sink.buf('bldgFar','far',false),X=[0,0,0,0];
-  for (const f of layout.fields) {
-    const a=s0+f.a,c=s0+f.b,lo=floor+f.lo,hi=floor+f.hi,colour=f.style===CURTAIN?f.colour:farWall(f.code,f.colour),pts=[e.F(a,lo,f.o),e.F(c,lo,f.o),e.F(c,hi,f.o),e.F(a,hi,f.o)];
-    if (f.style!=null) {
-      const n=Math.max(1,Math.round((c-a)/f.bay))*(f.style===TWIN?2:1),rows=(hi-lo)/f.fh,[w,h,sill,kind]=LOOKS[f.style];
-      polygon(b,pts,colour,(_,i)=>[i%3?n:0,i<2?0:rows],[byte(w),byte(h),byte(sill),kind]);
-    } else polygon(b,pts,colour,null,X);
-    if (f.o>=.2) {polygon(b,[e.F(a,lo,0),e.F(a,lo,f.o),e.F(a,hi,f.o),e.F(a,hi,0)],colour,null,X);polygon(b,[e.F(c,lo,f.o),e.F(c,lo,0),e.F(c,hi,0),e.F(c,hi,f.o)],colour,null,X);}
-  }
-  // Only the bands wide enough to be seen from there.
-  for (const t of layout.trims) if (t.o>.25 && (t.deep || t.b-t.a>1.2)) box(b,e.F,s0+t.a,s0+t.b,floor+t.lo,floor+t.hi,0,t.o,farWall(WALL.concrete,t.colour),X,t.deep?'b':'blr');
-  for (const c of layout.coping ?? []) copingOf(b,e,s0,floor,c,farWall(WALL.concrete,c.colour),X);
-  const v=layout.forward;
-  if (v?.gable) {
-    const m=s0+(v.a+v.b)/2,y=floor+v.hi,c=farWall(v.skin.code,v.skin.colour),back=v.back ?? 2.5;
-    if (v.arch) polygon(b,[e.F(m-3.1,floor+3.4,v.o),e.F(m+3.1,floor+3.4,v.o),e.F(m+3.1,y,v.o),e.F(m-3.1,y,v.o)],c,null,X);
-    polygon(b,[e.F(s0+v.a,y,v.o),e.F(s0+v.b,y,v.o),e.F(m,y+v.gable,v.o)],c,null,X);
-    polygon(b,[e.F(s0+v.a,y,v.o),e.F(m,y+v.gable,v.o),e.F(m,y+v.gable,-back),e.F(s0+v.a,y,-back)],DARK,null,[0,0,0,2]);
-    polygon(b,[e.F(m,y+v.gable,v.o),e.F(s0+v.b,y,v.o),e.F(s0+v.b,y,-back),e.F(m,y+v.gable,-back)],DARK,null,[0,0,0,2]);
-  }
-  for (const r of layout.risers ?? []) riser(sink,e,s0,floor,r,(F,w,lo,hi)=>polygon(b,[F(0,lo),F(w,lo),F(w,hi),F(0,hi)],farWall(r.code,r.colour),null,X),c=>polygon(b,[e.F(s0+r.a,floor+r.hi,r.o),e.F(s0+r.b,floor+r.hi,r.o),e.F(s0+r.b,floor+r.hi,-r.deep),e.F(s0+r.a,floor+r.hi,-r.deep)],c,null,[0,0,0,2]));
-}
 
 /** Whether a wall looks on a street; one on the slant counts for both the sides it stands between. */
 export function streetWall(p,e) {
@@ -764,13 +738,6 @@ export function campusFront(look,f,d,H,tile) {
   // It covers the doors, not always with them in its middle.
   const hw=Math.min(room*.46,look.use==='union'?11:8.5),deep=4.3,cap=look.modern && H>6.6?Math.min(H-2,campusRows(look,H).fh+.25):H+.02,off=Math.max(hw,Math.min(room-hw,s))-s;
   return clearAt(tile,f,s+off,hw,deep)?{off,hw,deep,cap,n:Math.max(2,Math.round(hw/2.9)),r:.24,colour:mix(look.stone,PALE,.5),roof:scale(look.metal,.62)}:null;
-}
-/** The same in the distant shell. */
-export function farFront(sink,e,d,{look,top,floor,tile,forward:v=null,letters=null,s0=0},far) {
-  const f=v && d.s>s0+v.a && d.s<s0+v.b?shifted(e,v.o):e;
-  const q=campusFront(look,e,d,top,tile);
-  if (q) drawFront(sink,e,d.s,q,{y:floor-.6,floor},far);
-  else if (d.main && portalAt(look,f,d.s,top,tile,v?.arch || letters)) portal(sink.buf('bldgFar','far',false),f,d.s,floor,look,tile,far);
 }
 /** Its columns and the roof they carry. At: {y (their foot), floor, low}; far: the wall colours of the distant shell, or nothing. */
 export function drawFront(sink,f,s,q,{y,floor,low=y},far=null) {
