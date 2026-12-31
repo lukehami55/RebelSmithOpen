@@ -405,16 +405,19 @@ export function generateProps(tile) {
         place('hydrant',spot,Math.atan2(-rx,-rz),{},.16,.8);
     });
     // Covers in the roadway, and what stands on a downtown sidewalk.
-    if (urban && !edge.freeway) along(74,(seed%53)/100+.2,p=>{
+    // (Only where there are sewers: in a town, between kerbs.)
+    const piped=urban && edge.curbed && !edge.open && !edge.freeway;
+    if (piped) along(104,(seed%53)/100+.2,p=>{
       const o=edge.half*(seed%2?.3:-.3),x=p.x-p.dz*o,z=p.z+p.dx*o;
-      if (own(x,z) && tile.surfaceAt(x,z)==='road') rows.add('utility.cover',x,tile.height(x,z)+.004,z,0);
+      if (own(x,z) && tile.surfaceAt(x,z)==='road') rows.add('utility.cover',x,tile.height(x,z)+.001,z,0);
     });
-    // Two or three valve lids of the water main where a street leaves a crossing.
-    if (urban && !edge.freeway && !edge.bridge && edge.a?.edges?.length>2 && edge.length-edge.trimA-edge.trimB>24) {
-      const p=pointAt(edge.points,edge.trimA+5+seed%4),side=seed%3?1:-1;
-      for (let i=0;i<2+seed%2;i++) {
-        const f=(i%2)*.62+.1*i,o=side*(edge.half*.52+i*.31),x=p.x+p.dx*f-p.dz*o,z=p.z+p.dz*f+p.dx*o;
-        if (own(x,z) && tile.surfaceAt(x,z)==='road') rows.add('utility.cover',x,tile.height(x,z)+.003,z,0,{sx:.4,sz:.4});
+    // A valve lid of the water main where a street leaves a crossing: at one street in four, seldom a second a few strides on.
+    const valve=hashPoint(...fixedOf(...(p=>[p.x,p.z])(pointAt(edge.points,edge.length/2)),tile.origin),11);
+    if (piped && !(valve%4) && !edge.bridge && edge.a?.edges?.length>2 && edge.length-edge.trimA-edge.trimB>24) {
+      const p=pointAt(edge.points,edge.trimA+5+seed%4),side=valve%3?1:-1;
+      for (let i=0;i<(valve%7?1:2);i++) {
+        const f=i*3.4,o=side*edge.half*(.44+.16*(valve%5)/5),x=p.x+p.dx*f-p.dz*o,z=p.z+p.dz*f+p.dx*o;
+        if (own(x,z) && tile.surfaceAt(x,z)==='road') rows.add('utility.cover',x,tile.height(x,z)+.001,z,0,{sx:.36,sz:.36});
       }
     }
     if (edge.density>3 && edge.curbed && !edge.freeway) {

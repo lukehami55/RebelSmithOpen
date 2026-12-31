@@ -67,7 +67,7 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null,spread=
  * shader says that, and a way may change its class where its pavement runs on.
  */
 export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false}) {
-  const stone=DARK.has(state)?-.08:DUSKY.has(state)?-.04:PALE.has(state)?.06:SUN.has(state)?.02:0,open=rural?.2:0;
+  const stone=DARK.has(state)?-.08:DUSKY.has(state)?-.04:PALE.has(state)?.06:SUN.has(state)?.02:0,open=rural?.16:0;
   // Not in open country: a road there is laid anew half as often, and black between pale fields it is the first thing one sees when luck is wrong.
   if (name && !rural && !pave?.year && luck(name,'seal')<.04) return .03+.1*luck(name,'sealed');
   // Works of the last three years: near black. After ten the binder is off the stones; after that a road only pales slowly.
@@ -76,10 +76,10 @@ export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false})
   const seen=light==null?.03:.08*clamp((light-155)/20,0,1);
   // What nothing tells is a name's luck. Short of new black no street is taken for much darker than its region's.
   const level=.48+stone+open+known+seen+(name?(since==null?.17:.12)*bell(name,'year'):0);
-  return clamp(level,since!=null && since<.3?.02:.2,.88);
+  return clamp(level,since!=null && since<.3?.02:.2,.84);
 }
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
-export const asphaltTone=level=>.045+.32*level**1.3;
+export const asphaltTone=level=>.05+.175*level**1.15;
 
 /** How a street has broken up (the lane sheet draws it, render/lane-sheet.js): not at all to speak of, a crack here and there, everywhere and
  *  left open, everywhere and filled with tar. */
@@ -99,7 +99,7 @@ const COLD=new Set([8,9,16,17,18,19,23,25,26,27,30,31,33,34,36,38,39,42,44,46,49
  */
 export function pavementState({state=0,cls,name='',way='',pave=null,rural=false,aadt=0}) {
   const level=asphaltLevel({state,name,pave,rural}),great=CLASS[cls]<2,job=name || (way?`way ${way}`:'');
-  const any=pave?.worn?1:clamp(.95*level-.12,0,.62)*(pave?.year>2020?.2:1),worst=pave?.worn?.5:.1; // half as many as counted where nobody says so: cracks on a smooth road strike the eye, missing ones do not
+  const any=pave?.worn?1:clamp(1.05*level-.17,0,.66)*(pave?.year>2020?.2:1),worst=pave?.worn?.5:.15;
   const at=job?luck(job,'cracks'):.5,bad=at<any*worst;
   // What has become of the cracks of a street in a bad way.
   const cold=COLD.has(state),seal=great?(cold?.9:.7):cold?.5:.22,cut=great?0:rural?.12:aadt>4000?.34:.26,fate=job?luck(job,'fate'):.5;

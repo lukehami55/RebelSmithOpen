@@ -6,7 +6,7 @@ const hash=(x,s)=>{let h=Math.imul(x,374761393)^Math.imul(s,668265263);h=Math.im
 /** Metres the picture covers, texels to its side, the share of it that glints. */
 export const STONES={size:2.048,n:1024,glint:.0107};
 /** How far the stones stand out of the binder, 0..1 of what is laid here: little on a new mat, more where years have worn it off. For the pavement and the sheet that polishes it. */
-export const STANDS=age=>`mix(.65,1.,${age})`;
+export const STANDS=age=>`mix(.6,1.25,${age})`;
 /** Over how many pixels' breadth they are averaged. Measured in 18 photographs of streets: from one pixel to the next asphalt varies by .024 stops,
  *  no more than from three to six. Read pixel by pixel ours had .050 there, all of it from the light of single stones (film grain, glints and slopes
  *  left it as it was); over two pixels it has .025, and all that is larger stays. It crawls less in driving, too. */

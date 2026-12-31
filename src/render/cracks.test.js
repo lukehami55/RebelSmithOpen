@@ -4,8 +4,11 @@ import {CRACKS,crackLines,layCracks} from './cracks.js';
 
 test('a crack keeps to its lane and ends short of its stretch, so the next strip may begin anywhere',()=>{
   for (let s=0;s<CRACKS.strips;s++) {
-    const {main,links}=crackLines(s);
-    assert.deepEqual(crackLines(s),{main,links});
+    const {main,links,seam}=crackLines(s);
+    assert.deepEqual(crackLines(s),{main,links,seam});
+    // The joint runs through: it ends where it began, and its threads stay beside it.
+    assert.ok(Math.abs(seam[0][0][0]-seam[0].at(-1)[0])<.04 && seam[0][0][1]===0 && Math.abs(seam[0].at(-1)[1]-CRACKS.long)<.04);
+    for (const [u] of seam.flat()) assert.ok(Math.abs(u)<CRACKS.reach);
     assert.ok(main.length>1 && links.length>5);
     for (const [,v] of main.flat()) assert.ok(v>.3 && v<CRACKS.long-.3);
     for (const [u] of [...main,...links].flat()) assert.ok(Math.abs(u)<CRACKS.wide/2+.2);

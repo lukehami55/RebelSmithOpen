@@ -28,6 +28,15 @@ float cracked(float near,float width,float foot,float lip){
   float d=(1.-near)*${CRACKS.reach}+lip,w=max(foot,.012),sharp=clamp((.5*(width+w)-d)/w,0.,min(1.,width/w));
   return mix(sharp*step(.004,near),min(1.,near*width/${CRACKS.reach}),smoothstep(.03,.09,foot));
 }
+/** The same for one that runs through, d metres from its course and along metres down it; which: one of four. */
+float threaded(float d,float along,float which,float width,float dpx,float apx,float lip){
+  if (abs(d)>.14+dpx) return 0.;
+  // (Wider than the plan's reach the pixel sees the line as thin as it is.)
+  if (dpx>.2) return laid(d,width*1.6,dpx);
+  vec2 k=vec2(1./${(CRACKS.strips*CRACKS.wide).toFixed(1)},1./${CRACKS.long.toFixed(1)});
+  float near=textureGrad(crackPlan,vec2((floor(which)+.5)/${CRACKS.strips.toFixed(1)}+clamp(d,-.3,.3)*k.x,along*k.y),vec2(max(dpx,.001)*k.x,0.),vec2(0.,max(apx,.001)*k.y)).a;
+  return cracked(near,width,max(dpx,min(apx,dpx*6.)),lip);
+}
 /** How much of the road's snow lies over its marks. The plough clears a road to the pavement (season-shade.js, kind road: the same field, the same
  *  thin snow at the start and packed snow in places), so cracks and tar show there in January as in June, a little under the salt. */
 float snowedOver(float foot){
@@ -57,7 +66,7 @@ vec3 leftOver(){
   float oil=exp(-pow((u+swing*.5)/.46,2.)),paths=exp(-pow((abs(u)-.92)/.34,2.));
   float blot=fine<.25?mix(lNoise(n*1.7),.5,smoothstep(.08,.25,fine)):.5;
   // On most streets the strip is hardly to be seen; it is plain on concrete, where many drive, and where they wait (sections.js).
-  keep*=1.-busy*((slab?.24:mix(.09,.24,smoothstep(.65,1.,busy)))*oil*(.35+1.3*slow)*(.75+.5*blot)*(chips?.6:1.)+.05*(1.-paths));
+  keep*=1.-busy*((slab?.24:mix(.13,.26,smoothstep(.65,1.,busy)))*oil*(.35+1.3*slow)*(.75+.5*blot)*(chips?.6:1.)+.05*(1.-paths));
   // Each wheel path has its own years: one runs darker for fifty metres, then the other, and the crown between them has its own.
   keep*=1.-(.4+.6*busy)*(.2*smoothstep(.4,.75,lNoise(n*.026+vec2(lane*5.3,u<0.?131.:137.)))*exp(-pow((abs(u)-.88)/.3,2.))+.11*smoothstep(.45,.75,lNoise(n*.044+vec2(lane*9.,141.)))*step(abs(u),1.9));
   // A road is not one grey from kerb to kerb: its lanes were laid, driven and swept each for itself, and on some stretches the wheels have
@@ -71,7 +80,7 @@ vec3 leftOver(){
       float hand=u<0.?0.:31.,reel=(lNoise(n*.031+vec2(lane*5.,223.+hand))-.5)*.22,thin=mix(.09,.21,lNoise(n*.019+vec2(lane*3.,225.+hand)));
       float bands=exp(-pow((abs(u)-.68+reel)/thin,2.))*smoothstep(.2,.65,lNoise(n*.037+vec2(lane*3.,227.+hand)))
         +.8*exp(-pow((abs(u)-1.12+reel)/(.26-thin),2.))*smoothstep(.35,.8,lNoise(n*.029+vec2(lane*3.,229.+hand)));
-      keep*=1.-.12*smoothstep(.54,.7,drawn)*bands*(.6+.4*busy)*(.55+.6*blot);
+      keep*=1.-.16*smoothstep(.54,.7,drawn)*bands*(.6+.4*busy)*(.55+.6*blot);
     }
     keep*=1.+.07*(1.-smoothstep(.34,.48,drawn))*paths*(.5+.5*busy);
   }
@@ -99,10 +108,12 @@ vec3 leftOver(){
   keep*=1.-(.08*lNoise(vec2(u*2.6+lane*9.,v*.12))*(1.-smoothstep(.15,.4,px))+.055*lNoise(vec2(u*7.3+lane*9.,v*.31))*(1.-smoothstep(.05,.14,px)));
   // Tyres have worn the stones of their paths down to one height and one light, in long streaks; along the crown and the edge they stand as
   // they were laid. The pavement below has drawn them all (ground-materials.js), so here the light of the ones that stand out is taken back.
+  float grit=0.; // the stones again: a crack goes round them
   vec2 lie=mat2(.921,.389,-.389,.921)/${STONES.size.toFixed(3)}*n,lieX=dFdx(lie),lieY=dFdy(lie);
   if (!slab && vRange<90.) {
     float calm=paths*mix(.5,.85,busy)*(.55+.45*lNoise(vec2(u*5.3+lane*7.,v*.21)));
     vec4 stone=textureGrad(stoneGrain,lie,${BREADTH}*lieX,${BREADTH}*lieY);
+    grit=clamp(stone.r*3.984-1.,-1.,1.)*(1.-smoothstep(.012,.035,fine));
     if (!chips) keep*=mix(1.,1./max(1.,1.+${STANDS('age')}*((stone.r*3.984-1.)+(stone.a-${STONES.glint})*2.8)),calm*(1.-smoothstep(60.,90.,vRange)));
   }
   float old=smoothstep(.22,.62,age),worn=smoothstep(.45,.85,age);
@@ -127,16 +138,21 @@ vec3 leftOver(){
     float strip=v/140.+.37*lane,piece=floor(strip);
     // Never of a shoulder alone: its ribbon ends short of the edge, and the piece with it, at a ruled line.
     bool beside=(what&8)!=0 && busy<.01;
-    if (!beside && lHash(vec2(piece,41.+lane))<.13*worn*shut) keep*=1.-(.08+.24*lHash(vec2(piece,43.+lane)))*clamp((.5-abs(strip-piece-.5))*140./pz,0.,1.);
+    if (!beside && lHash(vec2(piece,41.+lane))<.07*worn*shut) keep*=1.-(.05+.13*lHash(vec2(piece,43.+lane)))*clamp(((.5-abs(strip-piece-.5))*140.+.12*ragged+.05*rough)/pz,0.,1.);
     // The joint between two passes of the paver, a hand beside the painted line; along some stretches it has been sealed.
     if ((what&1)!=0 && !chips) {
-      float at=u-side+.17+.05*ragged+.014*rough,gap=overlaid?1.:smoothstep(.3,.42,lNoise(n*.17+33.));
+      float at=u-side+.17+.05*(lNoise(n*.21+45.)-.5),gap=overlaid?1.:smoothstep(.25,.6,lNoise(n*.17+33.));
       // Sealed it is a band as broad as a hand or two, that swings about the joint, along every other stretch; on a street nobody seals, a slit.
       if (state==3) {
         float broad=mix(.02,.05,lNoise(n*.13+53.))*(1.+worn)+.02*rough,swung=at+.16*(lNoise(n*.21+55.)-.5)+.03*ragged;
         float tar=smoothstep(.45,.456,lNoise(n*.043+51.))*laid(swung,broad,px);
         keep*=1.-black*tar;tarred=max(tarred,tar);
-      } else keep*=1.-old*.5*gap*laid(at,.014,px);
+      } else {
+        // Rolled when one side was cold, it is the first to open: a crooked slit, here a hair and there a finger wide, often with a second thread beside
+        // it (cracks.js), its lips crumbled and full of dirt. That dark, dirty line is what is seen of it from afar, on nearly every street.
+        float wide_=mix(.004,.026,gap*lNoise(n*.83+37.));
+        keep*=1.-smoothstep(.12,.5,age)*((.3+.38*gap)*threaded(at,v,lane,wide_,px,pz,.006*grit)+(.04+.09*gap)*laid(at,.18,max(px,.12)));
+      }
     }
     // Beside the wheels of some old streets dust and salt have dried into a pale, ragged streak.
     if (!chips && state!=3) keep*=1.+.2*worn*smoothstep(.5,.62,lNoise(n*.0067+233.))*exp(-pow((u-1.55+.25*ragged)/.16,2.))*smoothstep(.3,.6,lNoise(n*.24+235.))*(.6+.8*blot);
@@ -144,13 +160,13 @@ vec3 leftOver(){
     // sound one. Asphalt over a concrete road breaks over every joint of it, twenty feet apart, dead straight but for its ragged lips.
     float step_=overlaid?6.1:state==2?5.6:state==3?6.8:13.,cell=v/step_,id=floor(cell),pick=lHash(vec2(id,5.)),bad=state==0?.03:state==1?.5:state==2?.62:lHash(vec2(floor(id/70.),77.))<.55?.8:.3;
     if (pick<(overlaid?.45+.55*bad:bad*mix(.35,1.05,uFrost)*shut)) {
-      float at=overlaid?(cell-id)*step_-3.+.1*(lNoise(n*.45+id*3.1)-.5)-.09*ragged-.03*rough
-        :(cell-id)*step_-(.2+.6*lHash(vec2(id,8.)))*step_-(lNoise(n*.45+id*3.1)-.5)*1.1-.2*ragged-.035*rough;
+      float at=overlaid?(cell-id)*step_-3.+.1*(lNoise(n*.45+id*3.1)-.5)-.05*ragged
+        :(cell-id)*step_-(.2+.6*lHash(vec2(id,8.)))*step_-(lNoise(n*.31+id*3.1)-.5)*.7-.08*ragged;
       float tar=state==3?1.:0.;
       // No two are alike: one gapes from side to side, the next is a hair that comes and goes and ends at a lane's seam.
       float force=lHash(vec2(id,14.)),there=met*(tar>.5 || overlaid?1.:state==2?mix(.6,1.,force)*smoothstep(.12,.3,lNoise(n*.7+id*5.3)):mix(.3,1.,force)*smoothstep(.55-.5*force,.75-.45*force,lNoise(n*.7+id*5.3))*step(lHash(vec2(id,15.+lane)),.45+.6*force));
-      float sealed=tar*there*laid(at,mix(.018,.04,force)*(1.+worn)+.015*rough,pz);
-      keep*=1.-there*max(old,overlaid?.45:.3)*(1.-tar)*(.6*laid(at,state==2?mix(.012,.028,force):mix(.006,.018,force),pz)+(overlaid?.12*laid(at,.16,pz):0.))-black*sealed;
+      float sealed=tar*there*laid(at,mix(.018,.04,force)*(1.+worn)+.015*rough,pz),run=tar>.5?0.:threaded(at,u+lane*2.*side+id*5.3,id-4.*floor(id/4.),state==2?mix(.009,.026,force):mix(.005,.016,force),pz,px,.006*grit);
+      keep*=1.-there*max(old,overlaid?.45:.3)*(1.-tar)*(.6*run+(overlaid?.12:.05)*laid(at,.16,pz))-black*sealed;
       tarred=max(tarred,sealed);
     }
     // Between them many short ones, thin as a pencil line, from the lane's rim or a wheel path inwards.
@@ -168,11 +184,11 @@ vec3 leftOver(){
       float along=v/${CRACKS.long.toFixed(1)}+.37*lane,part2=floor(along),from=min(${(CRACKS.strips-1).toFixed(1)},floor(lHash(vec2(part2,71.+lane))*${CRACKS.strips.toFixed(1)}));
       vec2 size=vec2((lHash(vec2(part2,72.+lane))<.5?-1.:1.)/${(CRACKS.strips*CRACKS.wide).toFixed(1)},1./${CRACKS.long.toFixed(1)});
       vec4 plan=textureGrad(crackPlan,vec2((from+.5)/${CRACKS.strips.toFixed(1)}+u*size.x,along),vec2(dFdx(vLane.x),dFdx(vLane.y))*size,vec2(dFdy(vLane.x),dFdy(vLane.y))*size);
-      float foot=max(px,min(pz,px*6.)),lip=(plan.a-.5)*.03,inner=smoothstep(0.,.02,.5-abs(along-part2-.5));
+      float foot=max(px,min(pz,px*6.)),lip=.006*grit,inner=smoothstep(0.,.02,.5-abs(along-part2-.5));
       // A street with a few cracks has them here and there; one in a bad way nearly everywhere.
       // One that is sealed may have been so along its joints alone, or loop after loop in every lane; whole strips of them,
       // for a seal cut off in the middle of a crack is nowhere to be seen.
-      float here=state==1?smoothstep(.6,.63,lNoise(vec2(v*.012,71.+lane*3.))):state==2?smoothstep(.22,.36,lNoise(vec2(v*.05,71.+lane*3.)))
+      float here=state==1?smoothstep(.5,.56,lNoise(vec2(v*.012,71.+lane*3.))):state==2?smoothstep(.22,.36,lNoise(vec2(v*.05,71.+lane*3.)))
         :step(.56,.6*lNoise(vec2(part2*.16,73.))+.4*lHash(vec2(part2,74.+lane)));
       // No crack is alike from end to end: it gapes for a stride, closes to a hair, is gone, and comes back.
       float gape=lNoise(n*.55+lane*7.)*.6+lNoise(n*1.7+lane*3.)*.4,force=mix(state==2?.3:.5,1.25,smoothstep(.25,.72,gape));
@@ -181,7 +197,11 @@ vec3 leftOver(){
       if (state==3) {
         float tar=here*inner*cracked(line,mix(.018,.042,smoothstep(.3,.7,lNoise(n*.4+lane*5.)))*(1.+worn),foot,lip);
         keep*=1.-met*black*tar;tarred=max(tarred,met*tar);
-      } else dark=.5*min(1.,force)*cracked(line,mix(.005,state==2?.021:.013,min(1.,force)),foot,lip*.4); // open ones are hairs, not ribbons of tar
+      } else {
+        // Open ones are hairs, not ribbons of tar, and lie in a band of dirt and loosened stones.
+        float halo=min(1.,line*1.25);
+        dark=.62*min(1.,force)*cracked(line,mix(.004,state==2?.02:.012,min(1.,force)),foot,lip)+(state==2?.11:.06)*force*halo*halo;
+      }
       // Where water has got under it the wheels break the mat into slabs a hand wide.
       if (state==2) {
         float net=step(.004,plan.b)*(1.-(1.-plan.b)*${(CRACKS.fine/CRACKS.reach).toFixed(4)}),bed=paths*smoothstep(.62,.74,lNoise(vec2(v*.06,91.+lane*5.)));
