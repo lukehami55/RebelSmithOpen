@@ -135,3 +135,16 @@ test('the ground, whose buffers claim every height, does not keep a tile in the 
   w.tiles.set('0,-2',Object.assign(tile(0,-2),{packets:t.packets}));
   assert.ok(!new Mender(w).hidden(w.tiles.get('0,-2')),'before it');
 });
+
+test('the ground along the road is asked for again only in the world, and when nothing else is wanted',()=>{
+  const w=world([tile(0,0,['ground along the road']),tile(1,0,['ground along the road','lidar'])]),m=new Mender(w,{unseenBy:()=>true});
+  w.quick=true;
+  m.update(0);m.update(10000);
+  assert.deepEqual(w.sent.map(s=>s.key),['1,0'],'behind the loading screen only the one that lacks more');
+  m.receive(whole(w.sent[0]));m.update(10001);
+  w.quick=false;w.pending.set('5,0',{});
+  m.update(20000);
+  assert.equal(w.sent.length,1,'not while another tile is made');
+  w.pending.clear();m.update(20001);m.update(27000);
+  assert.deepEqual(w.sent.map(s=>s.key),['1,0','0,0']);
+});

@@ -11,6 +11,8 @@ const HELD=7,CLOSE=2; // better tiles kept in hand at once, and of these the one
 
 /** Made without the table of homes or the 1 m survey: its houses are of other kinds than they will be, its walls are banks, and the player may be on the way to them. */
 const other=tile=>tile.degraded.some(d=>d==='homes table' || d==='1 m survey');
+/** Nothing missing but the ground a driver sees along an open road, which only says where the middle line is broken: that waits until the player stands in the world and nothing else is wanted. */
+const small=tile=>tile.degraded.every(d=>d==='ground along the road');
 const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),STILL={x:0,y:1,z:0};
 /** Is nothing of these buffers, nor of the shadows they throw, in the picture? light: the way to the sun. */
 export function unseen(camera,bounds,packets,light=STILL) {
@@ -86,7 +88,7 @@ export class Mender {
     let best=null,least=Infinity,near=0;
     for (const {tile} of [...this.hand.values(),...this.jobs.values()]) near+=this.close(tile);
     for (const tile of w.tiles.values()) {
-      if (!tile.degraded.length || busy && !other(tile) || this.jobs.has(tile.key) || this.hand.has(tile.key)) continue;
+      if (!tile.degraded.length || busy && !other(tile) || (w.quick || w.pending.size || w.queue.length) && small(tile) || this.jobs.has(tile.key) || this.hand.has(tile.key)) continue;
       let k=this.known.get(tile);
       if (!k) this.known.set(tile,k={since:now,tries:0});
       // Behind the loading screen the street map is asked for by the one who watches it (map-outage.js).
