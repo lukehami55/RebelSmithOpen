@@ -227,6 +227,6 @@ export function furnitureKinds(make) {
     'utility.cabinet':make(cabinet(.73,1.23,.46,'#a7ada7',true),140),'utility.transformer':make([...cabinet(1.32,.97,1.04,'#647563'),
       ...[-.31,-.19,-.07,.05,.17].map(z=>box(.068,.48,.043,'#586b57',.684,.41,z)),box(.11,.115,.051,C.iron,.046,.62,.554)],160),
     // Code 12: flush with the road, cleared of snow with it (props.js).
-    'utility.cover':make([cyl(.325,.325,.11,C.iron,0,-.105,0,16,12),cyl(.295,.291,.009,'#686960',0,.005,0,16,12),
-      ...[-.15,-.075,0,.075,.15].map(x=>box(.016,.004,.45-Math.abs(x)*.72,C.iron,x,.016,0,0,12))],80,false)};
+    'utility.cover':make([cyl(.325,.325,.11,C.iron,0,-.107,0,16,12),cyl(.295,.293,.004,'#686960',0,.002,0,16,12),
+      ...[-.15,-.075,0,.075,.15].map(x=>box(.016,.002,.45-Math.abs(x)*.72,C.iron,x,.007,0,0,12))],80,false)};
 }
