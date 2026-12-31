@@ -301,14 +301,16 @@ export function planWalks(tile,network) {
     // The verge is paved to the kerb (tree pits, furniture zone) only where the frontage stands at the walk: shopfronts and other
     // buildings within a few metres behind it on a dense street. Elsewhere it is turf, before every home that stands by itself too: of the
     // old streets in the photographs whose porches come to within a few steps of the walk not one had a paved verge.
+    // A row of shops has paving from its doors to the kerb however wide that is, and in a small town as well.
     const fronts=(tile.vectors.built ?? []).filter(f=>f.solid!==false && f.outer && overlaps(f.box,path.box,FAR+10) && !ALONE.has(tile.buildingPlan?.byId?.get(f.id)?.kind));
-    const frontage=(q,side,d)=>fronts.some(f=>[.6,2,3.5].some(k=>{const x=q.x-q.dz*side*(d+k),z=q.z+q.dx*side*(d+k);return x>f.box[0] && x<f.box[2] && z>f.box[1] && z<f.box[3] && insidePolygon(x,z,{outer:f.outer,holes:[]});}));
+    const shops=fronts.filter(f=>tile.buildingPlan?.byId?.get(f.id)?.kind==='mainstreet'),NEAR=[.6,2,3.5],SHOPS=[.6,2,3.5,5,6.5];
+    const frontage=(q,side,d,list=fronts,reach=NEAR)=>list.some(f=>reach.some(k=>{const x=q.x-q.dz*side*(d+k),z=q.z+q.dx*side*(d+k);return x>f.box[0] && x<f.box[2] && z>f.box[1] && z<f.box[3] && insidePolygon(x,z,{outer:f.outer,holes:[]});}));
     const close=()=>{if (inner.length>2) (paved?pavedVerges:verges).push([...inner,...outer.reverse()]);inner=[];outer=[];};
     list.forEach((p,i)=>{
       const b=offset[i];
       if (!b || b.o-half<.3) {close();return;}
       const q=pointAt(b.edge.points,at[i].s),d0=(at[i].kerb+.1)*b.side,d1=(at[i].kerb+b.o-half-.05)*b.side;
-      const dense=b.edge.curbed && !b.edge.rural && (b.edge.density ?? 0)>=9 && frontage(q,b.side,at[i].kerb+b.o+half);
+      const back=at[i].kerb+b.o+half,dense=b.edge.curbed && !b.edge.rural && ((b.edge.density ?? 0)>=9 && frontage(q,b.side,back) || frontage(q,b.side,back,shops,SHOPS));
       if (inner.length && dense!==paved) close();
       paved=dense;
       inner.push([q.x-q.dz*d0,q.z+q.dx*d0]);outer.push([q.x-q.dz*d1,q.z+q.dx*d1]);
