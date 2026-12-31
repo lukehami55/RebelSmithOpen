@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
-import {belowRidge} from './massroof.js';
+import {belowRidge,blockPitch,measuredPitch} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
 import {pitchedCampus} from './campus-build.js';
 import {hydrate} from './plan.js';
@@ -90,4 +90,23 @@ test('the distant shell closes the wall over a lower wing',()=>{
     if ([a,b,c].every(q=>Math.abs(q[2]-18)<.05 && q[0]>23.9 && q[0]<36.1)) area+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]))/2;
   }
   assert.ok(area>45,`${area}`);
+});
+test('a slope closed against the wall beside it does not stand up as a gable over the whole long side',()=>{
+  // A low hall with a wing across each end, as one survey had it: the long roof was turned round into a gable forty metres wide and twice as high.
+  const ring=[[8.3,15.2],[8.3,3.5],[-8.7,3.5],[-8.7,15.2],[-21.6,15.2],[-21.6,-12.1],[21.5,-12.1],[21.5,15.2]],t=hall('Baker Hall',43,27,9,1,1938,{outer:ring,box:[-21.6,-12.1,21.5,15.2],area:978});
+  const p=hydrate(t.buildingPlan.buildings[0]),q=(a,b,c,area,poly)=>({pitch:30,a,b,c,area,poly});
+  p.obs={good:true,flat:false,ground:0,pitch:30,eave:6.8,ridge:11,dots:[],planes:[q(0,.6,13.29,295,[[19,-11],[13,-4],[-12,-4],[-20,-9],[-21,-11]]),q(0,-.6,9.21,196,[[13,-2],[8,3],[-21,3],[-15,-3],[12,-3]]),
+    q(-.58,0,18.2,135,[[20,-1],[19,14],[14,9],[13,-4],[19,-10]]),q(.58,0,19.52,123,[[-16,-3],[-18,11],[-21,13],[-22,-7],[-19,-8]]),q(-.58,0,.87,75,[[-10,6],[-10,15],[-16,7],[-16,1],[-13,1]]),q(.57,0,2.34,58,[[14,4],[14,7],[8,14],[9,3],[14,0]]),q(0,-.6,15.53,38,[[18,15],[9,14],[14,10]])]};
+  const m=measuredPitch(p,.5);
+  assert.ok(m?.solids.length>2);
+  for (const s of m.solids) assert.ok(ridgeOf(s)<12.5,`${s.axis} ${ridgeOf(s)}`);
+});
+test('nor over a block of flats, whose wings are set to one eave and closed once more',()=>{
+  const ring=[[-15.2,-7.2],[-15.2,-15.4],[8.8,-15.4],[8.8,-4.9],[-2.4,-4.9],[-2.4,.5],[23.3,.5],[23.3,7.8],[20.9,7.8],[20.9,13.1],[1.9,13.1],[1.9,11.2],[-15.2,11.2],[-15.2,3.6],[-17.7,3.6],[-17.7,-7.2]];
+  const t=hall('Elm Court',41,28.5,9,3,1990,{outer:ring,box:[-17.7,-15.4,23.3,13.1],area:750}),p=hydrate(t.buildingPlan.buildings[0]),q=(a,b,c,area,poly)=>({pitch:22,a,b,c,area,poly});
+  p.obs={good:true,flat:false,ground:0,pitch:22.5,eave:8.4,ridge:10.9,dots:[],planes:[q(0,-.41,12.78,152,[[7,11],[-14,10],[-15,9],[-10,5],[13,6],[17,10],[14,11]]),q(0,.41,8.13,129,[[1,6],[-7,5],[-2,1],[20,0],[20,2],[18,4],[9,5]]),q(0,.4,14.69,103,[[-9,-9],[-15,-14],[-13,-15],[7,-15],[3,-10]]),
+    q(.41,0,14.89,91,[[-14,9],[-16,3],[-16,-7],[-15,-13],[-10,-9],[-9,-5],[-9,2],[-12,7]]),q(-.41,0,7.2,67,[[-9,4],[-9,-8],[-7,-9],[-3,-5],[-3,0],[-7,4]]),q(0,-.41,6.15,57,[[-1,-6],[-3,-6],[-7,-9],[4,-10],[8,-6]])]};
+  p.parts=null;const m=blockPitch(p,0);
+  assert.ok(m?.solids.length>2);
+  for (const s of m.solids) {const w=s.rect[2]-s.rect[0],d=s.rect[3]-s.rect[1];assert.ok(ridgeOf(s)<12.3);assert.ok(s.type!=='gable' || Math.max(w,d)<Math.min(w,d)*2 || (s.axis==='u')===(w>d),`turned round: ${s.rect.map(Math.round)}`);}
 });

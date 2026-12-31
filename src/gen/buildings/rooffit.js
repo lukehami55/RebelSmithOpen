@@ -5,7 +5,7 @@ import {solid,roofPlanes,heightAt,within,envelope,ridgeLine,SIDE} from './roof.j
 import {roofSamples} from './read.js';
 import {pointGables} from './frontgables.js';
 import {massRoof} from './roofmasses.js';
-import {closeEnds,runBack} from './roofends.js';
+import {closeEnds,keepUnder,runBack} from './roofends.js';
 
 const CAP=1.3;
 const top=(solids,u,v)=>{
@@ -256,7 +256,7 @@ export function fitRoofs(solids,seen,finish,showy=null,front=showy,next=undefine
     const trial=current.slice();trial[i]=solid({...s,rect,hip,buried:toward});
     if (cost(trial,samples)<cost(current,samples)+.01) current=trial;
   });
-  current=closeEnds(current,obs.dots?.length>30?obs.dots:samples,solids,slopesIn(current[0]),next);
+  current=keepUnder(current,closeEnds(current,obs.dots?.length>30?obs.dots:samples,solids,slopesIn(current[0]),next),(obs.ridge ?? Infinity)+1.3);
   const order=current.map((s,i)=>i).filter(i=>current[i].walls && !current[i].decor);
   current=current.map((s,i)=>order.includes(i)?finish(solid({...s,hipped:s.type==='gable' && Boolean(s.hip?.[0] || s.hip?.[1])})):s);
   // Nothing that never shows.
