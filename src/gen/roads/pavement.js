@@ -79,7 +79,7 @@ export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false})
   return clamp(level,since!=null && since<.3?.02:.2,.88);
 }
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
-export const asphaltTone=level=>.045+.32*level**1.3;
+export const asphaltTone=level=>.06+.17*level;
 
 /** How a street has broken up (the lane sheet draws it, render/lane-sheet.js): not at all to speak of, a crack here and there, everywhere and
  *  left open, everywhere and filled with tar. */
@@ -99,7 +99,7 @@ const COLD=new Set([8,9,16,17,18,19,23,25,26,27,30,31,33,34,36,38,39,42,44,46,49
  */
 export function pavementState({state=0,cls,name='',way='',pave=null,rural=false,aadt=0}) {
   const level=asphaltLevel({state,name,pave,rural}),great=CLASS[cls]<2,job=name || (way?`way ${way}`:'');
-  const any=pave?.worn?1:clamp(.95*level-.12,0,.62)*(pave?.year>2020?.2:1),worst=pave?.worn?.5:.1; // half as many as counted where nobody says so: cracks on a smooth road strike the eye, missing ones do not
+  const any=pave?.worn?1:clamp(.95*level-.12,0,.62)*(pave?.year>2020?.2:1),worst=pave?.worn?.5:0; // where nobody says so a street is sound or has its hairlines (one in three, on great roads as on small): which ones are torn up no aerial tells, and a wreck of a smooth road strikes the eye
   const at=job?luck(job,'cracks'):.5,bad=at<any*worst;
   // What has become of the cracks of a street in a bad way.
   const cold=COLD.has(state),seal=great?(cold?.9:.7):cold?.5:.22,cut=great?0:rural?.12:aadt>4000?.34:.26,fate=job?luck(job,'fate'):.5;

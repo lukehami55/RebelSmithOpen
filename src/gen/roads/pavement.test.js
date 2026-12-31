@@ -57,17 +57,17 @@ test('streets break up as those of the photographs: most are sound, dark ones al
   const names=Array.from({length:900},(_,i)=>`Street ${i}`),of=(state,pave)=>names.map(name=>pavementState({state,name,cls:'secondary',pave}));
   const share=(list,test)=>list.filter(test).length/list.length,all=[25,39,48,6,29].flatMap(state=>of(state));
   assert.ok(Math.abs(share(all,s=>s.cracked===STATE.sound)-.66)<.08);
-  const torn=share(all,s=>s.cracked===STATE.broken);assert.ok(torn>.01 && torn<.05,`${torn}`);
+  // Torn up or sealed all over only where the inventory says so: nothing else tells which.
+  assert.ok(all.every(s=>s.cracked===STATE.sound || s.cracked===STATE.few));
   assert.equal(share(of(27,{stone:2,year:0,worn:1}),s=>s.cracked===STATE.sound),0);
   assert.ok(share(of(27,{stone:2,year:2024,worn:0}),s=>s.cracked===STATE.sound)>.95);
   const numbered=Array.from({length:12},(_,i)=>asphaltLevel({state:27,name:`${i+4}th Street`}));
   assert.ok(Math.max(...numbered)-Math.min(...numbered)>.2);
-  // Loop after loop of tar: on four of 185 streets, on none of the great roads. Neighbouring streets differ, and only towns cut theirs to pieces.
-  const loops=share(all,s=>s.cracked===STATE.sealed);assert.ok(loops>.008 && loops<.04,`${loops}`);
+  // Neighbouring streets differ, and only towns cut theirs to pieces.
   assert.ok(share(all,s=>s.patched)>.02 && share(all,s=>s.patched)<.12);
   const trunk=names.map(name=>pavementState({state:42,name,cls:'motorway',rural:true}));
   assert.ok(trunk.every(s=>s.cracked!==STATE.sealed && !s.patched) && share(trunk,s=>s.cracked===STATE.broken)<.05);
-  assert.equal(new Set(Array.from({length:600},(_,i)=>pavementState({state:27,way:i,cls:'tertiary',rural:true}).cracked)).size,4);
+  assert.equal(new Set(Array.from({length:600},(_,i)=>pavementState({state:27,way:i,cls:'tertiary',rural:true,pave:{stone:2,year:0,worn:1}}).cracked)).size,3);
   // Paint is half gone only where the inventory calls the road worn.
   assert.ok(all.every(s=>s.faded>=0 && s.faded<=.5) && share(of(27,{stone:2,year:0,worn:1}),s=>s.faded>.5)>.15);
 });
