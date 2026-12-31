@@ -68,6 +68,11 @@ const GUESSED='naip without infrared';
  * laser say, until the tile is made again on the true picture.
  */
 export const sayless=block=>block?.source===GUESSED || block?.source==='basemap';
+/** (x,z) -> does it lie on such a picture? null: there is none. */
+export function saylessAt(imagery) {
+  const mute=[...(imagery.blocks?.values?.() ?? [])].filter(sayless).map(b=>b.key.split(',').map(v=>v*512));
+  return mute.length?(x,z)=>mute.some(([a,b])=>x>=a && x<a+512 && z>=b && z<b+512):null;
+}
 
 export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','lightWide','rough','roughWide','fresh','freshWide','near','work','home','field','wood','park','arid','blind','shade','house','hall','coast','town','pave','lawn','yard'];
 /**
@@ -77,11 +82,10 @@ export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','light
 export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,every=1}={}) {
   const {imagery,vectors,region}=tile,{cols,rows,step,bounds:[w,n]}=grid,size=cols*rows;
   const fields=pictureFields(tile.groundTone ?? groundToneOf(imagery),grid),ok=new Float32Array(size),shade=new Uint8Array(size),bands=BANDS.map(()=>new Float32Array(size)),[L,LL,V,W,C,F]=bands;
-  const px=metres(imagery,grid.bounds,step),mute=[...(imagery.blocks?.values?.() ?? [])].filter(sayless).map(b=>b.key.split(',').map(v=>v*512));
-  const silent=i=>{const x=w+(i%cols+.5)*step,z=n+((i/cols|0)+.5)*step;return mute.some(([a,b])=>x>=a && x<a+512 && z>=b && z<b+512);};
+  const px=metres(imagery,grid.bounds,step),silent=saylessAt(imagery);
   for (let i=0;i<size;i++) {
     const v=px.v[i];
-    if (grid.data[i] || !px.known[i] || v!==v || mute.length && silent(i)) continue;
+    if (grid.data[i] || !px.known[i] || v!==v || silent?.(w+(i%cols+.5)*step,n+((i/cols|0)+.5)*step)) continue;
     const red=px.r[i],green=px.g[i],blue=px.b[i],l=red*.3+green*.59+blue*.11,max=Math.max(red,green,blue),top=Math.max(40,max),p=fields.pave[i];
     if (l<p*.5) {shade[i]=1;continue;}
     ok[i]=1;
