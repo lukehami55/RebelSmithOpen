@@ -9,12 +9,16 @@ const held=(v,[a,b])=>Math.max(a,Math.min(b,v));
 // Fitted to 199 streets in street-level photographs of 51 places. Each place judged by the fit to the other fifty: 19 streets wrong (8 kerbs
 // invented, 11 missed), where the rule without the ground's step and the green had 26 (9 and 17).
 const FIT={one:.73,alone:.39,about:.82,band:.11,step:14.2,green:-9.57},STEP=[-.25,.15],GREEN=[-.1,.6],USUAL=.1;
+// Where the ground's step is not known: fitted without it, to twenty places, and tried on twenty others (114 kerbs, 7 missed).
+const BLIND={one:-.43,alone:.15,about:1.62,band:.181};
 /**
  * How likely a street is kerbed (0..1): alone: by its own reading; own, meets: by those of its other pieces and of the streets it meets;
- * band: score of its best pale band; step, green: what lies just past the pavement (roads/edge.js edgeStep). What was not read says nothing.
+ * band: score of its best pale band; step, green: what lies just past the pavement (roads/edge.js edgeStep). Green speaks only beside a known
+ * step: a verge under trees is lush behind a kerb too.
  */
 export function settledOdds({alone,own=alone,meets=alone,band=null,step=null,green=null}) {
-  return 1/(1+Math.exp(-(FIT.one+FIT.alone*odds(alone)+FIT.about*(odds(own)+odds(meets))/2+FIT.band*held(band ?? 0,NONE)+FIT.step*held(step ?? 0,STEP)+FIT.green*held(green ?? USUAL,GREEN))));
+  if (step===null) return 1/(1+Math.exp(-(BLIND.one+BLIND.alone*odds(alone)+BLIND.about*(odds(own)+odds(meets))/2+BLIND.band*held(band ?? NONE[0],NONE))));
+  return 1/(1+Math.exp(-(FIT.one+FIT.alone*odds(alone)+FIT.about*(odds(own)+odds(meets))/2+FIT.band*held(band ?? 0,NONE)+FIT.step*held(step,STEP)+FIT.green*held(green ?? USUAL,GREEN))));
 }
 const mean=list=>{
   let sum=0,all=0;
