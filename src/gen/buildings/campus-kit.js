@@ -125,6 +125,31 @@ function second(way,area) {
   if (way && area>3000) for (const m of [...way.more ?? []].sort((a,b)=>far(b,way)-far(a,way))) if (out.length<Math.min(2,Math.round(area/4600)) && m.nx*way.nx+m.nz*way.nz<.5 && [way,...out].every(q=>far(q,m)>30)) out.push(m);
   return out;
 }
+/**
+ * The middle of an old hall that steps out: c.bay={i,deep,wide}, and its main door there. The outline steps two metres or more forward in the middle of a side, over
+ * less than half of it, a door is there, and the survey saw the step reach up to the eaves or nearly and no higher than the hall behind. Of ten such halls on
+ * photographs four had tall columns of stone, three a stone frame, three neither. Steeper roofs are of other styles.
+ */
+export function middleBay(r) {
+  const {campus:c,reg,obs}=r;
+  if (c?.age!=='old' || !c.way || c.greek || !obs?.cells || !(c.sure>.4) || !(c.h<24) || obs.pitch>35 || OPENHALL.test(c.use) && c.use!=='museum') return;
+  const {more=[],...way}=c.way,L=reg.local,n=L.length;
+  for (const d of [way,...more]) {
+    const p=L[d.i],q=L[(d.i+1)%n],a=Math.abs(p[0]-q[0])<Math.abs(p[1]-q[1])?0:1,b=1-a,w=Math.abs(p[b]-q[b]),lo=reg.box[b],hi=reg.box[b+2],x=(p[a]+q[a])/2,out=x>(reg.box[a]+reg.box[a+2])/2?1:-1;
+    const deep=Math.min(...[L[(d.i+n-1)%n],L[(d.i+2)%n]].map(r=>(x-r[a])*out)),{y,x0,z0,step,cols}=obs.cells,on=[],back=[],l=Math.min(p[b],q[b]);
+    if (!(w>6.5 && w<21 && w<(hi-lo)*.5 && Math.abs((p[b]+q[b])/2-(lo+hi)/2)<(hi-lo)*.08 && deep>2 && deep<6.5)) continue;
+    for (let j=0;j<y.length;j++) {
+      const at=reg.frame.local(x0+(j%cols+.5)*step,z0+(Math.floor(j/cols)+.5)*step),o=(x-at[a])*out;
+      if (y[j]===y[j] && at[b]>l && at[b]<l+w && o>.3 && o<deep+5) (o<deep-.3?on:o>deep+1?back:[]).push(y[j]-obs.ground);
+    }
+    const mid=v=>v.sort((a,b)=>a-b)[v.length>>1];
+    if (on.length<3 || back.length<3 || !(mid(on)>Math.max(6,c.h*.75) && mid(on)-mid(back)<.6)) continue;
+    const [e,f]=[reg.ring[d.i],reg.ring[(d.i+1)%n]],[u,v]=reg.frame.localDir(d.nx,d.nz);
+    r.front=Math.abs(u)>Math.abs(v)?(u>0?0:2):v>0?1:3;c.bay={i:d.i,deep,wide:w};
+    c.way={i:d.i,s:Math.hypot(e[0]-f[0],e[1]-f[1])/2,x:(e[0]+f[0])/2,z:(e[1]+f[1])/2,nx:d.nx,nz:d.nz,more:d===way?more:[way,...more.filter(m=>m!==d)]};
+    return;
+  }
+}
 /** The corner that a new building opens up in glass: on the side a walk comes from to its great doors, between two walls long enough to show it. */
 function cornerOf(p,way) {
   const [u0,v0,u1,v1]=p.reg.box,L=p.reg.local,n=L.length,d=way && p.reg.frame?.localDir?.(way.nx,way.nz),f=d?Math.abs(d[0])>Math.abs(d[1])?d[0]>0?0:2:d[1]>0?1:3:p.front,nu=[1,0,-1,0][f],nv=[0,1,0,-1][f],k=p.f.seed&4?1:-1;
@@ -345,6 +370,17 @@ export function campusWall(look,w) {
       }
       // One in two of them carries a gable instead of a step (pediments without columns under them: 11 of 96 old halls).
       out.forward={a:pa,b:pb,o:.55,hi:y1+1,skin:wall,...peak && {gable:Math.min(2.6,pw*.18),back:w.pitched?Math.min(12,3.6/w.middle+.6):4,rake:stone}};
+    } else if (w.bay && L && rows>1 && len>6 && len<22) {
+      // The middle of a hall that steps out: flat piers of stone two floors high or more, what they carry, and a gable. Free columns stand there too often on photographs to leave it plain, and too seldom to draw them.
+      const n=len<9?1:len<16.5?3:5,q=Math.min(.42,len*.03),d=(len-2*m)/n,foot=rows>2?floorY(1)+.3:y0+.9,head=w.pitched?y1-.7:y1-1.5,g=w.gabled || w.pitched && !w.middle?0:Math.min(3.2,len*.17);
+      tall(m,len-m,{style:look.win.style,bay:n<3?d/3:d});
+      for (let i=0;i<=n;i++) {
+        const s=i===0?q:i===n?len-q:m+d*i;
+        trims.push({a:s-q,b:s+q,lo:foot,hi:head,o:.24,colour:stone},{a:s-q-.1,b:s+q+.1,lo:foot,hi:foot+.42,o:.34,colour:stone},{a:s-q-.1,b:s+q+.1,lo:head-.42,hi:head,o:.36,colour:stone});
+      }
+      trims.push({a:-.05,b:len+.05,lo:head,hi:y1-(w.pitched?.12:.98),o:.32,colour:stone},{a:-.2,b:len+.2,lo:y1-(w.pitched?.3:.98),hi:y1-(w.pitched?0:.74),o:.62,colour:stone});
+      if (rows>2) trims.push({a:-.05,b:len+.05,lo:floorY(1)-.2,hi:floorY(1)+.3,o:.3,colour:stone});
+      if (g) out.forward={a:0,b:len,o:0,hi:y1+.02,skin:wall,gable:g,rake:stone,back:w.bay+1.5};
     } else {
       tall(m,len-m);
       // The part of the front that holds the door, where it stands as a piece of its own: pilasters of stone from the second floor to the cornice.

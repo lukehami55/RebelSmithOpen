@@ -1,6 +1,6 @@
 import {raisedEntry} from './town-fronts.js';
 import {chapters,homeSized,lettersOf,campusAge,campusStoreys,campusUse,towerOver,unseenHeight,unseenRoof,openSides,streetDoor,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
-import {campusLook,campusRoofing} from './campus-kit.js';
+import {campusLook,campusRoofing,middleBay} from './campus-kit.js';
 import {kindNear,kindSaid} from './wall-stock.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
@@ -282,6 +282,7 @@ export function planBuildings(tile) {
     r.campus.told=r.campus.on?kindNear(told,r.f.x,r.f.z):null;
     streetDoor(r);
     walkDoors(r,tile.vectors.paths,records.filter(q=>q!==r && Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<r.f.len/2+q.f.len/2+8).map(q=>q.reg.ring));
+    middleBay(r);
     r.campus.open=openSides(r);
   }
   markStorage(records,tile.vectors.places ?? []);
