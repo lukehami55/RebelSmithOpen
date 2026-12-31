@@ -24,7 +24,7 @@ test('a roadside cabinet leaves the shop approach open even without a mapped pat
   for (const brand of ['tacobell','caribou','mcdonalds']) for (const a of [0,.27]) {
     const sink=new Sink(),tile={bounds:[-70,-70,70,70],height:()=>0,surfaceAt:()=>'ground'};
     tile.space=new Space(tile);
-    const p={id:'shop',kind:'pad',b:{},f:{area:352,len:22},center:[0,0],door:{x:0,z:-8,dirX:Math.sin(a),dirZ:-Math.cos(a)},biz:{anchor:{brand}}};
+    const p={id:'shop',kind:'pad',b:{id:'shop',box:[-11,-8,11,8]},f:{area:352,len:22},center:[0,0],door:{x:0,z:-8,dirX:Math.sin(a),dirZ:-Math.cos(a)},biz:{anchor:{brand}}};
     const ctx={roadsNear:()=>[{road:{cls:'residential'},x:0,z:-20,tx:1,tz:0,d:20,weight:1}],nearBuildings:()=>[]};
     placeSiteSigns(sink,{buildings:[p]},tile,ctx);
     const sign=sink.colliders.find(c=>c.kind==='sign');

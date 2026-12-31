@@ -56,6 +56,8 @@ function fits(place,kind,area) {
   return area>0?.4:0;
 }
 const CENTRE=/\b(plaza|mall|shopping (center|centre)|town ?cent(er|re)|marketplace|square|commons|crossing|crossings|village|shoppes?|center|office park|professional (building|center)|tower|building|court)\b/i;
+/** A name of a place with several businesses, not of one of them. */
+export const isCentre=name=>CENTRE.test(name);
 
 // Dense blocks can have hundreds of businesses and outlines. Index each
 // expanded footprint in input order so equal-distance ties never change.

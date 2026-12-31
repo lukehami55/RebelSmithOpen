@@ -212,12 +212,19 @@ export function sign(sink,F,s,y,h,text,{ink,panel=null,maxW=9,o=.06,depth=.16,mi
 
 /** How wide and tall a site sign is: {w, hu, hv, foot, top} with hu, hv half extents in plan of all of it. */
 /** A centre with several shops mostly shows them in a clad frame that stands on the ground, not in a cabinet on two legs. */
+/** How a name is lettered on a cabinet w wide: in the one or two lines that make it largest. -> {lines, tall, k (cap height)} */
+export function cabinetName(text,w,most) {
+  let best=null;
+  for (const l of layouts(text)) {const k=Math.min(most,w*.86/l.wide);if (!best || k>best.k*1.15) best={...l,k};}
+  return best;
+}
 const framedSign=(form,lines)=>form==='pylon' && lines.length>2 && hashString(lines[0].text)%4<3;
 export function signSize(form,lines,fit=1,price=false) {
   const monument=form==='monument',rows=lines.slice(1,monument?4:6).length,long=layouts(lines[0].text)[0].wide;
   const framed=framedSign(form,lines),w=(monument?Math.min(4.2,Math.max(2.4,1.1+long*.42)):Math.min(framed?4.9:4.4,Math.max(framed?3.5:2.7,1.2+long*.4)))*fit;
   const branded=hasMark(lines[0].brand);
-  const mainH=(monument?1.05:branded?2.45:framed?1.9:1.7)*(.4+.6*fit),rowH=framed?.4+.5*fit:.62,priceH=price?1.32:0;
+  const name=cabinetName(lines[0].text,w,monument?.44:.62);
+  const mainH=Math.max((monument?1.05:branded?2.45:framed?1.9:1.7)*(.4+.6*fit),branded?0:name.tall*name.k+.4),rowH=framed?.4+.5*fit:.62,priceH=price?1.32:0;
   const base=monument?.75:framed?1.7:form==='pole'?5.4:rows>2?3:branded?5.6:4.3;
   const top=base+mainH+rows*rowH+priceH+(monument?.14:.08);
   if (framed) return {w,hu:w/2+.72,hv:.5,foot:w/2+.72,top:top+1.1,base,mainH,rowH,priceH,framed};
@@ -228,7 +235,7 @@ export function signSize(form,lines,fit=1,price=false) {
  * Sign by the road. at:{x,z,ground,dir:[dx,dz] (along the road)}, form 'pylon'|'monument'|'pole'.
  * lines: [{text,ink,panel}] the top one largest.
  */
-export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,.05],price=false,seed=0,fit=1}={}) {
+export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,.05],price=false,seed=0,fit=1,block=false}={}) {
   const [dx,dz]=at.dir,nx=-dz,nz=dx,g=at.ground,T=sink.buf('bldgTrim');
   // Two faces back to back; each is a face frame of its own.
   const face=sgn=>(s,y,o=0)=>[at.x+dx*s*sgn+nx*(o)*sgn,y,at.z+dz*s*sgn+nz*(o)*sgn],F=face(1),B=face(-1);
@@ -257,8 +264,9 @@ export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,
     const legs=w>3?[-w*.36,w*.36]:[0],t=w>3?.14:.2;
     for (const c of legs) {
       box(T,F,c-t,c+t,g-.4,y0+.05,-t,t,trim,METAL,'ud');
+      if (block) box(T,F,c-t-.24,c+t+.24,g-.3,g+.8,-t-.24,t+.24,[.52,.5,.46],[FINISH.concrete,0],'d');
       const [x,,z]=F(c,g);
-      sink.colliders.push({type:'cylinder',x,z,r:t*1.3,y0:g-.4,y1:y0,kind:'post'});
+      sink.colliders.push({type:'cylinder',x,z,r:block?t+.24:t*1.3,y0:g-.4,y1:y0,kind:'post'});
     }
     box(T,F,-w/2-.08,w/2+.08,y0-.08,y1+.08,-.22,.22,trim,METAL,'');
   }
@@ -275,7 +283,10 @@ export function siteSign(sink,at,form,lines,{stone=rgb('#8f877a'),trim=[.05,.05,
         emblem(sink,q,id,0,y+mainH*.66,.28,Math.min(w*.91,mainH*.66));
         emblem(sink,q,id,0,y+mainH*.17,.28,k*width,k*1.45,true);
       }
-    } else lettering(sink,q,0,y+mainH*.22,mainH*.56,main.text,against(hex(main.panel ?? '#e8e6e0'),hex(main.ink)),w*.86,.28);
+    } else {
+      const l=cabinetName(main.text,w,Math.max(form==='monument'?.44:.62,mainH*.45)),k=Math.min(l.k,(mainH-.2)/l.tall),ink=against(hex(main.panel ?? '#e8e6e0'),hex(main.ink));
+      l.lines.forEach((text,i)=>lettering(sink,q,0,y+mainH/2+l.tall*k/2-k-i*1.42*k,k,text,ink,w*.88,.28));
+    }
     rest.forEach((l,i)=>{
       const yy=y-(i+1)*rowH;
       box(b,q,-w/2,w/2,yy+.03,yy+rowH-.02,.2,.25,hex(l.panel ?? '#e2dfd7'),extra,'b');

@@ -144,7 +144,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
 }
 
 /**
- * Whose shop stands in which bay of a building's street walls: [{e, row, fill (whether bays without a name take a trade), slant}]. A bay with the pin of a
+ * Whose shop stands in which bay of a building's street walls: [{e, row, fill (whether bays may take a business mapped inside), slant}]. A bay with the pin of a
  * mapped shop is that shop's; other mapped shops take the nearest free one, on one wall only. The shop on a corner has the bay round it as well, but
  * never one that a mapped shop has and could not leave for a bay beside it. cornerShop: edge -> that shop, for the walls round corners.
  */
@@ -166,14 +166,19 @@ export function nameWalls(p,walls,cornerShop,n) {
       const pins=new Set(shops.filter(q=>q.t)),held=fillShops(p,e,shops,new Map(shops.flatMap((q,i)=>q.t?[[i,q.t]]:[])),new Set([...on].filter(([,i])=>i!==e.i).map(([t])=>t)));
       shops.forEach((q,i)=>{q.t=held.get(i) ?? null;q.pin=pins.has(q);});
     }
+    // Where no shop is known by name the building's own name stands over the middle of its front.
+    if (w.fill && e.role==='front' && e.len===main && shops.length>1 && !shops.some(q=>q.t) && !on.size && ownName(p)) {
+      const [x,z]=e.at(e.len/2,0);
+      shops[shops.length>>1].t={text:ownName(p),brand:'',x,z,place:{id:`name-${p.id}`,name:ownName(p),category:'',kinds:[],confidence:.9}};
+    }
     // A mapped shop right at the corner of the second street has the bay round it here, where nobody mapped stands.
     if (w.fill && e.role==='front') for (const q of shops) for (const piece of q.pieces ?? []) {
       const v=walls.find(o=>o.e.i===piece.edge.i),t=v && bays(v).at(piece.end?0:-1).t;
-      if (t && !t.trade && (!q.t || q.t.trade) && !shops.some(o=>o.t?.text===t.text)) q.t=t;
+      if (t && !q.t && !shops.some(o=>o.t?.text===t.text)) q.t=t;
     }
     const c=w.fill && from.get(e.i);
     if (c) {
-      const end=c.piece.end?0:1,q=shops.at(-end),mapped=t=>t && !t.trade && t.text!==c.t?.text;
+      const end=c.piece.end?0:1,q=shops.at(-end),mapped=t=>t && t.text!==c.t?.text;
       // Somebody else's: to the nearest bay beside it that nobody mapped has.
       if (mapped(q.t) && !q.pin) {
         const s=(q.t.x-e.b[0])*e.rx+(q.t.z-e.b[1])*e.rz,mid=v=>Math.abs((v.s0+v.s1)/2-s),to=shops.filter(v=>v!==q && !mapped(v.t) && mid(v)<11).sort((a,b)=>mid(a)-mid(b))[0];
@@ -182,7 +187,7 @@ export function nameWalls(p,walls,cornerShop,n) {
       const own=mapped(q.t);
       if (!own) {
         // One sign to a business on a side: what it had farther along is the next one's.
-        for (const v of shops) if (v!==q && c.t && v.t?.text===c.t.text) v.t=q.t?.trade?q.t:null;
+        for (const v of shops) if (v!==q && c.t && v.t?.text===c.t.text) v.t=null;
         q.t=c.t;
       } else if (c.piece.kind==='cut') q.s=end?(q.s0+q.s1-1.5)/2:(q.s0+1.5+q.s1)/2;
       q.pieces=[{...c.piece,end,doorless:!own}];

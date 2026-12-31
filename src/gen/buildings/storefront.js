@@ -28,7 +28,7 @@ export function signColours(t,seed=0) {
     const field=hasMark(r.id)?marks[r.id][1]:r.panel ?? r.panel2 ?? (luminance(rgb(r.ink))>.25?'#2a2a2c':'#f1efe8');
     return {field:rgb(field),ink:against(rgb(field),rgb(r.ink)),cloth:rgb(r.awning ?? r.trim)};
   }
-  const k=t?.text?hashString(t.trade?`${t.text} ${seed}`:t.text):seed*7919,[a,b]=FIELDS[k%FIELDS.length];
+  const k=t?.text?hashString(t.text):seed*7919,[a,b]=FIELDS[k%FIELDS.length];
   return {field:rgb(a),ink:against(rgb(a),rgb(b)),cloth:CLOTH[(k>>>5)%CLOTH.length]};
 }
 
@@ -106,13 +106,12 @@ export function shopGlass(sink,F,q,{y0,low=y0,head,old,seed,tenant=null,colour=n
   return {frame,wood,bar:trans?gh:null};
 }
 
-/** Words lettered on the glass itself: what the shop does, its name in gold leaf in an old front, or that it is to let. */
+/** Words lettered on the glass itself: what the shop does, or its name in gold leaf in an old front. */
 function painted(sink,F,runs,{y0,gh,tenant:t,k,old}) {
   const long=runs.filter(([a,b])=>b-a>1.15);
   if (!long.length || gh-y0<1.2) return;
   const put=(run,y,h,text,ink)=>lettering(sink,F,(run[0]+run[1])/2,y,h,text,ink,(run[1]-run[0])*.86,.045,.07);
-  if (!t) {put(long[k%long.length],y0+(gh-y0)*.5,.24,'FOR LEASE',[.82,.08,.05]);return;}
-  if (t.brand) return;
+  if (!t || t.brand) return;
   const ink=[[.86,.84,.78],[.86,.84,.78],[.8,.58,.2],[.82,.12,.08]][(k>>>1)%4],words=glassWords(t);
   if (old && k%5<2 && t.text.length<22) {
     const run=long.toSorted((a,b)=>b[1]-b[0]-a[1]+a[0])[0],gold=[.78,.56,.2];
@@ -210,9 +209,9 @@ export function letteredAwning(sink,F,s0,s1,y0,y1,depth,cloth,ink,t,{shape=0,str
 }
 
 // A wide shop selling goods uses the wall above the display for its
-// name. Do not promote an invented trade in a randomly widened end bay.
+// name.
 export function storeAnchor(t,width) {
-  return width>=9 && Boolean(t?.text && !t.trade) &&
+  return width>=9 && Boolean(t?.text) &&
     /^(big-box|discount|grocery)$/.test(commercialType(t.place) || t.brand);
 }
 
@@ -223,13 +222,15 @@ export function storeAnchor(t,width) {
  */
 export function shopSign(sink,F,{s0,s1,head,y1,y0,t,seed,k=seed,old,trim,wall,reach=1.1,canopy=false,mix:share=old?[30,58,72]:[16,46,78],bare=false,size:scaleBy=1}) {
   const w=s1-s0,mid=(s0+s1)/2,room=y1-head,{field,ink,cloth}=signColours(t,k),T=sink.buf('bldgTrim','all',false),N=sink.near('bldgTrim',FADE.trim);
-  const r=t?.brand?recipeById(t.brand):null,u=t?hashString(t.trade?`${t.text}${k}`:t.text)%100:(k*37)%100;
+  const r=t?.brand?recipeById(t.brand):null,u=t?hashString(t.text)%100:(k*37)%100;
   let kind=r?r.awning && !hasMark(r.id)?'awning':r.panel || hasMark(r.id)?'cabinet':'letters':u<share[0]?'board':u<share[1]?'awning':u<share[2]?'cabinet':'letters';
   const anchor=room>=1.45 && storeAnchor(t,w);
-  const big=anchor?Math.max(scaleBy,Math.min(3,w/5,room/1.1)):scaleBy;
+  // A long name over a narrow shop stands in two lines on a taller board.
+  const long=t && !r && t.text.length*.62>w/.3?1.4:1,big=anchor?Math.max(scaleBy,Math.min(3,w/5,room/1.1)):scaleBy*long;
   if (anchor && kind==='awning') kind=r?.panel?'cabinet':'letters';
   // Under a high wall the name goes up on the wall.
   if (kind==='awning' && t && !r && bare && room>1.8) kind=k%2 || share[2]>=100?'cabinet':'letters';
+  if (kind==='awning' && long>1 && room>.75) kind=bare?'letters':'board';
   if (kind==='awning' && (reach<.6 || canopy || head-y0<2.3)) kind=share[2]>=100?'cabinet':bare?'letters':'board';
   if (!t && kind!=='awning') {if (bare) return {cover:'',y:head};kind='board';}
   const mark=r && hasMark(r.id);
