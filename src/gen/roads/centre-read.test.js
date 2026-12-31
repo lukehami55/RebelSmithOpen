@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {centreOdds} from './centre-read.js';
 import {centreAsked,centreShown} from './centre-lane.js';
 import {buildNetwork} from './network.js';
+import {BLOCK,BLOCK_PAD,PREFERRED,imagerySampler} from '../../data/imagery.js';
 
 // A street along x as an aerial photograph has it: grass, asphalt darkened where tyres run, paint blurred over the photograph's half metre.
 // off: how far the mapped line lies beside the street's middle.
@@ -73,4 +74,21 @@ test('a street mapped with nothing but its class gets the middle lane and its ro
   assert.ok(wide.half>5.2 && wide.half<7,`half ${wide.half}`);
   assert.ok(!plain.centre);
   assert.ok(plain.half<wide.half-1);
+});
+
+test('only the photograph the reading was fitted on is read: another service, or the mosaic that stands in, says nothing', () => {
+  const size=1024,pic=photo(three),block=(source,survey,key='0,0')=>{
+    const [bx,bz]=key.split(',').map(Number),w=bx*BLOCK-BLOCK_PAD,n=bz*BLOCK-BLOCK_PAD,side=BLOCK+2*BLOCK_PAD,rgb=new Uint8ClampedArray(size*size*4).fill(255),cir=new Uint8ClampedArray(size*size*4).fill(255);
+    for (let j=400;j<620;j++) for (let i=0,o=j*size*4;i<size;i++,o+=4) {
+      const x=w+(i+.5)*side/size,z=n+(j+.5)*side/size-240,c=pic.color(x,z);
+      rgb[o]=c[0];rgb[o+1]=c[1];rgb[o+2]=c[2];const g=pic.ndvi(x,z)>.2;cir[o]=g?200:90;cir[o+1]=g?80:100;
+    }
+    return {key,bounds:[w,n,w+side,n+side],size,rgb,cir,masked:false,source,survey};
+  },along=[[40,240],[300,240]],odds=(...b)=>centreOdds(along,imagerySampler(b),street);
+  assert.ok(odds(block('naip',PREFERRED))>.8);
+  assert.equal(odds(block('basemap','basemap')),null);
+  assert.equal(odds(block('naip','USGSNAIPPlus')),null);
+  assert.equal(odds(block('naip without infrared',PREFERRED)),null);
+  // A street that leaves the photograph for a stand-in is not read by halves.
+  assert.equal(centreOdds([[400,240],[640,240]],imagerySampler([block('naip',PREFERRED),block('basemap','basemap','1,0')]),street),null);
 });

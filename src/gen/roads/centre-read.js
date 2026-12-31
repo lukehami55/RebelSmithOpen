@@ -55,6 +55,8 @@ export function centreSigns(points,imagery,{lanes=1,cls,aadt=0}) {
   if (!imagery?.color) return null;
   const rows=samples(points,1),n=Math.min(30,Math.floor(rows.length/RUN));
   if (n<4) return null;
+  // The fit knows one photograph alone. On another service's, or the mosaic that stands in for all of them, it would guess: it says nothing.
+  if (imagery.preferred) for (let i=0;i<n*RUN;i+=RUN) if (!imagery.preferred(rows[i].x,rows[i].z)) return null;
   const L=[],Y=[],N=[],light=[],c=[0,0,0],lum=new Float64Array(RUN*C),yel=new Float64Array(RUN*C);
   let seen=0;
   for (let i=0;i<n;i++) {
