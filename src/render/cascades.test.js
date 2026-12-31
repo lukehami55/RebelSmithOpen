@@ -5,7 +5,7 @@ import {WebGLShadowMap} from 'three/src/renderers/webgl/WebGLShadowMap.js';
 import {cascadesNow,innermost,perCascade,setCascades,skipEmpty} from './cascades.js';
 import {Instancer} from './instancer.js';
 
-const maps=[38,150,520].map(half=>({half,x:100,y:0,light:{shadow:{camera:{}}}}));
+const maps=[38,150,520].map(half=>({half,x:100,y:0,w:0,light:{shadow:{camera:{}}}}));
 test('the innermost map that reaches a thing',()=>{
   assert.equal(innermost(0,0,0,1),0,'before there are maps everything is in all');
   setCascades(maps,{x:1,y:0,z:0},{x:0,y:0,z:1});
@@ -36,6 +36,12 @@ test('each map is given its own share of the instances',()=>{
   mesh.onBeforeShadow(null,mesh,null,maps[0].light.shadow.camera);
   assert.equal(mesh.count,4);
   mesh.onAfterShadow();
+  for (const [w,n] of [[19,4],[-19,4],[-21,50]]) {
+    maps[0].w+=w;
+    mesh.onBeforeShadow(null,mesh,null,maps[0].light.shadow.camera);
+    assert.equal(mesh.count,n,'in depth, '+w);
+    mesh.onAfterShadow();maps[0].w-=w;
+  }
 });
 test('lists with nothing for a map are left out of it, and the maps hold what they held',()=>{
   const lights=[38,150,520].map(half=>{const light=new THREE.DirectionalLight();Object.assign(light.shadow.camera,{left:-half,right:half,top:half,bottom:-half,far:900});light.position.set(0,400,0);light.updateMatrixWorld();return light;});

@@ -104,7 +104,7 @@ function garden() {
   const data=new Float32Array(3*STRIDE);
   for (let i=0;i<3;i++) data.set([i,0,-10,0,1,1,1,0,1,1,1,0],i*STRIDE);
   lod.addTile('tile',[{kind:'test',count:3,data}]);
-  return {lod,camera,p:lod.kinds.test.pools[0],shadow:lod.kinds.test.shadow};
+  return {lod,camera,p:lod.kinds.test.pools[0],shadow:lod.kinds.test.shadow[0],middle:lod.kinds.test.shadow[1]};
 }
 
 test('tiny camera motion keeps rows on the GPU, edits upload only their span',()=>{
@@ -132,18 +132,48 @@ test('tiny camera motion keeps rows on the GPU, edits upload only their span',()
   lod.dispose();
 });
 
-test('of the bushes the finest shadow map, drawn every frame, is sent only those that stand in it',()=>{
-  const {lod,camera,shadow}=garden(),sun=createSun(lod.scene,new T.Vector3(.3,.9,.2).normalize(),'high'),row=lod.cells[0].data.slice(0,STRIDE);
-  // One beside the eye, one eighty metres off, one out of reach.
+test('each of the first two shadow maps is sent the bushes that stand in it, and the widest none',()=>{
+  const {lod,camera,shadow,middle}=garden(),sun=createSun(lod.scene,new T.Vector3(.3,.9,.2).normalize(),'high'),row=lod.cells[0].data.slice(0,STRIDE);
+  // One beside the eye, one eighty metres off, one out of reach. And the maps' cameras: whom do they ask for at all?
   const data=new Float32Array(3*STRIDE);
   [[0,-80],[3,-4],[0,-300]].forEach(([x,z],i)=>{data.set(row,i*STRIDE);data[i*STRIDE]=x;data[i*STRIDE+2]=z;});
   lod.addTile('tile',[{kind:'test',count:3,data}]);
   sun.update(camera.position,new T.Vector3(0,0,-1));
   lod.update(camera);
-  const sent=sun.cascades.map(c=>{shadow.mesh.onBeforeShadow(null,shadow.mesh,camera,c.light.shadow.camera);return shadow.mesh.geometry.instanceCount;});
-  assert.deepEqual(sent,[1,2,2]);
+  const sent=()=>[shadow,middle].map(p=>{p.mesh.onBeforeShadow();return p.mesh.geometry.instanceCount;});
+  assert.deepEqual(sent(),[1,2]);
   assert.deepEqual([shadow.data[0],shadow.data[2]],[3,-4]);
+  assert.deepEqual([shadow,middle].map(p=>sun.cascades.map(c=>p.mesh.intersectsFrustum(c.light.shadow.getFrustum()))),[[true,false,false],[false,true,false]]);
+  assert.ok(shadow.mesh.intersectsFrustum(new T.Frustum()),'a camera is told yes');
   sun.dispose();setCascades([],null,null);lod.dispose();
+});
+
+test('while one goes by, a bush stands in the resting shadow map at the same size from step to step',()=>{
+  for (const [quality,hour] of [['high',.9],['high',.3],['balanced',.9],['balanced',.3]]) {
+    const {lod,camera,middle}=garden(),sun=createSun(lod.scene,new T.Vector3(.4,hour,.2).normalize(),quality),row=lod.cells[0].data.slice(0,STRIDE);
+    const data=new Float32Array(240*STRIDE),height=[.8,1.5,3];
+    for (let i=0;i<240;i++) {const o=i*STRIDE;data.set(row,o);data[o]=(i%3-1)*20;data[o+2]=-i*2;data[o+4]=data[o+5]=data[o+6]=height[i%3];}
+    lod.addTile('tile',[{kind:'test',count:240,data}]);
+    let last=null,drawn=-1,steps=0,seen=0;
+    for (let z=0;z>-240;z-=.53) {
+      camera.position.set(0,2,z);
+      sun.update(camera.position,new T.Vector3(0,0,-1));lod.update(camera);
+      const c=sun.cascades[1];
+      if (c.drawn===drawn) continue;
+      drawn=c.drawn;steps++;
+      const now=new Map();
+      for (let i=0;i<middle.count;i++) {const o=i*STRIDE,d=middle.data;now.set(d[o]+' '+d[o+2],[d[o+5],Math.hypot(d[o],d[o+2]-z)]);}
+      if (last) for (const [k,[size,far]] of now) {
+        const was=last.get(k)?.[0];
+        if (far<100) {seen++;assert.ok(height.some(h=>Math.fround(h)===size) && (was===undefined || was===size),`${quality} ${hour}: ${k} at ${far.toFixed()} m: ${was} > ${size}`);}
+        // Further off: what its size changes by is a third of a hand's breadth for each hundred metres of way to it.
+        else if (was!==undefined) assert.ok(Math.abs(was-size)*30<far,`${quality} ${hour}: ${k} at ${far.toFixed()} m: ${was} > ${size}`);
+      }
+      last=now;
+    }
+    assert.ok(steps>10 && seen>200,steps+' '+seen);
+    sun.dispose();setCascades([],null,null);lod.dispose();
+  }
 });
 
 test('vegetation pool growth keeps shared prototype attributes and moves both passes',()=>{
@@ -211,7 +241,7 @@ test('whatever happens to the plants, the year, the late tiles or the eye, the s
   };
   const lod=scene(),plain=scene(),both=[lod,plain],camera=new T.PerspectiveCamera(70,1.6,.1,3000);
   plain.near=function() {return this.cells.keys();};
-  plain.moved=()=>true;
+  plain.moved=plain.stale=()=>true;
   let seed=11,skipped=0,frames=0;
   const rnd=()=>(seed=seed*16807%2147483647)/2147483647,moved=lod.moved;
   lod.moved=function(...a) {const m=moved.apply(this,a);frames++;if (!m) skipped++;return m;};
