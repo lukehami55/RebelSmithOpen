@@ -326,7 +326,7 @@ ${grove && tone.bark<1?`  // Hands wide, darker and lighter: damp, algae and lic
 vegAo=vegBareAo(vegAo,vegTwig);
 if (vSeason.z<0.) diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.3,.6,.1))*vec3(2.5,2.05,1.4),-vSeason.z);
 vegSticks=vegTwig*vLeaf.a;
-${field?'diffuseColor.rgb*=mix(vec3(.69,.55,.55),vec3(.86,.76,.75),vFieldVisibility);':''}
+${field?'diffuseColor.rgb*=mix(mix(vec3(1.18,1.07,1.02),vec3(1.05,.97,.92),vFieldVisibility),vec3(1.05,1.15,1.1),max(0.,-vSeason.z)); // (as light, green or dry, as the ground that stands for the crop farther off)':''}
 vegThrough=diffuseColor.rgb*vegFilter(diffuseColor.rgb)*(vegLeaf*${grove?'smoothstep(.02,.18,vegSurface.b)*mix(.92,.34,vNeedle.x)':'vegSurface.b'});
 ${grove?`vegBury=mix(.5,saturate((vegSurface.b-.2)*1.25),vLeaf.a);
 vegFine_=mix(1.,smoothstep(3.,30.,vegFeet*2.),vLeaf.a);

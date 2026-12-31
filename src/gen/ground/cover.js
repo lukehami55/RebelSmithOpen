@@ -667,7 +667,7 @@ export function shoulders({a,b,size,condition},[w,n],tile,{grid,verge},road,curb
     // Of a strip narrower than a cell the cell bears its share; the shader draws the first hand of it by itself and heaps the rest against the paving (render/ground-materials.js).
     const strewn=seen && turf?Math.max(0,Math.min(1,width+1-d)):1-ramp(d-.5,width-soft,width+soft),lived=arid?0:Math.min(1,1.6*Math.max(town,yard)),stone=Math.max(cut,strewn*(.92-.4*town)*(1-.7*yard)*(1-.92*lived));
     const bank=strip*(wide?.14+.68*ramp(fall,.005,.19):.18+.45*low);
-    const ditch=bank*(1-stone),earth=turf?(1-stone-ditch)*thin*(seen?.05:.3)*(1-lived)*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
+    const ditch=bank*(1-stone)*(1-lived),earth=turf?(1-stone-ditch)*thin*(seen?.05:.3)*(1-lived)*(1-ramp(d,3,7)):0,keep=1-stone-ditch-earth;
     if (wide && !arid && cls<=CLASS.rough) condition[o/4]=Math.min(255,condition[o/4]+Math.round(ditch*32));
     for (let t=0;t<4;t++) {
       a[o+t]=Math.round(a[o+t]*keep+(!arid && t===2?255*ditch:0));
