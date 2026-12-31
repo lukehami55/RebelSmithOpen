@@ -827,8 +827,6 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
     ramp(sink,f,s,1.35,y,tile);
     return;
   }
-  // What stands about the doors, by the shares counted on photos of dated halls (tools/housing/halls/README.md).
-  const lot=(p.f.seed>>>7)%100;
   if (age==='old') {
     const h=3.05;
     if (d.main && portalAt(look,f,s,top,tile,letters)) {
@@ -852,20 +850,14 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
     for (const k of [-1,1]) box(T,f.F,s+k*w-.36,s+k*w+.36,y-.4,hood,0,.42,stone,X,'bd');
     box(T,f.F,s-w-.62,s+w+.62,hood,hood+.34,0,.72,stone,X,'b');
     box(T,f.F,s-w+.36,s+w-.36,y+h+.06,hood,0,.3,stone,X,'b');
-    if (d.main && lot<30 && clear(w+.7,2.7)) {
-      // A low porch: the hood runs out on columns.
-      box(T,f.F,s-w-.62,s+w+.62,hood,hood+.34,.7,2.5,stone,X,'b');pediment(T,f.F,s,hood+.34,w+.62,.8,stone,2.6);
-      for (const k of w>2?[-1,-.36,.36,1]:[-1,1]) {
-        const [x,z]=f.at(s+k*(w+.24),2.12),g=tile.height(x,z);
-        post(T,x,z,g-.2,hood+.02,.2,.17,10,stone,X,false);sink.colliders.push({type:'cylinder',x,z,r:.2,y0:g-.2,y1:hood,kind:'post'});
-      }
-    } else if (use==='hall' || look.scheme>.5) pediment(T,f.F,s,hood+.34,w+.62,.72,stone,1.1);
+    if (use==='hall' || look.scheme>.5) pediment(T,f.F,s,hood+.34,w+.62,.72,stone,1.1);
     else {box(T,f.F,s-w,s+w,hood+.34,hood+.95,0,.5,stone,X,'b');box(T,f.F,s-w-.12,s+w+.12,hood+.95,hood+1.1,0,.6,stone,X,'b');}
     if (!named) write(y+h+.3,.36,2*w-.8,.33);
     ramp(sink,f,s,1.35,y,tile);
     return;
   }
-  const mid=age==='mid',h=mid?2.75:3.1,hw=Math.min(room*.42,use==='union' || use==='arts'?7:mid?4.4:4),open=!front && clear(hw,3.4),set=!front && lot>=(mid?50:35) && lot<78 && top>5 && clear(hw,1.4),lip=!front && !set && lot>=78,free=open && !set && !lip,deep=set?1.25:lip?.5:free?mid?3.6:3.2:1.1,own=look.foot ?? look.wall,
+  // What stands about the doors, by the shares counted on photos of dated halls (tools/housing/halls/README.md).
+  const lot=(p.f.seed>>>7)%100,mid=age==='mid',h=mid?2.75:3.1,hw=Math.min(room*.42,use==='union' || use==='arts'?7:mid?4.4:4),open=!front && clear(hw,3.4),set=!front && lot>=(mid?50:35) && lot<78 && top>5 && clear(hw,1.4),lip=!front && !set && lot>=78,free=open && !set && !lip,deep=set?1.25:lip?.5:free?mid?3.6:3.2:1.1,own=look.foot ?? look.wall,
     edge=set?own.colour:mid?(look.scheme<.6?PALE:stone):scale(look.metal,.75),thick=set?1:mid?.42:.5;
   const half=Math.min(1.9,hw*.5);
   rise(f,half);
