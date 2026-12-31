@@ -856,7 +856,9 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
     ramp(sink,f,s,1.35,y,tile);
     return;
   }
-  const mid=age==='mid',h=mid?2.75:3.1,hw=Math.min(room*.42,use==='union' || use==='arts'?7:mid?4.4:4),free=!front && clear(hw,3.4),deep=free?mid?3.6:3.2:1.1,edge=mid?(look.scheme<.6?PALE:stone):scale(look.metal,.75),thick=mid?.42:.5;
+  // What stands about the doors, by the shares counted on photos of dated halls (tools/housing/halls/README.md).
+  const lot=(p.f.seed>>>7)%100,mid=age==='mid',h=mid?2.75:3.1,hw=Math.min(room*.42,use==='union' || use==='arts'?7:mid?4.4:4),open=!front && clear(hw,3.4),set=!front && lot>=(mid?50:35) && lot<78 && top>5 && clear(hw,1.4),lip=!front && !set && lot>=78,free=open && !set && !lip,deep=set?1.25:lip?.5:free?mid?3.6:3.2:1.1,own=look.foot ?? look.wall,
+    edge=set?own.colour:mid?(look.scheme<.6?PALE:stone):scale(look.metal,.75),thick=set?1:mid?.42:.5;
   const half=Math.min(1.9,hw*.5);
   rise(f,half);
   if (front) drawFront(sink,f,s,front,{y,floor,low:Math.min(y,...[-1,0,1].map(k=>tile.height(...f.at(s+(front.off ?? 0)+k*front.hw,front.deep-.7))))});
@@ -864,17 +866,17 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
   for (const k of [-1,1]) if (hw-half>1.1) pane(sink,f.F,s+k*(half+(hw-half)/2),y,hw-half-.1,h,OPEN.lobby,[.06,.06,.06],seedOf(s+k),.12,.05);
   // Under a roof on columns that crosses the wall over the doors there is no second one; the name stands on its edge.
   const under=front && front.cap<top-.5;
-  if (!under) box(T,f.F,s-hw-.3,s+hw+.3,y+h+.12,y+h+.12+thick,0,deep,edge,mid?X:metal,'b');
+  if (!under) box(T,f.F,s-hw-.3,s+hw+.3,y+h+.12,y+h+.12+thick,0,deep,edge,set?[own.code===WALL.brick?FINISH.brick:FINISH.concrete,0]:mid?X:metal,'b');
   // A frame of pale stone about the doors, and one end of the canopy on a wall of its own: what tells the way in from the far side of a lawn.
   for (const k of [-1,1]) box(T,f.F,s+k*(hw+.12)-.18,s+k*(hw+.12)+.18,y-.4,y+h+.12,0,.24,stone,X,'bd');
-  const fin=free && look.scheme>.45?look.seed&1?-1:1:0;
-  if (fin) {
+  // Doors set back stand between two such walls, under a deep lintel.
+  for (const fin of set?[-1,1]:free && look.scheme>.45?[look.seed&1?-1:1]:[]) {
     const g=Math.min(tile.height(...f.at(s+fin*(hw-.2),deep-.3)),y)-.3,ring=[[-.2,0],[.2,0],[.2,deep-.25],[-.2,deep-.25]].map(([a,q])=>f.at(s+fin*(hw-.2)+a,q));
-    box(T,f.F,s+fin*(hw-.2)-.2,s+fin*(hw-.2)+.2,g,y+h+.13,0,deep-.25,look.wall.code===WALL.brick?look.wall.colour:stone,[look.wall.code===WALL.brick?FINISH.brick:FINISH.concrete,0],'bu');
+    box(T,f.F,s+fin*(hw-.2)-.2,s+fin*(hw-.2)+.2,g,y+h+.13,0,deep-.25,set?own.colour:look.wall.code===WALL.brick?look.wall.colour:stone,[(set?own:look.wall).code===WALL.brick?FINISH.brick:FINISH.concrete,0],'bu');
     sink.colliders.push({type:'prism',ring,y0:g,y1:y+h,kind:'wall'});
   }
   if (free) for (const k of [-1,1]) {
-    if (k===fin) continue;
+    if (look.scheme>.45 && k===(look.seed&1?-1:1)) continue;
     const [x,z]=f.at(s+k*(hw-.35),deep-.4),g=tile.height(x,z);
     post(T,x,z,g-.2,y+h+.14,mid?.11:.09,mid?.11:.09,10,mid?edge:DARK,metal,false);
     sink.colliders.push({type:'cylinder',x,z,r:.16,y0:g-.2,y1:y+h,kind:'post'});

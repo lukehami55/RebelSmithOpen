@@ -74,3 +74,24 @@ Counted on photographs of dated halls, labelled before any rule was tried:
 - **Halls the survey never saw.** Each of 186 well surveyed halls of 37 campuses hidden in turn, its age guessed without its roof: sloped when it is under
   1500 m2 and half or more of the halls within 250 m are, gives 139 right, before (some old narrow ones by lot) 126; on the ten campuses the
   share was not chosen on 35 of 48, before 30. The size was chosen on all of them. Large unnamed ones stay flat.
+- **Which wall has the main door** (`wallWorth` in campus.js). Truth: main doors mapped in OpenStreetMap, 3,447 halls on 703 campuses with one or two. By the shape of the
+  outline alone (2,708 halls of 675 campuses, fitted on half and tried on the rest) the right wall of about 18 is found for 30 in 100, the longest is it for 24. With the
+  walks, fitted on 105 halls of 52 campuses, and the whole planner run: the main door within 8 to 14 m of the mapped one for 65 of 126 halls, before 51. On
+  60 other campuses, looked at once when the rule stood, 67 of 121 (55 %), before 52 (43 %): 27 won, 12 lost. Tried and of no use: the side of the street, parking in front, steps.
+  39 % of main doors stand in a piece of wall under 14 m, 15 % in one that lies back, 57 % within a tenth of the middle of their wall.
+- **The twelve halls lost there** (both halves have been seen since and are no blind test any more): eight were drawn away by the weight on the middle of a side, to a short wall
+  there, half of them where no walk helps. Each weight made smaller or larger in turn, and five narrower forms of the middle one: the best change wins
+  one hall of 126 on one half and three of 121 on the other, which is chance. Left as it is.
+- **Tall columns before old halls, tried a second time.** A middle part 9 to 20 m wide that steps out alike on both sides had them on 5 of 7 halls where this was found; on
+  73 others with a photograph, judged before their outlines were looked at, 4 of 12, and 8 of the other 61. Two wrong for one right: not built. The laser does not tell either:
+  ground seen inside the outline, as under a porch, is as common along plain walls, for outlines lie a metre or two off.
+- **Loading docks**: none for certain on some 360 photographs of campus buildings (taken from walks and streets, mostly of the fronts), a delivery or garage door on 55 of 1,754 halls
+  with five or more mapped doors. Not built.
+- **What stands about the main door**, 52 dated halls with a photograph of it. Before 1950 (32): tall columns 11, a low porch on columns or an arcade 7, an arch or a deep
+  recess 7, a flat surround 7, a canopy none. Photographs lean to show pieces, columns most of all. Since 1986 (20): under an overhang or set back 7, a canopy 6, plain doors 4, a
+  porch 3. The kit draws a canopy for 35 in 100 of today and 50 of 1950 to 1985 (not counted: too few photographs), else doors in a deep frame or under a thin lip.
+  A low porch on columns was drawn for 30 in 100 old halls for a while and taken out: of the ten photographed old halls that drew one none has it, the four that have one did not
+  draw it, and only some 15 of 139 further photographs show one. An old hall keeps its pediment or entablature until something tells the porch.
+- **Real places.** 44 photographed halls on campuses no rule was set on, main door by the map: the wall was right on 19 before the walk's worth was counted and on 29 after (12 won,
+  2 lost). In the running game, 14 of them beside their photograph: the wall closer 3, farther 1, the same 10 (right on 6, then 8). The kind of door, judged on 12 without knowing
+  which was which: closer 3, farther 3, the same 6; two of the three farther were that porch.

@@ -45,13 +45,13 @@ const surface=dithered=>/* glsl */`
   else if (code<2.5) {gRough=.34+.14*wear;gMetal=.75;}
   else if (code<3.5) {
     ${tone.concrete===1?'':`tone*=${(1-.55*(1-tone.concrete)).toFixed(3)}; // steps and sills are of the same years as the walk that leads to them
-    `}tone*=1.+(bNoise(st*2.3)-.5)*${PANES?'.24':'.14'}+((px<.02?bNoise(st*31.):.5)-.5)*.14;
+    `}tone*=1.+(bNoise(st*2.3)-.5)*${PANES?'.24':'.14'}+(px<.02?(bNoise(st*31.)-.5)*(1.-smoothstep(.008,.02,px)):0.)*.14;
     gRough=.93;
   } else if (code<4.5) {                           // boards
     float x=abs(gN.y)>.9?dot(vWPos,vec3(.6,0.,.8)):st.y,w=fwidth(x),b=x/.14;
     tone*=1.-bLine(b,.06,w/.14)*.5;
     tone*=1.+(bHash(vec2(floor(b),3.))-.5)*.2;
-    tone*=1.+((px<.02?bNoise(vec2(dot(vWPos,vec3(1.,1.,.7))*2.,x*60.)):.5)-.5)*.2;
+    tone*=1.+(px<.02?(bNoise(vec2(dot(vWPos,vec3(1.,1.,.7))*2.,x*60.))-.5)*(1.-smoothstep(.006,.02,px)):0.)*.2;
     gRough=.85;
   } else if (code<5.5) {
     gRough=.8;
@@ -89,7 +89,7 @@ ${PANES?`    if (flatTop) diffuseColor.rgb=vTone;
 `:`    float joint=max(bLine(q.x,.0105/size.x,fw.x),onEnd?0.:bLine(q.y,.0105/size.y,fw.y))*(flatTop?0.:1.);
     tone*=1.+(bHash(floor(q)+3.)-.5)*.46*keep;
     diffuseColor.rgb=mix(vTone,vec3(.36,.34,.31),joint*.7);
-    tone*=1.+((px<.03?bNoise(st*38.):.5)-.5)*.2;
+    tone*=1.+(px<.03?(bNoise(st*38.)-.5)*(1.-smoothstep(.012,.03,px)):0.)*.2;
 `}    if (!flatTop) tone*=brickMottle(st,px,.37);
     gRough=.9;
   }
