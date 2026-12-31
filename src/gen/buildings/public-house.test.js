@@ -33,11 +33,24 @@ test('a home stays a home',()=>{
   assert.equal(publicUse(rec(),[]),null);
 });
 
+test('a society, an undertaker or a shop in an old house leaves it a house',()=>{
+  const lot={parking:.3},low={good:true,flat:false,eave:3.2,ridge:4.8},steep={good:true,flat:false,eave:3.2,ridge:7},winged={good:true,flat:true,eave:3.7,ridge:10};
+  assert.equal(publicUse(rec({},{lot,seen:low}),[pin('Hill And Son','funeral_service')]).use,'hall');
+  assert.equal(publicUse(rec({},{lot,seen:low}),[pin('Corner Wines','wine_shop')]).use,'shop');
+  for (const seen of [steep,winged]) for (const p of [pin('Hill And Son','funeral_service'),pin('Corner Wines','wine_shop')]) assert.equal(publicUse(rec({},{lot,seen}),[p]),null);
+  assert.equal(publicUse(rec({},{lot,height:10}),[pin('Hill And Son','funeral_service')]),null);
+  // No car park, no street at its door, a lawn; a record of the borough and no more; an office in one of the homes of a park.
+  assert.equal(publicUse(rec(),[pin('Helping Hands','social_or_community_service')]),null);
+  assert.equal(publicUse(rec({},{lot}),[pin('Borough Of','community_and_government')]),null);
+  assert.equal(publicUse(rec(),[pin('Vista Estates','mobile_home_park')]),null);
+});
+
 test('a long block of two floors without a shop on record is no row of shops',()=>{
-  const long=[[0,0],[42,0],[42,12],[0,12]],block=(f={},b={},o={})=>({...rec({kind:'strip',...o},{area:504,len:42,wid:12,height:7.4,...f},{box:[0,0,42,12],...b}),reg:{ring:long}});
+  const long=[[0,0],[42,0],[42,12],[0,12]],block=(f={},b={},o={})=>({...rec({kind:'strip',...o},{area:504,len:42,wid:12,height:7.4,...f},{box:[0,0,42,12],...b}),reg:{ring:long},face:{sides:[{green:1}]},...o});
   assert.equal(publicUse(block(),[]).kind,'apartment');
   for (const r of [block({height:5}),block({wid:18}),block({zone:{retail:true}}),block({zone:{commercial:true}}),block({},{kind:'retail'}),block({},{name:'Mill Plaza'}),block({},{},{biz:{tenants:[{text:'A'}]}})]) assert.equal(publicUse(r,[]),null);
   assert.equal(publicUse(block(),[pin('Corner Freeze','ice_cream_shop')]),null);
+  assert.equal(publicUse(block({},{},{face:{sides:[{green:.2}]}}),[]),null,'a freight shed on gravel');
 });
 
 const zero={};

@@ -4,8 +4,8 @@ import {fold,unfit} from '../brands/names.js';
 import {inside} from './poly.js';
 
 const HOME=/^(house|garage|townhouse|rowhouse|apartment|mobilehome)$/,PLAIN=/^(|yes|building|unknown|commercial|retail|public)$/;
-const COMPLEX=/^(apartment_agent|apartments?|apartment_complex|condominiums?|mobile_home_park|retirement_home|senior_living_facility|student_housing)$/;
-const HALL=/^(community_center|senior_center|social_or_community_service|social_club|veterans_organization|fraternal_organization|library|public_library|museum|history_museum|art_museum|town_hall|city_hall|visitor_center|tourist_information|swimming_pool|community_services?|community_and_government|funeral_home|funeral_service|animal_hospital|veterinarian)$/;
+const COMPLEX=/^(apartment_agent|apartments?|apartment_complex|condominiums?|retirement_home|senior_living_facility|student_housing)$/;
+const HALL=/^(community_center|senior_center|social_or_community_service|social_club|veterans_organization|fraternal_organization|library|public_library|museum|history_museum|art_museum|town_hall|city_hall|visitor_center|tourist_information|swimming_pool|community_services?|funeral_home|funeral_service|animal_hospital|veterinarian)$/;
 const NAMED=/\b(library|museum|club ?house|community (center|hall|building)|(city|town|village|township|grange) hall|visitors? center|senior center|(elks|moose|eagles|masonic|odd fellows) (lodge|hall|temple)|american legion|vfw)\b/;
 const DESKS=/attorney|lawyer|legal|account|tax_|insurance|financ|mortgage|real_estate|title_|architect|engineer|dent|clinic|doctor|physician|health|optometr|chiropract|therap|counsel|bank|credit_union|laborator|_lab$/;
 const COUNTER=/(^|_)(restaurant|cafe|coffee|bakery|bar|pub|brewery|store|shop|salon|barber|market|grocery|supermarket|pharmacy|boutique|gym|laundry|laundromat|dry_cleaning|glass|hardware|tires?|repair|rental|supply|dealer|florist|flowers|antiques?|gallery|gifts?|deli|parlor|studio|printing)(_|$)/;
@@ -16,10 +16,11 @@ const LAW=/\b(pllc|law|attorneys?)\b/;
 
 /**
  * A long block two floors high and only two rooms deep, outside every shopping zone, with no shop on record in it, is no row of shops but one
- * of flats or of a resort: the cars that stand nose-in along it are those of the people who sleep there.
+ * of flats or of a resort: the cars that stand nose-in along it are those of the people who sleep there. Such a one has a lawn on some side;
+ * a freight shed has none.
  */
-function quietBlock({f,b,reg,biz},places) {
-  return !b.part && !b.name && /^(|yes|building|unknown)$/.test(b.kind ?? '') && f.height>=6.4 && f.height<11 && f.wid<=13.5 && f.len>=27 && !f.near.touching && !(f.zone.commercial || f.zone.retail || f.zone.industrial) &&
+function quietBlock({f,b,reg,biz,face},places) {
+  return !b.part && !b.name && /^(|yes|building|unknown)$/.test(b.kind ?? '') && f.height>=6.4 && f.height<11 && f.wid<=13.5 && f.len>=27 && !f.near.touching && !(f.zone.commercial || f.zone.retail || f.zone.industrial) && face?.sides.some(s=>s.green>=.5) &&
     !biz?.tenants?.length && !places.some(p=>p.name && p.x>=b.box[0] && p.x<=b.box[2] && p.z>=b.box[1] && p.z<=b.box[3] && inside(p.x,p.z,reg.ring));
 }
 /**
@@ -38,16 +39,17 @@ export function publicUse(r,places) {
   // The office of a complex stands low among its blocks. A pin in one of the blocks makes that a block of flats.
   if (complex) return f.area<140?null:low && f.area<1000?{kind:'civic',use:'clubhouse',place:complex}:f.area>=280?{kind:'apartment',use:'flats',place:complex}:null;
   if (f.zone.residential) return null;
-  const hall=f.area>=110 && found.find(p=>HALL.test(p.category ?? '') || NAMED.test(fold(p.name)));
+  // Level in the main, with a peak well over its eaves, is an old house with a flat wing.
+  const flat=f.seen?.good && f.seen.flat && !(f.seen.ridge-f.seen.eave>3.5),paved=face?.sides.some(s=>s.street?.weight>=.5 && s.street.d<26 && s.green<.4),
+    served=f.lot.parking>.08 || f.lot.aisles || f.lot.apron>=7 || f.zone.commercial || f.zone.retail,site=flat || served || paved || f.area>=420;
+  // A shop, a society or an undertaker under the steep roof of an old house, or with a floor over it, leaves it looking like the house.
+  const old=f.seen?.good && f.seen.eave>5.2 || !flat && (f.height>7.6 || f.seen?.good && f.seen.ridge-f.seen.eave>3 && f.area<420);
+  const hall=f.area>=110 && (flat || !old) && found.find(p=>NAMED.test(fold(p.name)) || site && HALL.test(p.category ?? ''));
   if (hall) return {kind:'civic',use:'hall',place:hall};
   const shop=found.find(p=>!unfit(p) && !LAW.test(fold(p.name)) && !ROVING.test(fold(p.name)) && COUNTER.test(p.category ?? '')),desk=found.find(p=>!unfit(p) && !ROVING.test(fold(p.name)) && DESKS.test(p.category ?? ''));
   if (!shop && !desk) return null;
-  const flat=f.seen?.good && f.seen.flat,paved=face?.sides.some(s=>s.street?.weight>=.5 && s.street.d<26 && s.green<.4),
-    served=f.lot.parking>.08 || f.lot.aisles || f.lot.apron>=7 || f.zone.commercial || f.zone.retail;
   // Under a pitched roof with a lawn before it a house may as well be a house with a shop in it.
-  if (!(flat || served || paved || f.area>=420)) return null;
-  // A shop under the steep roof of an old house, or with a floor over it, still looks like the house: a shop box has neither.
-  if (f.seen?.good && f.seen.eave>5.2 || !flat && f.height>7.6) return null;
+  if (!site || old) return null;
   if (shop) return {kind:f.area>650?'retail':'pad',use:'shop',place:shop};
   return flat || served && f.area>=250?{kind:'office',use:'desks',place:desk}:null;
 }
