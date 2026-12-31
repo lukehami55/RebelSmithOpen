@@ -437,9 +437,9 @@ function box(src,cols,rows,r) {
 // Keep its turf colour but omit a second stand of procedural grass.
 export const MOWN_ROW=252;
 /** Finish of one planted field: class, how deep its green, and how its rows lie (0..250 for half a turn; 255: farmed, nobody knows with what). */
-export function fieldFinish({crop,block,dormant,windrows,yaw=0,depth=.6},region={}) {
-  // (Hay stands like a meadow but for the days it lies cut; in dry country it is watered, and a brown one has just been cut.)
-  if (crop==='hay' && (windrows || region.arid)) return {cls:CLASS.lawn,depth:windrows?115:150,lie:255};
+export function fieldFinish({crop,block,dormant,yaw=0,depth=.6},region={}) {
+  // (Hay stands like a meadow; in dry country it is watered.)
+  if (crop==='hay' && region.arid) return {cls:CLASS.lawn,depth:150,lie:255};
   if (crop==='pasture' || crop==='hay') return {cls:CLASS.rough,depth:Math.round(255*depth),lie:255};
   // The canopy is instanced separately. Use climate and dormancy only
   // if the photo could not resolve the exposed alley between rows.
