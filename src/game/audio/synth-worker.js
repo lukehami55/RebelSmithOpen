@@ -1,4 +1,4 @@
-// Renders the engine and every one-shot away from the frame. In: {rate, kinds:[name]}, or {rate, loops:[name]} for the few it starts with; out: {key, data} each.
+// Renders the engine and every one-shot away from the frame. In: {rate, kinds:[name]}, or {rate, loops:[name]} for the few it starts with; out: {key, data} each, and {done:true} after the one-shots, its last work.
 import {LOOPS,engineSet,oneShot,stepKind} from './synth.js';
 
 self.onmessage=({data:{rate,kinds,loops}})=>{
@@ -9,4 +9,5 @@ self.onmessage=({data:{rate,kinds,loops}})=>{
     const data=oneShot(kind,rate,variant);
     postMessage({key:kind+variant,data},[data.buffer]);
   }
+  postMessage({done:true});
 };
