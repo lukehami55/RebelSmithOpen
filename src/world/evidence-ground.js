@@ -3,7 +3,7 @@
 // to jump. Reads no further than 240 m past a tile, which its photograph blocks always cover.
 import {pixelReader} from '../gen/ground/pixels.js';
 
-const CELL=64,NODE=32,RADIUS=2.4,BINS=64;
+const BLOCK=512,CELL=64,NODE=32,RADIUS=2.4,BINS=64;
 const VEG=[-.35,.75],HIST={all:VEG,grey:VEG,turf:VEG,live:VEG,lum:[0,256],pave:[0,256],lawn:[0,256],nir:[0,256],cast:[-.16,.16],fresh:[-.3,.3]};
 const NAMES=Object.keys(HIST),KEYS=['paved','turf','light','pave','cast','fresh','floor','photo','lawn','bright','full'];
 const bin=(v,range)=>{const a=range[0];return Math.max(0,Math.min(BINS-1,Math.floor((v-a)/(range[1]-a)*BINS)));};
@@ -74,21 +74,24 @@ export function groundFigures(h,n,sum) {
 /** figures(x,z,out): continuous in position. cellsOf(bx,bz): where finished cells of a 512 m block are kept, or null. */
 export function createGroundTone(imagery,{stride=3,cellsOf=null}={}) {
   const own=new Map(),nodes=new Map();
+  // Grass is .3 and more in infrared and .1 in what stands in for it (data/imagery.js pseudoInfrared). Where a tile holds blocks of both
+  // kinds each is measured by its own: beside a true one the lawns of a block without infrared would pass for pavement.
+  const guessed=b=>b?.source==='naip without infrared',blocks=[...(imagery.blocks?.values() ?? [])],kinds=blocks.some(guessed) && !blocks.every(guessed),kindAt=(x,z)=>kinds && guessed(imagery.blockAt(Math.floor(x/BLOCK),Math.floor(z/BLOCK)));
   const cell=(i,j)=>{
     const store=cellsOf?.(Math.floor(i/8),Math.floor(j/8)) ?? own,key=`${stride}:${i},${j}`;
     let c=store.get(key);
     if (!c) store.set(key,c=readCell(imagery,i*CELL,j*CELL,stride));
     return c;
   };
-  const node=(i,j)=>{
-    const key=(i+65536)*131072+j+65536,had=nodes.get(key);
+  const node=(i,j,kind)=>{
+    const key=((i+65536)*131072+j+65536)*2+(kind?1:0),had=nodes.get(key);
     if (had) return had;
     const u=i*NODE/CELL-.5,v=j*NODE/CELL-.5,h={};
     let n=0,sum=0;
     for (const k of NAMES) h[k]=new Float32Array(BINS);
     for (let q=Math.ceil(v-RADIUS);q<=v+RADIUS;q++) for (let p=Math.ceil(u-RADIUS);p<=u+RADIUS;p++) {
       const d=((p-u)**2+(q-v)**2)/RADIUS**2;
-      if (d>=1) continue;
+      if (d>=1 || kinds && kindAt((p+.5)*CELL,(q+.5)*CELL)!==kind) continue;
       const c=cell(p,q),k=(1-d)*(1-d);
       n+=c.n*k;sum+=c.sum*k;
       for (const name of NAMES) {const a=h[name],b=c[name];for (let t=0;t<BINS;t++) a[t]+=b[t]*k;}
@@ -98,7 +101,7 @@ export function createGroundTone(imagery,{stride=3,cellsOf=null}={}) {
     return out;
   };
   return (x,z,out={})=>{
-    const u=x/NODE,v=z/NODE,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,A=node(i,j),B=node(i+1,j),C=node(i,j+1),D=node(i+1,j+1);
+    const u=x/NODE,v=z/NODE,i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,k=kindAt(x,z),A=node(i,j,k),B=node(i+1,j,k),C=node(i,j+1,k),D=node(i+1,j+1,k);
     for (const k of KEYS) out[k]=(A[k]*(1-a)+B[k]*a)*(1-b)+(C[k]*(1-a)+D[k]*a)*b;
     return out;
   };
