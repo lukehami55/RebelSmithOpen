@@ -195,8 +195,10 @@ export function campusWall(look,w) {
   const flat=(a,b,lo,hi,skin=wall,o=0)=>{if (b-a>.02 && hi-lo>.02) fields.push({a,b,lo,hi,o,...skin});};
   const win=(a,b,lo,hi,{style,bay,arch=false}=look.win,skin=wall,o=0)=>{if (b-a<1.1) flat(a,b,lo,hi,skin,o);else if (hi-lo>.02) {
     // A wall a hand short of its last floor still shows that floor's windows; glass is cut to fill its frame whatever the height.
+    // A strip lower than a floor is one row of its own height, or the wall would show none. Too low for a sill and a head, it is all glass.
     const n=Math.max(1,Math.round((hi-lo)/R.fh)),own=(hi-lo)/n;
-    fields.push({a,b,lo,hi,o,...skin,style,bay,arch,fh:style===CURTAIN || Math.abs(own-R.fh)<.35?own:R.fh});
+    if (style===RIBBON && hi-lo<2.2) return glass(a,b,lo,hi,o);
+    fields.push({a,b,lo,hi,o,...skin,style,bay,arch,fh:style===CURTAIN || hi-lo<R.fh || own-R.fh<.35 && R.fh-own<.35?own:R.fh});
   }};
   const glass=(a,b,lo,hi,o=0)=>win(a,b,lo,hi,{style:CURTAIN,bay:1.5},{code:WALL.panel,colour:look.glass},o);
   const band=(lo,hi,o,colour=stone,a=0,b=len,m=false)=>trims.push({a,b,lo,hi,o,colour,metal:m});
@@ -206,10 +208,11 @@ export function campusWall(look,w) {
     if (!n) return flat(a,b,lo,hi,skin);
     for (let i=0;i<n;i++) {const s=a+d*(i+.5);flat(s-d/2,s-q,lo,hi,skin);if (age==='old') win(s-q,s+q,lo,hi,{style:SASH,bay:2},skin);else glass(s-q,s+q,lo,hi);flat(s+q,s+d/2,lo,hi,skin);}
   };
-  const S=w.side ?? {y0,y1,ground:w.ground,len},cap=w.crown?Math.min(R.cap,(S.y1-S.y0)*.4):0,top=y1-cap,high=w.side?S.y1-Math.min(R.cap,(S.y1-S.y0)*.4):top;
+  // A low wing keeps a storey under a thin edge.
+  const S=w.side ?? {y0,y1,ground:w.ground,len},tall=S.y1-S.y0,edge=Math.min(R.cap,tall*.4,S.ground && !w.pitched && tall<4.2?Math.max(.35,tall-lowest(look)):9),cap=w.crown?edge:0,top=y1-cap,high=w.side?S.y1-edge:top;
   let org=0,from=Math.max(0,Math.ceil((S.y0-.15)/R.fh)),to=Math.floor((high+.2)/R.fh);
-  // The floors of one hall run on from mass to mass. Where that would leave a blank strip under a roof, or over the roof of a lower wing, that wall has rows of its own.
-  const free=high-S.y0-(S.ground?0:.3),want=free>=lowest(look)?Math.max(1,Math.floor(Math.min(free/R.fh+.4,free/lowest(look)))):0,own=want>0 && (to-from<want || (w.side || w.crown) && high-to*R.fh>R.fh*.3);
+  // The floors of one hall run on from mass to mass. Where that would leave a blank strip under a roof, or over the roof of a lower wing, that wall has rows of its own: one at least in a low wing or under low eaves.
+  const free=high-S.y0-(S.ground?0:.3),want=free>=lowest(look)?Math.max(1,Math.floor(Math.min(free/R.fh+.4,free/lowest(look)))):S.ground && free>2.2?1:0,own=want>0 && (to-from<want || (w.side || w.crown) && high-to*R.fh>R.fh*.3);
   if (own) {R.fh=free/want;org=high-free;from=0;to=want;}
   const k0=Math.max(from,Math.ceil((y0-.15-org)/R.fh)),k1=Math.min(to,Math.floor((top-org+.2)/R.fh)),lo=Math.min(top,Math.max(y0,org+k0*R.fh)),hi=Math.max(lo,Math.min(top,org+k1*R.fh)),rows=k1-k0,all=to-from,out={fields,trims,lobby:null};
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
@@ -238,8 +241,24 @@ export function campusWall(look,w) {
   const L=D!=null && street?Math.min(len*.62,look.deck && w.main?18:use==='union' || use==='arts' || use==='library'?15:age==='new'?12:9):0,la=L?Math.max(0,Math.min(len-L,D-L/2)):0,lb=la+L;
 
   if (look.quiet) return todayWall(look,w,out,{lo,hi,rows,R,street,floorY,L,la,lb,front,flat,win,glass,band,topped:top0});
+  const bareHall=OPENHALL.test(use) && !(use==='museum' && age==='old');
+  if (street && tall<4.2 && bareHall && (use!=='rec' || age!=='old')) {
+    // The low wing of a stage, a gallery, a sports hall or a plant: a door, small windows high in the wall, one every six metres; a plant takes its goods in here.
+    const q=Math.min(L,age==='old'?3:6)/2,see=w.open || /^[pr]/.test(use) && role!=='rear',gate=use==='plant' && L && len>18?D<len/2?len-4:4:null;
+    const slots=(a,b)=>{
+      const n=see && b-a>3?Math.ceil((b-a)/6):0,d=(b-a)/n,u=hi-1.15;
+      flat(a,b,lo,n?u:hi);
+      for (let i=0;i<n;i++) {const s=a+d*(i+.5);flat(s-d/2,s-.7,u,hi);glass(s-.7,s+.7,u,hi-.2);flat(s-.7,s+.7,hi-.2,hi);flat(s+.7,s+d/2,u,hi);}
+    };
+    const cut=[];
+    if (L) {const a=Math.max(0,Math.min(len-2*q,D-q));glass(a,a+2*q,lo,hi);out.lobby={a,b:a+2*q,hi};cut.push([a,a+2*q]);}
+    if (gate!=null) {const up=Math.min(hi,lo+2.6);flat(gate-1.6,gate+1.6,lo,up,{code:WALL.panel,colour:scale(metal,1.25)});flat(gate-1.6,gate+1.6,up,hi);cut.push([gate-1.6,gate+1.6]);}
+    let s=0;for (const [a,b] of cut.sort((a,b)=>a[0]-b[0])) {slots(s,a);s=b;}
+    slots(s,len);
+    return out;
+  }
   if (look.modern) return modernWall(look,w,out,{lo,hi,rows,street,floorY,L,la,lb,front,base,alt,flat,win,glass,band,bare,topped:top0 && all>2});
-  if (OPENHALL.test(use) && !(use==='museum' && age==='old')) {
+  if (bareHall) {
     if (use==='plant') {
       const m=Math.min(1.4,len*.12);
       flat(0,m,lo,hi);flat(len-m,len,lo,hi);
