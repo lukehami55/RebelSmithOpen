@@ -2,8 +2,9 @@
 import {hashPoint,hashString,rng,weighted} from '../../core/rng.js';
 import {runFence} from '../recreation/fence.js';
 import {lineDistance} from '../recreation/geometry.js';
-import {slice} from '../../core/line.js';
+import {project,slice} from '../../core/line.js';
 import {joinRears,lotLines} from './lots.js';
+import {THROUGH} from './read.js';
 import {within} from './seams.js';
 
 /** How often a back yard is fenced where homes stand at an ordinary distance, and with what. */
@@ -16,13 +17,13 @@ export const CUSTOM={
 };
 /**
  * Where homes turn their backs on a through street, the builder of the estate put one wall along all of them; the yards' own fences
- * begin behind it. In these climate regions it is masonry (in photographs from 8 places the rule was not set on: 6 with such walls,
+ * begin behind it, or behind the alley between. In these climate regions it is masonry (in photographs from 8 places the rule was not set on: 6 with such walls,
  * 2 without; on the plains, in the Midwest and the mountains it is the yards' timber).
  */
-const STREETWALL={texas:['brick','brick','tanbrick'],california:['block','stucco']},THROUGH=/^(trunk|primary|secondary|tertiary)$/;
+const STREETWALL={texas:['brick','brick','tanbrick'],california:['block','stucco']};
 const streetWall=(h,region,built)=>{
-  const looks=h.rearKind==='road' && built>=1965 && THROUGH.test(h.rearRoad?.cls ?? '')?STREETWALL[region.biome]:null;
-  return looks?{style:'block',colour:looks[hashString(h.rearRoad.name || h.rearRoad.cls)%looks.length]}:null;
+  const road=h.past?.road ?? h.rearRoad,looks=built>=1965 && THROUGH.test(road?.cls ?? '')?STREETWALL[region.biome]:null;
+  return looks?{style:'block',colour:looks[hashString(road.name || road.cls)%looks.length]}:null;
 };
 /** Wire came to back yards after the war and vinyl in the nineties: [style, before 1965, 1965 to 1990, since]. */
 const AGE={chain:[1.7,1,.3],vinyl:[.5,.7,1.7],picket:[1.4,1,.7]};
@@ -130,7 +131,12 @@ export function planFences(all,region,{seen=null,skip,room=null,year=null,shared
       if (run) {for (const g of run.gates) g.swing=swing;runs.push(run);}
     }
   };
-  for (const h of houses) if ((h.fenced || h.wall) && h.rearLine) {
+  // Past an alley the wall keeps one distance from the street, from lot to lot.
+  for (const h of houses) if (h.wall && h.past && h.rearLine) {
+    const {road,off}=h.past,[p,q]=[h.rearLine.a,h.rearLine.b].map(([x,z])=>{const f=project(road.points,x,z);return f && f.distance>off?[f.x+(x-f.x)*off/f.distance,f.z+(z-f.z)*off/f.distance]:null;});
+    if (p && q) make(h,[p,q],null,null,h.wall);
+  }
+  for (const h of houses) if ((h.fenced || h.wall && !h.past) && h.rearLine) {
     const {a,b}=h.rearLine,l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l;
     // Only the stretches nobody has built yet.
     const n=Math.max(1,Math.round(l/.8)),open=[];
@@ -139,7 +145,7 @@ export function planFences(all,region,{seen=null,skip,room=null,year=null,shared
       if (!open[k]) {k++;continue;}
       let e=k;
       while (e<n && open[e+1]) e++;
-      if (e-k>1) make(h,[[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],[a[0]+(b[0]-a[0])*e/n,a[1]+(b[1]-a[1])*e/n]],null,null,h.wall ?? h);
+      if (e-k>1) make(h,[[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],[a[0]+(b[0]-a[0])*e/n,a[1]+(b[1]-a[1])*e/n]],null,null,h.past?h:h.wall ?? h);
       k=e+1;
     }
     built.push({a,b,dx,dz});

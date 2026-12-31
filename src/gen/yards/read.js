@@ -11,6 +11,8 @@ const HOUSE=/^(house|mobilehome|rowhouse|townhouse)$/;
 const ROAD_HALF={motorway:12,trunk:9,primary:8,secondary:7,tertiary:5.5,residential:4.3,unclassified:4,living_street:3.5,service:2.4,unknown:2};
 const OUTBUILDING=64;
 export const REACH={side:8,rear:32};
+/** Streets that lead through, which an estate walls itself off from. */
+export const THROUGH=/^(trunk|primary|secondary|tertiary)$/;
 
 /** Houses near the tile: {id, frame (u toward the street), front, area, building, door, garage} */
 export function readHouses(tile) {
@@ -94,6 +96,17 @@ export function readLots(asked,blocked,box=null) {
     if (!q || box && (q.x<box[0] || q.x>box[2] || q.z<box[1] || q.z>box[3])) return {d:max,e:null,house:null};
     return {d:q.d,e:q.e,house:q.e.kind==='building'?byBuilding.get(q.e.data) ?? null:null};
   };
+  // A through street on the far side of the alley behind the yard: {road, off: metres from its middle to where a wall stands}, or null.
+  const pastAlley=(h,near)=>{
+    for (let d=near.d+.6;d<REACH.rear;d+=.6) {
+      const [x,z]=h.frame.at(-h.frame.hu-d,near.t*h.frame.hv);
+      if (box && (x<box[0] || x>box[2] || z<box[1] || z>box[3])) return null;
+      const e=blocked(x,z,h.building);
+      if (e?.kind==='building') return null;
+      if (THROUGH.test(e?.data.road?.cls ?? '')) return {road:e.data.road,off:e.data.h+1};
+    }
+    return null;
+  };
   for (const h of houses) {
     const {hu,hv}=h.frame,side=s=>{
       const hits=[-.7,0,.55].map(t=>march(h,t*hu,s*hv,0,s,REACH.side*2+6)),near=hits.reduce((a,b)=>b.d<a.d?b:a),n=near.house;
@@ -108,6 +121,7 @@ export function readLots(asked,blocked,box=null) {
     h.rear=n?Math.min(REACH.rear,near.d/2):near.e?Math.min(REACH.rear,Math.max(2,near.d-1)):15;
     h.rearKind=n?'house':near.e?near.e.kind:'open';
     h.rearRoad=n?null:near.e?.data.road ?? null;
+    h.past=h.rearRoad?.cls==='service'?pastAlley(h,near):null;
     // A line both sides can agree on: half way to the house behind, or just short of the street or alley.
     h.rearFirm=Boolean(near.e) && h.rear<REACH.rear;
     h.rearAt=near.t*hv;
