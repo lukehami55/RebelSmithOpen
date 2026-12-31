@@ -8,6 +8,7 @@ import {SHADOWED,WOOD_STAYS,createFoliageDepth,createGroveDepth,createFoliageMat
 import {createImpostorMaterial,createImpostorShadow} from './impostor.js';
 import {createAtlas} from './atlas.js';
 import {createGroves} from './grove.js';
+import {sendRows} from '../../render/send-layers.js';
 import {BUSHES,LOW} from './bushes.js';
 import {GROWN,KINDS,roster} from './kinds.js';
 import {LAYER} from './layers.js';
@@ -73,6 +74,8 @@ function extent(arrays) {
  */
 export async function createVegetationPrototypes({renderer,uniforms=createVegetationUniforms(),base='assets/vegetation/',textureSize=512,quality='balanced',tiers=TIERS[quality]}={}) {
   const started=performance.now(),[{trees:grove,bushes},textures]=await Promise.all([createGroves({quality}),createVegetationTextures({renderer,size:textureSize,base})]),painted=performance.now();
+  // (The trees' table is 29 MB: not in one frame.)
+  if (renderer) for (const {corners} of [grove,bushes]) await sendRows(renderer,corners);
   const forms={},stats={triangles:{}},t=tiers.tree,how=thinOf('tree',t);
   // Baked as the model stands midway through the hand-over, thinned as it is there.
   const handover=keepAt((t.impostor[0]+t.out[1])/2,how),reference=REFERENCE.tree,baked={};
