@@ -642,6 +642,17 @@ export function paintLines(paint,edge,s0,s1,guide=false) {
       const lo=gain('a')?reach:0,hi=gain('b')?edge.length-reach:edge.length;
       dots(from,Math.min(to,lo),0,1);dots(Math.max(from,hi),to,edge.length,-1);
       for (const [p,r] of dashRuns(edge,Math.max(from,lo),Math.min(to,hi))) strip(p,r,off,q);
+    } else if (q.beside && paint.pocket) {
+      // The shared lane is the left-turn pocket of whoever comes to a signal: solid white beside the lanes it serves, a double yellow
+      // from the others (MUTCD 3B.02, 3B.04, figure 3B-7).
+      const [lo,hi]=paint.pocket;
+      for (const [x0,x1,serves] of [[from,Math.min(to,lo),-1],[Math.max(from,hi),to,1]]) {
+        if (q.beside!==serves) strip(x0,x1,off,q);
+        else if (q.group==='middle') strip(x0,x1,off,{...q,color:WHITE});
+      }
+      const s0=Math.max(from,lo),s1=Math.min(to,hi);
+      if (q.style==='solid') strip(s0,s1,off,q);
+      else for (const [p,r] of dashRuns(edge,s0,s1)) strip(p,r,off,q);
     } else if (q.style==='solid' && q.group==='right' && (edge.accessGuide || edge.accessExit)) {
       const last=Math.min(to,edge.length-(edge.accessGuide?.cut ?? 0)),gap=edge.accessExit;
       if (!gap) strip(from,last,off,q);
