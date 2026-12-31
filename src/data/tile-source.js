@@ -130,7 +130,7 @@ export class TileSource {
     // does. Where the right photograph is not to be had at all it is not: made again, it would read the same (lacks says so).
     const [water]=await Promise.all([still,exposure]);
     const housing=await homesIn(homes,signal,{near:()=>wantedSoon(`${tx},${tz}`,bounds),again}).catch(()=>{signal.throwIfAborted();homesLost=true;return null;});
-    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?['photographs: stand-in']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
+    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?[images.some(b=>b?.standin && b.source==='naip without infrared')?'photographs: no infrared':'photographs: stand-in']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
     const lacks=[...new Set(images.map(b=>!b?'photographs (none)':b.degraded && !b.standin && !b.late?'photographs (mosaic)':'').filter(Boolean))];
     // Called before anything is built, when nothing else is waited for.
     const settle=async()=>{

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FEATURES,boxSum} from './hard-read.js';
+import {FEATURES,boxSum,sayless} from './hard-read.js';
+import {createGroundTone} from '../../world/evidence-ground.js';
+import {imagerySampler,pseudoInfrared} from '../../data/imagery.js';
 import {believable,beyondVerge} from './hard-shape.js';
 import {MAKES,dryTurf,makeScores,paveScore} from './hard-model.js';
 import {readHardGround} from './hard.js';
@@ -135,4 +137,31 @@ test('a grey hillside is no yard, however grey; a bank within a yard changes not
   const rect=(w,n,e,s)=>({outer:[[w,n],[e,n],[e,s],[w,s]],holes:[],box:[w,n,e,s]}),cliff=x=>x<100?0:(x-100)*.7;
   const low=rect(20,20,110,60),up=rect(110,20,180,60),v=dropLots({parking:[low,up],parkingFar:[low,up]},cliff);
   assert.deepEqual([v.parking,v.parkingFar],[[low],[low]]);
+});
+
+// Lawn with grey strips, in 512 m blocks of 256 pixels, with or without infrared.
+const block=(bx,{guess=false}={})=>{
+  const size=256,rgb=new Uint8ClampedArray(size*size*4),cir=new Uint8ClampedArray(size*size*4);
+  for (let i=0;i<size*size;i++) {
+    const grey=i%size%32<8,shade=(i*7919%23)-11,[r,g,b,n]=(grey?[130,130,130,122]:[84,112,62,190]).map(v=>v+shade),o=i*4;
+    rgb.set([r,g,b,255],o);cir.set([n,r,g,255],o);
+  }
+  return {key:`${bx},0`,bounds:[bx*512,0,bx*512+512,512],size,rgb,cir:guess?pseudoInfrared(rgb):cir,masked:false,source:guess?'naip without infrared':'naip'};
+};
+test('beside a block with infrared the lawn of one without it is measured by its own green',()=>{
+  const both=createGroundTone(imagerySampler([block(0),block(1,{guess:true})])),alone=createGroundTone(imagerySampler([block(1,{guess:true})])),whole=createGroundTone(imagerySampler([block(0)]));
+  assert.ok(Math.abs(both(560,250).turf-alone(560,250).turf)<.01);
+  assert.ok(Math.abs(both(460,250).turf-whole(460,250).turf)<.01);
+});
+test('a hazy picture without infrared says nothing of open ground; a clear one, and one with infrared, does',()=>{
+  const flat=b=>{for (let i=0;i<b.rgb.length;i++) if (i%4<3) b.rgb[i]=100+(b.rgb[i]-100)*.2;return b;};
+  assert.equal(sayless(flat(block(0,{guess:true}))),true);
+  assert.equal(sayless(flat(block(0))),false);
+  const clear=block(0,{guess:true});
+  for (let i=0;i<clear.rgb.length;i+=40) clear.rgb[i+1]=i%80?210:30;
+  assert.equal(sayless(clear),false);
+});
+test('without infrared what is strongly coloured is no pavement',()=>{
+  assert.equal(paveScore(of({...yard,chroma:.35,fresh:-.17,blind:1})),0);
+  assert.ok(paveScore(of({...yard,blind:1}))>.6);
 });
