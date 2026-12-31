@@ -259,15 +259,14 @@ test('the fields of a wall cover it once, whatever its age and use',()=>{
   }
 });
 
-test('a room that stands out and a thin roof leave the wall behind them whole',()=>{
+test('a deep roof, a frame and a solid part leave the wall behind them whole, and the doors free',()=>{
   const brick={code:WALL.brick,colour:[.4,.2,.15]};
-  for (const len of [16,30,58,90]) for (const n of [2,3,5]) for (const door of [null,len/2]) for (const glassAt of [null,0,1]) {
-    const fh=4.1,H=n*fh+1,look={use:'class',age:'new',scheme:.3,seed:3,floors:n,fh,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],glazed:false,brim:1.5,box:true,win:{style:2,bay:3.2}},w=campusWall(look,{len,y0:0,y1:H,body:H,role:'front',ground:true,crown:true,main:true,door,long:len,glassAt});
-    assert.ok(Math.abs(w.fields.filter(f=>f.o===0).reduce((s,f)=>s+(f.b-f.a)*(f.hi-f.lo),0)-len*H)<len*H*.002+.05,`${len} ${n}`);
-    assert.ok(w.trims.some(t=>t.a===-1.5 && t.b===len+1.5 && t.o===1.5));
-    const out=w.fields.filter(f=>f.o>1);
-    assert.ok(out.length<=1 && out.every(f=>f.lo>3.5 && f.a>0 && f.b<len && !(door && f.a<door+1 && f.b>door-1)));
-    if (len===58) assert.equal(out.length,1);
+  for (const modern of ['slab','frame','plain']) for (const use of ['class','rec','arts','union']) for (const len of [6,16,30,58,90]) for (const n of [1,2,3,5]) for (const door of [null,len/2]) for (const glassAt of [null,0,1]) {
+    const fh=4.1,H=n*fh+1,look={use,age:'new',scheme:.8,seed:3,floors:n,fh,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],glazed:false,brim:1.5,modern,mass:null,win:{style:2,bay:3.2}},w=campusWall(look,{len,y0:0,y1:H,body:H,role:'front',ground:true,crown:true,main:true,door,long:len,glassAt}),at=`${modern} ${use} ${len} ${n} ${door} ${glassAt}`;
+    assert.ok(Math.abs(w.fields.filter(f=>f.o===0).reduce((s,f)=>s+(f.b-f.a)*(f.hi-f.lo),0)-len*H)<len*H*.002+.05,at);
+    assert.ok(w.trims.some(t=>t.a===-1.5 && t.b===len+1.5 && t.o===1.5),at);
+    for (const f of w.fields) assert.ok(f.a>=0 && f.b<=len && (!f.o || door===null || f.a>door+1 || f.b<door-1),at);
+    if (glassAt!==null && len>8 && n>1) assert.ok(w.trims.filter(t=>t.deep).length>=(modern==='slab'?1:modern==='frame'?3:0),at);
   }
 });
 
@@ -370,12 +369,24 @@ test('an arch over low wings is lit too, as one end',()=>{
   const ends=w.spans.filter(q=>q.end);
   assert.equal(ends.length,1);assert.equal(ends[0].end.caps.length,8);assert.equal(ends[0].end.base,6);assert.ok(w.spans.every(q=>q.plain));
 });
-test('a union has great rooms over its glazed ground floor, on every side',()=>{
-  const look={...campusLook({b:{},f:{seed:5,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use:'union',age:'mid',on:true,n:3,h:12.4})};
-  for (const role of ['front','side','rear']) {
-    const w=campusWall(look,{len:40,y0:0,y1:12.4,body:8,role,ground:true,crown:true,main:false,long:60,door:null}),up=w.fields.filter(f=>f.lo>4 && f.hi-f.lo>5.5);
-    assert.ok(up.length>=(role==='rear'?3:1),role);
+test('a public hall of today has one tall corner of glass, a solid part beside it and quiet windows elsewhere',()=>{
+  const base={b:{},front:0,reg:{edges:[],ring:[[0,0],[60,0],[60,30],[0,30]],box:[0,0,60,30],local:[[0,0],[60,0],[60,30],[0,30]]}},CURTAIN=3;
+  let slabs=0;
+  for (const [use,age] of [['union','mid'],['union','new'],['library','new'],['lab','new'],['class','new'],['rec','new'],['arts','new']]) for (let seed=1;seed<40;seed++) {
+    const look=campusLook({...base,f:{seed:seed*104729,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use,age,on:true,n:3,h:12.4});
+    if (look.glazed) {assert.equal(look.modern,null);continue;}
+    assert.ok(look.modern,use);assert.ok(look.corners.length<3);
+    const at=o=>campusWall(look,{len:40,y0:0,y1:12.4,body:12.4,role:'front',ground:true,crown:true,main:true,long:60,door:null,...o});
+    const tall=w=>w.fields.filter(f=>f.style===CURTAIN && f.hi-f.lo>8).reduce((n,f)=>n+f.b-f.a,0),tiled=w=>w.fields.filter(f=>!f.o).reduce((n,f)=>n+(f.b-f.a)*(f.hi-f.lo),0);
+    const corner=at({glassAt:0}),plain=at({role:'side',main:false}),doors=at({door:20});
+    assert.ok(tall(corner)>9 && tall(corner)<17);assert.equal(tall(plain),0);assert.ok(tall(doors)>9 && tall(doors)<20);
+    for (const w of [corner,plain,doors]) assert.ok(Math.abs(tiled(w)-40*12.4)<.5,'the wall is whole');
+    assert.ok(corner.fields.some(f=>f.o>.3 && f.style==null && f.hi-f.lo>10),'a solid part beside the glass');
+    // No solid part where a side door is.
+    assert.ok(!at({glassAt:0,ways:[17]}).fields.some(f=>f.o>.3 && f.a<17 && f.b>17));
+    if (look.modern==='slab') {slabs++;assert.ok(corner.trims.some(t=>t.deep && t.o>2 && t.a<-2 && t.b<16));}
   }
+  assert.ok(slabs>60);
 });
 test('glass fills its frame: no blank strip over the last whole floor of it',()=>{
   for (const use of ['union','hall','class','library']) for (const age of ['mid','new']) for (const h of [7.5,9.2,11,12.4,14.7,16]) for (const role of ['front','side','rear']) {
@@ -421,4 +432,10 @@ test('a new hall on a campus of brick has a body of brick',()=>{
   let brick=0,other=0;
   for (let i=0;i<200;i++) {const w=campusLook({b:{},front:1,reg:{box:[0,0,60,18],local:[[0,0],[60,0],[60,18],[0,18]],ring:[[0,0],[60,0],[60,18],[0,18]]},f:{seed:i*7919+3,area:1100,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use:'class',age:'new',on:true,n:3,h:12,told:0});if (!w.glazed) w.wall.code===WALL.brick?brick++:other++;}
   assert.ok(brick>150 && other===0,`${brick} ${other}`);
+});
+test('glass corners stand on true outer corners: none on a round hall, none inside a wing',()=>{
+  const look=local=>campusLook({b:{},front:0,reg:{edges:[],ring:local,box:[Math.min(...local.map(p=>p[0])),Math.min(...local.map(p=>p[1])),Math.max(...local.map(p=>p[0])),Math.max(...local.map(p=>p[1]))],local},f:{seed:7,area:2000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use:'union',age:'mid',on:true,n:3,h:12,way:{x:60,z:10,nx:1,nz:0}}).corners;
+  assert.deepEqual(look(Array.from({length:16},(_,i)=>[30+20*Math.cos(i*Math.PI/8),30+20*Math.sin(i*Math.PI/8)])),[]);
+  const L=[[0,0],[60,0],[60,20],[30,20],[30,40],[0,40]];
+  for (const ring of [L,[...L].reverse()]) {const [c]=look(ring);assert.ok(c && !(c[0]===30 && c[1]===20),`${c}`);}
 });

@@ -217,12 +217,14 @@ function decks(sink,p,o) {
 }
 
 /** Sloped planes and the gable walls above the eave. */
-function pitched(sink,p,floor,pitch,style,c,covering=null) {
+export function pitched(sink,p,floor,pitch,style,c,covering=null) {
   const place=placement(p.reg.frame,floor);
   roofFacets(sink,place,envelope(pitch.solids),covering ?? farRoof(style.roofCode,style.roof));
   for (const face of wallFaces(pitch.solids)) for (const q of face.spans) {
-    if (!q.ground || Math.abs(q.t0-q.t1)<.05) continue;
-    wall(sink,place.face(face.line),[[q.s0,pitch.eave-.02],[q.s1,pitch.eave-.02],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
+    // Also what a higher roof leaves open over a lower wing.
+    const [b0,b1]=[q.b0,q.b1].map(b=>Math.max(q.ground?0:b-.05,pitch.eave-.02));
+    if (q.t0-b0<.05 && q.t1-b1<.05) continue;
+    wall(sink,place.face(face.line),[[q.s0,b0],[q.s1,b1],[q.s1,Math.max(b1,q.t1)],[q.s0,Math.max(b0,q.t0)]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
   }
 }
 
