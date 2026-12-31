@@ -52,6 +52,9 @@ export function streets(edges) {
   return out;
 }
 
+/** The usual side of a street at p, h its hashed name: one compass direction for all of its length, the same from every tile. */
+export const usual=(p,h)=>{const a=(h&1?22.5:202.5)*Math.PI/180;return -p.dz*Math.sin(a)+p.dx*Math.cos(a)>=0?1:-1;};
+
 /** Where other streets meet a line: [{s,node,through,at}]; at: metres along it to the corner's pole or lamp, just past the curve of the kerb on
  *  the longer side of the junction; through: the line goes on past it. legs: node -> the streets there. */
 export function cornersOf(line,legs) {
@@ -121,8 +124,6 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
     const side=score('1')>=score('-1')?1:-1;
     return score(side)>=2?{side,poles:poles[side]}:null;
   }
-  // The usual side of a street: one compass direction for all of its length, the same from every tile.
-  const usual=(p,h)=>{const a=(h&1?22.5:202.5)*Math.PI/180;return -p.dz*Math.sin(a)+p.dx*Math.cos(a)>=0?1:-1;};
   /** The other carriageways of the same street: the line then stands on the outer side of one of the two. */
   const twins=line=>line.pieces[0].edge.oneway?lines.filter(o=>{
     if (o===line || o.name!==line.name || !o.pieces[0].edge.oneway) return false;

@@ -104,3 +104,24 @@ test('a mapped hydrant can stand on a broad walk with a clear route behind it',(
   assert.equal(count(4),1);
   assert.equal(count(2),0);
 });
+
+test('a lamp of a side street near a border is drawn by one of the two tiles, on a post or on a pole',()=>{
+  const nodes=new Map(),node=(x,z)=>{const k=`${x},${z}`;if (!nodes.has(k)) nodes.set(k,{key:k,x,z});return nodes.get(k);};
+  const street=(id,name,a,b)=>({id,name,cls:'residential',rank:4,density:12,curbed:true,rural:false,oneway:false,half:4,trimA:5,trimB:5,points:[a,b],a:node(...a),b:node(...b),
+    length:Math.hypot(b[0]-a[0],b[1]-a[1]),box:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])]});
+  let posts=0,arms=0;
+  for (const line of [false,true]) for (let x=228;x<=290;x+=2) {
+    const edges=[street('a','Oak',[x-330,100],[x,100]),street('b','Oak',[x,100],[x+330,100]),street('c','Elm',[x,100],[x,300])];
+    const drawn=[[0,0,256,256],[256,0,512,256]].flatMap(bounds=>{
+      const tile=scene([],edges);
+      tile.bounds=bounds;tile.space=new Space(tile);tile.origin={x:0,z:0};
+      tile.surfaceAt=(u,v)=>Math.abs(v-100)<4 || v>100 && Math.abs(u-x)<4?'road':'ground';
+      if (line) tile.lidar={wires:Array.from({length:70},(_,i)=>[x-330+i*9.5,93,9])};
+      return generateProps(tile).instances.filter(p=>/^lamp\.residential$|^pole\.arm$/.test(p.kind)).flatMap(p=>Array.from({length:p.count},(_,i)=>[p.kind,p.data[i*12],p.data[i*12+2]]));
+    });
+    const corner=drawn.filter(q=>Math.hypot(q[1]-x,q[2]-100)<30);
+    assert.equal(corner.length,1,`${line?'poles':'posts'}, corner at ${x}: ${JSON.stringify(corner)}`);
+    corner[0][0]==='pole.arm'?arms++:posts++;
+  }
+  assert.ok(posts>25 && arms>25,`${posts} posts, ${arms} arms`);
+});
