@@ -41,7 +41,8 @@ export function createSound({enabled=true}={}) {
       score=createSoundtrack(audio.bus);
     }
   }
-  function update(dt,game,camera) {
+  /** before: the truck still stands with its engine off, and nothing is heard but the place and what goes on there. */
+  function update(dt,game,camera,before=false) {
     if (paused || !audio.running) return;
     const {truck,cars}=game;
     const {speed,yaw,vx,vz}=truck,{x,y,z}=camera.position,m=camera.matrixWorld.elements;
@@ -56,7 +57,7 @@ export function createSound({enabled=true}={}) {
     throttle=damp(throttle,clamp(.38+accel*.13,0,1),7,dt);
     const rpm=clamp(speed*[360,217,153][gear]+throttle*450,850,5800);
     const slide=clamp(Math.abs(vx*Math.cos(yaw)-vz*Math.sin(yaw))/6,0,1);
-    audio.update(dt,{mode:'drive',time,listener,speed,rpm,throttle,slide,grounded:true,paved:true,surface:'road',
+    audio.update(dt,{mode:before?'stand':'drive',time,listener,speed,rpm,throttle,slide,vy:0,grounded:true,paved:true,surface:'road',
       quickStart:true,voice:'eight',carDistance:1,effort:0,town:.35,green:0});
 
     for (const v of voices) if (v.car && (v.car.wreck || !cars.includes(v.car))) v.car=null;
@@ -65,7 +66,7 @@ export function createSound({enabled=true}={}) {
       if (free) free.car=c;
     }
     for (const v of voices) v.update(listener,truck);
-    score.update(dt,game,listener);
+    if (!before) score.update(dt,game,listener);
   }
   function event(type,{x,y,z,speed=10,kind,k,car}={}) {
     const at=(sound,gain=1,rate=1)=>audio.play(sound,{x,y,z,gain,rate});
@@ -78,10 +79,16 @@ export function createSound({enabled=true}={}) {
       case 'buffet': at('thump',Math.min(.82,speed*.12),.75);break;
       case 'collision': at('crash',1.35,.72);at('glass',1.1,1.18);at('thump',1.2,.68);break;
       case 'roll': at('body',.85,.84);at('thump',.65);break;
+      case 'spill': at('body',.9,1.25);at('hard',.9,.7);at('thump',.5,1.1);break;
       case 'strike': at('crash',1.35,.76);at('thump',1.45,.74);break;
       case 'landing': at('body',1.12,.72);at('thump',1.05,.85);break;
+      case 'door_open': at('door_open',1.1);break;
+      case 'door': at('door',1);break;
+      case 'ignition': at('ignition',1);break;
+      case 'alarm': at('alarm',.8);break;
       case 'horn': at('honk',.72,.94+speed*.008);break;
       case 'crash':
+        if (car?.variant==='motorcycle') {at('hard',.9,.8);at('body',.6,1.2);break;}
         if (car) {at('crash',1.4,.82);at('glass',.85);break;}
         at(/fence|wood|tree/.test(kind)?'wood':/wall/.test(kind)?'wall':/pole/.test(kind)?'pole':'crash',clamp(speed/16,.12,.7));
         break;

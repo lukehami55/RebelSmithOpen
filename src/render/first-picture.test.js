@@ -29,7 +29,7 @@ test('nothing more is asked of the card until it is through with the last piece;
   assert.equal(first.kinds(draw),false);assert.deepEqual(asked,[4,8,16]);
   gl.state=3;assert.equal(first.busy,false);
   assert.equal(first.kinds(draw),true);assert.equal(first.busy,false,'nothing was drawn');assert.equal(gl.made,3);
-  assert.deepEqual(first.stats,{kinds:20,slices:3,pieces:0,held:2,slowest:first.stats.slowest});
+  assert.deepEqual(first.stats,{kinds:20,slices:3,pieces:0,held:2,slowest:first.stats.slowest,card:first.stats.card,script:first.stats.script});
 });
 test('a card that never answers is waited for once; a page that was out of sight is not taken for one',t=>{
   let now=1000;t.mock.method(performance,'now',()=>now);
@@ -56,6 +56,9 @@ test('a few quick turns do not lead to a turn that would be long for dear kinds,
   assert.equal(pace.n,16);
   for (let k=0;k<6;k++) fresh.after(.1,true);
   assert.equal(fresh.n,64);
+  const made=createPace(4,1,64,16);made.hold(); // the driver is known to be making its programs
+  for (let k=0;k<9;k++) made.after(.1,true);
+  assert.equal(made.n,8);
 });
 test('a busy machine, slow whatever it is given, gets more at a time',()=>{
   const pace=createPace(4,1,64);let turns=0;
@@ -67,4 +70,15 @@ test('what can never be sent does not hold the place back',()=>{
   while (!first.over) {first.piece(()=>{t.unsent=Math.max(2,t.unsent-1);});assert.ok(++n<20);}
   assert.equal(t.unsent,2);
   first.reset();assert.equal(first.over,false,'the next place is asked anew');
+});
+
+test('turns held to half the size come twice as often while the place is made: as many kinds in the same time',()=>{
+  const all={unsent:0},first=createFirstPicture(all),turns=n=>{for (let i=0;i<n;i++) first.kinds(()=>1);};
+  // (Without a card to ask every turn is quick; two more of the easy size would go on to the most.)
+  turns(2);assert.equal(first.turn,16);
+  const whole=first.turn/first.pause(false,false);
+  first.hold();assert.equal(first.turn,8);
+  assert.equal(first.turn/first.pause(false,false),whole);
+  assert.equal(first.pause(false,true),0,'nothing else to do once it stands');
+  assert.ok(first.pause(true,true)<first.pause(true,false));
 });

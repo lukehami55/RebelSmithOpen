@@ -102,8 +102,9 @@ float gFbm(vec2 p){return gNoise(p)*.55+gNoise(p*2.13+7.1)*.29+gNoise(p*4.31+3.7
 ${LAWN_GLSL}${UNEVEN('gNoise')}
 /** What rain and wheels have washed to a kerb, 0..1 along it: a bed for ten strides, then swept clean. Its width and its ragged rim go by it. */
 float washed(vec2 n){return smoothstep(.47,.72,gNoise(n*.052+61.)*.72+gNoise(n*.31+11.)*.28);}
-/** Its colour: sand and road grit, browner where earth and rotten leaves are in it. */
-vec3 washedTone(vec2 n){return mix(mix(pal[5],pal[6],.3),pal[4],.08+.42*gNoise(n*.23+83.))*(.8+.28*gNoise(n*2.7+4.));}
+/** Its colour: sand and road grit, a little browner where earth and rotten leaves are in it. Beside seven real kerbs in red country, too, the gutter was
+ *  only a tenth warmer than its road. */
+vec3 washedTone(vec2 n){vec3 t=mix(mix(pal[5],pal[6],.3),pal[4],.04+.16*gNoise(n*.23+83.));return mix(vec3(dot(t,vec3(.34))),t,.72)*(.8+.28*gNoise(n*2.7+4.));}
 // The small unevenness of paving that water finds, 0..1 about .5; px: metres a pixel covers.
 float wetLie(vec2 n,float px){
   return mix(gNoise(n*.23+17.),.5,smoothstep(1.2,4.,px))*.5+mix(gNoise(n*.83+5.),.5,smoothstep(.35,1.2,px))*.3+(px<.35?mix(gNoise(n*2.9+3.),.5,smoothstep(.1,.35,px)):.5)*.2;}
@@ -800,9 +801,10 @@ const ROAD_FINISH=/* glsl */`
       if (loose) {bite+=.6*smoothstep(.2,.75,gNoise(n*.37+23.))*(.55+.7*gNoise(n*1.9+9.));soft+=.16;}
       float over=1.-smoothstep(bite-soft,bite+soft,seasonEdge);
       float dust=(1.-smoothstep(0.,.55,seasonEdge-bite))*.34*gNoise(n*2.1+8.),lay=clamp(over*.94+dust,0.,1.)*(1.-smoothstep(110.,160.,range));
-      vec3 verge=mix(pal[5],pal[4],loose?.08:.42)*mix(loose?.84:.7,loose?1.06:.95,gNoise(n*1.3));
+      // (Crumbs of the road's own stone, grey, with a little of the earth in them: in red country, too, no orange line runs along a road.)
+      vec3 verge=mix(loose?pal[5]:mix(vec3(dot(pal[5],vec3(.33)))*vec3(1.05,1.,.92),pal[5],.4),pal[4],loose?.08:.13)*mix(loose?.84:.7,loose?1.06:.95,gNoise(n*1.3));
       // Grass takes the crumbs where nobody drives, and a crack runs along a stride in, where the wheels break the edge down.
-      verge=mix(verge,mix(pal[0],pal[1],.45)*.86,smoothstep(loose?.4:.5,.66,gNoise(n*.29+17.))*smoothstep(.35,.6,gNoise(n*2.9+1.))*.85);
+      verge=mix(verge,mix(pal[0],pal[1],.45)*.86,smoothstep(loose?.4:.5-.14*uTurf.x,.66,gNoise(n*.29+17.))*smoothstep(.35,.6,gNoise(n*2.9+1.))*.85);
       if (vFinish>5.5 && f<1.) {
         float run=abs(seasonEdge-bite-.34-.3*gNoise(n*.7+31.)-.05*gNoise(n*5.+3.));
         near*=1.-.55*poor*smoothstep(.45,.6,gNoise(n*.11+41.))*clamp((.5*(wide+.03)-run)/wide,0.,min(1.,.03/wide));

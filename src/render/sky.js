@@ -235,6 +235,23 @@ const PATIENCE=12000,FADE=5000;
 
 /** base: the folder of the pictures (none: the small copies alone). Returns the dome, the sun direction, the ambient probe,
  *  choose({name,mirror}) and setHour(hour,lat). */
+/** The programs a PMREMGenerator draws a scene's reflection with are linked beside the page. three draws with them as soon as it has made them,
+ *  and the page stood half a second for the driver, each time before anything else was there. Resolves when they are linked. */
+export async function linkReflection(renderer,pmrem,studio,size=256) {
+  // (three keeps its materials to itself: under other names it goes on as it always did.)
+  if (!renderer.compileAsync || !pmrem._allocateTargets || !pmrem._setSize) return;
+  pmrem._setSize(size);
+  const target=pmrem._allocateTargets(),{_ggxMaterial:filter,_lodMeshes:planes}=pmrem,was=renderer.getRenderTarget(),eye=new THREE.OrthographicCamera();
+  // What it clears each side of the cube with: whoever asks for such a material again gets the same program, as long as this one lives.
+  const box=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({side:THREE.BackSide,depthWrite:false,depthTest:false}));
+  let linked=[];
+  // A program is made for what it is drawn into.
+  renderer.setRenderTarget(target);
+  try {linked=[studio,box,...filter && planes?.[1]?[new THREE.Mesh(planes[1].geometry,filter)]:[]].map(o=>renderer.compileAsync(o,eye));} finally {renderer.setRenderTarget(was);}
+  await Promise.all(linked);
+  target.dispose();
+  return ()=>{box.geometry.dispose();box.material.dispose();};
+}
 export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=40}={}) {
   let kind=whole(kindOf({name:'fair'})),photo=photoOf({name:'fair'}),name='fair',shown='fair',which=0,turn=0,fade=null,wanted=null;
   installChunks();
@@ -536,6 +553,8 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
       old?.dispose();
     },
   };
+  const done=await linkReflection(renderer,pmrem,studio).catch(error=>console.warn('sky',error.message));
   sky.setHour(hour,lat);
+  done?.();
   return sky;
 }

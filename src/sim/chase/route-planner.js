@@ -29,14 +29,14 @@ function snap(roads,x,z,label) {
 // edge. Only a named map joint can lead from one street to another.
 function connect(roads,pins) {
   const joints=new Map();
-  const node=point=>({point,edges:[],cost:Infinity});
+  const node=point=>({point,edges:[],from:[],cost:Infinity});
   for (const road of roads) {
     const cuts=pins.filter(p=>p.road===road).sort((a,b)=>a.s-b.s);
     const keys=new Map(road.joints.map(j=>[j.i,j.key]));
     const join=(a,b)=>{
       const length=dist(a.point,b.point),cost=length*(road.cls==='service'?2:1);
-      if (road.oneway!==-1) a.edges.push({next:b,road,cost});
-      if (road.oneway!==1) b.edges.push({next:a,road,cost});
+      if (road.oneway!==-1) {a.edges.push({next:b,road,cost});b.from.push({prev:a,road});}
+      if (road.oneway!==1) {b.edges.push({next:a,road,cost});a.from.push({prev:b,road});}
     };
     let prev=null,s=0;
     for (let i=0;i<road.points.length;i++) {
@@ -96,10 +96,49 @@ function search(start,end) {
   return null;
 }
 
+// How the road runs on beyond a pin, for as far as it does so without a sharp turn: whoever joins the chase comes along it, and the truck
+// drives away on it. (x,z): the way it comes from; links(node): [{next,road}], what can be driven from there.
+const BEYOND=110;
+function runOn(start,{x,z},links) {
+  const points=[],seen=new Set([start]);
+  let at=start,dx=start.point[0]-x,dz=start.point[1]-z,left=BEYOND;
+  while (left>.5) {
+    let best=null;
+    const l=Math.hypot(dx,dz) || 1;
+    for (const {next,road} of links(at)) {
+      const px=next.point[0]-at.point[0],pz=next.point[1]-at.point[1],d=Math.hypot(px,pz);
+      if (seen.has(next) || d<.01) continue;
+      const turn=(px*dx+pz*dz)/(d*l);
+      if (turn>.64 && (!best || turn>best.turn)) best={next,road,turn,d,px,pz};
+    }
+    if (!best) break;
+    const {next,road,d,px,pz}=best,k=Math.min(1,left/d);
+    points.push({x:at.point[0]+px*k,z:at.point[1]+pz*k,road});
+    seen.add(next);left-=d;at=next;dx=px;dz=pz;
+  }
+  return {points,length:BEYOND-Math.max(0,left)};
+}
+
+/** The way from pin to pin. path[0].lead: metres of road before the start, at the head of it; path.at(-1).tail: past the finish. */
 export function pathOnRoads(ways,x,z) {
   const roads=ways.filter(drivable),a=snap(roads,0,0,'start'),b=snap(roads,x,z,'finish');
   connect(roads,[a,b]);
-  return search(a.node,b.node);
+  const path=search(a.node,b.node);
+  if (!path || path.length<2) return path;
+  const of=r=>({width:widthOf(r),oneway:Boolean(r.oneway),bridge:Boolean(r.bridge)});
+  // Each stretch of road is described at its far end, as in the path itself.
+  const after=runOn(b.node,path.at(-2),n=>n.edges),before=runOn(a.node,path[1],n=>n.from.map(({prev,road})=>({next:prev,road})));
+  if (after.length>=1) {
+    path.push(...after.points.map(({x,z,road})=>({x,z,...of(road)})));
+    path.at(-1).tail=after.length;
+  }
+  if (before.length>=1) {
+    const {points}=before;
+    Object.assign(path[0],of(points[0].road));
+    path.unshift(...points.map(({x,z},i)=>({x,z,...(points[i+1]?of(points[i+1].road):{})})).reverse());
+    path[0].lead=before.length;
+  }
+  return path;
 }
 
 // Moving a pin usually reuses the same survey tiles. Keep only a handful of

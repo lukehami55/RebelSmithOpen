@@ -5,7 +5,7 @@ import {solid,roofPlanes,heightAt,within,envelope,ridgeLine,SIDE} from './roof.j
 import {roofSamples} from './read.js';
 import {pointGables} from './frontgables.js';
 import {massRoof} from './roofmasses.js';
-import {closeEnds,runBack} from './roofends.js';
+import {closeEnds,keepUnder,runBack} from './roofends.js';
 
 const CAP=1.3;
 const top=(solids,u,v)=>{
@@ -256,7 +256,17 @@ export function fitRoofs(solids,seen,finish,showy=null,front=showy,next=undefine
     const trial=current.slice();trial[i]=solid({...s,rect,hip,buried:toward});
     if (cost(trial,samples)<cost(current,samples)+.01) current=trial;
   });
-  current=closeEnds(current,obs.dots?.length>30?obs.dots:samples,solids,slopesIn(current[0]),next);
+  // A single slope of a large roof that ends in the open leaves a bare wall as high as its rise. Clerestories of a few feet are built so; a wall of a whole
+  // storey and more is nearly always half of a pair of slopes, the other half lost under a tree or cut off by the outline.
+  if (obs.large) current.forEach((s,i)=>{
+    const high=plain(s) && s.type==='shed'?bareWall(current,i):0;
+    if (high<BARE) return;
+    const pair=bestPiece({...s,joins:[]},samples.filter(([u,v])=>within(s,u,v,-.05)),slopesIn(s),obs);
+    if (!pair) return;
+    const trial=current.slice();trial[i]=solid({...pair.s,buried:null});
+    if (cost(trial,samples)<cost(current,samples)+.05*(high-BARE)+.02) current=trial;
+  });
+  else current=keepUnder(current,closeEnds(current,obs.dots?.length>30?obs.dots:samples,solids,slopesIn(current[0]),next),(obs.ridge ?? Infinity)+1.3);
   const order=current.map((s,i)=>i).filter(i=>current[i].walls && !current[i].decor);
   current=current.map((s,i)=>order.includes(i)?finish(solid({...s,hipped:s.type==='gable' && Boolean(s.hip?.[0] || s.hip?.[1])})):s);
   // Nothing that never shows.
@@ -332,6 +342,18 @@ function drop(solids,seen) {
   let n=0;
   for (const k of keep) at.push(k?n++:-1);
   return solids.filter((_,i)=>keep[i]).map(s=>s.parent>0?solid({...s,parent:at[s.parent]>=0?at[s.parent]:0}):s);
+}
+
+const BARE=2.1;
+/** How far the wall under the high edge of a single slope stands above its own eave and above any roof beside it. */
+export function bareWall(solids,i) {
+  const s=solids[i],others=solids.filter((_,j)=>j!==i),k=s.rise%2,dir=s.rise<2?1:-1,edge=s.rect[k+(dir>0?2:0)];
+  let sum=0;
+  for (const t of [.2,.5,.8]) {
+    const at=d=>{const q=[0,0];q[k]=edge+dir*d;q[1-k]=s.rect[1-k]+t*(s.rect[3-k]-s.rect[1-k]);return q;};
+    sum+=Math.max(0,heightAt(s,...at(0))-Math.max(s.eave,top(others,...at(.15)),top(others,...at(-.15))));
+  }
+  return sum/3;
 }
 
 // The catalogue piece that suits one rectangle's own samples best; with `rise`, a single slope up toward that side is tried too.

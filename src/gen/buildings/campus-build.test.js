@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
-import {belowRidge,emitPitch,measuredPitch} from './massroof.js';
+import {belowRidge,blockPitch,emitPitch,measuredPitch,outbuildingSolids} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
 import {chimneys,pieces,pitchedCampus} from './campus-build.js';
 import {hydrate} from './plan.js';
@@ -92,7 +92,6 @@ test('the distant shell closes the wall over a lower wing',()=>{
   }
   assert.ok(area>45,`${area}`);
 });
-
 test('a slope closed against the wall beside it does not stand up as a gable over the whole long side',()=>{
   // A low hall with a wing across each end, as one survey had it: the long roof was turned round into a gable forty metres wide and twice as high.
   const ring=[[8.3,15.2],[8.3,3.5],[-8.7,3.5],[-8.7,15.2],[-21.6,15.2],[-21.6,-12.1],[21.5,-12.1],[21.5,15.2]],t=hall('Baker Hall',43,27,9,1,1938,{outer:ring,box:[-21.6,-12.1,21.5,15.2],area:978});
@@ -135,4 +134,19 @@ test('a front that a low wing shares keeps the windows of all its floors over th
   assert.equal(got.length,2);assert.ok(Math.abs(got.reduce((n,q)=>n+q.len,0)-e.len)<1e-6);assert.ok(Math.abs(Math.min(...got.map(q=>q.len))-5)<1.1);
   for (const q of got) for (const s of [0,q.len]) assert.ok(Math.hypot(q.at(s)[0]-e.at(q.from+s)[0],q.at(s)[1]-e.at(q.from+s)[1])<1e-6);
   assert.deepEqual(pieces(e,s=>s>20 && s<20.8?3:10).length,1,'a short dip');assert.equal(pieces(e,s=>10+s*.02).length,1,'a gentle change');
+});
+test('a garage has the roof the survey saw, but where the survey met something of several storeys it stays a garage',()=>{
+  const of=eave=>{const up=eave+1.5;return outbuildingSolids({kind:'garage',front:0,f:{area:36,seed:7},district:{pitch:.5,hip:0},reg:{orthogonal:true,local:[[-3,-3],[3,-3],[3,3],[-3,3]]},
+    obs:{good:true,flat:false,ground:0,pitch:27,eave,ridge:up,dots:[],planes:[{pitch:27,a:0,b:.5,c:up,area:18,poly:[[-3,-3],[3,-3],[3,0],[-3,0]]},{pitch:27,a:0,b:-.5,c:up,area:18,poly:[[-3,0],[3,0],[3,3],[-3,3]]}]}});},high=l=>Math.max(...l.map(s=>s.eave));
+  assert.ok(Math.abs(high(of(3.4))-3.3)<.35,`${high(of(3.4))}`);
+  assert.equal(high(of(12)),2.6);
+});
+test('nor over a block of flats, whose wings are set to one eave and closed once more',()=>{
+  const ring=[[-15.2,-7.2],[-15.2,-15.4],[8.8,-15.4],[8.8,-4.9],[-2.4,-4.9],[-2.4,.5],[23.3,.5],[23.3,7.8],[20.9,7.8],[20.9,13.1],[1.9,13.1],[1.9,11.2],[-15.2,11.2],[-15.2,3.6],[-17.7,3.6],[-17.7,-7.2]];
+  const t=hall('Elm Court',41,28.5,9,3,1990,{outer:ring,box:[-17.7,-15.4,23.3,13.1],area:750}),p=hydrate(t.buildingPlan.buildings[0]),q=(a,b,c,area,poly)=>({pitch:22,a,b,c,area,poly});
+  p.obs={good:true,flat:false,ground:0,pitch:22.5,eave:8.4,ridge:10.9,dots:[],planes:[q(0,-.41,12.78,152,[[7,11],[-14,10],[-15,9],[-10,5],[13,6],[17,10],[14,11]]),q(0,.41,8.13,129,[[1,6],[-7,5],[-2,1],[20,0],[20,2],[18,4],[9,5]]),q(0,.4,14.69,103,[[-9,-9],[-15,-14],[-13,-15],[7,-15],[3,-10]]),
+    q(.41,0,14.89,91,[[-14,9],[-16,3],[-16,-7],[-15,-13],[-10,-9],[-9,-5],[-9,2],[-12,7]]),q(-.41,0,7.2,67,[[-9,4],[-9,-8],[-7,-9],[-3,-5],[-3,0],[-7,4]]),q(0,-.41,6.15,57,[[-1,-6],[-3,-6],[-7,-9],[4,-10],[8,-6]])]};
+  p.parts=null;const m=blockPitch(p,0);
+  assert.ok(m?.solids.length>2);
+  for (const s of m.solids) {const w=s.rect[2]-s.rect[0],d=s.rect[3]-s.rect[1];assert.ok(ridgeOf(s)<12.3);assert.ok(s.type!=='gable' || Math.max(w,d)<Math.min(w,d)*2 || (s.axis==='u')===(w>d),`turned round: ${s.rect.map(Math.round)}`);}
 });

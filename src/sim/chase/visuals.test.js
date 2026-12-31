@@ -78,7 +78,7 @@ test('the arrival clears the cab, the view follows a flanking cruiser and reset 
   const visuals=createVisuals({stage,arena:{view:{groundAt:()=>null}}});
   const truck={kind:'truck',x:0,y:5,z:0,yaw:Math.PI/2,speed:0};
   const game={truck,cars:[],strips:[],focus:null},dir=new Vector3();
-  const from={x:14,y:13,z:0,yaw:Math.PI*1.5,pitch:-.105};
+  const from={x:14,y:13,z:0,yaw:Math.PI/2,pitch:-.105};
   visuals.update(.016,game,from,0);
   assert.ok(camera.position.distanceTo(new Vector3(14,13,0))<1e-8);
   for (let i=1;i<=60;i++) {

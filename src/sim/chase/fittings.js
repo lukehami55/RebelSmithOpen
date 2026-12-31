@@ -155,6 +155,56 @@ export function undercarriage(spec) {
   return finish('Patrol undercarriage',.58,.42);
 }
 
+// What makes a road motorcycle a police one: a white fairing with its screen, crash bars, panniers with the lettering, and the light pods.
+// The tyres' inner rings are out of sight; with the rest of this they throw its shadow.
+function bikeTrim(spec) {
+  const {part,bar,finish}=kit(),white=0xe9ecee,dark=0x15181c,gold=0xe5a43c,ink=0x0b1826;
+  const tube=(points,r,color)=>part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),20,r,8),color,0,0,0);
+  // The fairing wraps the lamp from below it to the foot of the screen, open at the back for the forks.
+  const bowl=new THREE.SphereGeometry(1,32,16,Math.PI*1.08,Math.PI*.84,.72,1.45),at=bowl.attributes.position,keep=[],hole=(x,y)=>Math.hypot(x,y-.907)<.132;
+  for (let i=0;i<at.count;i++) at.setXYZ(i,at.getX(i)*.285,at.getY(i)*.27+.955,-at.getZ(i)*.31+.545);
+  const ix=bowl.index.array;
+  for (let i=0;i<ix.length;i+=3) {
+    const [a,b,c]=[ix[i],ix[i+1],ix[i+2]],mx=(at.getX(a)+at.getX(b)+at.getX(c))/3,my=(at.getY(a)+at.getY(b)+at.getY(c))/3;
+    if (!hole(mx,my)) keep.push(a,c,b);
+  }
+  bowl.setIndex(keep);bowl.computeVertexNormals();
+  const inner=bowl.clone();inner.setIndex(keep.map((v,i)=>keep[i-i%3+(2-i%3)]));inner.scale(.985,.995,.99);inner.computeVertexNormals();
+  part(bowl,white,0,0,0);part(inner,dark,0,0,.004);
+  part(new THREE.TorusGeometry(.128,.011,8,28),dark,0,.907,.822);
+  tube([[-.262,.99,.62],[-.2,1.135,.735],[0,1.165,.79],[.2,1.135,.735],[.262,.99,.62]],.009,dark);
+  const {list,width}=strokes('POLICE');
+  for (const s of [-1,1]) {
+    // Pods of light either side of the lamp, and on stalks behind the saddle.
+    const color=s>0?0x225dd4:0xe12634;
+    bar(dark,s*.215,.885,.735,.1,.062,.05,.016);bar(color,s*.215,.885,.752,.086,.048,.04,.014);
+    bar(dark,s*.12,1.06,-.93,.02,.36,.02,.006);bar(dark,s*.13,1.245,-.93,.12,.07,.075,.016);bar(color,s*.13,1.247,-.94,.106,.056,.072,.016);
+    // Crash bars ahead of the shins and beside the boxes.
+    tube([[s*.08,.68,.42],[s*.27,.62,.37],[s*.315,.45,.31],[s*.26,.29,.24],[s*.09,.27,.2]],.0135,0xb9bec2);
+    tube([[s*.14,.5,-.42],[s*.33,.45,-.44],[s*.375,.4,-.62],[s*.36,.4,-.86],[s*.16,.47,-.98]],.012,0xb9bec2);
+    const box=new RoundedBoxGeometry(.19,.29,.48,2,.045);
+    part(box,white,s*.27,.625,-.73);
+    bar(dark,s*.27,.735,-.73,.194,.012,.484,.004);
+    bar(ink,s*.3665,.555,-.73,.004,.05,.42);bar(gold,s*.367,.522,-.73,.004,.012,.42);
+    for (const [ax,ay,bx,by] of list) {
+      bar(ink,s*.367,.634+(ay+by)*.011,-.73-s*(ax+bx-width)*.0152,.004,Math.abs(ay-by)*.022+.013,Math.abs(ax-bx)*.0304+.013);
+    }
+    bar(gold,s*.146,.86,.2,.004,.02,.2);
+  }
+  bar(dark,0,1.07,-.93,.26,.018,.018,.005);
+  bar(dark,0,.93,-.84,.3,.03,.2,.01); // rack
+  bar(white,0,1.03,-.8,.26,.16,.19,.03); // radio box
+  for (const z of spec.axles) part(new THREE.TorusGeometry(.262,.036,6,20).rotateY(Math.PI/2),dark,0,spec.radius,z);
+  const body=finish('Patrol motorcycle',.38,.12);
+  // Clear screen, a little smoked at the foot.
+  const pane=new THREE.CylinderGeometry(.27,.262,.4,20,5,true,-.98,1.96),p=pane.attributes.position;
+  for (let i=0;i<p.count;i++) {const y=p.getY(i)+.2,k=y/.4;p.setXYZ(i,p.getX(i)*(1-.34*k*k),y,p.getZ(i)*.82-.36*y-.06*k*k);}
+  pane.computeVertexNormals();pane.translate(0,1.12,.555);
+  const screen=new THREE.Mesh(pane,new THREE.MeshStandardMaterial({color:0x9db4c0,roughness:.06,metalness:.1,transparent:true,opacity:.24,side:THREE.DoubleSide,depthWrite:false}));
+  screen.name='Screen';body.add(screen);
+  return body;
+}
+
 // A bright core and soft falloff. The lightbar itself is part of the fleet model.
 export function cruisers() {
   const n=64,texels=new Uint8Array(n*n*4).fill(255);
@@ -170,7 +220,15 @@ export function cruisers() {
   const models=new Map();
   function fit(type,spec) {
     if (models.has(type)) return models.get(type).clone();
-    const root=new THREE.Group(),marked=!type.startsWith('sedan');
+    const root=new THREE.Group(),bike=type==='motorcycle',marked=!bike && !type.startsWith('sedan');
+    if (bike) {
+      root.add(bikeTrim(spec));
+      const glow=(material,x,y,z,w,h)=>{const sprite=new THREE.Sprite(material);sprite.position.set(x,y,z);sprite.scale.set(w,h,1);sprite.renderOrder=5;root.add(sprite);};
+      glow(hot,0,.907,.86,.95,.7);
+      for (const s of [-1,1]) {const light=s>0?blue:red;glow(light,s*.215,.885,.8,.85,.6);glow(light,s*.13,1.25,-.94,1.15,.8);}
+      models.set(type,root);
+      return root.clone();
+    }
     if (marked) root.add(policeTrim(type,spec));
     for (const s of [-1,1]) {
       const light=s>0?blue:red;

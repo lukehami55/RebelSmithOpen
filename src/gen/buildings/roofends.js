@@ -2,7 +2,7 @@
 // leaves half a gable standing in the air; one that falls against a taller wall drains into the house. The survey shows either now and
 // then, where a tree, a gap in the returns or an outline drawn too tight hides the other half. No builder makes them, so the kit has no
 // such piece: whatever was fitted is completed here to the piece of the catalogue that explains the returns best.
-import {solid,within,heightAt,planeAt,sideNormal} from './roof.js';
+import {solid,within,heightAt,planeAt,sideNormal,ridgeOf} from './roof.js';
 
 const STEP=.3,LEAST=.9,DROP=.5,CLIMB=.12,CAP=1.3;
 const slopeAt=(s,u,v)=>{let h=Infinity,g=s.planes[0];for (const p of s.planes) {const y=planeAt(p,u,v);if (y<h) {h=y;g=p;}}return g;};
@@ -59,6 +59,19 @@ function runIn(solids,w,side,eave) {
   return t && t!==open && t.slope===w.slope?solid({...t,side:w.side,joins:[...new Set([...w.joins ?? [],side])]}):null;
 }
 
+/**
+ * A slope closed against a wall must not stand up over the survey, say as the gable of a whole long side: a piece that rose so stays as it was, one that was
+ * as high before comes down to it. limit: how high.
+ */
+export const keepUnder=(was,now,limit)=>now.map((s,i)=>{
+  const top=ridgeOf(s);
+  if (s===was[i] || !(top>limit)) return s;
+  return top>ridgeOf(was[i])+.6?was[i]:s.eave<limit-.3?solid({...s,slope:s.slope*(limit-s.eave)/(top-s.eave)}):s;
+});
+
+/** A gable over a long side: the ridge runs the short way of a long piece. Nobody builds it; the returns of one slope alone can look like it. */
+const broad=t=>{const w=t.rect[2]-t.rect[0],d=t.rect[3]-t.rect[1],long=Math.max(w,d);return t.type==='gable' && long>14 && long>Math.min(w,d)*1.6 && (t.axis==='u')!==(w>d);};
+
 const PLAIN={hip:[false,false],rise:null,buried:null,joins:[],lift:null};
 /**
  * How well one piece of a roof explains the returns within `box`, the others staying: {miss(piece), eaves(piece) (the heights its eave could have)}.
@@ -105,10 +118,8 @@ export function closeEnds(solids,dots,ground,slopes,next=()=>false) {
     let room=0;
     while (room<deep-.01 && [.03,.2,.4,.6,.8,.97].filter(o=>stands(...reach(room+.15,o))).length>4) room=Math.min(deep,room+.3);
     // A true single slope stays: low as such roofs are, or half of a pair whose other half is the house next door, and the returns lie on it.
-    if (room<.6) {
-      const high=mine.filter(([u,v])=>heightAt(s,u,v)>s.eave+s.slope*deep*.5),on=high.filter(([u,v,y])=>Math.abs(y-heightAt(s,u,v))<.3).length;
-      if (high.length>11 && on>high.length*.7 && (s.slope<.36 || [.2,.5,.8].filter(o=>next(...reach(.7,o))).length>1)) {kept.add(i);continue;}
-    }
+    const high=mine.filter(([u,v])=>heightAt(s,u,v)>s.eave+s.slope*deep*.5),lies=high.length>11 && high.filter(([u,v,y])=>Math.abs(y-heightAt(s,u,v))<.3).length>high.length*.7;
+    if (room<.6 && lies && (s.slope<.36 || [.2,.5,.8].filter(o=>next(...reach(.7,o))).length>1)) {kept.add(i);continue;}
     for (const d of new Set([room,room*.5])) if (d>.55) {const rect=s.rect.slice();rect[hi]+=up?d:-d;add(0,{type:'gable',axis:across,rect,lift:lifted(s.slope*(deep-d))});}
     // Or the ridge drawn in from an outer wall: the short side of a saltbox.
     for (const c of [.2,.33]) if (deep*c>.55) add(.006,{type:'gable',axis:across,lift:lifted(s.slope*deep*(1-2*c))});
@@ -116,7 +127,9 @@ export function closeEnds(solids,dots,ground,slopes,next=()=>false) {
     for (const slope of [...new Set([s.slope,...slopes])].slice(0,4)) for (const axis of ['u','v']) free({type:'gable',axis,slope});
     // A lean-to climbs no higher than what it leans on.
     for (const slope of [.35,.25,.17,.1,.04]) if (slope<s.slope) free({type:'shed',rise:s.rise,slope,buried:s.buried});
-    const to=put(now,i,tries,all.length);
+    let to=put(now,i,tries,all.length);
+    // Not a gable over the long side: another piece, and where the returns lie on the slope itself it must do as well by them, else the slope stays.
+    if (to && broad(to[i])) {to=put(now,i,tries.filter(q=>!broad(q.t)),all.length,lies?miss(s)+.03:Infinity);if (!to && lies) {kept.add(i);continue;}}
     if (to) now=to;else {now=now.slice();now[i]=solid({...s,slope:Math.min(s.slope,.45/deep)});kept.add(i);}
   }
   // A slope that falls against the gable end of a wing: the wing runs on until its ridge dies into that slope. Its eave may move to where
@@ -142,7 +155,7 @@ export function closeEnds(solids,dots,ground,slopes,next=()=>false) {
     const i=e.solid,s=now[i],{miss,eaves}=judge(now,i,s.rect,dots),tries=[],k=e.side%2;
     seen.add(i);
     for (const o of [{type:'shed',rise:(e.side+2)%4,buried:(e.side+2)%4},{type:'gable',axis:k?'v':'u',buried:(e.side+2)%4}]) for (const slope of new Set([s.slope,s.slope/2,.33,.17])) for (const y of eaves(solid({...s,...PLAIN,...o,slope}))) {
-      const t=solid({...s,...PLAIN,...o,slope,eave:Math.max(1.9,y)});tries.push({t,e:miss(t)});
+      const t=solid({...s,...PLAIN,...o,slope,eave:Math.max(1.9,y)});if (!broad(t) || broad(s)) tries.push({t,e:miss(t)});
     }
     now=put(now,i,tries,all.length,miss(s)+.03) ?? now;
   }

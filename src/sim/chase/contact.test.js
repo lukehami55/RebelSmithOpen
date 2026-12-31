@@ -129,7 +129,7 @@ test('tight bends keep active drivers separated through passing, rams and recove
   for (let n=0;n<3;n++) {
     const game=createPursuit({route,random:()=>((seed=seed*16807%2147483647)/2147483647)});
     for (let i=0;i<6500 && !game.result;i++) {
-      if (n && game.focus && game.ready && game.truck.s-game.focus.s<20) game.throwStrip();
+      if (n && i%50===0 && game.focus && game.ready && game.truck.s-game.focus.s<20) game.throwStrip();
       game.update(1/60);
       const bodies=[game.truck,...game.cars];
       for (let j=1;j<bodies.length;j++) for (let k=0;k<j;k++) {

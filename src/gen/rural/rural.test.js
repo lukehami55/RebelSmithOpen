@@ -171,10 +171,10 @@ test('a field photographed bare is sown all the same; the wheat and fallow of th
   assert.equal(sownYearly('farmland',{lon:-83,lat:40}),true);assert.equal(sownYearly('farmland',{lon:-117.2,lat:46.8}),false);
   assert.equal(sownYearly('farmland',{lon:-83,lat:40,arid:true}),false);assert.equal(sownYearly('grain',{lon:-83,lat:40}),false);
 });
-test('hay lies in rows only where the picture shows them, and stands like a meadow at other times',()=>{
+test('hay stands like a meadow, whatever stripes the picture shows; only the catalogue lays it in rows',()=>{
   const p=site('farm',200,200),t=tile(),o={id:'h',shape:p,box:p.box,crop:'hay',yaw:0,across:4.8,growth:1};
   assert.equal(planField(o,t).pieces.length,0);
-  assert.ok(planField({...o,windrows:true},t).pieces.length>10);
+  assert.ok(planField(o,t,{crop:'hay'}).pieces.length>10);
   assert.equal(fieldFinish({crop:'hay',depth:.5},{}).cls,CLASS.rough);
   assert.equal(fieldFinish({crop:'hay',dormant:true,depth:.5},{arid:true}).cls,CLASS.lawn);
 });

@@ -72,7 +72,7 @@ const PIN=`<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"><p
 /** {container, onPin(lat,lon), start, player {lat,lon,heading}, mark {lat,lon}} -> {show(place,{fly}), centre(), resize(), dispose()} */
 export async function createMap({container,onPin,start=null,player=null,mark=null}) {
   const gl=await mapLibre();
-  const release=await new MapSource(()=>{}).release({signal:AbortSignal.timeout(4000),count() {}}).catch(()=>RELEASE);
+  const release=await new MapSource(()=>{}).release();
   const map=new gl.Map({container,style:style(release),center:start?[start.lon,start.lat]:[-96.2,38.4],zoom:start?start.zoom ?? 14:3.55,...mapLimits,maxZoom:18.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
     renderWorldCopies:false,attributionControl:{compact:true,customAttribution:'© OpenStreetMap contributors · OpenFreeMap'},fadeDuration:120});
   map.touchZoomRotate.disableRotation();

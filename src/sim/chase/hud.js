@@ -46,8 +46,6 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
     cover() {cover.hidden=false;},
     reveal() {
       cover.hidden=true;
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-        document.getElementById('scene').animate([{opacity:0},{opacity:1}],450);
     },
     replay() {finish.hidden=true;film.hidden=false;progress.style.transform='scaleX(0)';exit.focus();},
     scrub(t) {progress.style.transform='scaleX('+t+')';},
@@ -63,7 +61,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
       }
       set(left,distanceText(length*(1-game.progress))+' left');
       set(score,disabled(game.score));
-      set(hint,waiting?'Loading road ahead…':help?(hosted?'Throw a beanbag to deploy a spike strip':'Press Space to throw a spike strip'):'');
+      set(hint,waiting?'Loading road ahead…':help?(hosted?'':'Press Space to throw a spike strip'):'');
     },
     impact() {
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches)

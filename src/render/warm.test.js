@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {drawOnce,layoutOf,speck} from './warm.js';
+import {createWeights,drawOnce,layoutOf,speck} from './warm.js';
 import {neverWet,otherwise} from './add-light.js';
 import {env} from './environment.js';
 import {Many,createLedger,createRuns} from '../game/character/many.js';
@@ -81,4 +81,18 @@ test('what may not be drawn yet is passed over, and what was met is known again 
   assert.deepEqual(drawn(),[b]);
   one.material=new THREE.MeshBasicMaterial();
   assert.deepEqual(drawn(),[one.material]);
+});
+
+test('a turn holds as much as it is told to by how long the programs are: a long one goes alone, one that was drawn before counts for less',()=>{
+  const scene=new THREE.Scene(),g=new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(9),3)),met=new Set();
+  const lengths={a:1e5,b:1e5,car:1.6e5,c:.5e5},programs=new Map(),programOf=m=>programs.get(m);
+  const add=(name,slow=false)=>{const m=new THREE.MeshBasicMaterial({name});if (slow) m.userData.slowLink=true;programs.set(m,{id:name,name,isReady:()=>true,getAttributes:()=>({})});scene.add(new THREE.Mesh(g,m));return m;};
+  const a=add('a');add('b');add('car',true);add('c');
+  const weigh=createWeights(programOf,p=>lengths[p.name]),turn=most=>{let l=[];drawOnce(scene,()=>{l=scene.children.at(-1).children.map(m=>m.material.name);},met,most,programOf,null,null,weigh);return l;};
+  assert.deepEqual(turn(2.3),['a','b']);
+  assert.deepEqual(turn(2.3),['car']);
+  assert.deepEqual(turn(2.3),['c']);
+  assert.deepEqual(turn(2.3),[]);
+  assert.ok(weigh({material:a})<.6);
+  assert.ok(weigh({material:a,geometry:{attributes:{position:{array:{byteLength:8e6}}}}})>4,'a large shape is weighed too');
 });

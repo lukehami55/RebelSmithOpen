@@ -22,7 +22,7 @@ export async function createSetupMap({container,panel=null,onPick,onMove,onDrag,
     const b=container.getBoundingClientRect(),p=panel?.getBoundingClientRect();
     if (!p || !b.width) return;
     const beside=p.left>b.left+b.width*.3;
-    map.setPadding({top:0,left:0,right:beside?b.right-p.left+p.width*.14:0,bottom:beside?0:b.bottom-p.top});
+    map.setPadding({top:0,left:0,right:beside?Math.max(0,b.right-p.left+p.width*.14):0,bottom:beside?0:Math.max(0,b.bottom-p.top)}); // (after Play the panel goes out at the side)
   }
   clear();
   map.fitBounds([[-125.2,24],[-66.4,49.8]],{animate:false,padding:18});

@@ -251,7 +251,7 @@ export function createSetup(options) {
       if (disc) disc.init({map,say,change:refresh,place(name) {
         const {node,caption}=cards.start;
         node.classList.toggle('set',Boolean(name));caption.textContent=name || cards.start.name;
-      }});
+      }}).then(()=>{if (input.value && document.activeElement===input) input.oninput();}); // typed before the list of courses was there
       refresh();
       if (pins.start) map.fly(pins.start,15.5,true);
     },error=>{mapping=null;say('The map could not load. Check the connection and reload.',true);console.warn(error);});

@@ -56,8 +56,6 @@ async function build() {
   const destruct=createDestruction({scene:stage.scene,world:view,effects,events:{on() {},emit:heard},renderer:stage.renderer,camera:stage.camera,detail,burns:{homes:false,max:10}});
   const water=createWater({scene:stage.scene,effects,detail,random}),engine=createEngine(stage.scene);
   engine.show(false);
-  // Asking the card what it thinks of a program holds everything up the first time that program draws.
-  stage.renderer.debug.checkShaderErrors=import.meta.env.DEV;
   // The halo of the game's own flames ends where its disc does only once the tones are mapped: here the discs are large enough to see.
   const halo=stage.scene.getObjectByName('fire bloom').material;
   halo.fragmentShader=halo.fragmentShader.replace(/(#include <colorspace_fragment>)/,'$1\ngl_FragColor.rgb*=smoothstep(1.,.3,r);');
