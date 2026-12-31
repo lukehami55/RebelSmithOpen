@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
-import {belowRidge,blockPitch,measuredPitch} from './massroof.js';
+import {belowRidge,blockPitch,measuredPitch,outbuildingSolids} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
 import {pitchedCampus} from './campus-build.js';
 import {hydrate} from './plan.js';
@@ -100,6 +100,12 @@ test('a slope closed against the wall beside it does not stand up as a gable ove
   const m=measuredPitch(p,.5);
   assert.ok(m?.solids.length>2);
   for (const s of m.solids) assert.ok(ridgeOf(s)<12.5,`${s.axis} ${ridgeOf(s)}`);
+});
+test('a garage has the roof the survey saw, but where the survey met something of several storeys it stays a garage',()=>{
+  const of=eave=>{const up=eave+1.5;return outbuildingSolids({kind:'garage',front:0,f:{area:36,seed:7},district:{pitch:.5,hip:0},reg:{orthogonal:true,local:[[-3,-3],[3,-3],[3,3],[-3,3]]},
+    obs:{good:true,flat:false,ground:0,pitch:27,eave,ridge:up,dots:[],planes:[{pitch:27,a:0,b:.5,c:up,area:18,poly:[[-3,-3],[3,-3],[3,0],[-3,0]]},{pitch:27,a:0,b:-.5,c:up,area:18,poly:[[-3,0],[3,0],[3,3],[-3,3]]}]}});},high=l=>Math.max(...l.map(s=>s.eave));
+  assert.ok(Math.abs(high(of(3.4))-3.3)<.35,`${high(of(3.4))}`);
+  assert.equal(high(of(12)),2.6);
 });
 test('nor over a block of flats, whose wings are set to one eave and closed once more',()=>{
   const ring=[[-15.2,-7.2],[-15.2,-15.4],[8.8,-15.4],[8.8,-4.9],[-2.4,-4.9],[-2.4,.5],[23.3,.5],[23.3,7.8],[20.9,7.8],[20.9,13.1],[1.9,13.1],[1.9,11.2],[-15.2,11.2],[-15.2,3.6],[-17.7,3.6],[-17.7,-7.2]];
