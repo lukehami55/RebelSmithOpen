@@ -233,7 +233,7 @@ export function markFoot(tile,planting) {
       const o=(r*size+k)*4,c=o+plane*2,x=w+(k+.5)*cell,z=n+(r+.5)*cell;
       if (data[c+3]!==255 || data[c+2]<140 || data[plane*3+o+3]>127 || data[o]+data[o+1]+data[o+2]+data[o+3]<110 || Math.hypot(x-p.x,z-p.z)>reach) continue;
       const side=tile.verge?.at(x,z);
-      if (side && side.d+(side.mow<.5?0:wander(...fixedOf(x,z,tile.origin)))<side.mow || mown?.home(x,z)>0) continue;
+      if (side && side.d+(side.mow<.5?0:wander(...fixedOf(x,z,tile.origin)))<side.mow || mown && (mown.home(x,z)>0 || mown.town(x,z)>.5 && mown(x,z)>0)) continue;
       for (const [q,share] of [[0,.9],[1,.55],[3,.7]]) {const v=Math.round(data[o+q]*share);data[o+q]-=v;data[o+2]+=v;}
       data[c+3]=FOOT;
     }
