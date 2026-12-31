@@ -47,3 +47,30 @@ Counted on photographs of dated halls, labelled before any rule was tried:
   What would tell it is the style a register names, not the outline.
 - **Storeys.** The taller a hall of today, the higher its storeys: 4.1 m up to 13 m, 4.8 at 22 m, 5.1 from 26 m. Of 103 halls of 19 m and more with
   height and floors on the map 37 get the right number, before 19; one or more too many 34, before 66.
+- **Halls since 1986 that are not of glass**, and the schools, clinics, offices and halls of towns of those years: 26 on 24 campuses and 38 in towns, a
+  random draw of dated ones with a photograph (Wikidata, Wikimedia Commons). A photograph shows one side or two, so these are low counts.
+
+  |                                             | campus, 26 | town, 38 | together | the kit draws it for |
+  |---------------------------------------------|----:|----:|-----:|-----:|
+  | flat roof with a thin edge                   | 20 | 28 | 75 % | all with a flat roof |
+  | way in higher than the rest, or before it    |  9 | 21 | 47 % | 46 to 62 % |
+  | a second stuff on a part of the walls        | 11 | 14 | 39 % | 50 % of long walls |
+  | a foot of stone, dark or pale                |  9 | 15 | 38 % | 52 % |
+  | windows in groups or pairs, wall between     |  6 | 14 | 31 % | 38 % |
+  | pale bands through the wall                  |  6 | 12 | 28 % | 25 % |
+  | bands of windows                             |  7 |  9 | 25 % | 8 % |
+  | stair or corner tower                        |  7 |  8 | 23 % | 32 % of two floors and more |
+  | upright strips of windows                    |  5 |  4 | 14 % | 20 % |
+  | screens on the roof                          |  2 |  4 |  9 % | no |
+  | top floor set back                           |  1 |  2 |  5 % | no |
+- **When a school was built, from the homes about it** (5,898 with a year in Wikidata): since 1986 are 15 in 100 where the homes are older than 1975, 31 at
+  1985 to 1995, 56 where half the homes are since 1995. The year is often that of the school and not of its building, so the true shares are higher.
+- **Bands of windows** are drawn less often than they stand. On 16 places not used for the kit it was no better than the even rows before it (closer 5,
+  further off 5): four of the five losses were bands of glass where the photograph has single windows or blank brick. With few of them it was judged
+  again on other places.
+- **Sloped roofs of halls** (165 university buildings with a mapped roof shape on 44 campuses, the word of the map hidden). Where the survey says
+  "sloped", though of too few returns to be trusted with the planes, the map says so too: 8 of 8. They were drawn flat, and so were those whose mapped floors do not fit
+  under the eaves.
+- **Halls the survey never saw.** Each of 186 well surveyed halls of 37 campuses hidden in turn, its age guessed without its roof: sloped when it is under
+  1500 m2 and half or more of the halls within 250 m are, gives 139 right, before (some old narrow ones by lot) 126; on the ten campuses the
+  share was not chosen on 35 of 48, before 30. The size was chosen on all of them. Large unnamed ones stay flat.
