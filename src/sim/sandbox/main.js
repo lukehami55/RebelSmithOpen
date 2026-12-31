@@ -11,6 +11,8 @@ import {launchOf,readShot,worldVelocity} from '../shot.js';
 import {createBall,ordinaryBackspin} from '../ball.js';
 import {createLink} from '../link.js';
 import {createSetup} from '../setup.js';
+import {early} from '../balls.js';
+import {WRECK} from '../games.js';
 import {createHud} from './hud.js';
 import {arrival,createKeep,note,notes} from './keep.js';
 import {toGeo,toWorld,withinLower48} from '../../data/geography.js';
@@ -24,7 +26,7 @@ import {createArrival} from '../../ui/arrival.js';
 import {startFailed} from '../../ui/startup.js';
 import {spanOf} from './minimap.js';
 
-const params=new URLSearchParams(location.search),base=params.has('projectile')?projectileFrom(params.get('projectile')):PROJECTILES.frisbee,form=formOf(base.id),settings=loadSettings(params),tier=TIERS[settings.quality];
+const params=new URLSearchParams(location.search),base=early.ball || params.has('projectile')?projectileFrom(early.ball ?? params.get('projectile')):PROJECTILES.frisbee,form=formOf(base.id),settings=loadSettings(params),tier=TIERS[settings.quality];
 const canvas=document.getElementById('scene'),keep=createKeep(base.id);
 note('load',{how:arrival(),url:location.search});
 addEventListener('error',e=>note('error',{message:String(e.message).slice(0,160)}));
@@ -65,7 +67,7 @@ const tally=createTally();
 // The game's own arrival: the place assembles as a model while it is built, and its camera comes down to where the throw is from.
 const arriving=createArrival({onCancel:()=>toSetup()});
 document.body.append(arriving.root);
-const setup=createSetup({ball:base,onPlay:open,target:false,title:`Grow & Wreck / ${base.name}`,heading:'Select a place to wreck'});
+const setup=createSetup({...WRECK,ball:base,onPlay:open});
 
 /** Throws are wanted whenever there is one to take, on screen and not paused. */
 function tell() {

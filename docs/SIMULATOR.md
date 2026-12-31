@@ -14,8 +14,12 @@ This follows the scripts referenced by each page and rejects a simulator staged 
 Navigate WebView2 to
 
 ```
-https://lukehami55.github.io/RebelSmithOpen/simulator.html?projectile=golf
+https://lukehami55.github.io/RebelSmithOpen/simulator.html
 ```
+
+with `window.rebelsmith={whole:true,balls:true}` set before the page's own scripts. In the two games that need a ball, the target game and Destruction, the player chooses it on the setup;
+none is chosen for them, and Play waits for it. The page then says which with `rs:ball:<projectile>`. For another ball the page opens itself again with `projectile` in its address and the
+pins behind the `#`, so a launcher must allow that one navigation. A launcher that chooses the ball itself leaves `balls` out and names it:
 
 | Launcher choice | `projectile` |
 |---|---|
@@ -24,7 +28,7 @@ https://lukehami55.github.io/RebelSmithOpen/simulator.html?projectile=golf
 | Football | `football` |
 | Soccer Ball | `soccer` |
 
-The launcher's own labels work too, URL-encoded (`Soccer%20Ball`). Missing or unknown means golf. To change the projectile, navigate again.
+The launcher's own labels work too, URL-encoded (`Soccer%20Ball`). Missing or unknown means golf.
 `quality=low|balanced|high` may be added; otherwise it is chosen from the graphics card.
 
 Shots go in with `CoreWebView2.PostWebMessageAsJson(json)` (`PostWebMessageAsString` is read too):
@@ -46,7 +50,8 @@ Shots go in with `CoreWebView2.PostWebMessageAsJson(json)` (`PostWebMessageAsStr
 
 Shots and tracker messages are the same in every mode.
 
-Every mode opens on the same setup: a map over the whole window and one panel at its right (`src/sim/setup.js`, `setup.css`), with the game's name, what to select, and one large button.
+Every mode opens on the same setup: a map over the whole window and one panel at its right (`src/sim/setup.js`, `setup.css`), with the game's name, a heading and picture cards for each choice, and Play. Its measures are those of
+RebelSmith's other games: see [SETUP-LOOK.md](SETUP-LOOK.md). `node tools/look/setup.mjs` checks all of them, `node tools/look/setup-play.mjs` plays with one ball and then another.
 
 Anything that is not a valid shot is ignored. The page posts strings (`TryGetWebMessageAsString`):
 
@@ -56,15 +61,16 @@ Anything that is not a valid shot is ignored. The page posts strings (`TryGetWeb
 | `tracker:pause` | The menu opens, play finishes, the chase waits for road data, the player returns to setup, or the page is hidden or left |
 | `rs:whole` | Only where the launcher has set `window.rebelsmith={whole:true}` before the page's own scripts: the page has a header and a way out of its own, so the launcher may give it the whole window |
 | `rs:exit` | Only there too: the player chose Exit, on the setup or in a menu |
+| `rs:ball:golf` and the like | Only where `balls` is set as well: the ball the player chose, before `tracker:connect` |
 
 `tracker:connect` and `tracker:pause` always alternate. A launcher that says nothing gets neither of the other two, and the page then shows no Exit. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway and Fire Brigade accept successive throws while an earlier one is still in flight. Save the City keeps up to four shells in the air.
 
 ## Disc Golf
 
-Select **Disc golf** on the Frisbee setup screen or open `simulator.html?mode=disc-golf`. Configure the launcher for a Frisbee. Outside WebView2, mouse and keyboard controls are available automatically.
+Open `simulator.html?mode=disc-golf`. Configure the launcher for a Frisbee. Outside WebView2, mouse and keyboard controls are available automatically.
 
 1. Search by course name or state, or navigate to a park. Green dots have numbered OpenStreetMap holes. Gold dots use generated holes. Click open land at street zoom to plan a custom round. For a quick start, try Wabun Disc Golf Course in Minnesota.
-2. Preview the tee numbers, gold baskets and routes. Choose 3, 9, 18 or the available hole count, or select one hole for practice. An asterisk means the game estimated par from the route length. Start the round.
+2. Preview the tee numbers, gold baskets and routes. Choose 1, 3, 9, 18 or the available hole count, or click a tee to play that hole alone. An asterisk means the game estimated par from the route length. Start the round.
 3. Aim with the arrows. Choose a driver for distance, a midrange for control or a putter for short throws. With a tracker, throw at the screen. On desktop hold Space or the throw button for power, then release. Drag up or down while pressing the button to change launch angle.
 4. RHBH means right-hand backhand. It turns right at speed and fades left as it slows. Left-hand forehand (LHFH) has the same spin. Switch to LHBH / RHFH to reverse the curve. Hyzer tilts toward the fade, anhyzer away from it. Nose changes the pitch relative to the throw. The tracker measures motion and screen contact. The simulation estimates spin rate from release speed and lets you change it. The disc profiles are tuned approximations.
 5. Play from the lie after each throw. A suspended disc is marked on the ground. Water or a lost disc adds a penalty throw. Centre the putt in the chains. Glancing or fast impacts can bounce out. The tracker pauses for the scorecard. Choose **Next hole** to resume. Best totals for each layout are saved locally when storage is available. Esc opens the menu.
@@ -75,7 +81,7 @@ Run `node tools/look/disc-golf.mjs` in the same Chrome test environment as the o
 
 ## Getaway
 
-Open `simulator.html?mode=chase`. Choose Start and Finish on the map, review the green route and its time, then choose **Play**. The loading view descends into the truck bed. The driver follows the route and the camera turns toward the nearest pursuing cruiser.
+Open `simulator.html?mode=chase`. Choose Start and Finish on the map, review the green route and the time at its end, then choose **Play**. The loading view descends into the truck bed. The driver follows the route and the camera turns toward the nearest pursuing cruiser.
 
 - **Pins.** Place them 250 m to 8 km apart. Each snaps to a drivable street within 150 m. The route must be at least 200 m long. The planner follows mapped connections and one-way directions. If it cannot find a route in the surrounding streets, move a pin. The time estimate assumes about 20 m/s. Corners, traffic and impacts can slow the truck.
 - **Throws.** Use the usual WebView2 shot message. For example, `{"type":"shot","x":0.5,"y":0.45,"speed":12}` throws toward the cruiser in view. Screen contact shifts the throw left or right and controls hang time. Speed affects range. Strips unfold after landing and never run out. For a keyboard test press **Space** once per throw. **Esc** pauses or resumes.

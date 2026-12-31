@@ -307,13 +307,13 @@ function laneSheet(wear,edge,lines,j,s0,s1,on) {
   // and keep a class-based estimate where the survey has no counts.
   const lanes=Math.max(1,(edge.lanes?.[0] ?? 1)+(edge.lanes?.[1] ?? 0))*(edge.oneway?2:1);
   const busy=edge.aadt>0?Math.min(1,.24+.68*Math.sqrt(edge.aadt/(lanes*5500))):Math.min(1,.12+.12*(edge.rank ?? 4));
-  // Between two yellow lines is a median or a shared turn lane, not a travelled lane.
+  // Between two yellow lines is a median, which has no lane's wear, or a shared turn lane: the same mat with the same cracks, but few drive on it.
   const yellow=i=>i<lines.length && lines[i].color[2]<.4;
   const newA=anew(edge,0,on.a),newB=anew(edge,edge.length,on.b);
   let list,first=true;
   for (let k=1;k<order.length;k++) {
-    const A=offs[order[k-1][1]],B=offs[order[k][1]],gap=order[k][0]-order[k-1][0];
-    if (gap<.9 || gap>11 || yellow(order[k-1][1]) && yellow(order[k][1])) continue;
+    const A=offs[order[k-1][1]],B=offs[order[k][1]],gap=order[k][0]-order[k-1][0],shared=yellow(order[k-1][1]) && yellow(order[k][1]);
+    if (gap<.9 || gap>11 || shared && !edge.centre) continue;
     // The wide shoulder beyond a merge is not a second travelled lane.
     const shoulder=gap<2.7 || edge.oneway && !edge.link && edge.lanes[0]===1 && shoulderOnly(edge) && A(mid)>laneOffsets(edge).forward[0];
     list??=samples(slice(edge.points,s0,s1),STEP);
@@ -335,7 +335,7 @@ function laneSheet(wear,edge,lines,j,s0,s1,on) {
       const [dx,dz]=on.a && s<.02 && j.a?j.a.tangent:on.b && s>edge.length-.02 && j.b?j.b.tangent:[v.dx,v.dz];
       // And square with the place they meet: a line drawn beside it ends a finger short, and the two ends left a pale hair across the street.
       const node=on.a && s<.02?edge.a:on.b && s>edge.length-.02?edge.b:null,off=node?(node.x-v.x)*dx+(node.z-v.z)*dz:0,to=Math.abs(off)<.1?off:0;
-      return {x:v.x+dx*to,z:v.z+dz*to,dx,dz,a,b,c,k:shoulder?0:Math.max(0,ends)*Math.min(1,busy*(.85+.35*braking))*(.4+.6*n),at:alongWay(edge,s),cut:newA && s<.02 || newB && s>edge.length-.02};
+      return {x:v.x+dx*to,z:v.z+dz*to,dx,dz,a,b,c,k:shoulder?0:Math.max(0,ends)*Math.min(1,busy*(.85+.35*braking))*(shared?.3:1)*(.4+.6*n),at:alongWay(edge,s),cut:newA && s<.02 || newB && s>edge.length-.02};
     });
     const row=w=>w.id ??= [w.a,w.c,w.b].map((o,i)=>{
       wear.uv.push(o-w.c,w.at);

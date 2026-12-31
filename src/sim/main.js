@@ -19,6 +19,8 @@ import {TARGET,targetHit,roundInput} from './rules.js';
 import {practiceTarget} from './practice.js';
 import {createLink} from './link.js';
 import {createSetup} from './setup.js';
+import {early} from './balls.js';
+import {TREK} from './games.js';
 import {createHud} from './hud.js';
 import {obstacleName,readLie} from './lie.js';
 import {clicking,createCharge} from './charge.js';
@@ -28,7 +30,7 @@ import {reduced} from '../ui/dom.js';
 import {createMapSource} from '../game/nav/map-source.js';
 
 const params=new URLSearchParams(location.search),disc=params.get('mode')?.toLowerCase()==='disc-golf';
-const ball=disc?golfDisc():projectileFrom(params.get('projectile')),settings=loadSettings(params),tier=TIERS[settings.quality];
+const ball=disc?golfDisc():projectileFrom(early.ball ?? params.get('projectile')),settings=loadSettings(params),tier=TIERS[settings.quality];
 const canvas=document.getElementById('scene');
 document.title=`${ball.name} | RebelSmith Simulator`;
 // Charged and let go by hand with ?click (a computer without the launcher's camera).
@@ -52,7 +54,7 @@ let course=null,scores=[];
 const discOptions=disc?{sample,onNext:nextHole}:null;
 const hud=createHud({ball,onAim:aimBy,onMenu:pause,onResume:resume,onRestart:newRound,onSetup:toSetup,
   discOptions,charge:CLICK?createCharge({sample,word:ball.ground?'shoot':'throw',onShot:receive}):null,onQuiet() {if (state==='ready') ready();}});
-const setup=createSetup(disc?{ball,tabs:true,onPlay:beginCourse,target:false,title:'Disc Golf',heading:'Select a course',disc:coursePicker()}:{ball,tabs:ball.id==='frisbee',onPlay:open,title:`Target Trek / ${ball.name}`});
+const setup=createSetup(disc?{ball,onPlay:beginCourse,target:false,title:'Disc Golf',heading:'Select a course',words:{pin:'Course'},disc:coursePicker()}:{...TREK,ball,onPlay:open});
 const arriving=createArrival({onCancel:toSetup});
 document.body.append(arriving.root);
 

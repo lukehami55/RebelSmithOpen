@@ -15,7 +15,7 @@ try {
     const destination=mode==='chase'?arg('to','44.973,-93.255'):arg('target','44.9768,-93.263');
     const sport=['golf','frisbee','football','soccer'].includes(mode);
     const choice=sport?'projectile':'mode';
-    await page.goto(session.url.replace(/index\.html$/,'')+`simulator.html?qa&click&quality=${quality}&${choice}=${mode}`);
+    await page.goto(session.url.replace(/index\.html$/,'')+`simulator.html?qa&click&quality=${quality}&${choice}=${mode}${mode==='destruction'?'&projectile=frisbee':''}`);
     await page.waitForFunction(()=>(window.chase || window.sim || window.sandbox)?.setup.map);
     if (sport) assert.equal(await page.evaluate(()=>window.sim.ball.id),mode);
     await page.evaluate(({mode,start,end})=>{

@@ -8,20 +8,6 @@ export function grade(rise,run) {
   return percent?`${percent}% ${rise>0?'uphill':'downhill'}`:'Level';
 }
 
-/** A coarse check against visible map layers only. Never promise an open line before the world loads. */
-export function mapLie(sample) {
-  const surface=f=>({house:'Building',building:'Building',water:'Water',green:f.properties?.class==='wood'?'Woods':'Grass',
-    park:'Park',grounds:'Recreation ground',path:'Path',minor:'Road',service:'Road',primary:'Road',secondary:'Road',tertiary:'Road',motorway:'Road'})[f.layer.id];
-  const first=sample(0).map(surface),start=first.find(Boolean) ?? 'Unmarked ground';
-  let woods=false;
-  for (let i=0;i<=32;i++) {
-    const here=i?sample(i/32).map(surface):first;
-    if (here.includes('Building')) return {start,warning:'Building on line'};
-    if (here.includes('Woods')) woods=true;
-  }
-  return {start,warning:woods?'Woods on line':''};
-}
-
 export function obstacleName(kind) {
   return ({chains:'Chain-out',tray:'Rim',band:'Top band',pole:'Pole',tree:'Tree',building:'Building',fence:'Fence',car:'Car',wall:'Wall',ground:'Terrain',vegetation:'Vegetation',foliage:'Leaves'})[kind] ?? 'Obstacle';
 }

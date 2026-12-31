@@ -16,7 +16,7 @@ page.on('console',m=>{if (m.type()==='error' && report.errors.length<50) report.
 await cacheAlso(session.context,arg('also',''));
 try {
   const root=session.url.replace(/index\.html$/,'');
-  await page.goto(`${root}simulator.html?qa=1&quality=${arg('quality','balanced')}`,{waitUntil:'domcontentloaded'});
+  await page.goto(`${root}simulator.html?projectile=golf&qa=1&quality=${arg('quality','balanced')}`,{waitUntil:'domcontentloaded'});
   await page.waitForFunction(()=>window.sim,null,{timeout:60000});
   await page.evaluate(([lat,lon])=>{void window.sim.open({start:{lat,lon,name:'Audit start'},target:{lat,lon:lon+.001}});},[lat,lon]);
   await page.waitForFunction(()=>window.sim.state==='ready',null,{timeout:260000,polling:400});

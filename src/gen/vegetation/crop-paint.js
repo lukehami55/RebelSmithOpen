@@ -4,7 +4,7 @@ const foliage={
   corn:['#3f6a34','#5c8244','#7d9c52'],sorghum:['#607e43','#77944e','#91a961'],
   soybean:['#436739','#658743','#85a453'],cotton:['#516b3d','#748546','#92a061'],
   vegetable:['#487654','#70a072','#a2bd82'],vineyard:['#566b35','#74883e','#91a154'],
-  grain:['#928e4b','#b5ab68','#cec17c'],hay:['#948251','#bba26a','#d7be82'],
+  grain:['#928e4b','#b5ab68','#cec17c'],hay:['#85835a','#a39e72','#bdb58b'],
 };
 function paint(kind,{a,n,size,random}) {
   a.scale(size/256,size/256);n.scale(size/256,size/256);

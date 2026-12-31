@@ -3,6 +3,7 @@
 // The ground shader (render/ground-materials.js) and the grass read it back.
 // Layer 3: RG offset to the nearest trunk or support (1/32 m), B ring
 // (kind*51 + 1..50 radius steps, multiples of 51 for supports), A bed distance.
+import {mownOf} from '../ground/mown.js';
 import {hashPoint} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {gapTo} from '../../world/clearance.js';
@@ -195,7 +196,7 @@ function paintRings(trees,rings,layer,{size,w,n,cell},claims) {
 function verge(tile,data,plane,{size,w,n,cell},site) {
   const edges=tile.network?.edges?.filter(x=>x.curbed===false && !x.bridge && x.half>2 && x.service!=='driveway');
   if (!edges?.length || !tile.surfaceAt) return;
-  const bounds=[w,n,w+size*cell,n+size*cell];
+  const bounds=[w,n,w+size*cell,n+size*cell],mown=tile.region?.arid || !tile.vectors?null:mownOf(tile.vectors,bounds);
   for (const edge of edges) {
     if (edge.box && (edge.box[2]<bounds[0]-8 || edge.box[0]>bounds[2]+8 || edge.box[3]<bounds[1]-8 || edge.box[1]>bounds[3]+8)) continue;
     const reach=edge.half+1.5;
@@ -208,6 +209,8 @@ function verge(tile,data,plane,{size,w,n,cell},site) {
         if (d>1.5 || d<-.6) continue;
         const o=(r*size+k)*4,amount=Math.round(170*(1-Math.max(0,d)/1.5)*(.55+.45*hash01(x,z,97)));
         if (data[plane*2+o+2]<128) continue;
+        // How wide it lies bare there the picture has told, and the ground has drawn it (gen/ground/verge.js); among houses it is grass to the paving.
+        if (tile.verge?.at(x,z) || mown?.town(x,z)>.5) continue;
         data[plane+o+1]=Math.max(data[plane+o+1],amount);
         data[o]=Math.round(data[o]*(1-amount/255));
       }
@@ -222,13 +225,15 @@ function verge(tile,data,plane,{size,w,n,cell},site) {
 export function markFoot(tile,planting) {
   const {size,data,bounds:[w,n,e]}=tile.cover,plane=size*size*4,cell=(e-w)/size;
   if (data.length<plane*4) return;
+  // (Not where people live: they cut up to the stems.)
+  const mown=tile.region?.arid || !tile.vectors?null:mownOf(tile.vectors,tile.cover.bounds);
   for (const p of planting) if (p.foot) {
     const [X,Z]=fixedOf(p.x,p.z,tile.origin),reach=3.4+.8*wander(X*.4,Z*.4);
     for (let r=Math.max(0,Math.floor((p.z-reach-n)/cell));r<=Math.min(size-1,Math.floor((p.z+reach-n)/cell));r++) for (let k=Math.max(0,Math.floor((p.x-reach-w)/cell));k<=Math.min(size-1,Math.floor((p.x+reach-w)/cell));k++) {
       const o=(r*size+k)*4,c=o+plane*2,x=w+(k+.5)*cell,z=n+(r+.5)*cell;
       if (data[c+3]!==255 || data[c+2]<140 || data[plane*3+o+3]>127 || data[o]+data[o+1]+data[o+2]+data[o+3]<110 || Math.hypot(x-p.x,z-p.z)>reach) continue;
       const side=tile.verge?.at(x,z);
-      if (side && side.d+(side.mow<.5?0:wander(...fixedOf(x,z,tile.origin)))<side.mow) continue;
+      if (side && side.d+(side.mow<.5?0:wander(...fixedOf(x,z,tile.origin)))<side.mow || mown && (mown.home(x,z)>0 || mown.town(x,z)>.5 && mown(x,z)>0)) continue;
       for (const [q,share] of [[0,.9],[1,.55],[3,.7]]) {const v=Math.round(data[o+q]*share);data[o+q]-=v;data[o+2]+=v;}
       data[c+3]=FOOT;
     }
