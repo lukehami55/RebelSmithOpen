@@ -2,21 +2,23 @@
 // census block groups (ACS 2022 5-year B25034/B25035, EIA RECS 2020 and NOAA normals, all public domain): centre, state, median
 // year built, spread (years between the quartiles), shares of brick, stucco, one-storey and split-level homes. Built by
 // tools/housing/homes-table.py.
+// In the same file, for halls of universities: a point in each and when it was built (tools/housing/halls/).
 // The file is read by the one-degree cell, with byte ranges; the answer at a point is the nearest group's.
 import {toGeo,toWorld} from './geography.js';
 import {hashPoint} from '../core/rng.js';
 import {netFetch,RANK} from './net.js';
 import {currentVisit} from './imagery-store.js';
 import {inTime} from './late.js';
+import {inside} from '../gen/buildings/poly.js';
 
-const RECORD=10;
+const RECORD=10,HALL=5;
 let head=null,whole=null;
-const cells=new Map();
+const cells=new Map(),halls=new Map();
 let assets=null;
 /** The app's assets/ directory, as the workers are told it (world.js); else the site root's. */
-export const housingAssets=base=>{parted=-Infinity;if (base!==assets) {assets=base;head=null;whole=null;since=null;cells.clear();}};
+export const housingAssets=base=>{parted=-Infinity;if (base!==assets) {assets=base;head=null;whole=null;since=null;cells.clear();halls.clear();}};
 // Named by its contents (housing.test.js holds it to them), so that what a visit has read of it can be kept for the next.
-export const EDITION='df62de30';
+export const EDITION='4688a645';
 const url=()=>new URL(`buildings/homes.bin?${EDITION}`,assets ?? new URL('/assets/',globalThis.location?.href ?? 'http://localhost/')).href;
 
 // Every house takes its kind, walls and front from this table, so a street made without it is another street. It is asked for until it
@@ -50,8 +52,8 @@ const rest=ms=>new Promise(done=>{setTimeout(done,ms);});
 function readHead() {
   return head ??= (async()=>{
     const b=await bytes(0,12),v=new DataView(b.buffer,b.byteOffset,b.byteLength),rows=v.getUint16(4,true),cols=v.getUint16(6,true);
-    const o=await bytes(12,12+4*(rows*cols+1)),ov=new DataView(o.buffer,o.byteOffset,o.byteLength);
-    return {rows,cols,south:v.getInt16(8,true),west:v.getInt16(10,true),start:12+4*(rows*cols+1),offset:k=>ov.getUint32(k*4,true)};
+    const n=rows*cols+1,start=12+8*n,o=await bytes(12,start),ov=new DataView(o.buffer,o.byteOffset,o.byteLength),offset=k=>ov.getUint32(k*4,true);
+    return {rows,cols,south:v.getInt16(8,true),west:v.getInt16(10,true),start,offset,halls:start+offset(n-1)*RECORD,hall:k=>offset(n+k)};
   })().catch(error=>{head=null;throw error;});
 }
 /** Groups of one degree cell: [{key,lat,lon,state,year,spread,brick,stucco,low,split}]. `key` names the group wherever it is read from. */
@@ -72,6 +74,20 @@ function cell(h,j,i) {
   return cells.get(key);
 }
 
+/** The halls of one degree cell: [{lat,lon,age,sure}]. */
+function hallsOf(h,j,i) {
+  const key=j*h.cols+i;
+  if (j<0 || i<0 || j>=h.rows || i>=h.cols) return Promise.resolve([]);
+  if (!halls.has(key)) halls.set(key,(async()=>{
+    const a=h.hall(key),b=h.hall(key+1),out=[];
+    if (b<=a) return out;
+    const d=await bytes(h.halls+a*HALL,h.halls+b*HALL),v=new DataView(d.buffer,d.byteOffset,d.byteLength);
+    for (let o=0;o<d.length;o+=HALL) out.push({lat:h.south+j+v.getUint16(o,true)/65536,lon:h.west+i+v.getUint16(o+2,true)/65536,age:['old','mid','new'][d[o+4]>>6],sure:(d[o+4]&63)/63});
+    return out;
+  })().catch(error=>{halls.delete(key);throw error;}));
+  return halls.get(key);
+}
+
 /** Pure: the nearest of `groups` (world metres) to x,z. */
 export function nearestGroup(groups,x,z) {
   let best=null,least=Infinity;
@@ -88,10 +104,16 @@ export function inTown(groups,x,z) {
   return false;
 }
 
-/** -> {year(x,z), spread(x,z), state(x,z), town(x,z), at(x,z)} for a box of the world, or null where the table says nothing. It comes when the table does. */
+/** -> {year(x,z), spread(x,z), state(x,z), town(x,z), at(x,z), hall(ring): {age, sure} of the hall with that outline, or null} for a box of the world, or null where the table says nothing. It comes when the table does. */
 export async function housingFor([w,n,e,s],origin,signal) {
   const h=await readHead();
   signal?.throwIfAborted();
+  // A hall that reaches into the box may have its point well outside it.
+  const [north,west]=toGeo(w-300,n-300,origin),[south,east]=toGeo(e+300,s+300,origin),near=[];
+  for (let j=Math.floor(south)-h.south;j<=Math.floor(north)-h.south;j++) for (let i=Math.floor(west)-h.west;i<=Math.floor(east)-h.west;i++) near.push(hallsOf(h,j,i));
+  const known=Promise.all(near);
+  known.catch(()=>{});
+  const dated=async()=>(await known).flat().filter(q=>q.lat>=south && q.lat<=north && q.lon>=west && q.lon<=east).map(q=>{const [x,z]=toWorld(q.lat,q.lon,origin);return {x,z,age:q.age,sure:q.sure};});
   // In the country the centre of a group lies far off: look further until every corner is nearer to a group than the look reached,
   // so that two tiles never name different groups for one house.
   for (const reach of [4000,16000,45000]) {
@@ -100,7 +122,9 @@ export async function housingFor([w,n,e,s],origin,signal) {
     for (let j=Math.floor(south)-h.south;j<=Math.floor(north)-h.south;j++) for (let i=Math.floor(west)-h.west;i<=Math.floor(east)-h.west;i++) jobs.push(cell(h,j,i));
     const groups=(await Promise.all(jobs)).flat().filter(g=>g.lat>=south && g.lat<=north && g.lon>=west && g.lon<=east).map(g=>{const [x,z]=toWorld(g.lat,g.lon,origin);return {...g,x,z};});
     const at=(x,z)=>nearestGroup(groups,x,z),near=(x,z)=>{const g=at(x,z);return g!==null && Math.hypot(g.x-x,g.z-z)<=reach;};
-    if ([[w,n],[e,n],[e,s],[w,s]].every(c=>near(...c))) return {at,town:(x,z)=>inTown(groups,x,z),year:(x,z)=>at(x,z).year,spread:(x,z)=>at(x,z).spread,state:(x,z)=>at(x,z).state};
+    if (![[w,n],[e,n],[e,s],[w,s]].every(c=>near(...c))) continue;
+    const halls=await dated(),hall=ring=>{const q=halls.find(q=>inside(q.x,q.z,ring));return q?{age:q.age,sure:q.sure}:null;};
+    return {at,hall,town:(x,z)=>inTown(groups,x,z),year:(x,z)=>at(x,z).year,spread:(x,z)=>at(x,z).spread,state:(x,z)=>at(x,z).state};
   }
   return null;
 }

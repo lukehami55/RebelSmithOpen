@@ -14,6 +14,7 @@
 # Layout: "HOM1", rows, cols, south, west (int16), then (rows*cols+1) uint32 record offsets by one-degree cell, then 10-byte
 # records: lat, lon fraction of the cell (uint16/65536), state FIPS, year-1800, spread (years), brick share, stucco share (/255),
 # one-storey share (/15, high four bits) with split-level share (/60, low four).
+# The game reads "HOM2": the same with the ages of the halls of universities behind it, which tools/housing/halls/table.py adds.
 import json,struct,sys,numpy as np
 # B25034 bins: 2020+,2010-19,2000-09,1990-99,1980-89,1970-79,1960-69,1950-59,1940-49,<1940 (E002..E011)
 mid=[2021,2014,2004,1994,1984,1974,1964,1954,1944,1925]
