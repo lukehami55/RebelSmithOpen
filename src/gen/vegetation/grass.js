@@ -109,7 +109,7 @@ vec4 grassTone=grassTint(grassXZ),lawn=vec4(0.);
 // In a lawn some of the blades are something else: 1 a head of clover, 2 a dandelion, 3 a fallen leaf lying on the grass.
 int grassOther=0;
 if (grassFar<34. && (grassKind==1 || grassKind==6 || grassKind==8)) {
-  lawn=lawnMix(grassXZ*uAnchor.xy+uAnchor.zw,grassTone.a,grassLot)*(1.-smoothstep(24.,34.,grassFar));
+  lawn=lawnMix(grassXZ*uAnchor.xy+uAnchor.zw,grassTone.a*(1.+.9*uTurf.x),grassLot)*(1.-smoothstep(24.,34.,grassFar));
   float pick=fract(grassSeed*61.7+grassRand*7.);
   vec2 heads=lawnBloom(uDay);
   if (pick<.05*lawn.x*heads.x) grassOther=1;
@@ -164,14 +164,14 @@ if (grassMown && (grassLot<0. || grassLot>=27.)) {
 }
 // And all that is mown grows green to its edges where it rains, or is let go straw where summers are dry (the ground does the same).
 if (grassMown) {
-  grassTone.rgb=mix(grassTone.rgb,vec3(.083,.121,.052)*mix(vec3(1.),lawnTone(grassLot,grassRest),.5)*mix(.88,1.1,grassPatchy),.86*uTurf.x);
+  grassTone.rgb=mix(grassTone.rgb,vec3(.083,.121,.052)*mix(vec3(1.),lawnTone(grassLot,grassRest),.5)*mix(.88,1.1,grassPatchy),.77*uTurf.x);
   grassTone.rgb=mix(grassTone.rgb,vec3(.24,.21,.134),uTurf.y*(grassLot>=0. && grassLot<9.?.25:.9)*mix(.72,1.,grassPatchy));
 }
 vec3 grassBase=grassTone.rgb*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
 grassBase*=mix(mix(vec3(1.18,1.055,.83),vec3(1.05,1.03,.92),grassMown?uTurf.x:0.),vec3(.87,.97,.96),grassDrift);
 grassBase*=1.+vec3(.22,.1,-.18)*step(.9,grassSeed)*grassDetail;
 grassBase*=mix(vec3(1.),vec3(.72,.97,.84),lawn.x*.85);
-grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand)*(1.-.8*uTurf.x));
+grassBase=mix(grassBase,vec3(.21,.185,.115),lawn.y*(.3+.5*grassRand));
 // Tall grass that is still growing is green, with last year's straw matted into it by the patch and one stalk in six ripe, less where all round it is green; the rest of the
 // straw comes with the autumn (below).
 if (grassKind==2) {
