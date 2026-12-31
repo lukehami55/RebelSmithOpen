@@ -513,6 +513,12 @@ function eaveBefore({face:{line:l},s,w,y},solids) {
   }
   return low;
 }
+/** The highest overhang of a roof that passes before a wall under the height `top`: what stands over a window's head shades it only. */
+function overhang(solids,u,v,top) {
+  let h=-Infinity;
+  for (const s of solids) if (!within(s,u,v,1e-3) && s.edge.every(p=>p[0]*u+p[1]*v+p[2]>-1e-3)) {const y=heightAt(s,u,v);if (y<top) h=Math.max(h,y);}
+  return h;
+}
 function clearOfRoofs(windows,solids) {
   const keep=windows.filter(w=>{
     const l=w.face.line;
@@ -520,8 +526,13 @@ function clearOfRoofs(windows,solids) {
     for (const s of [w.s-w.w/2+.06,w.s,w.s+w.w/2-.06]) {
       const u=l.u+l.ru*s,v=l.v+l.rv*s;
       // The roof of a porch over its head leaves a window alone.
-      for (const o of [.12,.35]) front=Math.max(front,topAt(solids.filter(q=>q.walls || q.eave<w.y+w.h+.02),u+l.nu*o,v+l.nv*o,-1,false));
+      for (const o of [.12,.35]) front=Math.max(front,topAt(solids.filter(q=>q.walls || q.eave<w.y+w.h+.02),u+l.nu*o,v+l.nv*o,-1,false),overhang(solids,u+l.nu*o,v+l.nv*o,w.y+w.h-.04));
       if (w.gable) rake=Math.min(rake,topAt(solids,u-l.nu*.06,v-l.nv*.06));
+    }
+    // No room for shutters where a roof meets the wall beside it.
+    for (const s of [w.s-w.w/2-.45,w.s+w.w/2+.45]) for (const o of [.12,.35]) {
+      const u=l.u+l.ru*s+l.nu*o,v=l.v+l.rv*s+l.nv*o,h=Math.max(topAt(solids,u,v),overhang(solids,u,v,w.y+w.h));
+      if (h>w.y+.1 && h<w.y+w.h) w.shutterRoom=-1;
     }
     const top=w.y+w.h;
     if (w.gable && Number.isFinite(rake) && top>rake-.3) {w.y-=top-(rake-.3);if (w.y<front+.08) return false;}

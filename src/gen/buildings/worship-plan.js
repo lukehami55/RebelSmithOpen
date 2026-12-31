@@ -7,6 +7,7 @@ import {measuredPitch,tintedPitch,roofLevels,wallTop} from './massroof.js';
 import {worshipStyle,spireEvidence,towerPart} from './worship.js';
 import {ringEdges} from './flat.js';
 import {massRoof} from './roofmasses.js';
+import {closeEnds} from './roofends.js';
 import {roofSamples} from './read.js';
 import {mainFront} from './frontage.js';
 
@@ -110,8 +111,11 @@ function naveOf(p,dec) {
   if (obs?.good && dec) {
     const steep=(obs.planes ?? []).filter(q=>q.pitch>=8 && q.pitch<64).sort((a,b)=>b.area-a.area),slopes=[...new Set(steep.slice(0,3).map(q=>+Math.hypot(q.a,q.b).toFixed(2)))];
     const wings=dec.wings.map(({rect})=>solid({rect,eave:Math.max(3,obs.eave),slope:0,axis:'u',type:'flat'}));
-    if (steep.reduce((s,q)=>s+q.area,0)>Math.max(24,p.f.area*.1)) out=massRoof(wings,wings,roofSamples(obs,(u,v)=>inside(u,v,reg.local),420),slopes,obs.ridge);
-    if (out && !(out.on>.66 && out.some(s=>s.type==='gable'))) out=null;
+    if (steep.reduce((s,q)=>s+q.area,0)>Math.max(24,p.f.area*.1)) {
+      const dots=roofSamples(obs,(u,v)=>inside(u,v,reg.local),420);
+      out=massRoof(wings,wings,dots,slopes,obs.ridge);
+      out=out && out.on>.66 && out.some(s=>s.type==='gable')?closeEnds(out,dots,wings,slopes):null;
+    }
   }
   naves.set(p,out);
   return out;

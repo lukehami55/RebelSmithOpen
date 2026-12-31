@@ -3,7 +3,7 @@
 import {solid,ridgeOf,SIDE,within,mappedForm,mappedProfile} from './roof.js';
 import {decompose} from './wings.js';
 import {wallFaces,runs} from './faces.js';
-import {nearestOnLine} from './poly.js';
+import {nearestOnLine,inside,area} from './poly.js';
 import {fitRoofs} from './rooffit.js';
 import {addBay,addBrow,addDormers,addFrontGable,addPorch} from './entryplan.js';
 import {composeFront} from './newfront.js';
@@ -333,7 +333,7 @@ export function designHouse(o) {
   };
   let pieces=solids,fit=null;
   if (seen && seen.planes.length) {
-    fit=fitRoofs(solids,seen,finish,o.year>=1980 && !profile?front:null,profile?null:front);
+    fit=fitRoofs(solids,seen,finish,o.year>=1980 && !profile?front:null,profile?null:front,nextDoor(o));
     if (fit) {
       pieces=fit.solids;
       for (const [i,s] of pieces.entries()) {
@@ -401,6 +401,16 @@ export function designHouse(o) {
     else {g.s+=e.garage.s-at;if (e.garage.w<g.w) {g.w=e.garage.w;g.doors=[g.w];}}
     openings();
   }
+}
+
+/** (u,v) -> does another house stand there (a garage or a shed is lower than any ridge). Asked for few roofs, so what is near is gathered on the first call. */
+function nextDoor({tile,b,f}) {
+  let near=null;
+  return (u,v)=>{
+    const [x,z]=f.world(u,v);
+    near??=(tile?.vectors.nearBuildings ?? tile?.vectors.buildings ?? []).filter(q=>q.id!==b.id && q.outer && q.outer.some(p=>Math.hypot(p[0]-f.cx,p[1]-f.cz)<40) && Math.abs(area(q.outer))>60);
+    return near.some(q=>inside(x,z,q.outer));
+  };
 }
 
 /** A row of attached units behind one roof: door and garage per unit, cross gables in rhythm. */

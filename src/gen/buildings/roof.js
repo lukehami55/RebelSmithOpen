@@ -55,6 +55,8 @@ export function roofPlanes(rect,e,o,rot=0,c=Math.cos(rot),n=Math.sin(rot)) {
   } else {
     const along=o.axis==='u',hip=o.type==='hip'?[true,true]:o.hip ?? [false,false];
     planes=along?[V0,V1]:[U0,U1];
+    // Two slopes of one pitch with their eaves at two heights: the ridge lies nearer the higher one.
+    if (o.lift) planes=planes.map((p,k)=>[p[0],p[1],p[2]+o.lift[k]]);
     if (hip[0]) planes.push(along?U0:V0);
     if (hip[1]) planes.push(along?U1:V1);
   }
@@ -63,6 +65,7 @@ export function roofPlanes(rect,e,o,rot=0,c=Math.cos(rot),n=Math.sin(rot)) {
 
 /**
  * solid({rect, rot (rectangle turned about the frame origin), eave, slope, axis:'u'|'v', type:'gable'|'hip'|'shed'|'flat', hip:[loEnd,hiEnd], rise:side,
+ *        lift:[lo,hi] (a gable's eaves over `eave`, as a saltbox has them),
  *        over:[4 overhangs by side], inset:[4: how far the wall stands back under the roof, by side], walls:boolean, ...})
  * With an inset the roof is that of the larger rectangle, `span`: a porch under the main roof leaves the roof as it was measured.
  */
@@ -91,7 +94,15 @@ export function heightAt(s,u,v) {
   for (const p of s.planes) h=Math.min(h,planeAt(p,u,v));
   return h;
 }
+/** Where the ridge of a gable runs, across its axis: in the middle but for a saltbox. */
+export function ridgeLine(s) {
+  const k=s.axis==='u'?1:0;
+  return (s.span[k]+s.span[k+2]+(s.lift?(s.lift[1]-s.lift[0])/s.slope:0))/2;
+}
+/** The slope of a gable over one of its long sides: its eave there and how far in the ridge is. */
+export const slopeOver=(s,side)=>({eave:s.eave+(s.lift?.[side<2?1:0] ?? 0),deep:s.lift?Math.abs([s.span[2],s.span[3],s.span[0],s.span[1]][side]-ridgeLine(s)):(s.axis==='u'?s.span[3]-s.span[1]:s.span[2]-s.span[0])/2});
 export function ridgeOf(s) {
+  if (s.lift) {const [u0,v0,u1,v1]=s.span;return s.eave+(s.slope*(s.axis==='u'?v1-v0:u1-u0)+s.lift[0]+s.lift[1])/2;}
   let top=-Infinity;
   const [a,b,c,d]=s.inset?rectPoly(s.span).map(([p,q])=>[p*s.cos-q*s.sin,p*s.sin+q*s.cos]):s.poly,mid=(p,q)=>[(p[0]+q[0])/2,(p[1]+q[1])/2];
   for (const p of [a,c,mid(a,c),mid(a,b),mid(b,c),mid(c,d),mid(d,a)]) top=Math.max(top,heightAt(s,p[0],p[1]));

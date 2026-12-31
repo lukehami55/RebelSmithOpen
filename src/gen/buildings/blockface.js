@@ -107,6 +107,14 @@ export function readFaces(records,ctx,tile) {
     streets(r,ctx,tile);
   }
 }
+/**
+ * The slanted stalls at the kerb of a wide main street are often mapped as a car park. Wall to wall with others and this near the middle of
+ * its street a shop has no room for a lot of its own before it: a row of stalls, the lane behind them and half a street take more.
+ */
+function kerbside(r,i) {
+  const F=r.face,s=F.sides[i];
+  return F.run>=3 && s.street.weight>.5 && s.street.d<(F.run>4?21:18) && F.sides.some((q,k)=>(k+i)%2 && q.party>Math.min(3,q.len*.3));
+}
 /** What each side of one building looks on. */
 function streets(r,ctx,tile) {
   const [u0,v0,u1,v1]=r.reg.box,f=r.reg.frame,mu=(u0+u1)/2,mv=(v0+v1)/2;
@@ -137,7 +145,7 @@ function streets(r,ctx,tile) {
       n++;g+=Number(q);
     }
     s.green=n>2?g/n:.5;
-    s.lot=[6,12].some(o=>ctx.inParking(x+s.nx*o,z+s.nz*o));
+    s.lot=!kerbside(r,i) && [6,12].some(o=>ctx.inParking(x+s.nx*o,z+s.nz*o));
   });
   void tile;
 }
