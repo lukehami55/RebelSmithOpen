@@ -68,8 +68,8 @@ Counted on photographs of dated halls, labelled before any rule was tried:
 - **Bands of windows** are drawn less often than they stand. On 16 places not used for the kit it was no better than the even rows before it (closer 5,
   further off 5): four of the five losses were bands of glass where the photograph has single windows or blank brick. With few of them it was judged
   again on other places.
-- **Sloped roofs of halls** (165 university buildings with a mapped roof shape on 37 campuses, the word of the map hidden). Where the survey says
-  "sloped", though of too few returns to be trusted with the planes, the map says so too: 7 of 7. They were drawn flat, and so were those whose mapped floors do not fit
+- **Sloped roofs of halls** (165 university buildings with a mapped roof shape on 44 campuses, the word of the map hidden). Where the survey says
+  "sloped", though of too few returns to be trusted with the planes, the map says so too: 8 of 8. They were drawn flat, and so were those whose mapped floors do not fit
   under the eaves.
 - **Halls the survey never saw.** Each of 186 well surveyed halls of 37 campuses hidden in turn, its age guessed without its roof: sloped when it is under
   1500 m2 and half or more of the halls within 250 m are, gives 139 right, before (some old narrow ones by lot) 126; on the ten campuses the
