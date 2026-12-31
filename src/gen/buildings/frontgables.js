@@ -1,7 +1,7 @@
 // The small gables of a street front, read from single returns of the survey. A plane needs a dozen returns; a gable four metres wide over a
 // garage or an entry gets five to twenty, so the planes miss it and the front comes out plain. Here gables of the catalogue are tried on the
 // returns themselves and kept where they explain them clearly better than the roof does without.
-import {solid,heightAt,within,ridgeOf} from './roof.js';
+import {solid,heightAt,within,ridgeOf,slopeOver} from './roof.js';
 import {snapSlope} from './rooffit.js';
 
 const CAP=.9,NEAR=.24;
@@ -26,7 +26,7 @@ export function pointGables(solids,dots,front,most=3) {
     const now=[...solids,...out];
     let best=null;
     for (const {s,i} of hosts) {
-      const lo=s.rect[across],hi=s.rect[across+2],wall=reach(s.rect,front),deep=(s.rect[k+2]-s.rect[k])/2,top=ridgeOf(s),steep=s.slope;
+      const lo=s.rect[across],hi=s.rect[across+2],wall=reach(s.rect,front),own=s.lift && slopeOver(s,front),deep=own?own.deep:(s.rect[k+2]-s.rect[k])/2,eave=own?own.eave:s.eave,top=ridgeOf(s),steep=s.slope;
       // A roof whose gable end looks at the street already has its gable, unless that end was read as a hip.
       if ((s.axis==='u')===(front%2===0) && !s.hip?.[front<2?1:0]) continue;
       const mine=[];
@@ -42,14 +42,14 @@ export function pointGables(solids,dots,front,most=3) {
       const high=mine.filter(q=>q[3]>q[1]+.15);
       if (high.length<4 || high.reduce((a,q)=>a+q[2],0)<1.6) continue;
       const from=Math.min(...high.map(q=>q[0])),to=Math.max(...high.map(q=>q[0]));
-      const rise=top-s.eave;
+      const rise=top-eave;
       const trial=(slope,w,c)=>{
         const up=slope*w/2;
         if (w<2.4 || w>Math.min(9,hi-lo+.01) || slope<steep*.8 || up<.55 || up>rise+.25 || c<lo+w/2-.001 || c>hi-w/2+.001 || c<from || c>to) return;
         if (out.some(g=>Math.abs((g.rect[across]+g.rect[across+2])/2-c)<(g.rect[across+2]-g.rect[across]+w)/2-.2)) return;
         let gain=0,n=0,left=0,right=0;
         for (const [t,h,r,y] of mine) {
-          const g=s.eave+up-slope*Math.abs(t-c);
+          const g=eave+up-slope*Math.abs(t-c);
           if (g<h+.12 || Math.abs(t-c)>w/2) continue;
           const e=Math.abs(y-g);
           n++;gain+=r-Math.min(CAP,e);
@@ -58,18 +58,18 @@ export function pointGables(solids,dots,front,most=3) {
         if (n<(slope>1?9:6) || left<2 || right<2 || (left+right)<n*.66 || gain<n*.2 || gain<1.6) return;
         // Of gables that explain the returns alike the plainer pitch wins.
         const score=gain-(slope===steep?0:.25);
-        if (!best || score>best.score+1e-6) best={score,s,i,slope,w,c,deep};
+        if (!best || score>best.score+1e-6) best={score,s,i,slope,w,c,deep,eave};
       };
       // Every other place and width first, then the ones about the best.
       for (const slope of new Set([steep,snapSlope(steep*1.25),snapSlope(steep*1.5),.5,.75,1,1.25])) for (let w=2.4;w<=Math.min(9,hi-lo+.01);w+=.8) for (let c=lo+w/2;c<=hi-w/2+.001;c+=.4) trial(slope,w,c);
       for (let k=0;k<3 && best?.s===s;k++) {const {slope,w,c,score}=best;for (const a of [-.4,0,.4]) for (const b of [-.2,0,.2]) if (a || b) trial(slope,w+a,c+b);if (best.score===score) break;}
     }
     if (!best) break;
-    const {s,i,slope,w,c,deep}=best,rect=s.rect.slice(),over=[.32,.32,.32,.32];
+    const {s,i,slope,w,c,deep,eave}=best,rect=s.rect.slice(),over=[.32,.32,.32,.32];
     rect[across]=c-w/2;rect[across+2]=c+w/2;
     if (front<2) rect[k]=rect[k+2]-deep;else rect[k+2]=rect[k]+deep;
     over[(front+2)%4]=0;
-    out.push(solid({rect,eave:s.eave,slope,axis:front%2?'v':'u',type:'gable',hip:[false,false],over,storeys:s.storeys,decor:true,parent:i,side:front,walls:true,seen:true}));
+    out.push(solid({rect,eave,slope,axis:front%2?'v':'u',type:'gable',hip:[false,false],over,storeys:s.storeys,decor:true,parent:i,side:front,walls:true,seen:true}));
   }
   return out;
 }

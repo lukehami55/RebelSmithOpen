@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {WALLS,FRONTS,ROOFS,nearestIndex} from './palette.js';
 import {TOWN_COLOURS} from './town-walls.js';
 import {solid,heightAt,topAt,ridgeOf,within} from './roof.js';
-import {fitRoofs,bareWall,unseenHips} from './rooffit.js';
+import {fitRoofs,unseenHips} from './rooffit.js';
+import {openEnds} from './roofends.js';
 import {readRoof} from './read.js';
 import {decomposeSkew} from './skew.js';
 import {frame,inside} from './poly.js';
@@ -106,13 +107,13 @@ test('a hip nobody saw and a wide gable where a hip was seen both cost',()=>{
   assert.equal(unseenHips(small,'u',[false,false],[slope(.6,[[0,2],[2,4],[0,6]],12)]),0);
 });
 
-test('no storey-high bare wall under half a roof, but a low lean-to stays one',()=>{
-  const f=frame(0,0,0),main=solid({rect:[0,0,15,10.6],eave:2.4,slope:.7,axis:'u',type:'gable',main:true}),wall=fit=>Math.max(0,...fit.solids.map((s,i)=>s.walls && s.type==='shed'?bareWall(fit.solids,i):0));
+test('no bare wall under half a roof, but a low lean-to stays one',()=>{
+  const f=frame(0,0,0),main=solid({rect:[0,0,15,10.6],eave:2.4,slope:.7,axis:'u',type:'gable',main:true});
   // One roof over all of it, but the outline of the end wing stops a little past the ridge, and trees hide the far slope there.
   const seen=scan([solid({rect:[-5,0,15,10.6],eave:2.4,slope:.7,axis:'u',type:'gable'})],f,60);
   const half=readRoof({...seen,planes:seen.planes.slice(0,1)},f,190);
   const wing=solid({rect:[-5,0,0,6.4],eave:2.4,slope:.7,axis:'u',type:'gable',parent:0,side:2});
-  assert.ok(wall(fitRoofs([main,wing],half,s=>s))<2.1);
+  assert.deepEqual(openEnds(fitRoofs([main,wing],half,s=>s).solids),[]);
   const low=readRoof(scan([main,solid({rect:[-5,0,0,6.4],eave:2.4,slope:.25,type:'shed',rise:1})],f,60),f,190),kept=fitRoofs([main,wing],low,s=>s);
   assert.ok(kept.solids.some(s=>s.type==='shed'),JSON.stringify(kept.solids.map(s=>[s.type,s.slope,s.rise])));
 });
