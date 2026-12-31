@@ -4,7 +4,7 @@ import {decomposeSkew} from './skew.js';
 import {solid,ridgeOf,mappedForm,mappedProfile,heightAt,within} from './roof.js';
 import {roofSamples} from './read.js';
 import {fitRoofs} from './rooffit.js';
-import {closeEnds} from './roofends.js';
+import {closeEnds,keepUnder} from './roofends.js';
 import {rng} from '../../core/rng.js';
 import {inside,area,clip} from './poly.js';
 import {wallFaces} from './faces.js';
@@ -40,7 +40,7 @@ export function pitchedSolids(p,{eave,slope,hip=false,over=.45,maxWings=10,cover
   if (obs?.good && obs.planes.length && !obs.flat) {
     const lift=p.lift ?? .1,seen={...obs,ridge:obs.ridge-lift,planes:obs.planes.map(q=>({...q,c:q.c-lift}))};
     const fit=fitRoofs(solids,seen,finish);
-    if (fit) return ended(fit.solids.filter(s=>!s.dormer).map(s=>s.eave<2.4?solid({...s,eave:2.4}):s),solids,over,seen.dots);
+    if (fit) {const was=fit.solids.filter(s=>!s.dormer).map(s=>s.eave<2.4?solid({...s,eave:2.4}):s);return keepUnder(was,ended(was,solids,over,seen.dots),seen.ridge+1.3);}
   }
   return ended(solids,solids,over);
 }
@@ -49,8 +49,7 @@ function ended(solids,ground,over,dots=[]) {
   const all=closeEnds(solids,dots ?? [],ground,[solids[0].slope]);
   return all.every((s,i)=>s===solids[i])?solids:all.map(s=>solids.includes(s)?s:solid({...s,hipped:Boolean(s.hip?.[0] || s.hip?.[1]),over:[0,1,2,3].map(k=>k===s.buried?0:over)}));
 }
-/** The same, but a slope closed against a wall must not stand up over the survey as the gable of a whole long side: such a piece stays as it was. */
-const closed=(was,over,limit)=>ended(was,was,over).map((s,i)=>ridgeOf(s)>limit && ridgeOf(s)>ridgeOf(was[i])+.6?was[i]:s);
+const closed=(was,over,limit)=>keepUnder(was,ended(was,was,over),limit);
 
 /** The floor of a garage is the drive's, as far as the bank behind it allows; g: the ground along its walls. */
 export function outbuildingFloor(p,tile,g) {
