@@ -2,7 +2,7 @@
 // survey cells within 50 m, so adjoining tiles agree without talking to each other:
 // flattened lakes come out level, rivers follow their fall, dams keep their step.
 import {insideShape} from '../recreation/geometry.js';
-import {barriers,fallsInSurvey} from './steps.js';
+import {AROUND,barriers,fallsInSurvey} from './steps.js';
 
 export const LATTICE=8;
 const SPREAD=5;
@@ -38,20 +38,22 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     rough[o]=use[Math.floor((use.length-1)*.85)]-use[Math.floor((use.length-1)*.15)];
     salty[o]=brine/total;runs[o]=river/total;stands[o]=lake/total;
   }
-  let found=[];
+  let found=[],own=null;
+  const mapped=bars;
   if (falls?.size) {
     const use=new Uint8Array(size*size);
     let lo=Infinity,hi=-Infinity;
     for (let r=0;r<size;r++) for (let c=0;c<size;c++) if (weight[r*size+c]>.5 && falls.has(mask[Math.min(side-1,r*ratio)*side+Math.min(side-1,c*ratio)])) {const y=raw[r*size+c];use[r*size+c]=1;if (y<lo) lo=y;if (y>hi) hi=y;}
-    if (hi-lo>1) found=fallsInSurvey({raw,use,size,at:(c,r)=>[w+c*LATTICE,n+r*LATTICE],near:(x,z)=>Boolean(bars?.near(x,z,48))});
-    if (found.length) bars=barriers([...(bars?.lines ?? []),...found]);
+    if (hi-lo>1) found=fallsInSurvey({raw,use,size,at:(c,r)=>[w+c*LATTICE,n+r*LATTICE],near:(x,z)=>Boolean(bars?.near(x,z,36)),dry:(c,r)=>{const o=Math.min(side-1,r*ratio)*side+Math.min(side-1,c*ratio);return mask[o]?NaN:heights[o];}});
+    if (found.length) {own=barriers(found);bars=barriers([...(mapped?.lines ?? []),...found]);}
   }
   const out=new Float32Array(size*size).fill(NaN);
   for (let r=0;r<size;r++) for (let c=0;c<size;c++) {
     const o=r*size+c;
     // Readings beside the bank hold bank, so they count only where there is nothing better.
     let least=0;
-    const px=w+c*LATTICE,pz=n+r*LATTICE,parted=bars?.near(px,pz,SPREAD*LATTICE+4)?(x,z)=>bars.parts(px,pz,w+x*LATTICE,n+z*LATTICE):null,beyond=[];
+    const px=w+c*LATTICE,pz=n+r*LATTICE,far=mapped?.near(px,pz,SPREAD*LATTICE+4),by=own?.near(px,pz,AROUND*LATTICE*1.5),
+      parted=far || by?(x,z)=>far && mapped.parts(px,pz,w+x*LATTICE,n+z*LATTICE) || by && Math.abs(x-c)<=AROUND && Math.abs(z-r)<=AROUND && own.parts(px,pz,w+x*LATTICE,n+z*LATTICE):null,beyond=[];
     const seen=[];
     for (let j=-SPREAD;j<=SPREAD;j++) for (let i=-SPREAD;i<=SPREAD;i++) {
       const x=c+i,z=r+j;
@@ -67,8 +69,8 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     // Beside a step the survey's own slope reaches some way into either side: above it the higher readings are the water, below it the lower.
     let near=lower;
     if (beyond.length) {
-      const own=use.map(f=>f[1]).sort((a,b)=>a-b),other=(beyond.some(f=>f[2])?beyond.filter(f=>f[2]):beyond).map(f=>f[1]).sort((a,b)=>a-b),d=own[own.length>>1]-other[other.length>>1];
-      if (Math.abs(d)>.35) near=own[Math.floor((own.length-1)*(d>0?.75:.2))];
+      const side=(far?use:use.filter(f=>f[0]<=AROUND*AROUND*2)).map(f=>f[1]).sort((a,b)=>a-b),other=(beyond.some(f=>f[2])?beyond.filter(f=>f[2]):beyond).map(f=>f[1]).sort((a,b)=>a-b),d=side.length?side[side.length>>1]-other[other.length>>1]:0;
+      if (Math.abs(d)>.35) near=side[Math.floor((side.length-1)*(d>0?.75:.2))];
     }
     let sum=0,total=0,noise=0,brine=0,river=0,lake=0,g0=0;
     for (let j=-SPREAD;j<=SPREAD;j++) for (let i=-SPREAD;i<=SPREAD;i++) {
@@ -111,7 +113,7 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     for (let r=0;r<size;r++) for (let c=0;c<size;c++) if (Number.isNaN(src[r*size+c])) {
       let sum=0,t=0;
       for (const [i,j] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-        const x=c+i,z=r+j,v=x<0 || z<0 || x>=size || z>=size?NaN:src[z*size+x];
+        const x=c+i,z=r+j,v=x<0 || z<0 || x>=size || z>=size || mapped?.parts(w+c*LATTICE,n+r*LATTICE,w+x*LATTICE,n+z*LATTICE)?NaN:src[z*size+x];
         if (!Number.isNaN(v)) {sum+=v;t++;}
       }
       if (t) out[r*size+c]=sum/t;
@@ -140,7 +142,7 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     return t>1e-6?sum/t:NaN;
   };
   return {bars,found,sample,values:out,size,steep(x,z) {
-    const e=4,a=sample(x+e,z),b=sample(x-e,z),c=sample(x,z+e),d=sample(x,z-e);
+    const e=4,on=(p,q)=>sample(...(bars?.parts(x,z,p,q)?[x,z]:[p,q])),a=on(x+e,z),b=on(x-e,z),c=on(x,z+e),d=on(x,z-e);
     return Number.isNaN(a+b+c+d)?[0,0]:[(a-b)/(2*e),(c-d)/(2*e)];
   }};
 }

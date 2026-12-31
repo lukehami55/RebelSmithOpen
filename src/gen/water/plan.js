@@ -50,8 +50,8 @@ export function planWater(tile,ground={}) {
   const flats=clip.toPolygons(clip.union(...[...regions.byKind].filter(([k])=>!MOVING.has(k) && !SALT.has(k)).map(([,r])=>r)))
     .map(p=>({outer:p.outer.map(q=>[q.X/clip.SCALE,q.Y/clip.SCALE]),holes:p.holes.map(h=>h.map(q=>[q.X/clip.SCALE,q.Y/clip.SCALE]))}))
     .map(p=>({...p,box:boundsOf(p.outer)})).filter(p=>p.box[2]-p.box[0]<54 && p.box[3]-p.box[1]<54 && p.box[0]>w+1 && p.box[1]>n+1 && p.box[2]<tile.padded[2]-1 && p.box[3]<tile.padded[3]-1);
-  const mapped=barriers(mappedSteps(tile,(x,z)=>mask.data[Math.floor((z-box[1])/step)*side+Math.floor((x-box[0])/step)]>0));
-  const salt=new Set([...SALT].map(k=>CODE[k])),levels=waterLevels(dem,mask.data,core,{flats,sea:seaLevel(tile.region.lon),salt,rivers:new Set([CODE.river]),still:new Set(['pond','lake','basin'].map(k=>CODE[k])),bars:mapped,falls:new Set(['river','canal','lake'].map(k=>CODE[k]))}),{bars}=levels;
+  const mapped=barriers(mappedSteps(tile,(x,z)=>x>box[0] && x<box[2] && z>box[1] && z<box[3] && mask.data[Math.floor((z-box[1])/step)*side+Math.floor((x-box[0])/step)]>0));
+  const salt=new Set([...SALT].map(k=>CODE[k])),levels=waterLevels(dem,mask.data,core,{flats,sea:seaLevel(tile.region.lon),salt,rivers:new Set([CODE.river]),still:new Set(['pond','lake','basin'].map(k=>CODE[k])),bars:mapped,falls:new Set([CODE.river,CODE.canal])}),{bars}=levels;
   // Swell reaches a shore that is open to the sea and not shut in by what lies round it.
   const surf=(x,z)=>tile.exposure?tile.exposure(x,z)*smooth(190,290,fetch(x,z)):0;
   if (tile.still?.size) {
@@ -122,7 +122,7 @@ export function planWater(tile,ground={}) {
     const level=levels.sample(x,z);
     return Number.isNaN(level)?y:y+(Math.min(y,level-Math.min(1.15,deep(x,z)*.6))-y)*smooth(.25,.75,k);
   };
-  const plan={origin:tile.origin,bars,found:levels.found,fetch,surf,bed,rim:rimAt,hasSalt,regions,distance,level:levels.sample,steep:levels.steep,kindAt,shore,flow,carve,deep};
+  const plan={origin:tile.origin,mapped,found:levels.found,fetch,surf,bed,rim:rimAt,hasSalt,regions,distance,level:levels.sample,steep:levels.steep,kindAt,shore,flow,carve,deep};
   tile.water=plan;
   tile.waterLevel=levels.sample;
   return plan;

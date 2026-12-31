@@ -3,18 +3,24 @@
 import {createGrid,distanceTo,fillPolygon} from '../ground/raster.js';
 import {intersect,polygonRegion,rectRegion} from '../ground/clip.js';
 import {meshRegion} from '../ground/mesh.js';
-import {CODE,SALT,kindOf,seaLevel} from './kinds.js';
+import {CODE,MOVING,SALT,kindOf,seaLevel} from './kinds.js';
+import {surveyedLevel} from './still.js';
 
 const REACH=90,DIP=9,LIP=.15,MANY=6000,LAP=6;
 const at=(list,f)=>list[Math.min(list.length-1,Math.floor(list.length*f))];
 
-/** One level for a body, or a function of place where it falls. cells: [[x,z,height]]. Pure. */
-export function farLevel(cells,kind,lon) {
+/** One level for a body, or a function of place where it falls. cells: [[x,z,height]]; edge: heights along its shore. Pure. */
+export function farLevel(cells,kind,lon,edge=[]) {
   const values=cells.map(c=>c[2]).sort((a,b)=>a-b);
   if (!values.length) return null;
   // The elevation source carries sea floors: what is salt, or mostly below zero, is the sea.
   const even=at(values,.75)-at(values,.1)<3;
   if (SALT.has(kind) && at(values,.4)<4 || !even && at(values,.4)<-1) return {flat:seaLevel(lon)};
+  // A reservoir flown when it was low stands at its shore from afar too, or it would rise as one comes near.
+  if (edge.length && !MOVING.has(kind)) {
+    const y=surveyedLevel(values,edge,{dug:kind==='basin'});
+    if (y!==null && y>at(values,.3)+1) return {flat:y};
+  }
   if (even) return {flat:at(values,.3)};
   return {at(x,z) {
     let near=cells.filter(c=>Math.abs(c[0]-x)<REACH && Math.abs(c[1]-z)<REACH).map(c=>c[2]);
@@ -22,6 +28,19 @@ export function farLevel(cells,kind,lon) {
     near.sort((a,b)=>a-b);
     return at(near,.3);
   }};
+}
+
+function shoreHeights(ring,heightAt) {
+  let round=0;
+  for (let i=0;i<ring.length;i++) round+=Math.hypot(ring[(i+1)%ring.length][0]-ring[i][0],ring[(i+1)%ring.length][1]-ring[i][1]);
+  const pace=Math.max(12,round/60),out=[];
+  let due=pace/2;
+  for (let i=0;i<ring.length;i++) {
+    const a=ring[i],b=ring[(i+1)%ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    for (;due<l;due+=pace) out.push(heightAt(a[0]+(b[0]-a[0])*due/l,a[1]+(b[1]-a[1])*due/l));
+    due-=l;
+  }
+  return out.filter(Number.isFinite);
 }
 
 /**
@@ -37,7 +56,7 @@ export function farWater(list,bounds,heightAt,{lon,step,tone}) {
     const grid=createGrid(bounds,G,Uint8Array),cells=[],kind=kindOf(p);
     fillPolygon(grid,[p.outer,...p.holes],1);
     for (let i=0;i<grid.data.length;i++) if (grid.data[i]) {const x=w+(i%grid.cols+.5)*G,z=n+(Math.floor(i/grid.cols)+.5)*G;cells.push([x,z,heightAt(x,z)]);}
-    const level=farLevel(cells,kind,lon);
+    const level=farLevel(cells,kind,lon,kind==='lake' && cells.length>=12?shoreHeights(p.outer,heightAt):[]);
     if (!level) continue;
     const y=(x,z)=>level.flat ?? level.at(x,z);
     const mask=createGrid(bounds,step,Uint8Array);

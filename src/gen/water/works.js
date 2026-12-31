@@ -26,13 +26,15 @@ export function buildWorks(tile,plan,build,put,collide) {
   }
   // Level on either side of a line, and the foot of the body between them.
   function wall(f,spec) {
-    const half=halfOf(f),list=samples(f.points,4);
+    const half=halfOf(f),list=samples(f.points,4),steps=list.map((b,i)=>{const a=list[i-1],l=a?Math.hypot(b.x-a.x,b.z-a.z):0;return l<.2?null:stepAt(plan,f,(a.x+b.x)/2,(a.z+b.z)/2,(b.x-a.x)/l,(b.z-a.z)/l);});
+    // At the bank, where water stands on one side only, it is as high as the stretch beside it: that is its abutment.
+    const beside=i=>[1,-1,2,-2,3,-3].map(k=>steps[i+k]).find(s=>s?.both);
     for (let i=1;i<list.length;i++) {
       const a=list[i-1],b=list[i],x=(a.x+b.x)/2,z=(a.z+b.z)/2,l=Math.hypot(b.x-a.x,b.z-a.z);
       if (!own(x,z) || l<.2 || tile.surfaceAt(x,z)==='road') continue;
-      const dx=(b.x-a.x)/l,dz=(b.z-a.z)/l,step=stepAt(plan,f,x,z,dx,dz);
+      const dx=(b.x-a.x)/l,dz=(b.z-a.z)/l,step=steps[i],next=step && !step.both?beside(i):null;
       if (!step) continue;
-      const {high,low,o,spill}=step,ground=tile.height(x,z),top=spill?high-.06:f.kind==='dam'?Math.max(high+spec.over,Math.min(ground,high+6)):high+spec.over,foot=low-2.2;
+      const {high,low,o,spill}=next?{...next,spill:false}:step,ground=tile.height(x,z),top=spill?high-.06:f.kind==='dam'?Math.max(high+spec.over,Math.min(ground,high+6)):high+(next?.6:spec.over),foot=low-2.2;
       // A dam whose crest is already ground needs only its face and rail.
       build.box(x,z,dx,dz,l/2+.05,half,foot,top,spec.colour,spec.gate?PATTERN.timber:PATTERN.plain,{fade:900});
       collide({type:'prism',kind:'wall',y0:foot,y1:top,ring:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>[x+dx*u*l/2-dz*v*half,z+dz*u*l/2+dx*v*half])});

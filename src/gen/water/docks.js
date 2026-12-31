@@ -341,7 +341,8 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
         // Over a beach a high deck stands on piles as well.
         const overWater=wet(x,z);
         if (!overWater && y1-ground(x,z)<1.1) continue;
-        const foot=ground(x,z)-.3,up=dock.style==='metal'?.5:dock.style==='plain' && i%4===0?.7:0,thick=dock.style==='ocean'?2.1:dock.style==='metal'?.42:1;
+        // Past a fall its piles stand in the lower water.
+        const here=overWater?level(x,z):water,foot=Math.min(ground(x,z),here<water-1?here-.6:Infinity)-.3,up=dock.style==='metal'?.5:dock.style==='plain' && i%4===0?.7:0,thick=dock.style==='ocean'?2.1:dock.style==='metal'?.42:1;
         put({kind:'water.pile',x,y:foot,z,sx:thick,sy:y1-.05-foot+up,sz:thick,variant:overWater?Math.min(0,foot-water):0,tint:dock.style==='metal'?[1.9,2,2.05]:[1,1,1]});
         if (dock.style==='ocean') collide({type:'cylinder',kind:'pier',x,z,r:.27,y0:foot,y1:y1-.4});
       }

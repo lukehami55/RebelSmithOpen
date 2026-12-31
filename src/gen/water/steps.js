@@ -4,7 +4,7 @@ import {overlaps} from '../../data/geography.js';
 import {segmentDistance} from '../recreation/geometry.js';
 import {area,orientedBox} from '../buildings/poly.js';
 
-const KINDS=/^(dam|weir|lock_gate)$/,ON=14;
+const KINDS=/^(dam|weir|lock_gate)$/,ON=14,ASHORE=16;
 export const CUT=.3;
 
 const crosses=(ax,az,bx,bz,cx,cz,dx,dz)=>{
@@ -37,20 +37,26 @@ export function barriers(list) {
     near:(x,z,r)=>segments.some(([a,b,c,d])=>Math.min(a,c)-r<x && Math.max(a,c)+r>x && Math.min(b,d)-r<z && Math.max(b,d)+r>z && segmentDistance(x,z,[a,b],[c,d])<r)};
 }
 
-/** The mapped lines in a tile's window, run on to the bank where they stop just short of it. wet(x,z): is there water? */
+/**
+ * The mapped lines in a tile's window, run on to the bank where they stop just short of it, and some way up it: the levels are held at
+ * nodes on land too, and round the end of a line the one side would leak into the other. wet(x,z): is there water?
+ */
 export function mappedSteps(tile,wet) {
   const out=[];
   for (const f of tile.vectors.works ?? []) {
-    if (!KINDS.test(f.kind) || !overlaps(f.box,tile.padded,ON)) continue;
+    if (!KINDS.test(f.kind) || !overlaps(f.box,tile.padded,ON+ASHORE)) continue;
     const line=lineOf(f);
     if (!line) {out.push([...f.outer,f.outer[0]]);continue;}
     const p=line.points.slice(),on=(a,b)=>{
       const l=Math.hypot(b[0]-a[0],b[1]-a[1]);
       if (l<.1) return null;
       const at=d=>[b[0]+(b[0]-a[0])/l*d,b[1]+(b[1]-a[1])/l*d];
-      if (!wet(...b)) return null;
-      for (let d=2;d<=ON;d+=2) if (!wet(...at(d))) return at(d);
-      return null;
+      let d=0;
+      while (d<=ON && wet(...at(d))) d+=2;
+      if (d>ON) return null;
+      const dry=d;
+      while (d<dry+ASHORE && !wet(...at(d+2))) d+=2;
+      return d?at(d):null;
     };
     const last=on(p.at(-2),p.at(-1)),first=on(p[1],p[0]);
     if (last) p.push(last);
@@ -60,16 +66,30 @@ export function mappedSteps(tile,wet) {
   return out;
 }
 
-const REACH=5,DROP=1.2;
+// RIM: nodes this near a window's edge do not see all that lies within reach. A line has a say over nodes AROUND it (levels.js): together
+// they stay inside the 64 m a tile sees past its edge, so that both sides of it know the same.
+// DROP: less than this is a riffle, a bank or two flights on two days as often as a fall (8 of 8 checked on photographs).
+const REACH=4,DROP=2,RIM=5;
+export const AROUND=2;
 /**
- * Falls the map does not draw: where the survey's water within 40 m stands at two heights with little between, the line half way down.
- * raw: a reading at each node of a lattice (levels.js), use: 1 where it is of open water that may fall; near(x,z): a mapped line is by.
+ * Falls the map does not draw: where the survey's water within 32 m stands at two heights with little between, the line half way down.
+ * raw: a reading at each node of a lattice (levels.js), use: 1 where it is of open water that may fall; near(x,z): a mapped line is by,
+ * dry(c,r): the height of a node on land, or NaN.
  * Every value rests on nodes close by, so neighbours find the same line. Returns [[[x,z],[x,z]]...].
  */
-export function fallsInSurvey({raw,use,size,at,near}) {
-  const middle=new Float32Array(size*size).fill(NaN);
+export function fallsInSurvey({raw,use,size,at,near,dry=()=>NaN}) {
+  const middle=new Float32Array(size*size).fill(NaN),bar=new Uint8Array(size*size);
   let any=false;
-  for (let r=0;r<size;r++) for (let c=0;c<size;c++) {
+  // Where the land beside the upper water lies no higher than it, that is no water but the river's own bank, mapped as part of it.
+  const bank=(c,r,high)=>{
+    const over=[];
+    for (let j=Math.max(1,r-REACH);j<=Math.min(size-2,r+REACH);j++) for (let i=Math.max(1,c-REACH);i<=Math.min(size-2,c+REACH);i++) {
+      const y=raw[j*size+i];
+      if (use[j*size+i] && y>high) for (const [p,q] of [[1,0],[-1,0],[0,1],[0,-1]]) {const g=dry(i+p,j+q)-y;if (g>-1) over.push(g);}
+    }
+    return over.length>2 && over.sort((p,q)=>p-q)[over.length>>1]<.8;
+  };
+  for (let r=RIM;r<size-RIM;r++) for (let c=RIM;c<size-RIM;c++) {
     let lo=Infinity,hi=-Infinity;
     const list=[];
     for (let j=Math.max(0,r-REACH);j<=Math.min(size-1,r+REACH);j++) for (let i=Math.max(0,c-REACH);i<=Math.min(size-1,c+REACH);i++) {
@@ -78,14 +98,25 @@ export function fallsInSurvey({raw,use,size,at,near}) {
       const y=raw[o];
       list.push(y);if (y<lo) lo=y;if (y>hi) hi=y;
     }
-    if (list.length<12 || hi-lo<DROP || near(...at(c,r))) continue;
+    if (list.length<10 || hi-lo<DROP || near(...at(c,r))) continue;
     list.sort((a,b)=>a-b);
     lo=list[Math.floor((list.length-1)*.08)];hi=list[Math.floor((list.length-1)*.92)];
-    const d=hi-lo,low=list.filter(y=>y<lo+d*.2).length,high=list.filter(y=>y>hi-d*.2).length;
-    if (d<DROP || low+high<list.length*.68 || Math.min(low,high)<list.length*.15) continue;
+    // Something between that stands above both waters is a bank or a road over a culvert: nothing falls there.
+    const d=hi-lo;
+    if (list.at(-1)>hi+.6+Math.max(0,d-5)*.3) {bar[r*size+c]=1;continue;}
+    const low=list.filter(y=>y<lo+d*.2).length,high=list.filter(y=>y>hi-d*.2).length;
+    if (d<DROP || low+high<list.length*.7 || Math.min(low,high)<list.length*.2) continue;
+    if (bank(c,r,hi-d*.2)) {bar[r*size+c]=1;continue;}
     middle[r*size+c]=(lo+hi)/2;any=true;
   }
   if (!any) return [];
+  // A line is not broken by one node that rocks or spray spoil: it takes its neighbours' middle. Once only: it adds a node to what this rests on.
+  const sure=middle.slice();
+  for (let r=RIM+1;r<size-RIM-1;r++) for (let c=RIM+1;c<size-RIM-1;c++) if (Number.isNaN(sure[r*size+c]) && !bar[r*size+c] && !near(...at(c,r))) {
+    let sum=0,t=0;
+    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {const m=sure[(r+j)*size+c+i];if (!Number.isNaN(m)) {sum+=m;t++;}}
+    if (t>4) middle[r*size+c]=sum/t;
+  }
   // How far each node stands above its own middle; beside a bank, as the water nearest it does.
   const over=(c,r)=>{
     const m=middle[r*size+c];

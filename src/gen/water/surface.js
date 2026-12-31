@@ -21,9 +21,12 @@ export function waterMeshes(tile,plan,field) {
   const wet=within(regions.all);
   if (!wet.length && !within(clip.offset(regions.all,SWASH)).length) return out;
   const inner=clip.offset(regions.all,-BAND),deep=clip.offset(regions.all,-DEEP),middle=clip.subtract(inner,deep);
+  // Nothing spans a step: bed and surface are cut along it, under what stands there and behind what falls.
+  const falls=fallsOf(tile,plan),edges=[...(plan.mapped?.lines ?? []).flatMap(l=>clip.corridor(l,CUT)),...falls.flatMap(f=>clip.corridor([-1,1].map(k=>[f.x+f.dx*k*(f.l/2+.05),f.z+f.dz*k*(f.l/2+.05)]),Math.min(f.half,CUT)))];
+  if (falls.length) field=Object.create(field,{height:{value:underFalls(plan,field)}});
   if (wet.length) {
     const bed=(x,z)=>plan.bed(x,z,field.height(x,z,true));
-    const beds=[[clip.subtract(regions.all,inner),4],[middle,8]].map(([r,cell])=>surfacePacket(meshRegion(within(r),bounds,cell),'bed',field,{heightAt:bed})).filter(Boolean);
+    const beds=[[clip.subtract(regions.all,inner),4],[middle,8]].map(([r,cell])=>surfacePacket(meshRegion(within(edges.length?clip.subtract(r,edges):r),bounds,cell),'bed',field,{heightAt:bed})).filter(Boolean);
     // Closed from below along the tile's edge, as the ground is.
     out.push(...beds,rimPacket(beds,bounds,1.5));
     // Solid, never drawn: the water over it is opaque.
@@ -33,8 +36,8 @@ export function waterMeshes(tile,plan,field) {
   const salt=[...regions.byKind].filter(([k])=>SALT.has(k)).flatMap(([,r])=>r),fresh=[...regions.byKind].filter(([k])=>!SALT.has(k)).flatMap(([,r])=>r);
   const reach=clip.union(clip.offset(fresh,TUCK),clip.offset(salt,SWASH),regions.all);
   const open=[...regions.byKind.keys()].some(k=>k==='river' || k==='stream' || k==='canal')?8:16;
-  // Nothing spans a step: the surface is cut along it, under what stands there. Where water lands it is meshed fine, for the white of it.
-  const falls=fallsOf(tile,plan),land=falls.length?within(clip.intersect(reach,clip.union(landings(falls).map(clip.toRing)))):[],gone=[...land,...(plan.bars?.lines ?? []).flatMap(l=>clip.corridor(l,CUT))],cut=region=>gone.length?clip.subtract(region,gone):region;
+  // Where water lands the surface is meshed fine, for the white of it.
+  const land=falls.length?within(clip.intersect(reach,clip.union(landings(falls).map(clip.toRing)))):[],gone=[...land,...edges],cut=region=>gone.length?clip.subtract(region,gone):region;
   const parts=[meshRegion(within(cut(clip.subtract(reach,inner))),bounds,2),meshRegion(within(cut(middle)),bounds,8)];
   if (land.length) parts.push(meshRegion(land,bounds,2));
   const sheets=fallSheets(falls,bounds);
@@ -42,6 +45,12 @@ export function waterMeshes(tile,plan,field) {
   out.push(surface(tile,plan,field,parts,'water',falls),surface(tile,plan,field,[meshRegion(within(cut(deep)),bounds,open)],'waterDeep'));
   return out.filter(Boolean);
 }
+
+// The finished ground is held on a lattice and runs down from the upper bed to the lower one: at a fall it would stand in the lower water.
+const underFalls=(plan,field)=>(x,z,...more)=>{
+  const y=field.height(x,z,...more);
+  return plan.distance(x,z)<-1.5?Math.min(y,plan.level(x,z)-.9):y;
+};
 
 const fieldsOf=new WeakMap();
 function toneField(tile) {

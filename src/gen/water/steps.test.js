@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {boundsOf} from '../recreation/geometry.js';
-import {fallSheets,landings,whiteAt} from './falls.js';
+import {fallSheets,fallsOf,landings,whiteAt} from './falls.js';
+import {farLevel} from './far.js';
 import {waterLevels} from './levels.js';
 import {barriers,lineOf,mappedSteps} from './steps.js';
 import {freshBays,holdStill,placesOf,surveyedLevel} from './still.js';
@@ -35,10 +36,15 @@ test('a weir that stops short of the bank is run on to it; one drawn as an area 
 });
 
 test('a falling sheet runs from the upper water to the lower, and whitens it where it lands',()=>{
-  const fall={x:10,z:10,dx:0,dz:1,l:2,high:103,low:100,half:.7,o:-1,run:1.2},s=fallSheets([fall],[0,0,256,256]);
+  const fall={x:10,z:10,dx:0,dz:1,l:2,high:103,low:100,half:.7,o:-1,run:1.2,turn:[0,0],tops:[103,103],feet:[100,100]},s=fallSheets([fall],[0,0,256,256]);
   assert.ok(Math.max(...s.y)<103.1 && Math.min(...s.y)<100 && Math.min(...s.y)>99.7);
   assert.ok(s.p.filter((v,i)=>!(i%2)).every(x=>x>8.5),'it falls to one side');
   assert.ok(whiteAt([fall],12,10)>1 && whiteAt([fall],8,10)===0 && whiteAt([fall],40,10)===0);
+  // Seen from above and from below the fall, whichever way it runs.
+  for (const o of [1,-1]) {
+    const {p,y,i}=fallSheets([{...fall,o}],[0,0,256,256]),v=k=>[p[k*2],y[k],p[k*2+1]];
+    for (let k=0;k<i.length;k+=3) {const [a,b,c]=[0,1,2].map(q=>v(i[k+q])),u=b.map((q,j)=>q-a[j]),w=c.map((q,j)=>q-a[j]);assert.ok(u[2]*w[0]-u[0]*w[2]>0,`faces down, ${o}`);}
+  }
   assert.equal(fallSheets([fall],[256,0,512,256]),null);
   assert.ok(landings([fall])[0].every(([x])=>x>10));
 });
@@ -90,7 +96,8 @@ test('a river flown at low tide meets the sea level; a pond below it is left whe
 });
 
 test('a fall nobody mapped is found in the survey, the same from either tile; a steep reach is not one',()=>{
-  const l=(w,n,dem=window(w,n))=>{const mask=wet(w,n);return waterLevels(dem,mask,mask,{rivers:new Set([3]),falls:new Set([3])});},a=l(-64,-64);
+  // Its banks stand 3 m over it.
+  const l=(w,n,dem=window(w,n),over=3)=>{const mask=wet(w,n);dem.heights.forEach((y,k)=>{if (!mask[k]) dem.heights[k]=y+over;});return waterLevels(dem,mask,mask,{rivers:new Set([3]),falls:new Set([3])});},a=l(-64,-64);
   assert.ok(a.found.length>=6 && a.found.flat().every(p=>Math.abs(p[0]-130)<5),JSON.stringify(a.found[0]));
   for (const x of [100,120,138,160]) assert.ok(Math.abs(a.sample(x,130)-(x<130?105:100))<.25,`${x}: ${a.sample(x,130)}`);
   const b=l(-64,64);
@@ -98,4 +105,26 @@ test('a fall nobody mapped is found in the survey, the same from either tile; a 
   const steep=window(-64,-64);
   for (let j=0;j<193;j++) for (let i=0;i<193;i++) steep.heights[j*193+i]=120-i*2*.04;
   assert.equal(l(-64,-64,steep).found.length,0);
+  assert.equal(l(-64,-64,window(-64,-64),.3).found.length,0,'a strip of low bank mapped as water');
+});
+
+test('a bank between two waters is no fall',()=>{
+  const dem=window(-64,-64),mask=wet(-64,-64);
+  for (let j=0;j<193;j++) for (let i=0;i<193;i++) if (Math.abs(i*2-64-130)<9) dem.heights[j*193+i]=107;
+  assert.equal(waterLevels(dem,mask,mask,{rivers:new Set([3]),falls:new Set([3])}).found.length,0);
+});
+
+test('a reservoir flown when it was low has its shore level from afar too; a full one is as it was',()=>{
+  const cells=[...Array(50).fill(40),...Array.from({length:40},(_,i)=>40.6+i*.08)].map((y,i)=>[i*16,0,y]),shore=Array.from({length:60},(_,i)=>43.8+(i%5)*.12);
+  assert.ok(Math.abs(farLevel(cells,'lake',-90,shore).flat-43.9)<.15);
+  assert.equal(farLevel(cells.map(c=>[c[0],0,40]),'lake',-90,shore.map(y=>y-3.5)).flat,40);
+});
+
+test('where a weir bends its falling sheet has neither a gap nor an overlap',()=>{
+  const works=[{kind:'weir',width:0,points:[[60,100],[100,100],[128,128]],box:[60,100,128,128]}],tile={vectors:{works},padded:[-64,-64,320,320]};
+  for (const flip of [1,-1]) {
+    const plan={distance:()=>-20,level:(x,z)=>((x<100?z>100:z-100>x-100)?1:-1)*flip>0?103:101},falls=fallsOf(tile,plan),k=falls.findIndex(f=>Math.abs(f.dz)>.1),{p}=fallSheets(falls,[0,0,256,256]);
+    // The last points of the piece before the bend are the first of the piece after it.
+    for (let r=0;r<6;r++) {const a=((k-1)*12+r*2+1)*2,b=(k*12+r*2)*2;assert.ok(Math.hypot(p[a]-p[b],p[a+1]-p[b+1])<.08);}
+  }
 });
