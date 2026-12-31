@@ -33,6 +33,23 @@ function sendTextures(renderer,scene,sent,ms=Infinity) {
   return bytes<=room;
 }
 
+/** Which of the passes' draws belong in a picture nobody sees: those no picture has had, so many of them at most; after again() the others once more too. */
+export function createGate() {
+  const had=new Set();
+  let anew=false,most=0,left=0;
+  return {
+    again() {anew=true;},
+    begin(n) {most=n;left=0;},
+    draws(key) {
+      if (had.has(key)) return anew;
+      if (most<=0) {left++;return false;}
+      most--;had.add(key);
+      return true;
+    },
+    /** -> how many were left for another picture. */
+    end() {if (!left) anew=false;return left;},
+  };
+}
 /** What a driver makes ready for one draw of a pass: its material, and what kind of picture it is drawn into. */
 export function passKey(what,target) {
   let m=what.material;
@@ -95,7 +112,7 @@ export function createView(canvas,settings,tier) {
   }
   addEventListener('resize',resize);
   resize();
-  const had=new Set(); // the passes' draws that have been in a picture
+  const gate=createGate();
   return {
     /** Is there nobody else who asks new programs whether they linked (render/prepare.js)? */
     asks:true,
@@ -154,7 +171,7 @@ export function createView(canvas,settings,tier) {
       return programs.length-n;
     },
     /** The next picture draws what rests in dry weather once more: some of it may have been given another program since (smoke, as the scene has it). */
-    again() {if (soft) soft.ahead=true;if (veil) veil.ahead=true;},
+    again() {gate.again();if (soft) soft.ahead=true;if (veil) veil.ahead=true;},
     /** Links the programs of root's objects as the frame will draw them (scene: lights, fog), and nothing else. */
     compileOnly(root,camera,scene) {
       const target=renderer.getRenderTarget();
@@ -164,21 +181,19 @@ export function createView(canvas,settings,tier) {
     /** How many draws of the frame's own passes the last picture left out (below). */
     left:0,
     /** most: of the passes' draws that no picture has had yet, only so many, and the others not at all: for pictures nobody sees. The first of
-     *  them had all thirty at once, and the driver finished them one after the other while the page stood. */
+     *  them had all thirty at once, and the driver finished them one after the other while the page stood. Those that have been in one are left
+     *  out as well: nobody sees what they would make, and a loading place takes some sixty such pictures. */
     render(most=Infinity) {
       renderer.info.reset();
       this.left=0;
       if (composer) {
         const draw=renderer.render;
-        let n=0;
+        if (most<Infinity) gate.begin(most);
         if (most<Infinity) renderer.render=(what,eye)=>{
-          if (what!==scene) {
-            const key=passKey(what,renderer.getRenderTarget());
-            if (!had.has(key)) {if (n>=most) {this.left++;return;}n++;had.add(key);}
-          }
-          draw.call(renderer,what,eye);
+          if (what===scene || gate.draws(passKey(what,renderer.getRenderTarget()))) draw.call(renderer,what,eye);
         };
         try {composer.render();} finally {if (most<Infinity) renderer.render=draw;}
+        if (most<Infinity) this.left=gate.end();
         if (!this.left) {soft.ahead=false;if (veil) veil.ahead=false;}
       }
       else renderer.render(scene,camera);

@@ -673,8 +673,7 @@ function ahead(now,stands) {
   if (!arriveAt || now<aheadAt || first.busy || !framed()) return;
   aim();
   const kinds=()=>first.kinds((met,most)=>kindsOf(met,most,linkedOf));
-  // (Where kinds are dear nothing but them is left to wait for once the place stands; cheap ones go many at a time, or the turns cost more than they.)
-  aheadAt=now+(kinds() && otherwise(kinds)?stands?200:700:stands && first.turn<16?0:120);
+  aheadAt=now+first.pause(kinds() && otherwise(kinds),stands);
   world.castersDirty=true;
 }
 const programOf=m=>renderer.properties.get(m).currentProgram;
