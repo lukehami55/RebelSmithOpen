@@ -31,7 +31,7 @@ ${look.has('worn')?'  t=mix(vec3(1.),t,.55); // seen from above, neighbours diff
 // photographed in July and August where it rains, twelve were one deep green, four thinner, four tipped with straw; of twenty-five strips, banks
 // and medians along streets, which nobody waters, twenty were duller than a kept lawn and six as much straw as green.
 float lawnTipped(vec2 n,float lot){
-  float by=lwNoise(n*.019+71.),much=lot<0.?mix(.06,.66,smoothstep(.2,.8,by)):lot<9.?.02:lot<18.?.22*smoothstep(.35,.7,by):lot<27.?.42:lot<36.?.2:.46;
+  float by=lwNoise(n*.019+71.),much=lot<0.?mix(.06,.66,smoothstep(.2,.8,by)):lot<9.?.01:lot<18.?.1*smoothstep(.35,.7,by):lot<27.?.25:lot<36.?.07:.3;
   return min(.8,much*(.25+1.5*smoothstep(.2,.8,lwNoise(n*.43+13.)*.55+lwNoise(n*1.7+4.)*.45)));
 }
 // Mower stripes: blades laid from the eye are paler than those laid toward it, so they show looking along them and fade looking across.
