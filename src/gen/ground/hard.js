@@ -14,14 +14,16 @@ import {enclosedPads} from './pads.js';
 import {metres} from './pixels.js';
 
 const SURE=.62,SOME=.42,NARROW=2.1,LEAST=70,AREA=8,MAKE_REACH=11,GAP=9,HOLE=48,SLIVER=5.2,LATTICE=2;
+/** How far round a place where cars turn at the end or corner of a sealed street what is paved is that street's. */
+export const TURN=18;
 export const HARD=['asphalt','concrete','gravel','dirt'];
 const LAWN=/^(grass|meadow|village_green|garden|grassland)$/;
 
 /**
  * lots: those of `paved` that are lots. streets: those that are streets. taken: regions the map or another kit accounts for; paved: those of them that are pavement; keep: regions left alone besides
- * (decks overhead, woods). Returns {asphalt,concrete,gravel,dirt} regions and {score} for tests and tools, or null.
+ * (decks overhead, woods); turns: places where a sealed street turns or ends ({x,z,make}). Returns {asphalt,concrete,gravel,dirt} regions and {score} for tests and tools, or null.
  */
-export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[]}) {
+export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[],turns=[]}) {
   if (!tile.imagery) return null;
   const grid=createGrid(tile.padded,1,Uint8Array),pave=createGrid(tile.padded,1,Uint8Array),fill=(list,g)=>{for (const region of list) if (region?.length) fillRegion(g,region,1);};
   // What the map does outline (aprons, runways, squares) is sure, and the rest is read round it.
@@ -107,6 +109,16 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[]}) {
     // A little patch of stone or earth is a worn lawn.
     out[name]=clip.dropSmall(clip.clean(joined,.05),/gravel|dirt/.test(name) && !tile.region.arid?120:18);
     used=clip.union(used,out[name]);
+  }
+  // Worn asphalt in the sun reads as gravel; nobody strews stone on the turning circle of a sealed street. What joins the street there is its own.
+  if (turns.length && (out.gravel.length || out.dirt.length)) {
+    const beside=clip.offset(clip.union(...streets.filter(q=>q?.length)),1.5);
+    for (const own of MAKES) for (const name of ['gravel','dirt']) {
+      const at=turns.filter(t=>t.make===own);
+      if (!at.length || !out[name].length) continue;
+      const theirs=clip.toPolygons(clip.intersect(out[name],clip.union(...at.map(t=>clip.circle(t.x,t.z,TURN,36))))).map(p=>[p.outer,...p.holes]).filter(r=>clip.intersect(r,beside).length).flat();
+      if (theirs.length) {out[name]=clip.subtract(out[name],theirs);out[own]=clip.union(out[own],clip.offset(theirs,.02));}
+    }
   }
   // Scraps shut in between it and lots are filled, each by the make it touches. All in one go: these outlines are long.
   const holes=clip.toPolygons(clip.union(used,...lots.filter(q=>q?.length))).flatMap(p=>p.holes).filter(h=>Math.abs(clip.areaOf([h]))<HOLE && !leafy(clip.fromRing(h))),by=new Map();

@@ -141,7 +141,7 @@ export function* groundSteps(tile) {
   tile.vectors.roads=offTurf(tile,tile.vectors.roads);
   const {bounds,padded,vectors,imagery}=tile;
   const fields=[...(vectors.farmland ?? []),...(tile.cropBoundaries ?? [])];
-  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile),fields,edgeReader({roads:vectors.roads,paths:vectors.paths,imagery,housing:tile.housing}));
+  const network=buildNetwork(vectors.roads,imagery,vectors.built,padded,tile.origin,planner(tile),fields,edgeReader({roads:vectors.roads,paths:vectors.paths,imagery,housing:tile.housing,height:tile.far}));
   choosePavement(tile,network.edges);
   fitToBuildings(network,tile);
   fitKerbs(network,tile);

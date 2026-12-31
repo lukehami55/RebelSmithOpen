@@ -2,7 +2,7 @@
 // water, streets, through walks, lots, driveways, other walks, courts, then open ground.
 import {roadLook} from '../../core/roadlook.js';
 import {metres} from '../../data/road-facts.js';
-import {samples,slice,lengthOf,project} from '../../core/line.js';
+import {samples,slice,lengthOf,pointAt,project} from '../../core/line.js';
 import {overlaps,insidePolygon,extent} from '../../data/geography.js';
 import {accessCorridor,reserveDrives} from '../roads/approaches.js';
 import {heading,isMinor} from '../roads/network.js';
@@ -25,7 +25,7 @@ import {crossingLines,medianCuts} from '../streetscape/crossings.js';
 import {dividedCrossings} from '../streetscape/divided-crossings.js';
 import {planControls} from '../roads/control.js';
 import {flaredMouth} from '../roads/flare.js';
-import {isLoose} from '../roads/surface.js';
+import {isLoose,roadFinish} from '../roads/surface.js';
 import {tapers} from '../roads/gores.js';
 import {medianPavement} from '../roads/medians.js';
 import {jointPavement} from '../roads/joints.js';
@@ -37,7 +37,7 @@ import {doorWalks,garageDrives} from './drives.js';
 import {Outline} from './drives/apron.js';
 import {frontWalks} from '../buildings/frontwalk.js';
 import {waterRegion} from '../water/region.js';
-import {HARD,readHardGround} from './hard.js';
+import {HARD,readHardGround,TURN} from './hard.js';
 import {flares,walkStrip} from './foot-flares.js';
 import {footPaving} from './foot-paving.js';
 import {engineJunctions} from '../streets2/junctions.js';
@@ -75,6 +75,85 @@ function bulb(node,edge,imagery,buildings=[],height=null) {
     }
   }
   return null;
+}
+
+// Where a street of homes turns a square corner its outer side is often rounded out, so that the lots there have a front: an eyebrow.
+// The photograph says only whether it is there; it is the standard piece, its kerb 14 m out from the corner and its near side on the
+// inner kerbs. Of 12 joins of two streets it finds 6 of the 7 that have one (in 5 places it was not set on) and no other. The corner is where
+// two mapped streets join (eyebrow) or a bend inside one (bends, bendBrow): of 47 of those in random places it was not set on 42 come out right, 2 are
+// invented (both in car parks the map does not mark) and 3 missed; with none drawn 38 were right.
+const BROW={kerb:14,from:8,to:13,paved:.74,least:8.5,homes:4,arm:20};
+const sharp=dot=>dot>=-.62 && dot<=.5;
+export function eyebrow(node,arms,imagery,buildings=[],height=null) {
+  if (!imagery || arms.length!==2 || !arms.every(({edge})=>homely(edge))) return null;
+  // Over twenty metres: nearer the corner the line is drawn as a curve.
+  const ways=arms.map(({edge,out})=>{const p=(out?slice(edge.points,0,BROW.arm):slice(edge.points,Math.max(0,edge.length-BROW.arm),edge.length)).at(out?-1:0),x=p[0]-node.x,z=p[1]-node.z,l=Math.hypot(x,z) || 1;return [x/l,z/l];});
+  return browAt(node,ways,Math.max(...arms.map(({edge})=>edge.half)),imagery,buildings,height);
+}
+const homely=edge=>edge.cls==='residential' && edge.curbed && !edge.bridge;
+
+// The next stretch of a street past its end, away from it: where the map splits it with nothing else meeting there.
+const onward=(edge,node)=>{
+  const o=node?.edges.length===2 && node.edges.find(q=>q.edge!==edge);
+  if (!o || o.edge.cls!==edge.cls || o.edge.bridge) return [];
+  const {points,length}=o.edge;
+  return o.out?slice(points,0,Math.min(length,BROW.arm)):slice(points,Math.max(0,length-BROW.arm),length).reverse();
+};
+/** The square corners inside one mapped street: [{x,z,s,ways}], ways: where the street comes from and goes to. Its very ends are joins, not bends. */
+export function bends(edge) {
+  const {arm}=BROW,list=[],before=onward(edge,edge.a).reverse(),line=[...before.slice(0,-1),...edge.points,...onward(edge,edge.b).slice(1)],L=lengthOf(line),past=before.length?lengthOf(before):0;
+  let best=null;
+  for (let s=arm;s<=L-arm;s+=2) {
+    const p=pointAt(line,s),ways=[s-arm,s+arm].map(t=>{const q=pointAt(line,t),x=q.x-p.x,z=q.z-p.z,l=Math.hypot(x,z) || 1;return [x/l,z/l];}),dot=ways[0][0]*ways[1][0]+ways[0][1]*ways[1][1];
+    if (dot<-.62) {if (best) list.push(best);best=null;}
+    else if (!best || dot>best.dot) best={x:p.x,z:p.z,s,ways,dot};
+  }
+  if (best) list.push(best);
+  // Still turning where the reading begins or stops, its corner lies nearer an end than an arm's length: not told.
+  return list.filter(b=>sharp(b.dot) && b.s>arm+1 && b.s<L-arm-2).map(b=>({...b,s:b.s-past}));
+}
+export const bendBrow=(edge,bend,imagery,buildings=[],height=null)=>imagery && homely(edge)?browAt(bend,bend.ways,edge.half,imagery,buildings,height):null;
+
+function browAt(node,[u,v],half,imagery,buildings,height) {
+  const dot=u[0]*v[0]+u[1]*v[1];
+  if (!sharp(dot)) return null;
+  const l=Math.hypot(u[0]+v[0],u[1]+v[1]),dx=-(u[0]+v[0])/l,dz=-(u[1]+v[1])/l;
+  let paved=0,total=0;
+  for (let r=BROW.from;r<=BROW.to;r++) for (let k=-3;k<=3;k++) {
+    const c=Math.cos(k*.3),s=Math.sin(k*.3),q=imagery.ndvi(node.x+(dx*c-dz*s)*r,node.z+(dz*c+dx*s)*r);
+    if (q==null) continue;
+    total++;if (q<.12) paved++;
+  }
+  if (total<20 || paved/total<BROW.paved || pavementOut(imagery,node,[u,v],dx,dz)<BROW.least) return null;
+  let homes=0;
+  for (const b of buildings) if (Math.abs((b.box[0]+b.box[2])/2-node.x)<45 && Math.abs((b.box[1]+b.box[3])/2-node.z)<45) {const a=Math.abs(b.outer.reduce((t,p,i)=>{const q=b.outer[(i+1)%b.outer.length];return t+p[0]*q[1]-q[0]*p[1];},0))/2;if (a>60 && a<650) homes++;}
+  if (homes<BROW.homes) return null;
+  const inner=half/Math.sqrt((1-dot)/2),out=(BROW.kerb-inner)/2,x=node.x+dx*out,z=node.z+dz*out;
+  const radius=levelRoom(height,x,z,Math.min((BROW.kerb+inner)/2,wallGap(buildings,x,z,20)-4.5));
+  return radius<8?null:{x,z,radius};
+}
+
+const mid=list=>list.sort((a,b)=>a-b)[list.length>>1];
+/** How far out from a corner the ground goes on in the street's own colour (metres, the middle of nine rays): bare earth is as little green as pavement, but another colour. */
+function pavementOut(imagery,{x,z},ways,dx,dz) {
+  if (!imagery.color) return Infinity;
+  const tones=[[],[],[]],c=[0,0,0];
+  for (const [ux,uz] of ways) for (let r=0;r<=18;r+=2) for (const o of [-1.5,0,1.5]) if (imagery.color(x+ux*r-uz*o,z+uz*r+ux*o,c)) for (const k of [0,1,2]) tones[k].push(c[k]);
+  if (tones[0].length<30) return 0;
+  const tone=tones.map(mid),out=[];
+  // Lighter or darker, or (which tells more) of another hue.
+  const off=(px,pz)=>{
+    if (!imagery.color(px,pz,c)) return Infinity;
+    const q=c.map((v,k)=>v-tone[k]),l=(q[0]+q[1]+q[2])/3;
+    return Math.hypot(l,1.5*Math.max(...q.map(v=>Math.abs(v-l))));
+  };
+  for (let k=-4;k<=4;k++) {
+    const a=k*.175,s=Math.sin(a),e=Math.cos(a),vx=dx*e-dz*s,vz=dz*e+dx*s;
+    let r=2;
+    while (r<24 && !(off(x+vx*r,z+vz*r)>24 && off(x+vx*(r+1),z+vz*(r+1))>20)) r+=.5;
+    out.push(r);
+  }
+  return mid(out);
 }
 
 /** How far round a place the ground is a street's: up to the first drop or bank steeper than one (.55 over two metres), at most R. */
@@ -179,7 +258,13 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through,survey,height
       continue;
     }
     if (here.length<2 || node.gore) continue;
-    const streets=junctionArms(here);
+    const streets=junctionArms(here),brow=here.length===2 && node.edges.length===2?eyebrow(node,here,imagery,buildings,height):null;
+    if (brow) {
+      node.bulb=brow;
+      const arm=({edge,out})=>corridor(out?slice(edge.points,0,Math.min(edge.length,32)):slice(edge.points,Math.max(0,edge.length-32),edge.length),edge.half);
+      curbed.push(fillet(union(circle(brow.x,brow.z,brow.radius,48),...here.map(arm)),6));
+      continue;
+    }
     if (streets.length<3 && !(streets.length===2 && sharpTurn(streets))) continue;
     const ranks=streets.map(({edge})=>edge.rank).sort((a,b)=>b-a);
     const minor=streets.some(({edge})=>isMinor(edge));
@@ -208,8 +293,29 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through,survey,height
       if (own.length) (isMinor(lead)?lots:lead.curbed?curbed:open).push(own);
     } else target.push(paved);
   }
+  for (const edge of edges) {
+    edge.brows=[];
+    if (!homely(edge) || edge.indoor) continue;
+    for (const bend of bends(edge)) {
+      const brow=bend.x>box[0]-20 && bend.x<box[2]+20 && bend.z>box[1]-20 && bend.z<box[3]+20 && bendBrow(edge,bend,imagery,buildings,height);
+      // Close to a join that is itself rounded out, it is the same corner.
+      if (!brow || [edge.a,edge.b].some(n=>n.bulb && Math.hypot(n.x-bend.x,n.z-bend.z)<BROW.kerb)) continue;
+      edge.brows.push(brow);
+      curbed.push(fillet(union(circle(brow.x,brow.z,brow.radius,48),corridor(slice(edge.points,Math.max(0,bend.s-32),Math.min(edge.length,bend.s+32)),edge.half),
+        ...[edge.a,edge.b].filter((n,k)=>n.edges.length===2 && (k?edge.length-bend.s:bend.s)<32).flatMap(n=>n.edges.filter(q=>q.edge!==edge && homely(q.edge)).map(({edge:o,out})=>corridor(out?slice(o.points,0,Math.min(o.length,32)):slice(o.points,Math.max(0,o.length-32),o.length),o.half)))),6));
+    }
+  }
   for (const {edge,ring} of tapers(nodes)) if (!edge.bridge && overlaps(edge.box,box,20)) (edge.curbed?curbed:open).push(polygonRegion([{outer:ring}]));
   return {curbed:clip.joined(...curbed),open:clip.joined(...open),lots,drives,centres};
+}
+/** Where a sealed street of homes ends or turns a square corner: cars turn there, on its own pavement ({x,z,make}). */
+export function turningPlaces(edges,box) {
+  const out=[],add=(edge,{x,z})=>{if (x>box[0]-TURN && x<box[2]+TURN && z>box[1]-TURN && z<box[3]+TURN) out.push({x,z,make:roadFinish(edge)===3?'concrete':'asphalt'});};
+  for (const edge of edges) if (/^(residential|living_street)$/.test(edge.cls) && !edge.rural && !edge.bridge && !isLoose(edge)) {
+    for (const node of [edge.a,edge.b]) if (node && (node.edges.length===1 || node.edges.length===2 && node.edges[0].edge===edge && sharpTurn(node.edges))) add(edge,node);
+    for (const bend of bends(edge)) add(edge,bend);
+  }
+  return out;
 }
 /** The ground of the gravel and dirt streets, less the sealed streets they meet. */
 export function looseRoads(edges,nodes,box) {
@@ -587,7 +693,7 @@ export function* regionSteps(tile,network,frontage,site) {
   // Ground no map outlines, seen to be paved or yarded: level with the pavement it meets, and no curb between.
   const over=spans.length?union(...spans):[],taken=[street,road,lots,drives,walk,trail,water,ballast,flat,inset,over,median.whole,verge,accessBeds];
   yield;
-  const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots],streets:[street,road]}):null;
+  const seenHard=tile.imagery?readHardGround(tile,{taken,paved:[street,road,lots,drives],built:[footprints],lots:[lots],streets:[street,road],turns:turningPlaces(edges,padded)}):null;
   // An entrance only seen, if wider than a driveway, lowers the kerb only as far as paving a car can use lies behind it: a broad walk or a
   // roof beside the street looks open as well.
   const seenOnes=laid?laid.gaps.filter(g=>g.back && g.yard):[],long=seenOnes.filter(g=>g.s1-g.s0>DOOR),led=long.length?intersect(rings(long.map(g=>g.back)),union(lots,drives,seenHard?.all ?? [])):[];

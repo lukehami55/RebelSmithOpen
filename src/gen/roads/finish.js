@@ -57,6 +57,7 @@ export function finishMasks(edges,bounds) {
     const group=isMinor(edge)?groups.lot:groups.street;
     if (!group.has(id)) group.set(id,[]);
     let mask=corridor(edge.points,edge.half+.15);
+    for (const {x,z,radius} of edge.brows ?? []) mask=union(mask,circle(x,z,radius,48));
     for (const node of [edge.a,edge.b]) {
       if (node?.bulb) {
         const {x,z,radius}=node.bulb;

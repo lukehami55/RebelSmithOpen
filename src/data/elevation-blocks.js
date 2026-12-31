@@ -22,6 +22,21 @@ export function blockWeight(d,size=DEM_BLOCK,pad=DEM_PAD) {
   return Math.max(0,Math.min(1,a,b));
 }
 
+/**
+ * The ground that each and every tile drawing something in `box` holds for its own window, as [w,n,e,s], or null where there is none.
+ * What is read of a street there costs no sheet and no block, and comes out the same in all of them. tile, halo: a tile and its window;
+ * reach: how far past its window a tile still draws things.
+ */
+export function sharedGround([w,n,e,s],{tile=256,halo=64,reach=40}={}) {
+  const span=(a,b)=>{
+    // The tiles from first to last; the last one's window starts, and the first one's ends, with a whole block and its overlap.
+    const first=Math.floor((a-halo-reach)/tile),last=Math.floor((b+halo+reach)/tile),edge=DEM_PAD+DEM_STEP;
+    return [Math.floor((last*tile-halo-DEM_PAD)/DEM_BLOCK)*DEM_BLOCK+edge,(Math.floor(((first+1)*tile+halo+DEM_PAD)/DEM_BLOCK)+1)*DEM_BLOCK-edge];
+  };
+  const [x0,x1]=span(w,e),[z0,z1]=span(n,s);
+  return x0<x1 && z0<z1?[x0,z0,x1,z1]:null;
+}
+
 /** Heights travel as steps of a few millimetres, so a block read back equals the block written. */
 export function packHeights(heights) {
   let lo=Infinity,hi=-Infinity;
