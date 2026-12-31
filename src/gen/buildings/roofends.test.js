@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {solid,heightAt,ridgeOf,ridgeLine,slopeOver,topAt,envelope} from './roof.js';
+import {solid,heightAt,within,ridgeOf,ridgeLine,slopeOver,topAt,envelope} from './roof.js';
 import {openPorch} from './entryplan.js';
 import {area} from './poly.js';
 import {openEnds,closeEnds,runBack} from './roofends.js';
@@ -78,11 +78,22 @@ test('the gable end of a wing does not stand in the slope of the house: the wing
 
 test('whatever a fit brings, no slope is left standing in the air',()=>{
   const r=rng(77),pick=(a,b)=>a+(b-a)*r();
+  let stay=0;
   for (let n=0;n<160;n++) {
     const l=[solid({rect:[0,0,pick(7,16),pick(6,12)],eave:pick(2.6,5.5),slope:pick(.3,.9),axis:r()<.5?'u':'v',type:'gable',main:true})],[,,W,D]=l[0].rect;
     for (let k=0;k<1+r()*3;k++) {const u=pick(-5,W-1),v=pick(-5,D-1);l.push(solid({rect:[u,v,u+pick(1.5,8),v+pick(1.5,8)],eave:pick(2.4,5),slope:pick(.36,1),type:r()<.7?'shed':'gable',rise:Math.floor(r()*4),axis:r()<.5?'u':'v',hip:[false,false],parent:0}));}
-    assert.deepEqual(openEnds(closeEnds(l,n%2?seen(l,[-5,-5,20,20],1.2):[],l,[.5])).filter(e=>e.what==='sheer'),[],`${n}`);
+    // One kind may stay: a slope the survey has just so, which only a gable over its long side would close.
+    const dots=n%2?seen(l,[-5,-5,20,20],1.2):[],done=closeEnds(l,dots,l,[.5]),on=s=>dots.filter(([u,v,y])=>within(s,u,v,-.05) && Math.abs(heightAt(s,u,v)-y)<.3).length>11;
+    const left=openEnds(done).filter(e=>e.what==='sheer');
+    assert.ok(left.every(e=>l.includes(done[e.solid]) && on(done[e.solid])),`${n} ${JSON.stringify(left)}`);stay+=left.length;
   }
+  assert.ok(stay<3,`${stay} slopes stay open`);
+});
+
+test('a long slope that only a gable over its long side would close stays where the survey has it so, and gets a roof along its length where nothing speaks for it',()=>{
+  const slope=solid({rect:[0,0,15,5],eave:3,slope:.4,axis:'u',type:'shed',rise:0}),close=dots=>closeEnds([slope],dots,[slope],[.4])[0],[as,free]=[close(seen([slope],[0,0,15,5])),close([])];
+  assert.deepEqual([as.type,as.slope,as.rise],['shed',.4,0]);
+  assert.deepEqual([free.type,free.axis],['gable','u']);assert.deepEqual(what([free]),[]);
 });
 
 test('a gable across a slope runs back until its ridge dies into the roof, or is not built',()=>{
