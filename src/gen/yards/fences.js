@@ -17,7 +17,7 @@ export const CUSTOM={
 };
 /**
  * Where homes turn their backs on a through street, the builder of the estate put one wall along all of them; the yards' own fences
- * begin behind it, or behind the alley between. In these climate regions it is masonry (in photographs from 8 places the rule was not set on: 6 with such walls,
+ * begin behind it, or behind the alley between. In these climate regions it is masonry (in photographs from 10 places the rule was not set on: 8 with such walls,
  * 2 without; on the plains, in the Midwest and the mountains it is the yards' timber).
  */
 const STREETWALL={texas:['brick','brick','tanbrick'],california:['block','stucco']};

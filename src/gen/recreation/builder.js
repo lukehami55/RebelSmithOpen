@@ -5,7 +5,7 @@ import {samples} from '../../core/line.js';
 
 export const PATTERN={plain:0,boards:1,block:2,vinyl:3,metal:4,stone:5,planks:6,tile:7,timber:8,stucco:9,turf:10,lit:13};
 export const COLOURS={galv:linear('#9aa0a2'),black:linear('#1d1f21'),green:linear('#1d3d2d'),white:linear('#dcdad3'),cedar:linear('#8f6d4f'),weathered:linear('#857a6d'),brown:linear('#7d6046'),
-  tan:linear('#b8a58a'),block:linear('#a79a88'),brick:linear('#8c6350'),tanbrick:linear('#a58a70'),stucco:linear('#c2ad8d'),timber:linear('#7c6248'),concrete:linear('#9c978c'),coping:linear('#b9b1a1'),tile:linear('#2f7f95'),pool:linear('#86b9c0'),bronze:linear('#463a2e')};
+  tan:linear('#b8a58a'),block:linear('#a79a88'),brick:linear('#9a705c'),tanbrick:linear('#b2977b'),stucco:linear('#c2ad8d'),timber:linear('#7c6248'),concrete:linear('#9c978c'),coping:linear('#b9b1a1'),tile:linear('#2f7f95'),pool:linear('#86b9c0'),bronze:linear('#463a2e')};
 const dim=.62;
 for (const k of Object.keys(COLOURS)) COLOURS[k]=COLOURS[k].map(v=>v*dim);
 const root=v=>Math.sqrt(Math.max(0,v));
