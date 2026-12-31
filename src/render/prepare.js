@@ -6,7 +6,7 @@
 // Whoever is about to show something asks prepared() first: a draw that met a program before its first question asked it then and there.
 import * as THREE from 'three';
 
-const done=new Set(),shaded=new Set(),queue=[],slow=[],met=new WeakMap(),unread=[];
+const done=new Set(),shaded=new Set(),queue=[],early=[],slow=[],met=new WeakMap(),unread=[];
 // What prepared() goes by: the objects still in line, what each draws with, and the programs those looks are waiting for.
 const inLine=new Set(),looksOf=new WeakMap(),waits=new Map();
 const known=new WeakSet(); // programs that have been asked or are in line to be, whoever made them
@@ -49,6 +49,7 @@ function shadeAll(list) {
       const copy=Object.assign(Object.create(Object.getPrototypeOf(o)),o,{material:d});
       try {r.compile({traverse(f) {f(copy);},traverseVisible() {}},camera,scene);} finally {FIELDS.forEach((k,i)=>{d[k]=keep[i];});}
       stats.shadows++;
+      shades.set(shadeKey(o,m),r.properties?.get(d).currentProgram);
     }
   } finally {r.setRenderTarget(was);scene.fog=fog;}
 }
@@ -91,11 +92,13 @@ export function prepareWith(view,scene,camera,calm=null) {
     fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
   };
 }
+/** Into line. While a place is loading, those whose material says its program takes the driver long (userData.slowLink) go before all others. */
+const line=o=>{madeOf.delete(o);(!playing && [o.material].flat().some(m=>m?.userData.slowLink)?early:queue).push(o);};
 /** Objects about to be drawn for the first time (a tile's meshes as it is installed; a group's are looked through).
  *  later: what may be needed some time (destruction's looks): a slow lane, one program at a time, resting half as long as each took. */
 export function prepare(objects,fresh=true,later=false) {
   for (const root of objects) root.traverse?.(o=>{
-    if ((!fresh || !same(o)) && (o.isMesh || o.isPoints || o.isLine) && o.geometry?.attributes?.position) {meet(o);if (later) slow.push(o); else {queue.push(o);inLine.add(o);}stats.queued++;}
+    if ((!fresh || !same(o)) && (o.isMesh || o.isPoints || o.isLine) && o.geometry?.attributes?.position) {meet(o);if (later) slow.push(o); else {line(o);inLine.add(o);}stats.queued++;}
   });
 }
 /** Would these be drawn with nothing left to wait for? Every program linked and asked its first question, every picture their materials
@@ -125,56 +128,83 @@ function look(now) {
   looked=now;
   const t=performance.now(),found=[];
   link.scene.traverse(o=>{if (!same(o) && (o.isMesh || o.isPoints || o.isLine)) {found.push(o);meet(o);}});
-  queue.push(...found);
+  found.forEach(line);
   stats.ms+=performance.now()-t;
 }
-let flying=[];
+let flying=[],lone=[],playing=false; // lone: the long ones, which take nobody's turn
+const unlinked=new Set(); // what draws with those
+const madeOf=new WeakMap(),looks=new Map(),shades=new Map(); // object -> the programs it draws with; the same by look, by shadow look
 /**
  * Each frame while a place is loading and nothing is drawn of it: its programs are linked `most` at a time, from the start on. All at
  * once (compileAsync of the scene) they kept every core for seven seconds, in which the tile workers all but stood still. Shadow
  * passes too, and each program's first question is asked as soon as it is linked, not in the first picture. ms: script time at most.
- * Returns how many are still being linked.
+ * What takes long (line, above) is begun at once and beside the others: begun in its turn, it was all that loading waited for at the end.
+ * Returns how many are still being linked, those too.
  */
 export function prepareLoading(most,ms=5,now=performance.now()) {
   if (!link) return 0;
+  playing=false;
   look(now);
   const {view,camera,scene}=link,programs=view.renderer.info.programs,t0=performance.now(),casts=[];
-  flying=flying.filter(p=>{
+  const open=p=>{
     if (!p.program) return false;
     if (!p.isReady()) return true;
     p.getUniforms();p.getAttributes();stats.asked++;known.add(p);
     return false;
-  });
+  };
+  flying=flying.filter(open);lone=lone.filter(open);
+  if (!lone.length) unlinked.clear();
   // Those made elsewhere (with the page: the light fields' own) are asked as well, once there is nothing else to wait for.
-  if (!flying.length) for (const p of programs) if (!known.has(p)) {known.add(p);flying.push(p);}
-  const made=n=>{if (programs.length>n) flying.push(...programs.slice(n));},room=()=>flying.length<most && performance.now()-t0<ms;
-  // The frame's own passes first: every place needs them, and nothing in the scene stands for them.
-  // (Sixty rounds are more than there are passes: one whose program were made anew each time would hold the place back.)
-  if (!link.framed && room()) {const n=programs.length;link.rounds=(link.rounds ?? 0)+1;link.framed=!view.passes?.(most-flying.length) || link.rounds>60;made(n);}
+  if (!flying.length) for (const p of programs) if (!known.has(p) && !lone.includes(p)) {known.add(p);flying.push(p);}
+  const made=(n,to=flying)=>{if (programs.length>n) to.push(...programs.slice(n));},time=()=>performance.now()-t0<ms,room=()=>flying.length<most && time();
   // Unlike in play every material is made ready itself, not one of each kind: what is left over would hold up the first picture.
-  if (queue.length && room()) view.compileOnly({traverse(f) {
-    while (queue.length && room()) {
-      const o=queue.pop(),n=programs.length;
+  const take=(from,may,to)=>{if (from.length && may()) view.compileOnly({traverse(f) {
+    while (from.length && may()) {
+      const o=from.pop(),n=programs.length;
       inLine.delete(o);looksOf.set(o,[]); // (play waits for all that is made here)
       if (!o.parent || !o.geometry?.attributes?.position) continue;
       let fresh=false;
-      for (const m of [o.material].flat()) {
-        if (!m) continue;
-        const key=signature(o,m),own=m.uuid+key;
-        if (!done.has(own)) {done.add(own);done.add(key);fresh=true;}
-        if (SHADE && o.castShadow && m.visible!==false) {const k=shadeKey(o,m);if (!shaded.has(k)) {shaded.add(k);casts.push([o,m]);}}
+      const list=[o.material].flat().filter(Boolean),own=[],shade=[];
+      for (const m of list) {
+        const key=signature(o,m);
+        own.push(m.uuid+key);
+        if (!done.has(m.uuid+key)) {done.add(m.uuid+key);done.add(key);fresh=true;}
+        if (SHADE && o.castShadow && m.visible!==false) {const k=shadeKey(o,m);shade.push(k);if (!shaded.has(k)) {shaded.add(k);casts.push([o,m]);}}
       }
-      if (fresh) {f(o);stats.compiled++;} else stats.skipped++;
-      made(n);
+      if (fresh) {f(o);stats.compiled++;list.forEach((m,i)=>looks.set(own[i],view.renderer.properties?.get(m).currentProgram));} else stats.skipped++;
+      madeOf.set(o,[own.map(k=>looks.get(k)),shade]);
+      made(n,to);
+      if (to===lone) unlinked.add(o);
     }
-  },traverseVisible() {}},camera,scene);
+  },traverseVisible() {}},camera,scene);};
+  take(early,time,lone);
+  // The frame's own passes first: every place needs them, and nothing in the scene stands for them.
+  // (Sixty rounds are more than there are passes: one whose program were made anew each time would hold the place back.)
+  if (!link.framed && room()) {const n=programs.length;link.rounds=(link.rounds ?? 0)+1;link.framed=!view.passes?.(most-flying.length) || link.rounds>60;(link.own??=[]).push(...programs.slice(n));made(n);}
+  take(queue,room,flying);
   if (casts.length) {const n=programs.length;shadeAll(casts);made(n);}
   stats.ms+=performance.now()-t0;
-  return flying.length || +!link.framed;
+  return lone.length+(flying.length || +!link.framed);
+}
+const linked=p=>Boolean(p?.program) && p.isReady();
+/** While a place is loading: can this be drawn without waiting for the driver? Its programs and its shadow's are begun, and linked. */
+export function linkedOf(o) {
+  const made=madeOf.get(o);
+  return Boolean(made) && made[0].every(linked) && made[1].every(k=>linked(shades.get(k)));
+}
+/** Are the frame's own passes linked, so that anything at all can be drawn? */
+export const framed=()=>Boolean(link?.framed) && !(link.own=(link.own ?? []).filter(p=>p.program && !p.isReady())).length;
+/** Draws without what is still waiting for one of the long ones: a draw would wait for the driver, and the page with it. */
+export function withoutUnlinked(draw) {
+  const hidden=lone.length?[...unlinked].filter(o=>o.visible):[];
+  for (const o of hidden) o.visible=false;
+  try {return draw();} finally {for (const o of hidden) o.visible=true;}
 }
 /** Each frame: a couple of milliseconds of script at most; the program is linked with the frame's own target bound. */
 export function prepareTick(now=performance.now()) {
   if (!link) return;
+  playing=true;
+  if (early.length) queue.push(...early.splice(0));
   newcomers(now);
   ask(now);
   look(now);
@@ -212,4 +242,4 @@ export function prepareTick(now=performance.now()) {
   if (one && programs.length>n) linking={p:programs[programs.length-1],t0:now};
   stats.ms+=performance.now()-t0;
 }
-export const prepareState=()=>({...stats,waiting:queue.length,slow:slow.length,kinds:done.size,shadeKinds:shaded.size,unread:unread.length});
+export const prepareState=()=>({...stats,waiting:queue.length+early.length,lone:lone.length,slow:slow.length,kinds:done.size,shadeKinds:shaded.size,unread:unread.length});

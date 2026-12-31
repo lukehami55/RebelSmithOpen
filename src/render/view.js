@@ -135,6 +135,8 @@ export function createView(canvas,settings,tier) {
       try {composer.render();} finally {renderer.render=draw;ahead(programs.length===n);}
       return programs.length-n;
     },
+    /** The next picture draws what rests in dry weather once more: some of it may have been given another program since (smoke, as the scene has it). */
+    again() {if (soft) soft.ahead=true;if (veil) veil.ahead=true;},
     /** Links the programs of root's objects as the frame will draw them (scene: lights, fog), and nothing else. */
     compileOnly(root,camera,scene) {
       const target=renderer.getRenderTarget();
