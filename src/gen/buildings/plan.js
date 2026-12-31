@@ -44,10 +44,10 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {massParts,STOREY,oneMass} from './masses.js';
+import {massParts,nearer,STOREY,oneMass} from './masses.js';
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
-import {pitchRefused} from './massroof.js';
+import {pitchRefused,roofLevels} from './massroof.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -327,7 +327,11 @@ export function planBuildings(tile) {
   // Small flat roofs at two heights, once every use is settled: a house of the kit of masses, or a shop of a main street with its fronts. A chain keeps its own form, a small store its windows.
   for (const r of records) if (!r.parts && r.f.area>=NAMED && owned.has(key(r.b)) && r.obs?.good && r.obs.flat && !r.b.part && !r.wharf) {
     if (r.kind==='mainstreet') stepShop(r);
-    else if (r.f.area<=700 && MASSED.has(r.kind) && !/^(retail|strip|bigbox)$/.test(r.kind) && !r.campus?.vault && !recipeById(r.biz?.anchor?.brand)) r.parts=massParts(r.b,r.reg,{...r.obs,cells:r.obs.cells ?? r.obs.low},inside,STOREY);
+    else if (r.f.area<=700 && MASSED.has(r.kind) && !/^(retail|strip|bigbox)$/.test(r.kind) && !r.campus?.vault && !recipeById(r.biz?.anchor?.brand)) {
+      // Its own kit draws raised decks already: only what stands clearly nearer to the survey is worth the change.
+      const cells=r.obs.cells ?? r.obs.low,m=massParts(r.b,r.reg,{...r.obs,cells},inside,STOREY),up=m && (roofLevels(r)?.raised ?? []);
+      if (m && nearer(m,r.obs,cells,r.reg.frame,(u,v)=>up.find(q=>Math.abs(u-q.u)<q.w/2 && Math.abs(v-q.v)<q.d/2)?.y ?? r.f.height-.5,inside)) r.parts=m;
+    }
   }
   houseForms(records,tile);
   // Houses with a measured roof come first: the rest are roofed like them.

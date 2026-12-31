@@ -38,6 +38,18 @@ test('only the taller part shows a wall over the roof beside it, facing that roo
   assert.ok(walls[0].e.nx<-.99 && Math.abs(walls[0].e.len-21)<.2);
   assert.ok(r.steps.parts[walls[0].part].h>r.steps.parts[walls[0].low].h);
 });
+test('a strip narrower than a bay goes to the part beside it, and the parts still fill the outline',()=>{
+  // From the low side a wing 3 m wide runs along the high side, with a gap between: beyond the cut it hangs on nothing but the low side.
+  const ring=[[0,0],[30,0],[30,18],[12,18],[12,21],[30,21],[30,24],[0,24]],r=shop(()=>0),A=Math.abs(area(ring));
+  r.reg={ring,local:ring,box:[0,0,30,24],frame};r.b={outer:ring,holes:[],area:A,box:[0,0,30,24]};
+  const cols=20,rows=16,y=new Float32Array(cols*rows);
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) y[j*cols+i]=(i+.5)*1.5<12?104.2:108.4;
+  r.obs.low={x0:0,z0:0,step:1.5,cols,rows,y};
+  stepShop(r);
+  assert.equal(r.steps.parts.length,2);
+  assert.ok(Math.abs(r.steps.parts.reduce((t,p)=>t+Math.abs(area(p.ring)),0)-A)<4);
+  assert.ok(r.steps.parts.some(p=>p.h<5 && inside(25,22.5,p.ring)),'the wing is low with the side it hangs on');
+});
 test('less than a storey, a hut on the roof, a court and a roof not seen well leave a shop as it is',()=>{
   const same=r=>{const {ring}=r.reg;stepShop(r);assert.equal(r.steps,undefined);assert.equal(r.reg.ring,ring);};
   same(shop(x=>x<12?104.2:106.4));

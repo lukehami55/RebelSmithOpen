@@ -171,8 +171,12 @@ export function massParts(b,reg,obs,isInside,storey=0) {
     const every=[...levels,...upper.map(q=>({y:q.y,n:areaOf(q.region)/(cell*cell)}))].sort((p,q)=>p.y-q.y),sum=every.reduce((t,l)=>t+l.n,0);
     if (every.filter((l,i)=>!i || every[i-1].y-obs.ground<8.5 || l.y-every[i-1].y>6 || l.n>sum*.3).length<2) return null;
   }
-  // Whether the survey met at least half of a part.
-  const met=q=>{let n=0,all=0;for (const p of lattice) if (isInside(...frame.world(p.u,p.v),q.ring)) {all++;n+=p.seen;}return n>=all*.5;};
+  // Whether a part is one: the survey met at least half of it, and no more than a third of that at the height of another part. Along an outline drawn
+  // too wide the survey met the wall, at any height, and the middle of wall and roof would make a step of its own.
+  const at=(p,y)=>Math.abs(cells.y[p.index]-y)<.6,own=(q,y)=>{
+    const all=lattice.filter(p=>isInside(...frame.world(p.u,p.v),q.ring)),seen=all.filter(p=>p.seen);
+    return seen.length>=all.length*.5 && seen.filter(p=>!at(p,y) && [...levels,...upper].some(l=>l.y!==y && at(p,l.y))).length<=seen.length/3;
+  };
   const solids=[],bits=[],lower=subtract(all,...upper.map(q=>q.region));
   for (const l of [...levels,...upper]) {
     let region=l.region;
@@ -182,15 +186,17 @@ export function massParts(b,reg,obs,isInside,storey=0) {
     }
     for (const p of toPolygons(region)) {
       const q=solidOf(p,Math.max(3,l.y-obs.ground+.55));
-      if (q && storey && (q.area<20 || q.span<BAY || !met(q))) bits.push(p);
+      if (q && storey && (q.area<20 || q.span<BAY || !own(q,l.y))) bits.push(q);
       else if (q?.area>=12) solids.push(q);
     }
   }
-  // What is no bay wide, or was hardly met by the survey, goes to the part it lies along.
-  for (const p of bits) {
-    const bit=polygonRegion([p]),near=offset(bit,.15),at=solids.map(s=>areaOf(intersect(near,polygonRegion([{outer:s.ring,holes:s.holes}])))),k=at.indexOf(Math.max(...at));
+  // What is no bay wide, or no part to the survey, goes to the part it lies along.
+  const regionOf=s=>polygonRegion([{outer:s.ring,holes:s.holes}]);
+  for (const q of bits) {
+    const bit=regionOf(q),near=offset(bit,.15),at=solids.map(s=>areaOf(intersect(near,regionOf(s)))),k=at.indexOf(Math.max(...at));
     if (!(at[k]>.1)) return null;
-    const joined=toPolygons(offset(offset(union(polygonRegion([{outer:solids[k].ring,holes:solids[k].holes}]),bit),.06),-.06)).map(q=>solidOf(q,solids[k].y1)).filter(Boolean).sort((q,r)=>r.area-q.area);
+    const joined=toPolygons(offset(offset(union(regionOf(solids[k]),bit),.06,{round:false}),-.06,{round:false})).map(q=>solidOf(q,solids[k].y1)).filter(Boolean).sort((q,r)=>r.area-q.area);
+    if (!joined.length) return null;
     solids[k]=joined[0];
   }
   solids.forEach((s,i)=>{s.id=`m${i}`;});
@@ -220,4 +226,14 @@ export function oneMass(b,reg,obs,y1,vault=null) {
   add(vault.rest===null?all:intersect(all,hall),vault.top,arch,60);
   if (vault.rest!==null) add(subtract(all,offset(hall,.02)),Math.max(3,vault.rest+.5),{},14);
   return {solids,body:vault.eave,top:vault.top,...out};
+}
+
+/** Whether the parts are clearly nearer to what the survey met than the one roof `now` (u, v) -> height over the ground. */
+export function nearer({solids},{ground},{x0,z0,step,cols,rows,y},frame,now,isInside) {
+  let was=0,is=0,n=0;
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    const v=y[j*cols+i]-ground,x=x0+(i+.5)*step,z=z0+(j+.5)*step,s=v===v && solids.filter(s=>isInside(x,z,s.ring) && !s.holes.some(h=>isInside(x,z,h)))[0];
+    if (s) {n++;was+=Math.abs(now(...frame.local(x,z))-v);is+=Math.abs(s.y1-.55-v);}
+  }
+  return was-is>n*.5 && is<was*.6;
 }
