@@ -31,7 +31,7 @@ test('a covered walk is walked under: the shell stands back behind its posts, in
 
 test('a low shop beside a street of shops joins it; one with pumps, a drive-through or a lawn does not',()=>{
   const side=(o={})=>[0,1,2,3].map(i=>({nx:i===0?1:i===2?-1:0,nz:i===1?1:i===3?-1:0,len:12,width:12,party:0,green:.1,lot:false,street:i===1?{d:6,weight:1,score:1}:null,...i===1?o:{}}));
-  const shop=(x,kind,o={},f={},rest={})=>{const r={kind,front:kind==='mainstreet'?1:undefined,b:{},f:{x,z:0,area:300,height:5,levels:0,kind:'',lot:{parking:0},...f},...rest};r.face={sides:side(o),chain:[r]};return r;};
+  const shop=(x,kind,o={},f={},rest={})=>{const r={kind,front:kind==='mainstreet'?1:undefined,b:{},f:{x,z:0,area:300,height:5,levels:0,kind:'',lot:{parking:0},zone:{},near:{gap:6},...f},...rest};r.face={sides:side(o),chain:[r],trade:0,run:1};return r;};
   const row=[0,12,24,36].map(x=>shop(x,'mainstreet')),near=shop(-18,'pad'),far=shop(200,'pad'),lawn=shop(-18,'pad',{green:.8}),pumps=shop(-18,'pad',{},{},{biz:{fuel:true}}),tall=shop(-18,'office',{},{levels:9});
   joinStreet([...row,near,far,lawn,pumps,tall]);
   assert.deepEqual([near,far,lawn,pumps,tall].map(r=>r.kind),['mainstreet','pad','pad','pad','office']);

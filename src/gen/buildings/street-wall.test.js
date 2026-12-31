@@ -37,6 +37,15 @@ test('homes, set back or pitched or in their own zone, and buildings of a use of
   assert.equal(among({kind:'office'},{height:30}),'office');
 });
 
+test('a building that touches nothing joins under a flat roof and without its own car park; one wall to wall joins as it is',()=>{
+  const roof=flat=>({seen:{good:true,flat}});
+  assert.equal(among({kind:'pad'},roof(true)),'mainstreet');
+  assert.equal(among({kind:'pad'},roof(false)),'pad');
+  assert.equal(among({kind:'retail'},{seen:null}),'retail');
+  assert.equal(among({kind:'office'},{lot:{parking:.4}}),'office');
+  assert.equal(among({kind:'retail'},{...roof(false),near:{gap:0,houses:0}}),'mainstreet');
+});
+
 test('a street of homes with a shop or two is no shopping street, on either side of it',()=>{
   const homes=[1,-1].flatMap(way=>[-4,-3,-2,-1,0,1,2,3,4].map(i=>lot(i*12,{way,kind:'rowhouse'},{},0)));
   homes[1].kind=homes[12].kind='mainstreet';joinWall(homes);

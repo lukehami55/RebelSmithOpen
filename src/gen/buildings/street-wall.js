@@ -77,6 +77,9 @@ export function wallFront(r) {
   // Among homes the wall alone says little: a terrace stands at the walk as shops do, wall to wall. There must be a counter in it, or it is one flat
   // block of a shop's size that is part of no terrace; and in either case paving up to the front.
   const home=HOUSES.test(r.kind);
+  // One that touches nothing is a shop of the wall only under a roof the survey saw flat and without a car park of its own: under a gable, or with cars
+  // about it, as many were homes and roadside businesses as shops.
+  if (f.near.gap>.5 && F.run<2 && !(f.seen?.good && f.seen.flat && !(f.lot.parking>.3))) return -1;
   if (home && !sure && !(/^(house|townhouse|apartment)$/.test(r.kind) && F.run<3 && f.area>=130 && f.seen?.good && f.seen.flat)) return -1;
   const block=sure && f.near.gap<=4 && (f.seen?.good?f.seen.flat:f.area>320);
   // Something must say that no yard lies before it: a flat roof the survey saw, a wall against the next building, or paving up to the front.
