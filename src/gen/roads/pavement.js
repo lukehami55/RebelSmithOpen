@@ -79,7 +79,7 @@ export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false})
   return clamp(level,since!=null && since<.3?.02:.2,.84);
 }
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
-export const asphaltTone=level=>.05+.145*level**.7;
+export const asphaltTone=level=>.055+.14*level;
 
 /** How a street has broken up (the lane sheet draws it, render/lane-sheet.js): not at all to speak of, a crack here and there, everywhere and
  *  left open, everywhere and filled with tar. */
