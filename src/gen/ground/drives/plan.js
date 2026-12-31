@@ -9,6 +9,7 @@ import {driveHints,addressStreets,nameKey,fieldOf,readDrive} from './hints.js';
 import {snapWidth} from './strip.js';
 import {apronAt} from './apron.js';
 import * as clip from '../clip.js';
+import {isHome} from '../../streetscape/door-ways.js';
 
 const {union,corridor,fillet,circle}=clip;
 // Reject a side street, a skew crossing or a path through any other
@@ -367,7 +368,7 @@ export function turnByGarage(b,d,g,half) {
   return [b[0]+d.dirX*reach,b[1]+d.dirZ*reach];
 }
 
-/** Front walks: door to the drive beside it, else to the street. Their middle lines stay on tile.frontLines. */
+/** Front walks of homes, and of doors that say where theirs goes: door to the drive beside it, else to the street. Their middle lines stay on tile.frontLines. */
 export function planWalks(tile,edges) {
   const out=[],mine=new Map();
   // Their own lines too: the joints of a walk run across it (laid.js).
@@ -379,6 +380,7 @@ export function planWalks(tile,edges) {
   streets.forEach((e,i)=>boxes.set(e.box,i*4));
   for (const f of tile.buildingPlan?.frontage ?? []) {
     for (const d of f.doors?.length?f.doors:f.door?[f.door]:[]) {
+      if (!d.path && !isHome(f)) continue; // streetscape/door-ways.js
       const s=d.walk ?? d,a=[s.x+d.dirX*.1,s.z+d.dirZ*.1],drive=mine.get(f.id),half=(d.walk?.width ?? 1.2)/2;
       if (d.path) {
         if (Math.hypot(d.path[0]-a[0],d.path[1]-a[1])>.1) lay([a,d.path],half);

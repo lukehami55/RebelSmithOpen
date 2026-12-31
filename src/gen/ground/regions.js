@@ -36,6 +36,7 @@ import {pavementSteps} from './pavement.js';
 import {doorWalks,garageDrives} from './drives.js';
 import {Outline} from './drives/apron.js';
 import {frontWalks} from '../buildings/frontwalk.js';
+import {doorWays,doorWayRegions} from '../streetscape/door-ways.js';
 import {waterRegion} from '../water/region.js';
 import {HARD,readHardGround,TURN} from './hard.js';
 import {flares,walkStrip} from './foot-flares.js';
@@ -648,7 +649,12 @@ export function* regionSteps(tile,network,frontage,site) {
     if (/wood|boards|metal_grid|composite/.test(path.surface) && !path.sidewalk) {boards.push(...boardwalk(path));continue;}
     (kind==='walk'?walks:trails).push(walkStrip(planned,plan.lines));
   }
-  walks.push(...landed.walks,...doorWalks(tile,edges),...frontWalks(tile),median.cuts,pads,pavedVerge,polygonRegion(frontageWalks(network.edges,padded)));
+  walks.push(...landed.walks,...doorWalks(tile,edges),...frontWalks(tile));
+  // The main doors of schools, churches, halls and shops: out to the walk, the lot or the street before them.
+  let carRoom=null,shut=null; // most tiles have homes alone, and need neither
+  const ways=doorWays((tile.buildingPlan?.frontage ?? []).filter(f=>f.door && overlaps([f.door.x,f.door.z,f.door.x,f.door.z],padded,32)),{lines:plan.lines.map(l=>({points:l.points,half:l.half,box:l.path.box})),floors:{enter:(a,b)=>(carRoom??=new Outline([...all,...lots,...drives])).enter(a,b)},streets:kerbLine,walls:{enter:(a,b)=>(shut??=new Outline([...footprints,...water])).enter(a,b)},height:tile.rawHeight,ringOf:f=>tile.buildingPlan.byId?.get(f.id)?.reg?.ring});
+  (tile.frontLines ??= []).push(...ways);
+  walks.push(...doorWayRegions(ways),median.cuts,pads,pavedVerge,polygonRegion(frontageWalks(network.edges,padded)));
   yield;
   // Courts and play surfaces give way to pavement only; patios and decks to everything.
   const inset=offset(footprints,-.05); // asked three times below; the same each time (s4)
