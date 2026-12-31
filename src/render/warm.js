@@ -61,19 +61,24 @@ function standIn(o) {
 const known=new WeakMap(); // the kinds met -> the objects looked at for them
 /** weigh() for drawOnce: what a driver has to do at a first draw goes by how long the program is, a hundred thousand letters being one; far more
  *  where the program is known for it (userData.slowLink). As much for one that has been drawn, where its numbers lie otherwise or it is blended
- *  otherwise: to Metal that is another. A shape that has not been drawn goes to the card with it: two megabytes are one too; so does its shade. */
+ *  otherwise: to Metal that is another. Next to nothing where all of that has been drawn and only the object is of another kind: such counted in
+ *  full, and what one of weight costs was learned far too low. A shape that has not been drawn goes to the card with it: two megabytes are one
+ *  too; so does its shade. ours: the still town's, drawn from a shelf as well, whose numbers lie in a way of their own. */
+const blended=m=>m.transparent || m.blending!==THREE.NormalBlending?[m.blending,m.blendSrc,m.blendDst,m.blendEquation].join():'';
 export function createWeights(programOf,lengthOf,taken=new WeakSet()) {
-  const lengths=new WeakMap();
-  return (o,take=false)=>{
+  const lengths=new WeakMap(),drawn=new WeakMap();
+  return (o,take=false,ours=false)=>{
     const g=o.geometry;
     let sum=o.castShadow?.2:.1;
-    if (take) {if (g) taken.add(g);return 0;}
-    if (g && !taken.has(g)) for (const k in g.attributes) sum+=((g.attributes[k].array ?? g.attributes[k].data?.array)?.byteLength ?? 0)/2e6;
+    if (take) {if (g) taken.add(g);} else if (g && !taken.has(g)) for (const k in g.attributes) sum+=((g.attributes[k].array ?? g.attributes[k].data?.array)?.byteLength ?? 0)/2e6;
     for (const m of [o.material].flat()) {
       const p=programOf(m);
       if (!p) {sum+=1;continue;}
+      const had=drawn.get(p) ?? drawn.set(p,new Set()).get(p),way=[blended(m),Boolean(m.alphaToCoverage),ours,g?layoutOf(g,p.isReady?.()?p.getAttributes():null):''].join('|');
+      if (take) {had.add(way);continue;}
+      if (had.has(way)) continue;
       if (!lengths.has(p)) lengths.set(p,lengthOf(p));
-      sum+=lengths.get(p)/1e5*(m.userData.slowLink?4:1);
+      sum+=lengths.get(p)/1e5*(m.userData.slowLink?4:1)*(ours?2:1);
     }
     return sum;
   };
@@ -106,10 +111,10 @@ export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,toge
     const key=same(o,look,uses)+ours;
     const passed=()=>{if (plain) over.set(o,[material,o.geometry,o.instanceColor,p,material.blending,o.castShadow,ours]);};
     if (seen.has(key)) {passed();return;}
-    const weight=weigh?weigh(o):1;
+    const weight=weigh?weigh(o,false,ours):1;
     if (list.length && sum+weight>most) return; // in a turn of its own
     sum+=weight;
-    seen.add(key);passed();weigh?.(o,true);
+    seen.add(key);passed();weigh?.(o,true,ours);
     const m=standIn(o);
     if (m) list.push(m);
     if (m && ours) m.onAfterRender=(r,s,c,g,material)=>together.shelved(g,material);

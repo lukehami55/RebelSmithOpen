@@ -86,13 +86,18 @@ test('what may not be drawn yet is passed over, and what was met is known again 
 test('a turn holds as much as it is told to by how long the programs are: a long one goes alone, one that was drawn before counts for less',()=>{
   const scene=new THREE.Scene(),g=new THREE.BufferGeometry().setAttribute('position',new THREE.BufferAttribute(new Float32Array(9),3)),met=new Set();
   const lengths={a:1e5,b:1e5,car:1.6e5,c:.5e5},programs=new Map(),programOf=m=>programs.get(m);
-  const add=(name,slow=false)=>{const m=new THREE.MeshBasicMaterial({name});if (slow) m.userData.slowLink=true;programs.set(m,{id:name,name,isReady:()=>true,getAttributes:()=>({})});scene.add(new THREE.Mesh(g,m));return m;};
+  const add=(name,slow=false)=>{const m=new THREE.MeshBasicMaterial({name});if (slow) m.userData.slowLink=true;programs.set(m,{id:name,name,isReady:()=>true,getAttributes:()=>({position:0})});scene.add(new THREE.Mesh(g,m));return m;};
   const a=add('a');add('b');add('car',true);add('c');
   const weigh=createWeights(programOf,p=>lengths[p.name]),turn=most=>{let l=[];drawOnce(scene,()=>{l=scene.children.at(-1).children.map(m=>m.material.name);},met,most,programOf,null,null,weigh);return l;};
   assert.deepEqual(turn(2.3),['a','b']);
   assert.deepEqual(turn(2.3),['car']);
   assert.deepEqual(turn(2.3),['c']);
   assert.deepEqual(turn(2.3),[]);
-  assert.ok(weigh({material:a})>1,'drawn before, but with other numbers it is another pipeline');
+  const floats=n=>({attributes:{position:new THREE.BufferAttribute(new Float32Array(3*n),3)}}),bytes={attributes:{position:new THREE.BufferAttribute(new Uint8Array(3),3)}};
+  weigh({material:a,geometry:floats(1)},true);
+  assert.ok(weigh({material:a,geometry:floats(2)})<.2,'the same program over the same kind of numbers is made already');
+  assert.ok(weigh({material:a,geometry:bytes})>1,'over others it is another pipeline');
+  assert.ok(weigh({material:a,geometry:floats(1)},false,true)>2,'and the still town is drawn from a shelf as well');
+  a.transparent=true;assert.ok(weigh({material:a,geometry:floats(1)})>1,'and so is another way of blending');a.transparent=false;
   assert.ok(weigh({material:a,geometry:{attributes:{position:{array:{byteLength:8e6}}}}})>4,'a large shape is weighed too');
 });
