@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {solid,heightAt,ridgeOf,ridgeLine,slopeOver,topAt} from './roof.js';
+import {solid,heightAt,ridgeOf,ridgeLine,slopeOver,topAt,envelope} from './roof.js';
+import {openPorch} from './entryplan.js';
+import {area} from './poly.js';
 import {openEnds,closeEnds,runBack} from './roofends.js';
 import {rng} from '../../core/rng.js';
 
@@ -93,4 +95,22 @@ test('a gable across a slope runs back until its ridge dies into the roof, or is
   const end=solid({rect:[0,2,4.5,7],eave:3,slope:.8,axis:'u',type:'gable',side:2,decor:true}),long=runBack([solid({rect:[0,0,14,14],eave:3,slope:.4,axis:'u',type:'gable',hip:[true,true]})],end);
   assert.ok(long.rect[2]>4.5 && heightAt(long,long.rect[2]-.01,4.5)<3+.4*4.5+.05,`${long.rect}`);
   assert.equal(runBack([hipped],set(.6,1.2)),null);
+});
+
+test('a wing of the same eave runs to the wall of a gable, not to its rake',()=>{
+  const at=(rect,o)=>solid({rect,eave:3.2,slope:.7,axis:'u',type:'gable',over:[.3,.3,.3,.3],joins:[],...o}),main=at([0,0,12,7]);
+  const least=(wing,k)=>envelope([main,wing]).filter(p=>p.solid===1).reduce((m,p)=>Math.min(m,...p.poly.map(q=>q[k])),Infinity);
+  // Beside the gable end of the main house the low roof reaches the wall at u=12; before its eave it still ends at the drip.
+  assert.ok(Math.abs(least(at([11.9,1,16,6],{type:'flat',eave:3,slope:0}),0)-12)<.01);
+  assert.ok(least(at([3,6.9,8,10],{type:'flat',eave:3.1,slope:0}),1)>7.1);
+});
+
+test('a found porch takes no rooms with it',()=>{
+  const plan=back=>({front:0,door:{u:6.2,v:1.5},solids:[solid({rect:[-1,-2,6.2,5],eave:5.6,slope:.4,axis:'u',type:'gable',over:[.4,.4,.4,.4],joins:[],storeys:2}),
+    solid({rect:[back,-2,8,5],eave:3,slope:.7,axis:'v',type:'gable',over:[.4,.4,.4,.4],joins:[],storeys:1})]});
+  const o={year:1925,reg:{box:[-8,-2,8,5]},look:{porch:{post:'box'}},style:{},district:{}},door=[6.2,1.5];
+  // A low roof before the wall stands open on its posts; one that covers the back of the house too keeps its walls.
+  const shallow=plan(6.1),deep=plan(-8);
+  assert.ok(openPorch(shallow,o,door) && !shallow.solids[1].walls);
+  assert.ok(!openPorch(deep,o,door) && deep.solids[1].walls);
 });
