@@ -84,7 +84,7 @@ export function markLots(tile) {
 
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
 /**
- * The edge of a road without a kerb, where it rains: dead blades, earth and litter, a hand of it nearly everywhere and up to a metre and a half
+ * The edge of a road without a kerb, where it rains: dead blades, earth and litter, a hand of it nearly everywhere and up to a good metre
  * by chance. By eye on some thirty kerbless roads more than a foot lies so at three edges of four under trees, one of three before houses, one of
  * five in open country. More of it inside bends (rub: ground/verge.js) and where a drive comes in, none where the lawn is fed. The picture from the
  * air does not show it.
@@ -101,9 +101,9 @@ export function markVerge(tile,canopy) {
     const corner=edge>=0 && at.d-.5>edge+.9,d=corner?at.d-.5:edge,lot=data[c+3]-LOT,kind=lot>=0 && lot<5*TURNS?Math.floor(lot/TURNS):-1;
     let crown=0;
     if (canopy) for (let a=0;a<9;a++) {const q=a?a%2?1.6:3.4:0,i=grid.index(x+Math.cos(a*.785)*q,z+Math.sin(a*.785)*q);if (i>=0 && seg.mask[i]) crown+=1/9;}
-    const [X,Z]=fixedOf(x,z,tile.origin),much=.85*at.rub+.25*slow(X,Z,7,307)+.22*crown+(corner?.25:0)+(kind<0?.13*crown-.13:[-.35,-.04,.03,.06,.2][kind]),reach=1.6*ramp(much,.44,1.18)+(kind?.16:0);
+    const [X,Z]=fixedOf(x,z,tile.origin),much=.85*at.rub+.25*slow(X,Z,7,307)+.22*crown+(corner?.25:0)+(kind<0?.13*crown-.13:[-.35,-.04,.03,.06,.2][kind]),reach=1.25*ramp(much,.44,1.18)+(kind?.12:0);
     if (reach<.04 || d>reach+1.3) continue;
-    const share=Math.min(.92,.5+.5*reach)*(1-ramp(d,reach-.6,reach+.7)),dry=.75*Math.min(1,reach*2)*(1-ramp(d,reach-.2,reach+1.3));
+    const share=(.42+.32*reach)*(1-ramp(d,reach-.6,reach+.7)),dry=.65*Math.min(1,reach*2)*(1-ramp(d,reach-.2,reach+1.3));
     let bare=0;
     for (let t=0;t<4;t++) {const v=Math.round(data[o+t]*share);data[o+t]-=v;bare+=v;}
     const litter=Math.round(bare*.35*crown);

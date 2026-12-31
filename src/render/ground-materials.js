@@ -259,10 +259,10 @@ ${WORN?`      // Along paving the cells say how near that is, not whose the gras
     float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
     A/=total;B/=total;
     // Beside a road (gen/ground/verge.js) grit and grass do not blend: tufts stand in the grit and tongues of it run into the grass.
-    float gGrit=B.y,gSide=B.y>.01?1.-smoothstep(3.3,3.9,(C.b*255.-128.)/32.):0.,gWorn=gSide*min(1.,4.*B.x);
+    float gGrit=B.y,gSide=B.y>.01?1.-smoothstep(3.3,3.9,(C.b*255.-128.)/32.):0.,gGrows=min(1.,uTurf.x+uTurf.y),gWorn=gSide*gGrows*min(1.,4.*B.x);
     if (gSide>0. && pixel<.7) {
       // (Earth worn bare there while things grow frays with it: gen/vegetation/lawn-marks.js, markVerge.)
-      float earth=B.x*min(1.,uTurf.x+uTurf.y),bared=B.y+earth,grit=bared*(1.+.65*(1.-bared)*(1.-2.*smoothstep(.2,.9,(C.b*255.-128.)/32.)));
+      float earth=B.x*gGrows,bared=B.y+earth,grit=bared*(1.+.65*(1.-bared)*(1.-2.*smoothstep(.2,.9,(C.b*255.-128.)/32.)));
       // As much of the ground is grit as the cover says: a tenth of it is a patch here and there, not nothing.
       float frayed=smoothstep(.36,.64,.5+.105*log((grit+.012)/(1.012-grit))+(gNoise(w*.9+3.)*.5+gNoise(w*3.3+21.)*.32+gNoise(w*9.1+5.)*.18-.5)*1.15),left=1.-bared;
       frayed=mix(bared,left>.03?frayed:bared,gSide*(1.-smoothstep(.25,.7,pixel)));
@@ -334,7 +334,7 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
     cGravel=mix(cGravel*1.04,pal[4],.34*(1.-deposit));
     // What lies beside a road is its own crumbs, sand and earth: greyer and duller than a yard's clean stone.
     if (gSide>0.) cGravel=mix(cGravel,mix(mix(vec3(dot(pal[5],vec3(.33)))*vec3(1.05,1.,.92),pal[5],.4)*.66,pal[4]*1.15,.08+.34*gNoise(w*.47+41.))*mix(.8,1.14,patchy),gSide);
-    cSoil=mix(cSoil,trodden(cSoil),gSide);
+    cSoil=mix(cSoil,mix(trodden(cSoil),cGravel,.45),gSide*gGrows);
     ${FIELD_SURFACE}
     // Mowing leaves faint stripes; each lawn its own way.
     if (gLot>=0. && A.x>.1) cLawn*=1.+lawnStripe(n,gLot,normalize(cameraPosition.xz-w+1e-3),pixel)*(1.-.6*gRest);
