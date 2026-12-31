@@ -10,7 +10,9 @@ test('a shared turn lane is a left-turn pocket at signals only, and never most o
   const edge={centre:3.6,oneway:0,length:200},arm={control:'signal',trim:10,end:'b'};
   assert.equal(pocketOf(edge,arm),58);
   assert.equal(pocketOf({...edge,length:80},arm),38);
-  assert.equal(pocketOf({...edge,length:50},arm),0);
+  assert.equal(pocketOf({...edge,length:20},arm),0);
+  assert.equal(pocketOf({...edge,length:50},arm,{control:'none'}),50);
+  assert.equal(pocketOf({...edge,length:50},arm,{control:'stop'}),0);
   assert.equal(pocketOf(edge,{...arm,control:'stop'}),0);
   assert.equal(pocketOf({...edge,centre:0},arm),0);
   assert.equal(pocketOf(edge,undefined),0);
