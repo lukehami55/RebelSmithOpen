@@ -46,10 +46,11 @@ function tile(tx) {
   return {t:{bounds,padded,imagery:picture,region:{arid:false},vectors:{zones:[{kind:'industrial',subtype:'developed',outer:[[150,0],[400,0],[400,200],[150,200]],holes:[],box:[150,0,400,200]}],nearBuildings:[hall],built:[hall],water:[],farmland:[],woods:[],land:[],sand:[],wetland:[],golf:[],pitches:[],playgrounds:[]}},hall};
 }
 test('where a sealed street of homes ends or turns, what is paved round it is that street\'s and not gravel',()=>{
-  const {t}=tile(0),road=rectRegion([0,150,512,158]),stony=turns=>{const h=readHardGround(t,{taken:[road],paved:[road],turns});return clip.intersect(clip.union(h.gravel ?? [],h.dirt ?? []),rectRegion([241,111,259,129])).length;};
+  const {t}=tile(0),road=rectRegion([0,150,512,158]),stony=turns=>{const h=readHardGround(t,{taken:[road],paved:[road],streets:[road],turns});return clip.intersect(clip.union(h.gravel ?? [],h.dirt ?? []),rectRegion([241,136,259,146])).length;};
   t.imagery={...picture,color(x,z,out=[0,0,0]) {picture.color(x,z,out);if (out[0]===138) {out[0]=165;out[1]=157;out[2]=146;}return out;}};
   assert.ok(stony([]));
-  assert.equal(stony([{x:250,z:120,make:'asphalt'}]),0);
+  assert.equal(stony([{x:250,z:150,make:'asphalt'}]),0);
+  assert.ok(stony([{x:250,z:125,make:'asphalt'}]),'only what joins the street');
 });
 test('a bare crop survey and its verge do not become a gravel yard beside a road',()=>{
   const {t}=tile(0),road=rectRegion([0,150,512,158]);

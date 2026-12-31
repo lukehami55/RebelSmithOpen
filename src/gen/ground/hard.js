@@ -91,14 +91,6 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[],tur
   const total=makes.map(m=>{for (let o=0;o<size;o++) if (!kept[o]) m[o]=0;return boxSum(m,C,R,MAKE_REACH);}),make=new Uint8Array(size),beside=boxSum(asphalt,C,R,MAKE_REACH);
   for (let o=0;o<size;o++) total[0][o]+=beside[o];
   for (let o=0;o<size;o++) if (kept[o]) {let best=0;for (let k=1;k<total.length;k++) if (total[k][o]>total[best][o]) best=k;make[o]=best+1;}
-  // Worn asphalt in the sun reads as gravel; nobody strews stone on the turning circle of a sealed street.
-  for (const {x,z,make:own} of turns) {
-    const k=MAKES.indexOf(own)+1;
-    for (let r=Math.max(0,Math.ceil((z-TURN-n)/LATTICE));r<R && n+r*LATTICE<=z+TURN;r++) for (let c=Math.max(0,Math.ceil((x-TURN-w)/LATTICE));c<C && w+c*LATTICE<=x+TURN;c++) {
-      const o=r*C+c;
-      if (make[o] && !sureAt.data[o] && /gravel|dirt/.test(MAKES[make[o]-1]) && Math.hypot(w+c*LATTICE-x,n+r*LATTICE-z)<=TURN) make[o]=k;
-    }
-  }
   const out={score:{...step,data:p},make:{...step,data:make}};
   // Planted islands stay.
   const leafy=ring=>{let g=0;for (const [x,z] of ring) {const c=Math.floor((x-w)/LATTICE),r=Math.floor((z-n)/LATTICE);if (c>=0 && r>=0 && c<C && r<R && green[r*C+c]) g++;}return g>ring.length*.4;};
@@ -117,6 +109,16 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[],tur
     // A little patch of stone or earth is a worn lawn.
     out[name]=clip.dropSmall(clip.clean(joined,.05),/gravel|dirt/.test(name) && !tile.region.arid?120:18);
     used=clip.union(used,out[name]);
+  }
+  // Worn asphalt in the sun reads as gravel; nobody strews stone on the turning circle of a sealed street. What joins the street there is its own.
+  if (turns.length && (out.gravel.length || out.dirt.length)) {
+    const beside=clip.offset(clip.union(...streets.filter(q=>q?.length)),1.5);
+    for (const own of MAKES) for (const name of ['gravel','dirt']) {
+      const at=turns.filter(t=>t.make===own);
+      if (!at.length || !out[name].length) continue;
+      const theirs=clip.toPolygons(clip.intersect(out[name],clip.union(...at.map(t=>clip.circle(t.x,t.z,TURN,36))))).map(p=>[p.outer,...p.holes]).filter(r=>clip.intersect(r,beside).length).flat();
+      if (theirs.length) {out[name]=clip.subtract(out[name],theirs);out[own]=clip.union(out[own],clip.offset(theirs,.02));}
+    }
   }
   // Scraps shut in between it and lots are filled, each by the make it touches. All in one go: these outlines are long.
   const holes=clip.toPolygons(clip.union(used,...lots.filter(q=>q?.length))).flatMap(p=>p.holes).filter(h=>Math.abs(clip.areaOf([h]))<HOLE && !leafy(clip.fromRing(h))),by=new Map();
