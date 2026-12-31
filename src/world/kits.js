@@ -58,6 +58,8 @@ const list=[
     async evidence(tile,signal,started,mend) {
       tile.lidar=await (started ?? this.early(tile,signal,mend));
       foundPumpRoofs(tile);
+      // A stadium's own survey that did not come leaves its kit to the map.
+      if (tile.lidar?.stats?.venues) tile.degraded.push('stadium survey');
       if (!await dateAbsences(tile,signal,mend)) tile.degraded.push('photo dates');
     }},
   parkedEvidence,

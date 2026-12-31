@@ -3,7 +3,7 @@
 // browser's cache, and searched here, off the page.
 import {PMTiles,FetchSource,findTile,zxyToTileId} from 'pmtiles';
 import {decodeMvtTile,latLonToTileXY} from '../data/upstream-geo.js';
-import {MapSource,RELEASE} from '../data/sources.js';
+import {MapSource} from '../data/sources.js';
 import {withinLower48} from '../data/lower48.js';
 import {kindOf,score} from './place-match.js';
 import {metres} from '../game/nav/geo.js';
@@ -15,11 +15,18 @@ let archive=null,release=null,store=null;
 
 async function open() {
   if (archive) return archive;
-  release ??=await new MapSource(()=>{}).release({signal:new AbortController().signal,count() {}}).catch(()=>RELEASE);
+  const map=new MapSource(()=>{});
+  release ??=await map.release();
   store ??=await caches.open(STORE).catch(()=>null);
-  for (const base of BASES) {
-    const source=new FetchSource(`${base}/${release}/places.pmtiles`),p=new PMTiles(source);
-    try {const header=await p.getHeader();return archive={p,source,header};} catch {/* the other */}
+  for (;;) {
+    let gone=0;
+    for (const base of BASES) {
+      const source=new FetchSource(`${base}/${release}/places.pmtiles`),p=new PMTiles(source);
+      try {const header=await p.getHeader();return archive={p,source,header};} catch (error) {gone+=/40[34]|410/.test(error.message);}
+    }
+    const next=gone===BASES.length?await map.nextRelease(release,{signal:new AbortController().signal,count() {}}):null;
+    if (!next) break;
+    release=next;
   }
   throw new Error('places archive unreachable');
 }

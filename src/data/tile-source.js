@@ -125,15 +125,22 @@ export class TileSource {
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing,fine:null};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
-    const sight=seen && (()=>Promise.race([seen.done,new Promise(done=>setTimeout(done,PATIENCE))]).then(()=>blockSampler([...new Set([...under,...seen.all])])));
+    // Painted without some of it, a stretch may be passed on that should not be, or the other way round: the tile says so and is made again.
+    const short='ground along the road',sight=seen && (async()=>{
+      await Promise.race([seen.done,new Promise(done=>setTimeout(done,PATIENCE))]);
+      if (seen.all.length<seen.count && !degraded.includes(short)) degraded.push(short);
+      return blockSampler([...new Set([...under,...seen.all])]);
+    });
     // What was made without a source that did not answer, or on another in its place: it is made again, out of sight, when the source
     // does. Where the right photograph is not to be had at all it is not: made again, it would read the same (lacks says so).
     const [water]=await Promise.all([still,exposure]);
     const housing=await homesIn(homes,signal,{near:()=>wantedSoon(`${tx},${tz}`,bounds),again}).catch(()=>{signal.throwIfAborted();homesLost=true;return null;});
-    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?['photographs: stand-in']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
+    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late || under.some(b=>b.late)?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?['photographs: stand-in']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
     const lacks=[...new Set(images.map(b=>!b?'photographs (none)':b.degraded && !b.standin && !b.late?'photographs (mosaic)':'').filter(Boolean))];
     // Called before anything is built, when nothing else is waited for.
     const settle=async()=>{
+      // Made again it is worth nothing without this ground: here it is waited for.
+      if (again && seen) {await seen.done;if (seen.all.length<seen.count) degraded.push(short);}
       dem.fine=await fineIn(fine,signal,{now:awaited,near:()=>wantedSoon(`${tx},${tz}`,bounds),again}).catch(()=>{signal.throwIfAborted();degraded.push('1 m survey');return null;});
     };
     return {key:`${tx},${tz}`,tx,tz,took,settle,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon,terrain.heights[(side*side-1)/2]),

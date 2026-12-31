@@ -6,7 +6,10 @@ import {decodeMvtTile, latLonToTileXY} from './upstream-geo.js';
 import {Keep} from './keep.js';
 import {decoded as noteDecode} from './decode-log.js';
 
-export const RELEASE = '2026-11-18.0';
+// The edition of the map every visit reads. It is named here, not asked for: the catalogue refuses who asks often (429), and a visit it
+// did not answer was made from another edition than the next, with other walks, drives and kerbs. Overture keeps an edition about two
+// months. Name the newest at every release of the game.
+export const RELEASE = '2026-12-16.0';
 const OVERTURE = 'https://tiles.overturemaps.org';
 const OVERTURE_S3 = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles';
 const OPENFREE = 'https://tiles.openfreemap.org/planet';
@@ -62,10 +65,10 @@ function tileRange(bounds, zoom) {
 
 const RELEASE_URL='https://release.invalid/overture';
 const releaseStore=()=>globalThis.caches?.open('rebelsmith-release-1').catch(()=>null);
-/** old: also a name past its week, as long as the catalogue once gave it. */
-async function heldRelease(store,old=false) {
+/** The edition this browser reads since ours was withdrawn, or null: while ours is there, what an earlier visit was told counts for nothing. */
+async function heldRelease(store) {
   const r=await store?.match(RELEASE_URL).catch(()=>null);
-  return r && (old?r.headers.get('x-told')!=='0':Date.now()-Number(r.headers.get('x-at'))<Number(r.headers.get('x-for')))?r.text():null;
+  return r?.headers.get('x-instead-of')===RELEASE?r.text():null;
 }
 
 export class MapSource {
@@ -77,32 +80,36 @@ export class MapSource {
     this.count=count;
   }
 
-  /** A cold miss must not wait for a catalogue request to start the other sources. */
+  /** The edition everyone reads, without asking anybody. */
   async knownRelease() {
-    return this.releaseName ?? heldRelease(await releaseStore());
+    return this.releaseName ??= await heldRelease(await releaseStore()) ?? RELEASE;
   }
+  release() {return this.knownRelease();}
 
-  /** The release everyone reads: asked once, agreed by all workers and kept for a week, so one place is never two worlds. */
-  async release(context) {
-    if (this.releaseName) return this.releaseName;
-    const store=await releaseStore();
+  /**
+   * Another edition for one that both mirrors say is gone, or null while the catalogue has none to name. Settled by all workers at once
+   * and kept until that one is gone too, so one place is never two worlds.
+   */
+  async nextRelease(gone,context) {
     const settle=async()=>{
-      const known=await heldRelease(store);
-      if (known) return known;
-      let name=null;
-      for (let attempt=0;attempt<2 && !name;attempt++) try {
+      const store=await releaseStore(),known=await heldRelease(store);
+      if (known && known!==gone) return known;
+      for (let attempt=0;attempt<2;attempt++) try {
         const {bytes}=await getBytes('https://stac.overturemaps.org/catalog.json',context,'vector',7000);
         const catalog=JSON.parse(new TextDecoder().decode(bytes));
-        const version=catalog.latest ?? catalog.links?.find(link=>link.latest===true)?.href?.match(/\/(\d{4}-\d{2}-\d{2}\.\d+)\//)?.[1];
-        if (/^\d{4}-\d{2}-\d{2}\.\d+$/.test(version)) name=version;
+        const name=catalog.latest ?? catalog.links?.find(link=>link.latest===true)?.href?.match(/\/(\d{4}-\d{2}-\d{2}\.\d+)\//)?.[1];
+        if (!/^\d{4}-\d{2}-\d{2}\.\d+$/.test(name) || name===gone) return null;
+        await store?.put(RELEASE_URL,new Response(name,{headers:{'x-instead-of':RELEASE}})).catch(()=>{});
+        return name;
       } catch {context.signal.throwIfAborted();}
-      // The catalogue is silent: the release this browser read last makes the same streets again, the one the app was built with may not.
-      const last=name?null:await heldRelease(store,true),out=name ?? last ?? RELEASE;
-      await store?.put(RELEASE_URL,new Response(out,{headers:{'x-at':String(Date.now()),'x-for':String(name?7*864e5:36e5),'x-told':name || last?'1':'0'}})).catch(()=>{});
-      return out;
+      this.askAgain=Date.now()+6e4;
+      return null;
     };
-    this.releaseName=await sharedRead(this.pending,'overture/latest',context.signal,signal=>globalThis.navigator?.locks?navigator.locks.request('overture-release',{signal},settle):settle());
-    return this.releaseName;
+    if (this.releaseName && this.releaseName!==gone) return this.releaseName;
+    if (Date.now()<this.askAgain) return null;
+    const name=await sharedRead(this.pending,`overture/after ${gone}`,context.signal,signal=>globalThis.navigator?.locks?navigator.locks.request('overture-release',{signal},settle):settle());
+    if (name) this.releaseName=name;
+    return name;
   }
 
   archive(url) {
@@ -195,13 +202,13 @@ export class MapSource {
    * does a partial answer come back, with `missing` telling what it lacks.
    */
   async theme(theme,bbox,context) {
-    const release=theme==='open'?null:await this.release(context),versions=theme==='open'?[null]:[...new Set([release,RELEASE])];
-    let failure=null,partial=null;
-    for (const version of versions) {
+    let version=theme==='open'?null:await this.release(),failure=null,partial=null;
+    for (;;) {
       partial=null;
       let absent=false;
       for (let round=0;round<ROUNDS && !absent;round++) {
         if (round) await abortableDelay(500*2**round,context.signal);
+        let gone=0;
         for (const base of theme==='open'?[null]:[OVERTURE,OVERTURE_S3]) {
           const url=base && `${base}/${version}/${theme}.pmtiles`;
           try {
@@ -212,14 +219,17 @@ export class MapSource {
           } catch (error) {
             context.signal.throwIfAborted();
             failure=error;
+            gone+=/HTTP (40[34]|410)/.test(error.message);
             // A read that failed is remembered by the archive reader: start it afresh.
             if (url) this.archives.delete(url);
           }
         }
-        absent=/HTTP 40[34]/.test(failure?.message) && !partial;
+        absent=gone===2 && !partial;
       }
-      // An older release is another world: only where this one does not exist.
-      if (!absent) break;
+      // Another edition is another world: only where this one does not exist.
+      const next=absent?await this.nextRelease(version,context):null;
+      if (!next) break;
+      version=next;
     }
     if (context.allow && partial) return {...partial,tiles:inOrder(partial.tiles)};
     throw new UnknownSource(`${theme}: ${failure?.message ?? 'no answer'}`);
