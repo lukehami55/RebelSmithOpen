@@ -1,6 +1,6 @@
 import {raisedEntry} from './town-fronts.js';
 import {chapters,homeSized,lettersOf,campusAge,campusStoreys,campusUse,towerOver,unseenHeight,unseenRoof,openSides,streetDoor,vaultOf,walkDoors,walkEnd,walkSide} from './campus.js';
-import {campusLook,campusRoofing,templeFront} from './campus-kit.js';
+import {campusLook,campusRoofing} from './campus-kit.js';
 import {kindNear,kindSaid} from './wall-stock.js';
 // Plan: observations -> recipes. planBuildings(tile) needs no ground heights: it gives
 // every building its regular footprint, class, massing, finishes, pieces and frontage.
@@ -278,7 +278,6 @@ export function planBuildings(tile) {
     r.campus.told=r.campus.on?kindNear(told,r.f.x,r.f.z):null;
     streetDoor(r);
     walkDoors(r,tile.vectors.paths,records.filter(q=>q!==r && Math.hypot(q.f.x-r.f.x,q.f.z-r.f.z)<r.f.len/2+q.f.len/2+8).map(q=>q.reg.ring));
-    templeFront(r);
     r.campus.open=openSides(r);
   }
   markStorage(records,tile.vectors.places ?? []);
@@ -667,7 +666,7 @@ function readCampus(r,tile,mine) {
   if (guess) f.height=guess;
   // One pitched roof wider than any classroom block needs: a hall to play in.
   if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
-  const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,roll:(f.seed%997)/997});
+  const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,told:tile.housing?.hall?.(r.b.outer),roll:(f.seed%997)/997});
   // A house cut open for a drive has its walls already: its floors stand under those eaves.
   const walls=r.parts && !r.b.parts?.length && !obs?.good?Math.max(...r.parts.solids.map(s=>s.y1-s.rh)):0;
   const height=walls || (obs?.good?obs.flat?f.height:obs.eave:guess);

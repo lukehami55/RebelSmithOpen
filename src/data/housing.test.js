@@ -35,6 +35,27 @@ test('Connecticut is in the table, and the open country finds its far centre',as
   assert.ok(await at(41.9,-101.7));
 });
 
+test('a hall of a university is known by a point inside its outline, and no other is',async()=>{
+  const v=new DataView(table.buffer,table.byteOffset),n=v.getUint16(4,true)*v.getUint16(6,true)+1,cols=v.getUint16(6,true),south=v.getInt16(8,true),west=v.getInt16(10,true),off=k=>v.getUint32(12+4*k,true);
+  assert.equal(table.toString('latin1',0,4),'HOM2');
+  const start=12+8*n+10*off(n-1);assert.equal(table.length,start+5*off(2*n-1));
+  const real=globalThis.fetch;
+  globalThis.fetch=async(url,{headers})=>{const [a,b]=headers.range.slice(6).split('-').map(Number);return new Response(table.subarray(a,b+1),{status:206});};
+  housingAssets('http://local.test/halls/');
+  try {
+    let some=0;
+    for (let k=0;k<n-1 && some<12;k+=29) if (off(n+k+1)>off(n+k)) {
+      const o=start+5*off(n+k),lat=south+Math.floor(k/cols)+v.getUint16(o,true)/65536,lon=west+k%cols+v.getUint16(o+2,true)/65536,{origin,home}=frameOf(lat,lon),ring=(r,x=0)=>[[-r,-r],[r,-r],[r,r],[-r,r]].map(([a,b])=>[home.x+a+x,home.z+b]);
+      const h=await housingFor([home.x-20,home.z-20,home.x+20,home.z+20],origin,new AbortController().signal);
+      if (!h) continue;
+      some++;assert.deepEqual(h.hall(ring(3)),{age:['old','mid','new'][table[o+4]>>6],sure:(table[o+4]&63)/63});assert.equal(h.hall(ring(1,250)),null);
+      // The tile beside it says the same of a hall that reaches over.
+      assert.deepEqual((await housingFor([home.x+100,home.z-20,home.x+140,home.z+20],origin,new AbortController().signal))?.hall(ring(3)) ?? null,h.hall(ring(3)));
+    }
+    assert.ok(some>5,String(some));
+  } finally {globalThis.fetch=real;}
+});
+
 test('two tiles that share a house name the same group for it',async()=>{
   for (const [lat,lon] of [[48.32,-122.03],[41.8,-87.7],[41.9,-101.7]]) assert.equal((await at(lat,lon)).key,(await at(lat,lon,-256)).key);
 });
@@ -96,7 +117,7 @@ test('a table that fails at first is asked for again, and the tile gets the home
   assert.equal(tile.homes,undefined);
   await pass(6000);
   assert.ok(tile.homes.year(chicago.home.x,chicago.home.z)>1850);
-  assert.equal(asked.length,3+3,'the head, its index and one cell');
+  assert.equal(asked.length,3+4,'the head, its index and one cell, of homes and of halls');
 });
 
 test('a table that does not come: the far tile waits, the near one is made without, and so is the one beside it in another worker',async t=>{
