@@ -55,8 +55,18 @@ export function outbuildingFloor(p,tile,g) {
   const G=p.kind==='garage' && p.garage,drive=G?tile.height(G.x+G.dirX*.4,G.z+G.dirZ*.4)+.05:Infinity;
   return Math.min(g.hi+.04,Math.max(drive,g.hi-1));
 }
+// Both models ask for the same roof: it is fitted once for a building, its survey and its kind.
+const fitted=new WeakMap();
+const once=(p,make)=>{
+  const was=fitted.get(p.f);
+  if (was && was.obs===p.obs && was.kind===p.kind && was.front===p.front) return was.solids;
+  const solids=make(p);
+  fitted.set(p.f,{obs:p.obs,kind:p.kind,front:p.front,solids});
+  return solids;
+};
 /** Roof of a garage or shed, near and far alike: floor-relative solids, or null where the outline gives no wings. */
-export function outbuildingSolids(p) {
+export const outbuildingSolids=p=>once(p,shedRoof);
+function shedRoof(p) {
   const {reg,kind,obs}=p,dec=reg.orthogonal?decompose(reg.local):null;
   if (!dec) return null;
   const shed=kind==='shed',h=shed?(p.f.area<14?1.95:2.25):2.6,least=shed?1.95:2.4,r=dec.wings[0].rect,W=r[2]-r[0],D=r[3]-r[1],long=W>=D?'u':'v',o=shed?.15:.3;
@@ -65,7 +75,8 @@ export function outbuildingSolids(p) {
   return asSeen(p,solids,finish,least,o);
 }
 /** A barn: one steep body and lower wings, near and far alike; null where the outline is no barn's. */
-export function barnSolids(p) {
+export const barnSolids=p=>once(p,barnRoof);
+function barnRoof(p) {
   const dec=p.reg.orthogonal?decompose(p.reg.local):null,h=Math.max(3.6,p.massing.height*.68),finish=s=>solid({...s,over:[0,1,2,3].map(k=>k===s.buried?0:.32)});
   return dec && dec.coverage>=.9?asSeen(p,dec.wings.map((w,i)=>{
     const [a,b,c,d]=w.rect,u=c-a,v=d-b;
