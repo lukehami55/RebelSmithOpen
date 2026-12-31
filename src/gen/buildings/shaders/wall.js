@@ -65,7 +65,7 @@ const SURFACE=/* glsl */`
   float joint=1.-smoothstep(.003,.0095,px);
   vec3 base=painted(vTone);
   float large=bNoise(p*vec2(.17,.11)+seed*57.)*.6+(px<.5?bNoise(p*.77+seed*31.):.5)*.4;
-  float fine=px<.03?bNoise(p*38.):.5;
+  float fine=.5+(px<.03?(bNoise(p*38.)-.5)*(1.-smoothstep(.014,.03,px)):0.);
   float tone=1.;
   gRough=.82;
   if (code<.5) {                                   // lap siding
@@ -145,10 +145,12 @@ ${LAPS?`    p=brickLie(p,px,seed);
     vec4 m=vec4(1.-(1.-bLine(qx,.014/size.x,fw.x*1.7/size.x))*(1.-bLine(sp.y/size.y,.014/size.y,fw.y*1.7/size.y)),floor(qx),r0,0.);
     float h=bHash(m.yz+seed*3.),h2=bHash(m.yz*2.3+1.7),kx=1.-smoothstep(.16,.5,max(fw.x/size.x,fw.y/size.y)),keep=1.-smoothstep(.16,.5,fw.y/size.y);
     vec3 st=base*(1.+(h-.5)*.5*kx)*mix(vec3(.94,.98,1.06),vec3(1.1,1.,.86),mix(.5,h2,kx));
-    st*=1.+((px<.04?bNoise(p*17.+m.yz*3.):.5)-.5)*.28;
+    // The rough of its faces goes before it is finer than two pixels; cut off at once it draws a line across the wall that walks with the eye.
+    float rough=1.-smoothstep(.012,.036,px);
+    if (rough>0.) st*=1.+(bNoise(p*17.+m.yz*3.)-.5)*.28*rough;
     diffuseColor.rgb=mix(st,base*.5,m.x*.85);
     vec2 sf=vec2(fract(qx)*size.x,sp.y),sd=min(sf,size-sf);
-    gNm.xy=sign(sf-size*.5)*(1.-smoothstep(.006,.022,sd))*.6*joint+((px<.04?vec2(bNoise(p*14.),bNoise(p*14.+7.)):vec2(.5))-.5)*.4;
+    gNm.xy=sign(sf-size*.5)*(1.-smoothstep(.006,.022,sd))*.6*joint+(rough>0.?(vec2(bNoise(p*14.),bNoise(p*14.+7.))-.5)*.4*rough:vec2(0.));
     base=diffuseColor.rgb;
     gRough=.92;
   } else if (code<5.5) {                           // shakes
@@ -210,14 +212,15 @@ ${LAPS?`    p=brickLie(p,px,seed);
     vec2 at=p+(vec2(bNoise(p*4.3+seed*7.),bNoise(p*4.3+vec2(9.,seed*3.)))-.5)*mix(.075,.03,square)+(vec2(bNoise(p*17.+seed*3.),bNoise(p*17.+5.))-.5)*.012;
     vec3 st=square>.5?squared(at,size,seed,way):rubble(at,size,.62,seed,way);
     float big=1.-smoothstep(.12,.42,px/size.y),jw=mix(.005,.013,bHash(vec2(seed*37.,2.))),j=(1.-smoothstep(jw-max(px,.004),jw+max(px,.004),st.x))*big;
-    float grain=px<.05?bNoise(p*11.+st.y*40.)*.45+(px<.015?bNoise(p*43.)*.6+bNoise(p*127.)*.4:.5)*.55:.5;
+    float r1=1.-smoothstep(.02,.05,px),r2=1.-smoothstep(.006,.015,px);
+    float grain=.5+(r1>0.?(bNoise(p*11.+st.y*40.)-.5)*.45*r1:0.)+(r2>0.?(bNoise(p*43.)*.6+bNoise(p*127.)*.4-.5)*.55*r2:0.);
     // Grey, tan, rust and near black side by side in one wall.
     vec3 hue=st.z<.5?mix(vec3(.93,.98,1.06),vec3(1.),st.z*2.):mix(vec3(1.),vec3(1.22,.98,.72),(st.z-.5)*2.);
     vec3 stone=base*mix(1.,mix(.52,1.5,st.y*st.y*.55+st.y*.45),big)*mix(vec3(1.),hue,big)*(.78+.44*grain);
     vec3 fill=mix(vec3(.055,.05,.042),mix(vec3(.30,.28,.245),base,.35),step(.4,flush)*(.75+.25*flush));
     base=mix(stone,fill,j*mix(.95,.8,step(.4,flush)));
     float round_=(1.-smoothstep(jw,jw+mix(.045,.022,square),st.x))*big*(1.-j);
-    gNm.xy=way*round_*.7+(vec2(st.y,st.z)-.5)*.3*big*(1.-j)+((px<.05?vec2(bNoise(p*9.+st.y*30.),bNoise(p*9.+17.+st.z*30.))*.6+(px<.012?vec2(bNoise(p*41.),bNoise(p*41.+9.)):vec2(.5))*.4:vec2(.5))-.5)*.9*big*(1.-j);
+    gNm.xy=way*round_*.7+(vec2(st.y,st.z)-.5)*.3*big*(1.-j)+((r1>0.?(vec2(bNoise(p*9.+st.y*30.),bNoise(p*9.+17.+st.z*30.))-.5)*.6*r1:vec2(0.))+(r2>0.?(vec2(bNoise(p*41.),bNoise(p*41.+9.))-.5)*.4*r2:vec2(0.)))*.9*big*(1.-j);
     tone*=1.-.2*round_*step(.5,1.-flush);
     // Moss in the joints and on the ledges of the lower courses, lichen on old faces, damp at the foot.
     float shade_=smoothstep(-.5,.7,-gN.z),moss=worn*smoothstep(.62,.86,bNoise(p*vec2(.8,1.1)+seed*13.)*.6+bNoise(p*6.3+seed)*.4+j*.13+.16*shade_-.05*smoothstep(.6,0.,vWallA.x-2.4));
