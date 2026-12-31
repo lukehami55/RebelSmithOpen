@@ -123,5 +123,13 @@ export function closeEnds(solids,dots,ground,slopes,next=()=>false) {
     }
     now=put(now,i,tries,all.length,miss(s)+.03) ?? now;
   }
-  return now;
+  // Two single slopes back to back share one ridge, and a lean-to ends at its wall: no eave hangs out over either.
+  return now.map((t,i)=>{
+    if (t.type!=='shed' || !t.walls || t.decor || t.rot || t.buried===t.rise) return t;
+    const k=t.rise%2,up=t.rise<2,met=[.1,.3,.5,.7,.9].filter(o=>{
+      const q=[0,0];q[k]=t.rect[up?k+2:k]+(up?.15:-.15);q[1-k]=t.rect[1-k]+o*(t.rect[3-k]-t.rect[1-k]);
+      return now.some((r,j)=>j!==i && r.walls && within(r,...q,.001) && heightAt(r,...q)>t.eave+t.slope*(t.rect[k+2]-t.rect[k])-DROP);
+    });
+    return met.length>2?solid({...t,buried:t.rise}):t;
+  });
 }

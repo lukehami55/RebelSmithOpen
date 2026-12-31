@@ -47,6 +47,11 @@ test('a true single slope stays, and so does half of a pair of homes',()=>{
   assert.notEqual(closeEnds([steep],on,[steep],[.6])[0],steep);
 });
 
+test('two single slopes back to back have no eave over their ridge',()=>{
+  const l=[solid({rect:[0,0,12,6],eave:3,slope:.5,type:'shed',rise:1,main:true}),solid({rect:[0,6,12,10],eave:4,slope:.5,type:'shed',rise:3,parent:0})];
+  assert.deepEqual(closeEnds(l,seen(l,[0,0,12,10]),l,[.5]).map(s=>s.buried),[1,3]);
+});
+
 test('a strip beside a taller wall leans on it, two measured gables of unequal height stay',()=>{
   const tall=solid({rect:[0,0,14,9],eave:6,slope:.5,axis:'u',type:'gable',main:true}),strip=solid({rect:[0,9,14,12],eave:3,slope:.5,axis:'u',type:'gable',parent:0});
   const lean=solid({rect:[0,9,14,12],eave:2.8,slope:.33,type:'shed',rise:3}),got=closeEnds([tall,strip],seen([tall,lean],[0,0,14,12]),[tall,strip],[.5]);
