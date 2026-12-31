@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createFirstPicture,createPace} from './first-picture.js';
+import {createFirstPicture,createPace,createTurns} from './first-picture.js';
 
 const card=n=>({share:Infinity,whole:false,only:false,unsent:n}),spin=ms=>{const t=performance.now();while (performance.now()-t<ms);};
 const driver=()=>({SYNC_GPU_COMMANDS_COMPLETE:1,SYNC_STATUS:2,SIGNALED:3,state:0,made:0,fenceSync() {this.made++;this.state=0;return {};},flush() {},deleteSync() {},getSyncParameter() {return this.state;}});
@@ -21,15 +21,15 @@ test('a piece is smaller after a long one and larger after a short one, within b
 test('nothing more is asked of the card until it is through with the last piece; quick ones make the next larger',()=>{
   const gl=driver(),asked=[],first=createFirstPicture(card(0),gl);
   assert.equal(first.busy,false);
-  let left=20;
-  const draw=(met,most)=>{asked.push(most);const n=Math.min(most,left);left-=n;return n;};
+  let left=8;
+  const draw=(met,most)=>{asked.push(most);const n=Math.min(Math.floor(most),left);left-=n;return n;};
   assert.equal(first.kinds(draw),false);assert.equal(first.busy,true);assert.equal(first.busy,true);
   gl.state=3;assert.equal(first.busy,false);
   assert.equal(first.kinds(draw),false);gl.state=3;assert.equal(first.busy,false);
-  assert.equal(first.kinds(draw),false);assert.deepEqual(asked,[4,8,16]);
+  assert.equal(first.kinds(draw),false);assert.ok(asked[1]>asked[0] && asked[2]>asked[1],`${asked}`);
   gl.state=3;assert.equal(first.busy,false);
   assert.equal(first.kinds(draw),true);assert.equal(first.busy,false,'nothing was drawn');assert.equal(gl.made,3);
-  assert.deepEqual(first.stats,{kinds:20,slices:3,pieces:0,held:2,slowest:first.stats.slowest,card:first.stats.card,script:first.stats.script});
+  assert.deepEqual(first.stats,{kinds:8,slices:3,pieces:0,held:2,slowest:first.stats.slowest,card:first.stats.card,script:first.stats.script});
 });
 test('a card that never answers is waited for once; a page that was out of sight is not taken for one',t=>{
   let now=1000;t.mock.method(performance,'now',()=>now);
@@ -43,24 +43,19 @@ test('a card that never answers is waited for once; a page that was out of sight
   while (first.busy) {now+=16;assert.ok(++frames<400);}
   first.piece(()=>{});assert.equal(first.busy,false);assert.equal(gl.made,2,'no more fences');
 });
-test('a driver that takes long over every kind gets one or two at a time',()=>{
-  const pace=createPace(4,1,64);let turns=0,worst=0;
-  for (let left=290;left>0;turns++) {const n=Math.min(left,Math.round(pace.n)),ms=8+55*n;worst=Math.max(worst,ms);left-=n;pace.after(ms/90,ms<50);}
-  assert.ok(worst<300,`${worst}`);assert.ok(turns<=290);
+const visit=(ms,total=330)=>{const pace=createTurns();let worst=0,turns=0,all=0;for (let left=total;left>0;turns++) {const n=Math.min(left,pace.n),t=ms(n,total-left);worst=Math.max(worst,t);all+=t;left-=n;pace.after(n,t,5);}return {worst,turns,all};};
+test('a driver that takes long over every kind gets two or three at a time, also when cheap ones came first, and hardly loses by it',()=>{
+  const dear=visit(n=>12+100*n);
+  assert.ok(dear.worst<400,`${dear.worst}`);assert.ok(dear.turns<150,`${dear.turns}`);assert.ok(dear.all<330*100*1.06);
+  // Nine cheap ones, once it is known that programs are being made.
+  const late=visit((n,at)=>12+(at<9?3:100)*n);assert.ok(late.worst<600,`${late.worst}`);
 });
-test('a few quick turns do not lead to a turn that would be long for dear kinds, nor many where one was slow; where none was, they do',()=>{
-  const pace=createPace(4,1,64,16),fresh=createPace(4,1,64,16);
-  for (let k=0;k<3;k++) {pace.after(.1,true);assert.ok(pace.n<=16);}
-  pace.after(1.5,false);
-  for (let k=0;k<9;k++) pace.after(.1,true);
-  assert.equal(pace.n,16);
-  for (let k=0;k<6;k++) fresh.after(.1,true);
-  assert.equal(fresh.n,64);
-  const made=createPace(4,1,64,16);made.hold(); // the driver is known to be making its programs
-  for (let k=0;k<9;k++) made.after(.1,true);
-  assert.equal(made.n,8);
+test('where all was made on an earlier visit, or the card is quick, a few dozen turns do; also on a machine that is slow over everything',()=>{
+  for (const f of [n=>8+2*n,n=>70+2*n]) assert.ok(visit(f).turns<=25,`${visit(f).turns}`);
 });
 test('a busy machine, slow whatever it is given, gets more at a time',()=>{
+  let k=0;const busy=visit(n=>30+[200,40,120,0,170,90][k++%6]+2*n);
+  assert.ok(busy.turns<60,`${busy.turns}`);
   const pace=createPace(4,1,64);let turns=0;
   for (let left=290;left>0;turns++) {const n=Math.min(left,Math.round(pace.n));left-=n;pace.after((280+n)/90,false);}
   assert.ok(turns<16,`${turns}`);
@@ -72,13 +67,11 @@ test('what can never be sent does not hold the place back',()=>{
   first.reset();assert.equal(first.over,false,'the next place is asked anew');
 });
 
-test('turns held to half the size come twice as often while the place is made: as many kinds in the same time',()=>{
-  const all={unsent:0},first=createFirstPicture(all),turns=n=>{for (let i=0;i<n;i++) first.kinds(()=>1);};
-  // (Without a card to ask every turn is quick; two more of the easy size would go on to the most.)
-  turns(2);assert.equal(first.turn,16);
-  const whole=first.turn/first.pause(false,false);
-  first.hold();assert.equal(first.turn,8);
-  assert.equal(first.turn/first.pause(false,false),whole);
-  assert.equal(first.pause(false,true),0,'nothing else to do once it stands');
+test('beside the making of the place turns take a fifth of the page at most; once it stands only the card is waited for',t=>{
+  let now=1000;t.mock.method(performance,'now',()=>now);
+  const first=createFirstPicture({unsent:0});
+  first.kinds(()=>{now+=12;return 1;});
+  assert.equal(first.pause(false,false),48);
+  assert.equal(first.pause(false,true),0);
   assert.ok(first.pause(true,true)<first.pause(true,false));
 });

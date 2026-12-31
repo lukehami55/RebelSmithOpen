@@ -15,8 +15,7 @@ const LATE=1000; // ms a linked program waits for an idle card; then it is asked
 // Met again when what decides its program changes (a pool's colours or geometry often come after the pool).
 const same=o=>{const w=met.get(o);return w && w[0]===o.material && w[1]===o.geometry && w[2]===o.instanceColor;},meet=o=>met.set(o,[o.material,o.geometry,o.instanceColor]);
 let link=null,looked=0,counted=-1,fence=null,target=null,linking=null,rest=0;
-const stats={queued:0,compiled:0,skipped:0,shadows:0,asked:0,ms:0,askMs:0,hard:0}; // hard: programs the driver worked on for long (HARD): it is making them, not fetching them from an earlier visit
-const HARD=600,begunAt=new WeakMap();
+const stats={queued:0,compiled:0,skipped:0,shadows:0,asked:0,ms:0,askMs:0};
 // (perf audit) ?read=0: first questions asked in the frame that first draws, as before; ?shade=0: shadow passes not linked here.
 const flag=k=>typeof location==='undefined' || new URLSearchParams(location.search).get(k)!=='0',READ=flag('read'),SHADE=flag('shade');
 
@@ -152,9 +151,7 @@ export function prepareLoading(most,ms=5,now=performance.now()) {
   const {view,camera,scene}=link,programs=view.renderer.info.programs,t0=performance.now(),casts=[];
   const open=p=>{
     if (!p.program) return false;
-    if (!begunAt.has(p)) begunAt.set(p,now);
     if (!p.isReady()) return true;
-    if (now-begunAt.get(p)>HARD) stats.hard++;
     question(p);known.add(p);
     return false;
   };

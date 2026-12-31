@@ -90,9 +90,9 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
   // Shaders are linked in the background while the place is built, a few at a time. When all of it stands, what is left is linked, sent and
   // drawn once, a little in each frame (render/first-picture.js): what the graphics card meets for the first time in play stops the picture.
   const first=createFirstPicture(world.together,renderer.getContext()),links=Math.max(3,Math.min(4,Math.floor((globalThis.navigator?.hardwareConcurrency || 4)/4)));
-  // A few kinds a turn, by what each asks of the driver, not by their number; and of the frame's own passes two that no picture has had.
-  const PASSES=2,unseen=()=>view.render(PASSES);
-  const programOf=m=>renderer.properties.get(m).currentProgram,weigh=createWeights(programOf,lettersOf(renderer)),kindsOf=(met,most)=>drawOnce(scene,unseen,met,most,programOf,world.together,null,weigh);
+  // A few kinds a turn, by what each asks of the driver, not by their number; and of the frame's own passes one that no picture has had.
+  const PASSES=1,unseen=()=>view.render(PASSES);
+  const programOf=m=>renderer.properties.get(m).currentProgram,weigh=createWeights(programOf,lettersOf(renderer)),kindsOf=(met,most)=>{const n=drawOnce(scene,unseen,met,most,programOf,world.together,null,weigh);first.weight=weigh.last;return n;};
   let warmed=null,startedAt=0,askedAt=0;
   const forward=new THREE.Vector3(),focus=new THREE.Vector3();
   /** Everything where the picture will find it. */
@@ -184,7 +184,6 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
         prepare([scene]);
         if (!warmed.forced && prepareState().waiting && warmed.held++<5) return false;
         warmed.held=0;
-        if (prepareState().hard>4) first.hold(); // a first visit: quick turns say nothing of the next
         const kinds=()=>first.kinds(kindsOf);
         warmed.once=kinds() && otherwise(kinds);
       } else first.piece(unseen);

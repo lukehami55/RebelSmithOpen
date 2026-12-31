@@ -60,20 +60,20 @@ function standIn(o) {
 
 const known=new WeakMap(); // the kinds met -> the objects looked at for them
 /** weigh() for drawOnce: what a driver has to do at a first draw goes by how long the program is, a hundred thousand letters being one; far more
- *  where the program is known for it (userData.slowLink), less where it was drawn before and only its numbers lie otherwise. A shape that has not
- *  been drawn goes to the card with it: two megabytes are one too. */
+ *  where the program is known for it (userData.slowLink). As much for one that has been drawn, where its numbers lie otherwise or it is blended
+ *  otherwise: to Metal that is another. A shape that has not been drawn goes to the card with it: two megabytes are one too; so does its shade. */
 export function createWeights(programOf,lengthOf,taken=new WeakSet()) {
   const lengths=new WeakMap();
   return (o,take=false)=>{
     const g=o.geometry;
-    let sum=.1;
-    if (take) {if (g) taken.add(g);} else if (g && !taken.has(g)) for (const k in g.attributes) sum+=((g.attributes[k].array ?? g.attributes[k].data?.array)?.byteLength ?? 0)/2e6;
+    let sum=o.castShadow?.2:.1;
+    if (take) {if (g) taken.add(g);return 0;}
+    if (g && !taken.has(g)) for (const k in g.attributes) sum+=((g.attributes[k].array ?? g.attributes[k].data?.array)?.byteLength ?? 0)/2e6;
     for (const m of [o.material].flat()) {
       const p=programOf(m);
       if (!p) {sum+=1;continue;}
-      if (take) {taken.add(p);continue;}
       if (!lengths.has(p)) lengths.set(p,lengthOf(p));
-      sum+=lengths.get(p)/1e5*(m.userData.slowLink?4:1)*(taken.has(p)?.4:1);
+      sum+=lengths.get(p)/1e5*(m.userData.slowLink?4:1);
     }
     return sum;
   };
@@ -86,7 +86,7 @@ export const lettersOf=renderer=>p=>{const gl=renderer.getContext();return gl.ge
  *  Then what waits for a program the driver is still linking is passed over, to be met another time: drawn now, the page would wait for it.
  *  programOf(material): its program, if it has one: what the driver makes ready is a program and how it is set, whoever's material it is
  *  (each tile has its own ground).
- *  weigh(object): how much of `most` it takes, 1 if nobody says; one is always drawn, however heavy.
+ *  weigh(object): how much of `most` it takes, 1 if nobody says; one is always drawn, however heavy. weigh.last: what all that was drawn weighs.
  *  ready(object): may it be drawn already? What may not is passed over too.
  *  together: the still town's (render/together.js); what is drawn by it is drawn once from a shelf as well. */
 export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,together=null,ready=null,weigh=null) {
@@ -117,6 +117,7 @@ export function drawOnce(scene,render,met=null,most=Infinity,programOf=null,toge
     const g=o.geometry;
     if (m && g.isInstancedBufferGeometry && g.instanceCount===0) {counts.push(g);g.instanceCount=1;}
   });
+  if (weigh) weigh.last=sum;
   if (met && !list.length) return 0;
   // Shadows share one material, whose program is chosen anew only where an instanced caster follows a plain one or the
   // other way about: taken in turn, every kind gets its own.

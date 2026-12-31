@@ -93,6 +93,6 @@ test('a turn holds as much as it is told to by how long the programs are: a long
   assert.deepEqual(turn(2.3),['car']);
   assert.deepEqual(turn(2.3),['c']);
   assert.deepEqual(turn(2.3),[]);
-  assert.ok(weigh({material:a})<.6);
+  assert.ok(weigh({material:a})>1,'drawn before, but with other numbers it is another pipeline');
   assert.ok(weigh({material:a,geometry:{attributes:{position:{array:{byteLength:8e6}}}}})>4,'a large shape is weighed too');
 });

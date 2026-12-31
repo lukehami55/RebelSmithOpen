@@ -669,18 +669,18 @@ function rehearse(now) {
  *  program as it first draws, one after the other, and half of loading that part of it had nothing to do. */
 let aheadAt=0;
 function ahead(now,stands) {
-  if (prepareState().hard>4) first.hold();
   if (!arriveAt || now<aheadAt || first.busy || !framed()) return;
   aim();
-  const kinds=()=>first.kinds((met,most)=>kindsOf(met,most,linkedOf));
+  const kinds=turnOf(linkedOf);
   aheadAt=now+first.pause(kinds() && otherwise(kinds),stands);
   world.castersDirty=true;
 }
 const programOf=m=>renderer.properties.get(m).currentProgram;
 const weigh=createWeights(programOf,lettersOf(renderer));
-const PASSES=2; // of the frame's own passes, new ones in one picture nobody sees
+const PASSES=1; // of the frame's own passes, new ones in one picture nobody sees
 /** Draws kinds that are not in `met` yet, up to a weight of `most`: how many it drew. */
 const kindsOf=(met,most,ready=null)=>drawOnce(scene,()=>withoutUnlinked(()=>view.render(most<Infinity?PASSES:Infinity)),met,most,programOf,world.together,ready,weigh);
+const turnOf=ready=>()=>first.kinds((met,most)=>{const n=kindsOf(met,most,ready);first.weight=weigh.last;return n;});
 /** All stands where the first picture will find it. */
 function aim() {
   const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
@@ -700,7 +700,7 @@ function piece(once) {
   if (once) {prepare([scene]);if (prepareState().waiting && heldBack++<5) return false;heldBack=0;}
   let all=true;
   if (once) {
-    const kinds=()=>first.kinds(kindsOf);
+    const kinds=turnOf(null);
     // Then leaves and wires as the first rain sets them (add-light.js), or the first dry hour.
     all=kinds() && otherwise(kinds);
     if (all) oncedAt=performance.now();
