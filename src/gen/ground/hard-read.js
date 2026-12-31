@@ -61,6 +61,24 @@ export function pictureFields(ground,{cols,rows,step,bounds:[w,n]}) {
   return {paved:out[0],span:out[1],pave:out[2],cast:out[3],fresh:out[4]};
 }
 
+const spreads=new WeakMap(),DULL=50,GUESSED='naip without infrared';
+/**
+ * A picture without infrared through haze: lawn and asphalt are one grey in it, and it says nothing of ground no map outlines. (One had all its
+ * greens but a tenth within 28 steps of 255; eighteen others, of nine places, within 70 to 150.)
+ */
+export function sayless(block) {
+  if (!block?.rgb || block.source!==GUESSED) return false;
+  if (!spreads.has(block)) {
+    const h=new Uint32Array(256),d=block.rgb;
+    let n=0,low=0,high=255;
+    for (let i=0;i<d.length;i+=44) if (d[i+3]) {h[d[i+1]]++;n++;}
+    for (let s=h[0];s<n*.05;) s+=h[++low];
+    for (let s=h[255];s<n*.05;) s+=h[--high];
+    spreads.set(block,high-low);
+  }
+  return spreads.get(block)<DULL;
+}
+
 export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','lightWide','rough','roughWide','fresh','freshWide','near','work','home','field','wood','park','arid','blind','shade','house','hall','coast','town','pave','lawn','yard'];
 /**
  * grid: cells over the window (1 m near, 4 m far away), 1 where the map accounts for the ground. pavement: distance (m) to mapped pavement or buildings.
@@ -69,10 +87,11 @@ export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','light
 export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,every=1}={}) {
   const {imagery,vectors,region}=tile,{cols,rows,step,bounds:[w,n]}=grid,size=cols*rows;
   const fields=pictureFields(tile.groundTone ?? groundToneOf(imagery),grid),ok=new Float32Array(size),shade=new Uint8Array(size),bands=BANDS.map(()=>new Float32Array(size)),[L,LL,V,W,C,F]=bands;
-  const px=metres(imagery,grid.bounds,step);
+  const px=metres(imagery,grid.bounds,step),mute=[...(imagery.blocks?.values?.() ?? [])].filter(sayless).map(b=>b.key.split(',').map(v=>v*512));
+  const silent=i=>{const x=w+(i%cols+.5)*step,z=n+((i/cols|0)+.5)*step;return mute.some(([a,b])=>x>=a && x<a+512 && z>=b && z<b+512);};
   for (let i=0;i<size;i++) {
     const v=px.v[i];
-    if (grid.data[i] || !px.known[i] || v!==v) continue;
+    if (grid.data[i] || !px.known[i] || v!==v || mute.length && silent(i)) continue;
     const red=px.r[i],green=px.g[i],blue=px.b[i],l=red*.3+green*.59+blue*.11,max=Math.max(red,green,blue),top=Math.max(40,max),p=fields.pave[i];
     if (l<p*.5) {shade[i]=1;continue;}
     ok[i]=1;
@@ -102,7 +121,7 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
   const homes=vectors.nearBuildings ?? [],house=away(coarse(homes.filter(p=>p.area<420))),hall=away(coarse(homes.filter(p=>p.area>=700))),coast=away(coarse((vectors.water ?? []).filter(p=>SALT.has(kindOf(p))),8));
   const built=coarse((vectors.built ?? homes).map(p=>({...p,holes:[]})),8),town=sampler({...built,data:boxSum(Float32Array.from(built.data),built.cols,built.rows,6).map(v=>v/169)});
   let dark=null;
-  const infra=[...(imagery.blocks?.values() ?? [])].every(b=>b.source==='naip'),rough=(s,i,n2)=>Math.sqrt(Math.max(0,s[1][i]/n2-(s[0][i]/n2)**2)),layers=MASKS.map(k=>masks[k]);
+  const guess=(x,z)=>imagery.blockAt?.(Math.floor(x/512),Math.floor(z/512))?.source===GUESSED,rough=(s,i,n2)=>Math.sqrt(Math.max(0,s[1][i]/n2-(s[0][i]/n2)**2)),layers=MASKS.map(k=>masks[k]);
   return {ok,shade,veg:i=>near[2][i]/nearN[i],known:i=>nearN[i]>=Math.min(5,(2*NEAR_+1)**2/2),
     at(i,out=new Float32Array(FEATURES.length)) {
       wide??=bands.map(b=>boxSum(b,cols,rows,WIDE_,every));
@@ -113,8 +132,8 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
       for (let k=0;k<5;k++) out[12+k]=maskAt(layers[k],i);
       out[26]=out[12]===2?1:0;
       if (out[26]) out[12]=1; // keep the fitted model's work feature binary
-      out[17]=region.arid?1:0;out[18]=infra?0:1;
       const x=w+(i%cols+.5)*step,z=n+((i/cols|0)+.5)*step;
+      out[17]=region.arid?1:0;out[18]=guess(x,z)?1:0;
       out[19]=dark[i]/(dark[i]+q);out[20]=Math.exp(-house(x,z)/9);out[21]=Math.exp(-hall(x,z)/22);out[22]=Math.exp(-coast(x,z)/120);out[23]=town(x,z);out[24]=fields.pave[i]*Math.exp(out[5]);out[25]=fields.fresh[i]-fields.cast[i];
       // A shed or barn can still have a real yard outside the field.
       if (margin && !out[12] && !out[13] && out[20]<.16 && out[21]<.35 && out[23]<.10 && maskAt(margin,i)<=14) out[14]=1;
