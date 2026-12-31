@@ -58,7 +58,7 @@ export function blockerIndex(tile,regions=[]) {
   };
   const v=tile.vectors,near=p=>overlaps(p.box,tile.padded);
   for (const b of v.nearBuildings) if ((b.minHeight ?? 0)<2) add('building',b.box,b);
-  for (const w of v.roads) if (!w.bridge && near(w)) {const h=(w.width?w.width/2:ROAD_HALF[w.cls] ?? 4)+(w.cls==='service'?.4:2.2);for (let i=1;i<w.points.length;i++) {const [a,b]=[w.points[i-1],w.points[i]];add('road',[Math.min(a[0],b[0])-h,Math.min(a[1],b[1])-h,Math.max(a[0],b[0])+h,Math.max(a[1],b[1])+h],{points:[a,b],h});}}
+  for (const w of v.roads) if (!w.bridge && near(w)) {const h=(w.width?w.width/2:ROAD_HALF[w.cls] ?? 4)+(w.cls==='service'?.4:2.2);for (let i=1;i<w.points.length;i++) {const [a,b]=[w.points[i-1],w.points[i]];add('road',[Math.min(a[0],b[0])-h,Math.min(a[1],b[1])-h,Math.max(a[0],b[0])+h,Math.max(a[1],b[1])+h],{points:[a,b],h,road:w});}}
   for (const w of v.paths) if (!w.bridge && near(w)) for (let i=1;i<w.points.length;i++) {const [a,b]=[w.points[i-1],w.points[i]],h=1.6;add('path',[Math.min(a[0],b[0])-h,Math.min(a[1],b[1])-h,Math.max(a[0],b[0])+h,Math.max(a[1],b[1])+h],{points:[a,b],h});}
   for (const w of v.rails) if (near(w)) for (let i=1;i<w.points.length;i++) {const [a,b]=[w.points[i-1],w.points[i]],h=6;add('road',[Math.min(a[0],b[0])-h,Math.min(a[1],b[1])-h,Math.max(a[0],b[0])+h,Math.max(a[1],b[1])+h],{points:[a,b],h});}
   for (const list of [v.water,v.pitches,v.parking,v.playgrounds,v.golf.filter(g=>/^(green|bunker|fairway|tee)$/.test(g.kind))]) for (const p of list) if (near(p)) add('edge',p.box,p);
@@ -107,6 +107,7 @@ export function readLots(asked,blocked,box=null) {
     h.sides={'-1':side(-1),'1':side(1)};
     h.rear=n?Math.min(REACH.rear,near.d/2):near.e?Math.min(REACH.rear,Math.max(2,near.d-1)):15;
     h.rearKind=n?'house':near.e?near.e.kind:'open';
+    h.rearRoad=n?null:near.e?.data.road ?? null;
     // A line both sides can agree on: half way to the house behind, or just short of the street or alley.
     h.rearFirm=Boolean(near.e) && h.rear<REACH.rear;
     h.rearAt=near.t*hv;

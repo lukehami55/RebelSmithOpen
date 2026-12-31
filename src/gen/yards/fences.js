@@ -14,6 +14,16 @@ export const CUSTOM={
   midwest:[.35,[['wood',5],['chain',4],['vinyl',1.2],['picket',.5]]],northeast:[.36,[['wood',3],['chain',4],['vinyl',2.5],['picket',.8]]],
   mountain:[.7,[['wood',8],['rail',1.5],['chain',1]]],northwest:[.66,[['wood',9],['chain',2]]],alaska:[.2,[['wood',4],['chain',4]]],
 };
+/**
+ * Where homes turn their backs on a through street, the builder of the estate put one wall along all of them; the yards' own fences
+ * begin behind it. In these climate regions it is masonry (in photographs from 8 places the rule was not set on: 6 with such walls,
+ * 2 without; on the plains, in the Midwest and the mountains it is the yards' timber).
+ */
+const STREETWALL={texas:['brick','brick','tanbrick'],california:['block','stucco']},THROUGH=/^(trunk|primary|secondary|tertiary)$/;
+const streetWall=(h,region,built)=>{
+  const looks=h.rearKind==='road' && built>=1965 && THROUGH.test(h.rearRoad?.cls ?? '')?STREETWALL[region.biome]:null;
+  return looks?{style:'block',colour:looks[hashString(h.rearRoad.name || h.rearRoad.cls)%looks.length]}:null;
+};
 /** Wire came to back yards after the war and vinyl in the nineties: [style, before 1965, 1965 to 1990, since]. */
 const AGE={chain:[1.7,1,.3],vinyl:[.5,.7,1.7],picket:[1.4,1,.7]};
 const FINISH={wood:['cedar','weathered','brown'],vinyl:['white'],picket:['white'],chain:['galv','galv','black'],block:['block','stucco'],iron:['black'],rail:['weathered']};
@@ -103,23 +113,24 @@ export function planFences(all,region,{seen=null,skip,room=null,year=null,shared
     const aged=styles.map(([s,w])=>[s,w*(AGE[s]?.[era] ?? 1)]),pickBlock=blockHash(h,29)<.55?weighted(()=>(block*7)%1,aged):null;
     h.style=pickBlock ?? weighted(random,aged);
     if (h.rearKind==='road' && h.style==='chain' && !h.hasPool) h.style=region.arid?'block':'wood';
+    h.wall=streetWall(h,region,built);
     if (h.rearKind==='open' && !h.hasPool && h.rear>=12 && region.biome==='mountain') h.style='rail';
     if (h.hasPool && h.style==='chain' && random()<.6) h.style='iron';
     h.colour=FINISH[h.style][Math.floor((h.style==='block'?block*1.99:random())*FINISH[h.style].length)] ?? FINISH[h.style][0];
   }
   const runs=[],built=[];
-  const make=(h,points,gate=null,swing=null)=>{
+  const make=(h,points,gate=null,swing=null,look=h)=>{
     // It stops short of drives, walks and whatever else stands in the line, and goes on beyond.
     const parts=room?room(points):null;
     for (const part of parts?parts.map(([a,b])=>({points:slice(points,a,b),whole:b-a>pointsLength(points)-.7})):[{points,whole:true}]) {
       // Cut at the tile's edge, not panel by panel: next door goes on from that very spot, however it divides its own part.
       const points=bounds && !gate && part.points.length===2?within(part.points,bounds):part.points;
       if (!points || points.length<2) continue;
-      const run=runFence({points,minimum:points===part.points?undefined:.15,style:h.style,height:h.style==='chain'?1.2:undefined,colour:h.colour,gate:part.whole?gate:null,skip});
+      const run=runFence({points,minimum:points===part.points?undefined:.15,style:look.style,height:look.style==='chain'?1.2:undefined,colour:look.colour,gate:part.whole?gate:null,skip});
       if (run) {for (const g of run.gates) g.swing=swing;runs.push(run);}
     }
   };
-  for (const h of houses) if (h.fenced && h.rearLine) {
+  for (const h of houses) if ((h.fenced || h.wall) && h.rearLine) {
     const {a,b}=h.rearLine,l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1,dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l;
     // Only the stretches nobody has built yet.
     const n=Math.max(1,Math.round(l/.8)),open=[];
@@ -128,7 +139,7 @@ export function planFences(all,region,{seen=null,skip,room=null,year=null,shared
       if (!open[k]) {k++;continue;}
       let e=k;
       while (e<n && open[e+1]) e++;
-      if (e-k>1) make(h,[[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],[a[0]+(b[0]-a[0])*e/n,a[1]+(b[1]-a[1])*e/n]]);
+      if (e-k>1) make(h,[[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n],[a[0]+(b[0]-a[0])*e/n,a[1]+(b[1]-a[1])*e/n]],null,null,h.wall ?? h);
       k=e+1;
     }
     built.push({a,b,dx,dz});

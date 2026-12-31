@@ -82,8 +82,8 @@ export function buildFence(asked,{build,fabric,tile,whole=false,collide=()=>{},h
     } else if (style==='rail') {
       for (const h of [.4,.75,1.05]) build.bar(A(h),B(h),.05,COLOURS.weathered,PATTERN.timber,fade);
     } else if (style==='block') {
-      const g=Math.round(Math.max(ya,yb)*5)/5,low=Math.min(ya,yb)-.3;
-      build.slab(mx,mz,ux,uz,l/2,.1,low,g+H,paint,colour==='stucco'?PATTERN.stucco:PATTERN.block,fade,along);
+      const g=Math.round(Math.max(ya,yb)*5)/5,low=Math.min(ya,yb)-.3,brick=/brick/.test(colour);
+      build.slab(mx,mz,ux,uz,l/2,.1,low,g+H,paint,colour==='stucco'?PATTERN.stucco:PATTERN.block,fade,along*(brick?2:1),false,brick?2:1,brick?3:1); // a brick is half a block long and a third as high
       build.slab(mx,mz,ux,uz,l/2+.02,.13,g+H,g+H+.07,shade(paint,.92),PATTERN.plain,fade,0,true);
     }
     const t=chain?.04:.08,ring=[[a[0]-uz*t,a[1]+ux*t],[b[0]-uz*t,b[1]+ux*t],[b[0]+uz*t,b[1]-ux*t],[a[0]+uz*t,a[1]-ux*t]];

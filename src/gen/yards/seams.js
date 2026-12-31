@@ -54,8 +54,8 @@ export function shareLots(tile,houses,blocked,poolsOf=()=>[]) {
     // One no fence or pool of which reaches this tile is only a neighbour here.
     h.mine=Boolean(h.seers & HOME);
     const w=world(h.seers|HOME),c=w.by.get(h);
-    if (!c) {h.mine=false;h.sides={'-1':{reach:REACH.side*.75,house:null,kind:'open'},'1':{reach:REACH.side*.75,house:null,kind:'open'}};h.rear=15;h.rearKind='open';h.rearFirm=false;continue;}
-    for (const k of ['sides','rear','rearKind','rearFirm','rearAt','behind']) h[k]=c[k];
+    if (!c) {h.mine=false;h.sides={'-1':{reach:REACH.side*.75,house:null,kind:'open'},'1':{reach:REACH.side*.75,house:null,kind:'open'}};h.rear=15;h.rearKind='open';h.rearRoad=null;h.rearFirm=false;continue;}
+    for (const k of ['sides','rear','rearKind','rearRoad','rearFirm','rearAt','behind']) h[k]=c[k];
     h.sides=Object.fromEntries(Object.entries(c.sides).map(([s,q])=>[s,{...q,house:q.house?.self ?? null}]));
   }
   const laid=bits=>{const w=world(bits);if (!w.lots) {w.lots=lotLines(w.list);joinRears(w.list,w.lots);}return w;};
