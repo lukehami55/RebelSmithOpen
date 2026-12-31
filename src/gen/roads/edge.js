@@ -88,6 +88,23 @@ export function paleBand(line,half,side,imagery) {
   return best;
 }
 
+const BESIDE=1.5,EVERY=6,middle=list=>list.length?list.sort((a,b)=>a-b)[list.length>>1]:null;
+/**
+ * The ground just past a pavement's edges. {step, green}: step: how far it stands above the pavement just inside them (metres, both sides'
+ * mean, so that a street across a slope reads level): the turf behind a kerb is a hand higher, a shoulder and its ditch fall away.
+ * green: the aerial's greenness two metres out. Each null where it cannot be read.
+ */
+export function edgeStep(line,half,height,imagery) {
+  const rise=[[],[]],green=[[],[]];
+  for (const p of samples(line,EVERY)) for (const k of [0,1]) {
+    const s=k?1:-1,at=(read,d)=>read(p.x-p.dz*d*s,p.z+p.dx*d*s),a=height && at(height,half-BESIDE),b=height && at(height,half+BESIDE),v=imagery?.ndvi && at(imagery.ndvi,half+2);
+    if (Number.isFinite(a) && Number.isFinite(b)) rise[k].push(b-a);
+    if (Number.isFinite(v)) green[k].push(v);
+  }
+  const mean=pair=>{const m=pair.map(middle);return m.includes(null)?null:(m[0]+m[1])/2;};
+  return {step:mean(rise),green:mean(green)};
+}
+
 // The aerial over the middle of a street, a quarter metre a cell: a painted line is one or two of them, paler and yellower than the
 // pavement three cells off on both sides, and it is there on most rows. Joints, tracks and tar are fainter or come and go.
 const FINE=.25,REACH=1.75,LINE=4.9;
@@ -130,11 +147,12 @@ export const kerbOdds=({built,walk,near,old})=>1/(1+Math.exp(-(KERB.one+KERB.bui
 const QUIET=/^(tertiary|unclassified|residential|living_street)$/; // greater two-way streets are marked anyway (roads/marking-rules.js)
 /**
  * A reader of street edges for one tile: (road, stretch, section, paint=true) -> {kerb: 0..1, band, walks: [left, right], line} with walks {share, off, tag, band};
- * kerb: by this stretch alone (street-kerbs.js settles it with its neighbours); band: score of the better of its two pale bands;
+ * kerb: by this stretch alone (street-kerbs.js settles it with its neighbours); band: score of the better of its two pale bands, null where none was looked for;
+ * step, green: what lies just past the pavement (edgeStep), of streets asked for with their paint only;
  * line: the aerial shows paint along the middle of a street that might have none.
- * housing: when the homes about a place were built (data/housing.js), or null.
+ * housing: when the homes about a place were built (data/housing.js), or null. height(x,z): the ground, or null where it is not known.
  */
-export function edgeReader({roads,paths,imagery,housing}) {
+export function edgeReader({roads,paths,imagery,housing,height=null}) {
   const habit=walkHabit({roads,paths});
   return (road,stretch,section,paint=true)=>{
     const {x,z}=pointAt(stretch,lengthOf(stretch)/2),mapped=mappedWalks(stretch,paths),told=taggedWalks(road);
@@ -143,6 +161,6 @@ export function edgeReader({roads,paths,imagery,housing}) {
     const walks=[0,1].map(k=>({share:mapped.share[k],off:mapped.off[k],tag:told[k],band:paleBand(stretch,section.half,k?1:-1,open?null:imagery)}));
     const sure=walks.some(w=>w.share>.5 || w.tag),seen=Math.max(...walks.map(w=>ramp((w.band.score-4)/12))),year=housing?.at?.(x,z)?.year;
     const near=habit(x,z);
-    return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),band:Math.max(...walks.map(w=>w.band.score)),walks,near,year,line:paint && !road.oneway && QUIET.test(road.cls) && centreShows(stretch,imagery)};
+    return {kerb:kerbOdds({built:section.density,walk:sure?1:seen,near,old:year && year<1950?1:0}),band:open?null:Math.max(...walks.map(w=>w.band.score)),...(paint?edgeStep(stretch,section.half,height,imagery):{}),walks,near,year,line:paint && !road.oneway && QUIET.test(road.cls) && centreShows(stretch,imagery)};
   };
 }
