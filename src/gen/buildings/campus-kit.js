@@ -45,6 +45,8 @@ export function campusLook(p,c) {
   const grand=age==='old' && use==='main' && random()<(told!=null?0:c.on?.3:.6);
   if (grand) wall=wallFrom(2,k);
   if (age==='mid' && !c.on && random()<.4) wall={code:WALL.concrete,colour:pick(random,PRECAST)};
+  // In a town a building keeps the wall its own kit gave it, from the map and the photo.
+  if (c.town && p.finish?.colour && p.finish.code!=null) wall={code:p.finish.code===WALL.eifs?WALL.stucco:p.finish.code,colour:p.finish.colour};
   if (p.district?.adobe) wall={code:WALL.stucco,colour:pick(random,WALLS.adobe)};
   if (said?.clad || said?.colour) {
     const kind=said.clad?null:kindSaid(p.b),code=WALL[said.clad] ?? (kind===null?wall.code:wallFrom(kind,0).code),list=code===WALL.brick?[...WALLS.brick,...WALLS.brickTan]:code===WALL.stone?WALLS.ashlar:code===WALL.concrete?PRECAST:WALLS.commercial;
@@ -88,7 +90,22 @@ export function campusLook(p,c) {
   const roll=(p.f.seed>>>9)%997/997,late=age==='new' && !OPENHALL.test(use) && !c.greek,brim=(late || modern) && roll<(use==='hall'?.25:glazed?.45:!modern?0:c.n>1?.12:.6)?1.5:0;
   // One of three of those roofs, on unions one of two, runs on over the doors, four metres out on columns (6 of 46 new halls and 5 of 20 unions with a photo).
   const deck=(brim>0 || modern) && use!=='hall' && (p.f.seed>>>5)%(use==='union'?2:3)===1;
-  return {...c,fh,floors,win,wall,glazed,foot,stone,metal,modern:modern?edge<.6?'slab':edge<.8?'frame':'plain':null,quiet:age==='new' && use!=='hall' && !open,mass:modern && (other || (p.f.seed>>>3)%3?null:{code:WALL.stone,colour:stone}),brim,deck,glass:pick(random,WALLS.glass),scheme,seed:p.f.seed&255,corners:modern || glazed || age==='new' && use==='hall'?[c.way,...modern?second(c.way,p.f.area):(c.way?.more ?? []).filter(w=>w.grand)].map(w=>cornerOf(p,w)).filter(Boolean):null};
+  const quiet=age==='new' && use!=='hall' && !open && !OPENHALL.test(use);
+  return {...c,fh,floors,win,wall,glazed,foot,stone,metal,modern:modern?edge<.6?'slab':edge<.8?'frame':'plain':null,quiet:quiet?todayOf(p,{wall,stone,metal,floors}):null,mass:modern && (other || (p.f.seed>>>3)%3?null:{code:WALL.stone,colour:stone}),brim,deck,glass:pick(random,WALLS.glass),scheme,seed:p.f.seed&255,corners:modern || glazed || age==='new' && use==='hall'?[c.way,...modern?second(c.way,p.f.area):(c.way?.more ?? []).filter(w=>w.grand)].map(w=>cornerOf(p,w)).filter(Boolean):null};
+}
+/**
+ * What a building of today with windows in its walls is put together from, drawn once for all its walls. What such ones have in common, and how often, is
+ * counted in tools/housing/halls/README.md (photos of dated ones on campuses and in towns).
+ * order: how the windows stand: 0 floors parted by pale bands, 1 groups between broad piers, 2 upright strips over two floors and more.
+ */
+function todayOf(p,{wall,stone,metal,floors}) {
+  const r=rng((p.f.seed^0x2b7d)>>>0),low=floors<2,n=r(),brick=wall.code===WALL.brick,red=wall.colour[0]>wall.colour[1]*1.65;
+  const own=(code,list)=>({code,colour:pick(r,list)}),dark={code:WALL.brick,colour:mix(wall.colour,[.09,.06,.05],.5)},plate=own(WALL.panel,METALS),block={code:WALL.stone,colour:stone},clay=own(WALL.brick,WALLS.brick),deep={code:wall.code,colour:scale(wall.colour,.62)};
+  // The second stuff of its walls: pale panels or stone by red brick, red brick by tan, metal, brick or a deeper shade of its own by plaster and stone.
+  const other=weighted(r,brick?red?[[block,.48],[plate,.3],[dark,.22]]:[[clay,.36],[block,.3],[plate,.34]]:[[deep,.34],[plate,.36],[clay,.3]]),foot=weighted(r,brick?[[block,.6],[red?dark:clay,.4]]:[[deep,.5],[clay,.25],[own(WALL.stone,WALLS.stone),.25]]);
+  const order=low?n<.5?0:1:n<.34?0:n<.78?1:2,k=r(),way=r();
+  return {order,other,foot,base:low?k<.45?1:0:k<.28?2:k<.52?1:0,band:mix(stone,PALE,.4),bay:order===2?5.2+r()*1.6:order===1?low?6.4+r()*2.4:7.6+r()*3.6:0,pier:1+r()*1.1,style:order===2?null:r()<(order?.55:.42)?{style:PAIR,bay:3.6}:order?{style:SASH,bay:3.1}:{style:RIBBON,bay:3.2},
+    way:way<.22?'slab':way<.46?'block':floors<4 && way<(p.f.zone?.campus?.5:.62)?'gable':'',rise:.9+r()*1.1,tower:!low && r()<.32?r()<.5?-1:1:0,shaft:r()<.4,mass:r()<.5,top:floors>2 && order!==2 && r()<.3,brow:r()<.22?1.1:0};
 }
 /** What the aerial says of a steep roof: red ones are of clay tile, green and blue ones of painted or weathered metal. Null: as the region has them. */
 export function campusRoofing(tint) {
@@ -215,6 +232,7 @@ export function campusWall(look,w) {
   const top0=k1===Math.floor((w.body-R.cap+.2)/R.fh),street=w.ground && k0===0,floorY=k=>Math.min(hi,lo+k*R.fh),front=role==='front' || w.main,D=w.door;
   const L=D!=null && street?Math.min(len*.62,look.deck && w.main?18:use==='union' || use==='arts' || use==='library'?15:age==='new'?12:9):0,la=L?Math.max(0,Math.min(len-L,D-L/2)):0,lb=la+L;
 
+  if (look.quiet) return todayWall(look,w,out,{lo,hi,rows,R,street,floorY,L,la,lb,front,flat,win,glass,band,topped:top0});
   if (look.modern) return modernWall(look,w,out,{lo,hi,rows,street,floorY,L,la,lb,front,base,alt,flat,win,glass,band,bare,topped:top0 && all>2});
   if (OPENHALL.test(use) && !(use==='museum' && age==='old')) {
     if (use==='plant') {
@@ -364,7 +382,7 @@ export function campusWall(look,w) {
   }
 
   // Since the nineties: a foot of stone, brick over it, the top floor in metal, and glass at the way in, the corner and the lounges.
-  const upper=top0 && all>2 && look.scheme>(use==='hall'?.78:look.quiet?.86:.25),one=street && rows>1,a1=one?floorY(1):lo,b1=upper?floorY(rows-1):hi;
+  const upper=top0 && all>2 && look.scheme>(use==='hall'?.78:.25),one=street && rows>1,a1=one?floorY(1):lo,b1=upper?floorY(rows-1):hi;
   const body=(a,b)=>{
     if (b-a<.02) return;
     if (look.glazed) {
@@ -374,9 +392,9 @@ export function campusWall(look,w) {
       for (let i=0;i<n;i++) {const s=a+d*i,t=q?s+((look.seed+i)%3)*(d-q)*.4:s;glass(s,t,a1,hi);flat(t,t+q,a1,hi);glass(t+q,s+d,a1,hi);}
       return;
     }
-    if (one) win(a,b,lo,a1,use==='hall'?look.win:{style:PAIR,bay:look.win.bay},base);
+    if (one) win(a,b,lo,a1,look.win,base);
     win(a,b,a1,b1);
-    if (upper) {win(a,b,b1,hi,use==='hall'?look.win:{style:RIBBON,bay:3},alt);}
+    if (upper) win(a,b,b1,hi,look.win,alt);
   };
   // A hall of suites is entered under a gable of brick that stands before the wall, a slot of glass up its middle.
   const gate=use==='hall' && L && rows>1 && len>8 && !w.pitched && !w.gabled && w.crown && D>3.5 && D<len-3.5?{a:D-3.3,b:D+3.3}:null;
@@ -384,7 +402,7 @@ export function campusWall(look,w) {
   if (C) cuts.push(w.glassAt?{a:len-C,b:len,kind:'corner'}:{a:0,b:C,kind:'corner'});
   if (gate && !(C && (w.glassAt?gate.b>len-C-1:gate.a<C+1))) cuts.push({...gate,kind:'gate'});
   else if (L && !(C && (w.glassAt?lb>len-C:la<C))) cuts.push({a:la,b:lb,kind:'door'});
-  if ((front || role==='side') && !look.quiet) {
+  if (front || role==='side') {
     // Rooms where people meet break the long walls into lengths; the wings of a hall of suites do it with bays.
     const every=use==='hall'?25:22,n=Math.floor(len/every),wide=use==='hall'?5.8:3;
     for (let i=0;i<n;i++) {const s=len*(i+.5)/n;if (!cuts.some(q=>s+wide/2+1.5>q.a && s-wide/2-1.5<q.b)) cuts.push({a:s-wide/2,b:s+wide/2,kind:use==='hall'?'bay':'slot'});}
@@ -417,12 +435,6 @@ export function campusWall(look,w) {
       trims.push({a:q.a-.5,b:q.b+.5,lo:y1+.02,hi:y1+.42,o:1.5,colour:DARK,metal:true});
       continue;
     }
-    // Where the walls are of windows the glass over the doors is two floors high.
-    if (look.quiet && rows>2 && q.kind==='door') {
-      const up=floorY(2);
-      glass(q.a,q.b,lo,up);win(q.a,q.b,up,b1);if (upper) win(q.a,q.b,b1,hi,{style:RIBBON,bay:3},alt);
-      out.lobby={a:q.a,b:q.b,hi:up};continue;
-    }
     glass(q.a,q.b,lo,hi);
     if (q.kind==='door') out.lobby={a:q.a,b:q.b,hi:Math.min(hi,lo+2*R.fh)};
     // The roof runs on over the glass.
@@ -435,6 +447,97 @@ export function campusWall(look,w) {
   return out;
 }
 
+/**
+ * A wall with windows of a building of today, put together from what todayOf drew: a foot, windows in one of three orders, a way in that stands forward and
+ * rises over the roof, a stair tower, and on long walls a part of a second stuff now and then. All that reads from afar is a field or a mass.
+ */
+function todayWall(look,w,out,{lo,hi,rows,R,street,floorY,L,la,lb,front,flat,win,glass,band,topped}) {
+  const {len,y0,y1}=w,{wall,metal,quiet:K}=look,{fields,trims}=out,D=w.door,free=w.crown && !w.pitched && !w.gabled && street,cuts=[],clear=(a,b,m=1.2)=>a>=0 && b<=len && !cuts.some(q=>a-m<q.b && b+m>q.a) && !w.ways?.some(s=>s>a-2.2 && s<b+2.2);
+  const base=K.base===2 && street && rows>1,up=Math.min(hi,floorY(base || rows>1 && street?1:0)),roof=w.crown && !w.pitched && !look.brim;
+  // The way in: of the second stuff, with the name on it; under a slab, a gable, or between the walls as a piece of glass two floors high.
+  const wide=Math.max(7.6,Math.min(12.5,len*.24));
+  if (L && free && K.way && len>wide+5) {const a=Math.max(.7,Math.min(len-wide-.7,D-wide/2));if (D-a>3 && a+wide-D>3) cuts.push({a,b:a+wide,kind:'way'});}
+  if (L && !cuts.length) cuts.push({a:la,b:lb,kind:'door'});
+  if (free && rows>1) {
+    // One stair tower, by an end of the front; the short sides have a shaft of the second stuff in their middle.
+    if (front && w.main && K.tower && len>30) {const m=Math.min(6,len*.1),a=K.tower<0?m:len-m-4.4;if (clear(a,a+4.4,2)) cuts.push({a,b:a+4.4,kind:'tower'});}
+    else if (w.role==='side' && K.shaft && len>13 && len<34) {const a=len*(look.seed&2?.5:.36)-1.9;if (clear(a,a+3.8)) cuts.push({a,b:a+3.8,kind:'tower',low:true});}
+  }
+  if (free && K.mass && len>38 && w.role!=='other') {
+    const n=Math.floor(len/27),d=len/n,m=6+look.seed%4;
+    for (let i=0;i<n;i++) {const a=d*(i+(look.seed&8?.68:.32))-m/2;if (clear(a,a+m,2.4)) cuts.push({a,b:a+m,kind:'mass'});}
+  }
+  cuts.sort((p,q)=>p.a-q.a);
+  const lid=(a,b,o,top,deep)=>{(out.risers??=[]).push({a,b,lo:y1-.1,hi:top,o,deep,...K.other});trims.push({a:a-.05,b:b+.05,lo:top-.02,hi:top+.14,o:o+.05,colour:scale(metal,.75),metal:true});};
+  const lines=(a,b,from,to,skin,o=0)=>{
+    // Floor over floor, each with a pale band at its foot.
+    for (let y=from,k=Math.max(1,Math.round((to-from)/R.fh)),h=(to-from)/k,i=0;i<k;i++,y+=h) {
+      const s=i || from>lo || !street?.42:0;
+      if (s) flat(a,b,y,y+s,{code:WALL.stone,colour:K.band},o);
+      const on=K.top && topped && i===k-1 && k>1 && !o?K.other:skin;
+      if (b-a<1.1) flat(a,b,y+s,y+h,on,o);else fields.push({a,b,lo:y+s,hi:y+h,o,...on,...K.style,fh:h-s});
+    }
+  };
+  const body=(a,b)=>{
+    if (b-a<.02) return;
+    const m=b-a,n=K.bay?Math.max(1,Math.round(m/K.bay)):1,d=m/n;
+    if (base) win(a,b,lo,up,{style:PAIR,bay:3.8},K.foot);
+    else if (K.base && street) trims.push({a,b,lo:y0,hi:Math.min(hi,lo+.8),o:.27,colour:K.foot.colour,brick:K.foot.code===WALL.brick});
+    const from=base?up:lo;
+    if (K.order===0) return lines(a,b,from,hi,wall);
+    if (K.order===1) {
+      const top=K.top && topped && rows>2?floorY(rows-1):hi,p=Math.min(K.pier,d*.2);
+      for (let i=0;i<n;i++) {const s=a+d*i;flat(s,s+p,from,top);win(s+p,s+d-p,from,top,K.style);flat(s+d-p,s+d,from,top);}
+      if (top<hi) win(a,b,top,hi,{style:RIBBON,bay:3},K.other);
+      return;
+    }
+    // Upright strips: glass and panels of the second stuff in turn from the second floor to the eaves, windows at the ground.
+    const foot=Math.max(from,up),q=Math.min(1.05,d*.2);
+    if (foot>from) win(a,b,from,foot,{style:PAIR,bay:3.8});
+    flat(a,b,hi-.5,hi);
+    if (hi-.5-foot<1.5) return flat(a,b,foot,hi-.5);
+    for (let i=0;i<n;i++) {
+      const s=a+d*(i+.5);
+      flat(s-d/2,s-q,foot,hi-.5);
+      for (let k=0,c=Math.max(1,Math.round((hi-foot)/R.fh)),h=(hi-.5-foot)/c;k<c;k++) {flat(s-q,s+q,foot+h*k,foot+h*k+.85,K.other);glass(s-q,s+q,foot+h*k+.85,foot+h*(k+1));}
+      flat(s+q,s+d/2,foot,hi-.5);
+    }
+  };
+  let x=0;
+  for (const q of cuts) {
+    body(x,q.a);x=q.b;
+    const {a,b}=q,m=(a+b)/2;
+    if (q.kind==='door') {const g=floorY(Math.min(2,rows));glass(a,b,lo,g);win(a,b,g,hi,look.win);out.lobby={a,b,hi:g};continue;}
+    flat(a,b,lo,hi);
+    if (q.kind==='tower') {
+      const o=q.low?.35:.6,top=y1+(q.low?.7:K.rise+.8),s=.8,from=floorY(1)-.5,c=rows-1;
+      flat(a,b,y0,top,K.other,o);
+      fields.push({a:m-s,b:m+s,lo:from,hi:hi-.2,o:o+.03,code:WALL.panel,colour:look.glass,style:CURTAIN,bay:1.6,fh:(hi-.2-from)/c});
+      lid(a,b,o,top,q.low?2:4.4);
+      continue;
+    }
+    if (q.kind==='mass') {
+      const o=.5,top=y1+.75;
+      if (K.order===0) {flat(a,b,y0,lo,K.other,o);for (let k=0;k<rows;k++) win(a,b,floorY(k),floorY(k+1),{style:PAIR,bay:(b-a)/2},K.other,o);}
+      else {flat(a,a+1.1,y0,hi,K.other,o);flat(b-1.1,b,y0,hi,K.other,o);flat(a+1.1,b-1.1,y0,lo,K.other,o);win(a+1.1,b-1.1,lo,hi,K.style ?? {style:SASH,bay:3.1},K.other,o);}
+      flat(a,b,hi,top,K.other,o);
+      lid(a,b,o,top,4);
+      continue;
+    }
+    const o=.9,gable=K.way==='gable',top=y1+(gable?.25:K.rise),p=Math.min(1.9,(b-a)*.17),g=Math.min(hi,Math.max(lo+3.4,floorY(Math.min(2,rows)))),skin=K.other;
+    flat(a,a+p,y0,top,skin,o);flat(b-p,b,y0,top,skin,o);flat(a+p,b-p,y0,lo,skin,o);glass(a+p,b-p,lo,g,o);flat(a+p,b-p,g,top,skin,o);
+    out.lobby={a:a+p,b:b-p,hi:g};
+    out.forward={a,b,o,hi:top,skin,own:!gable,gable:gable?Math.min(3,(b-a)*.23):0,back:4};
+    if (!gable) lid(a,b,o,top,5);
+    if (K.way==='slab') trims.push({a:a-.8,b:b+.8,lo:top-.02,hi:top+.36,o:o+1.4,colour:scale(metal,.8),metal:true,deep:true});
+    if (top-g>1.15) out.letters={s:m,y:g+(top-g)*.5-.24,h:.48,w:b-a-1.2,o:o+.02,on:skin.colour};
+  }
+  body(x,len);
+  if (street) band(y0,y0+.3,.05,scale(look.stone,.82));
+  if (base) band(up-.12,up+.12,.07);
+  if (roof && K.brow && len>3) trims.push({a:-K.brow,b:len+K.brow,lo:y1-.02,hi:y1+.26,o:K.brow,colour:scale(metal,.62),metal:true,deep:true});
+  return out;
+}
 /**
  * A wall of a public hall of today: one tall room of glass at the corner by the doors, under a flat roof that stands far out over it on square piers or
  * in a deep frame; beside it a mass of plain masonry, a little forward and higher than the rest; the doors in a lower strip of glass; quiet windows in
@@ -549,7 +652,7 @@ export function drawCampusWall(sink,e,s0,floor,layout,seed) {
   for (const r of layout.risers ?? []) riser(sink,e,s0,floor,r,(F,w,lo,hi)=>panel(sink,{F},0,w,lo,lo,hi,hi,r,{floor,seed}),c=>trim(sink,e,s0+r.a,s0+r.b,floor+r.hi-.05,floor+r.hi,-r.deep,r.o,c,{skip:'bdflr'}));
   const v=layout.forward;
   if (v?.arch) archway(sink,e,s0,floor,v,seed);
-  else if (v) riser(sink,e,s0,floor,{...v,lo:v.hi-1.1,deep:.9},(F,w,lo,hi)=>panel(sink,{F},0,w,lo,lo,hi,hi,v.skin,{floor,seed}),c=>trim(sink,e,s0+v.a,s0+v.b,floor+v.hi-.05,floor+v.hi,-.9,v.o,c,{skip:'bdflr'}));
+  else if (v && !v.own) riser(sink,e,s0,floor,{...v,lo:v.hi-1.1,deep:.9},(F,w,lo,hi)=>panel(sink,{F},0,w,lo,lo,hi,hi,v.skin,{floor,seed}),c=>trim(sink,e,s0+v.a,s0+v.b,floor+v.hi-.05,floor+v.hi,-.9,v.o,c,{skip:'bdflr'}));
   if (v?.gable) {
     const m=s0+(v.a+v.b)/2,y=floor+v.hi,G=shifted(e,v.o),back=v.back ?? 2.5;
     for (const [a,b,p,q] of [[s0+v.a,m,0,v.gable],[m,s0+v.b,v.gable,0]]) {
@@ -776,7 +879,7 @@ export function campusDoor(sink,e,d,{p,floor,tile,look,top,o=0,steps=null,named=
     sink.colliders.push({type:'cylinder',x,z,r:.16,y0:g-.2,y1:y+h,kind:'post'});
   }
   // The name on the edge of the canopy; one too long for it without what follows the first comma or dash, or not at all.
-  if (name) {
+  if (name && !named) {
     const tall=under?.27:mid?.3:.36,at=under?floor+front.cap+.035:y+h+.12+(thick-tall)/2;
     for (const text of [name,name.split(/,| [-\u2013(]/)[0]]) if (lettering(sink,f.F,s,at,tall,text,against(under?front.roof:edge,[.07,.07,.075]),2*hw-.2,(under?front.deep:deep)+.03,.13)) break;
   }

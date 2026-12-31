@@ -715,7 +715,7 @@ export function farParts(sink,p,tile,{farWall,farRoof}) {
       if (campus && !s.steps && !s.column && !s.finial && !q.plain) {
         if (q.ground) polygon(b,[e.F(q.s0,b0),e.F(q.s1,b1),e.F(q.s1,y0),e.F(q.s0,y0)],colour,null,PLAIN);
         const crown=s.shape!=='skillion' && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12;
-        const layout=campusSpan(p,{e,s0:q.s0,s1:q.s1,y0,y1:crown?Math.min(y1,floor+s.top.eave):y1,floor,ground:q.ground,crown,q,doors:campus.doors.get(w)},{role:facing(p,e).role,body:parts.body,main:q===campus.main});
+        const layout=campusSpan(p,{e,s0:q.s0,s1:q.s1,y0,y1:crown?Math.min(y1,floor+s.top.eave):y1,floor,ground:q.ground,crown,q,doors:campus.doors.get(w)},{role:facing(p,e).role,body:parts.body,main:q===campus.main,s});
         farCampusWall(sink,e,q.s0,floor,layout,farWall);
         const way=q.ground && campus.doors.get(w)?.find(d=>d.main && d.s>q.s0 && d.s<q.s1);
         if (way) farFront(sink,e,way,{look:p.campus,top:y1-y0,floor,tile,s0:q.s0,forward:layout.forward,letters:layout.letters},farWall);

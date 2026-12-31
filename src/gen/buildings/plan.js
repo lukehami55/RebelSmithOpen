@@ -289,7 +289,7 @@ export function planBuildings(tile) {
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
   // A congregation's own place record must not turn its hall into a shop.
-  const rowsOfShops=trade(records.filter(r=>!r.worship && !r.campus),tile.vectors.places ?? []);
+  const rowsOfShops=trade(records.filter(r=>!r.worship && (!r.campus || r.campus.town)),tile.vectors.places ?? []);
   // Shops have headroom: what the survey finds lower than a door is a trellis or a sun roof over tables.
   for (const r of records) if (/^(pad|retail)$/.test(r.kind) && !r.biz && !r.b.name && r.obs?.flat && r.f.height>=2 && r.f.height<2.8 && r.f.area<400) r.kind='canopy';
   // Where no survey was flown the height is a guess from the photo, and shade makes it tall: a shop on its own lot has one storey.
@@ -633,14 +633,26 @@ export function eligibleWaterTank(p) {
     !/glass|metal/.test(b.facadeMaterial) && (!p.obs?.good || p.obs.flat) && f.seed%5<2;
 }
 
+/**
+ * Schools, clinics, offices and halls of a town that were built since about 1986 have walls put together like those of a campus (campus-kit.js todayOf).
+ * The map gives the year of few; where half the homes round about are since 1995 more than half of the schools are of today too (511 of 911 dated
+ * ones, one in five elsewhere), and what the survey did not find yet is younger than that.
+ */
+export function townToday({kind,f,b,obs,unseen},homes) {
+  if (!/^(school|civic|office)$/.test(kind) || b.part || b.parts?.length || f.downtown || f.near?.touching || !(f.area>(kind==='school'?700:900)) || SERVICES.test(`${b.kind} ${b.name}`) ||
+    (obs?.good?!obs.flat:!unseen && obs) || b.roofShape && b.roofShape!=='flat' || (f.height || 0)>19) return null;
+  const late=f.year?f.year>1985:unseen || homes?.year>=1995;
+  return late?{use:'class',on:false,town:true,age:'new',sure:.7}:null;
+}
+const SERVICES=/fire|police|post_office|worship|church|grange|glass|parking|residential|apartment|dormitory|hotel/i;
 /** What the name, the ground and the roof say of a university's or a large public building; its years and its floors with it. */
 function readCampus(r,tile,mine) {
   if (/^(canopy|parking|tank|stadium)$/.test(r.kind) || /^(stadium|grandstand)$/.test(r.b.kind)) return;
-  const c=campusUse(r.f,r.b,(tile.vectors.zones ?? []).some(z=>z.subtype==='education' && /^(university|college)$/.test(z.kind)));
+  const c=campusUse(r.f,r.b,(tile.vectors.zones ?? []).some(z=>z.subtype==='education' && /^(university|college)$/.test(z.kind))) ?? townToday(r,tile.housing?.at(r.f.x,r.f.z));
   if (!c) return;
   if (c.use==='farm') {r.kind=/\b(barns?|livestock|dairy|sheep|beef|horses?|swine|equine)\b/i.test(r.b.name) && r.f.area<1800?'barn':'warehouse';return;}
   if (c.use==='glass') {r.kind='greenhouse';return;}
-  r.kind='school';
+  if (!c.town) r.kind='school';
   r.campus=c;
   if (c.use==='bell' && r.parts) {
     // Blocks mapped one on the other tell how high it is, not that it has a belfry.
@@ -666,7 +678,7 @@ function readCampus(r,tile,mine) {
   if (guess) f.height=guess;
   // One pitched roof wider than any classroom block needs: a hall to play in.
   if (c.use==='class' && !r.b.name && obs?.good && !obs.flat && f.wid>30 && f.area>2600) c.use='rec';
-  const {age,sure}=campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,told:tile.housing?.hall?.(r.b.outer),roll:(f.seed%997)/997});
+  const {age,sure}=c.town?c:campusAge(f,r.b,c.use,{obs,local:r.reg.local,vault:c.vault,built:tile.housing?.at(f.x,f.z)?.year ?? 0,told:tile.housing?.hall?.(r.b.outer),roll:(f.seed%997)/997});
   // A house cut open for a drive has its walls already: its floors stand under those eaves.
   const walls=r.parts && !r.b.parts?.length && !obs?.good?Math.max(...r.parts.solids.map(s=>s.y1-s.rh)):0;
   const height=walls || (obs?.good?obs.flat?f.height:obs.eave:guess);

@@ -43,10 +43,12 @@ export function shopRow(p,e,role,len,H) {
 }
 
 /** The layout of a stretch of a campus building's wall, the same near and far. */
-export function campusSpan(p,{e,s0,s1,y0,y1,floor,ground,crown,doors,q},{role,body,main}) {
+export function campusSpan(p,{e,s0,s1,y0,y1,floor,ground,crown,doors,q},{role,body,main,s=null}) {
   // Each of the gabled ways into a hall of suites is drawn with its wall, not the main one alone.
   const on=d=>d.s>s0 && d.s<s1,d=doors?.find(d=>d.main && on(d)) ?? (p.campus.use==='hall' && p.campus.age==='new'?doors?.find(d=>d.grand && on(d)):null);
-  return campusWall(p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,side:q?.side ?? null,gabled:Boolean(q?.caps),pitched:q?.roofed,arched:q?.arched,door:d?d.s-s0:null,ways:doors?.filter(q=>q!==d && on(q)).map(q=>q.s-s0),long:p.f.len,open:streetWall(p,e),glassAt:glassEnd(p.campus,e,s0,s1)});
+  // The gym of a school in a town stands higher than its classrooms: walls, and daylight under the roof.
+  const hall=p.campus.town && s && p.kind!=='office' && schoolHall(p,s,body,role,s1-s0);
+  return campusWall(hall?{...p.campus,use:'rec',quiet:null}:p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,side:q?.side ?? null,gabled:Boolean(q?.caps),pitched:q?.roofed,arched:q?.arched,door:d?d.s-s0:null,ways:doors?.filter(q=>q!==d && on(q)).map(q=>q.s-s0),long:p.f.len,open:streetWall(p,e),glassAt:glassEnd(p.campus,e,s0,s1)});
 }
 /** One span. v as the walls of parts.js; o: {p,s,use,skin,role,sub,body,main,floor,tile} */
 export function kindWall(sink,v,o) {
@@ -60,6 +62,10 @@ export function kindWall(sink,v,o) {
     const named=(arch && campusLetters(sink,e,0,floor,arch.letters,p))+campusLetters(sink,e,s0,floor,layout.letters,p)>0;
     if (d) campusDoor(sink,e,d,{p,named,span:[s0,s1],letters:Boolean(layout.letters),arch:f?.arch,floor,tile:o.tile,look:p.campus,top:H,o:out(d.s),steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
     for (const m of v.doors ?? []) if (!m.main && m.s>s0+1.8 && m.s<s1-1.8 && v.ground && !(d && Math.abs(m.s-d.s)<8)) (m.grand && (s1-s0>10 || out(m.s))?campusDoor:campusSideDoor)(sink,e,m.grand && (s1-s0>10 || out(m.s))?{s:m.s}:m.s,{p,span:[s0,s1],floor,tile:o.tile,look:p.campus,top:H,o:out(m.s),steps:(q,at,half,y)=>entranceSteps(sink,q,at,half,y,o.tile)});
+    if (d && isSchool(p)) {
+      const [x,z]=e.at(d.s);
+      schoolWarning(sink,o.tile,{x,z,dirX:e.nx,dirZ:e.nz});civicFlag(sink,p,o.tile,e,d.s,H,3.2);schoolRack(sink,p,e,{s:d.s,hw:4,depth:3.2},o.tile);
+    }
     if (v.ground) terrace(sink,e,s0,layout.lounge,{p,tile:o.tile,ways:v.doors ?? []});
     return;
   }
