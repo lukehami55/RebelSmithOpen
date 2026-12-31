@@ -4,6 +4,7 @@
 import './arrival.css';
 import {el,btn,brand,reduced} from './dom.js';
 import {isBare} from './finder.js';
+import {createFirstPaint} from './first-paint.js';
 import {createModel} from './model.js';
 import {createMeter} from './meter.js';
 
@@ -31,7 +32,7 @@ export function createArrival({onCancel,onRetry,onAnyway}) {
   const anyway=btn('Enter anyway',{className:'quiet small',hidden:true,onclick:()=>onAnyway?.()});
   const root=el('section',{className:'arrival',hidden:true,'aria-label':'Arriving'},stage,brand(),el('div',{className:'arrival-words'},kicker,title,lead),
     el('div',{className:'arrival-foot'},el('div',{className:'arrival-meter'},bar,count),el('div',{className:'arrival-row'},list,note,retry,anyway,btn('Choose another place',{className:'quiet small',onclick:()=>onCancel()}))));
-  const model=createModel();
+  const model=createModel(),instruments=createFirstPaint(document.getElementById('hud'));
   const meter=createMeter(SHARES);
   let shown=0,down=false,told='',timer=0,at=null,horizon=null,beatAt=0,beat='',sweepAt=0,sweep='';
   const set=(e,t)=>{if (e.textContent!==t) e.textContent=t;};
@@ -95,10 +96,13 @@ export function createArrival({onCancel,onRetry,onAnyway}) {
       model.feed({...sources,descend:sources.settling || down});
       if (sources.settling) meter.tell({ground:1,distance:1,models:1,shaders:1,send:1,view:Math.min(sources.even ?? 1,reduced()?1:model.live?.down ?? 0)});
       show(meter.step(dt));
+      // While the card is given the world's first draws, the instruments' own first painting: behind the picture, a part at a time.
+      if (down && !sources.settling && !instruments.done) root.classList.toggle('thin',instruments.step(now));
       if (sources.settling) {
+        instruments.end();
         list.hidden=retry.hidden=anyway.hidden=true;set(note,'Preparing your first view…');
         // The world is drawn behind the picture: from now on it is painted there, and the instruments with it.
-        if (!root.classList.contains('thin')) {root.classList.add('thin');document.body.classList.add('behind');}
+        root.classList.add('thin');document.body.classList.add('behind');
       }
     },
     get place() {return at;},

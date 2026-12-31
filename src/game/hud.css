@@ -28,7 +28,9 @@
 .gk-rpm,.gk-nitro{position:relative;width:max(190px,calc(var(--u)*322));border-radius:9px;overflow:hidden;background:rgba(10,14,13,.46);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
 .gk-rpm{height:max(4px,calc(var(--u)*7));margin-top:max(9px,calc(var(--u)*18))}
 .gk-nitro{height:max(4px,calc(var(--u)*7));margin-top:max(4px,calc(var(--u)*7));overflow:visible}
-.gk-rpm i,.gk-nitro i{position:absolute;inset:0;border-radius:inherit;transform-origin:0 50%;background:linear-gradient(90deg,#d9dcd4,#fff 70%,#ffcf8a)}
+/* Layers of their own: painted once, whole, and squeezed after that. Painted with what lies about them each length was a new picture, and the first
+   one a new program for the browser's painter, in the frame in which the world comes to be seen. */
+.gk-rpm i,.gk-nitro i{will-change:transform;position:absolute;inset:0;border-radius:inherit;transform-origin:0 50%;background:linear-gradient(90deg,#d9dcd4,#fff 70%,#ffcf8a)}
 .gk-rpm.hot i{background:linear-gradient(90deg,#ffd9a0,#ff7a4f)}
 .gk-nitro i{background:linear-gradient(90deg,#3fb4dd,var(--cyan));transition:filter .1s}
 .gk-nitro.on i{filter:brightness(1.4) drop-shadow(0 0 6px var(--cyan))}
