@@ -109,7 +109,10 @@ export function campusUse(f,b,town=false) {
  */
 export function campusAge(f,b,use,{obs=null,built=0,roll=.5,local=null,vault=null,told=null}={}) {
   if (f.year) return {age:f.year<1946?'old':f.year<1986?'mid':'new',sure:1};
-  if (told) return {age:told.age,sure:told.sure};
+  // Under a pitched roof the table must be sure of a later year (one that is known, not one that is likely), else what the building's own shape says goes first:
+  // 50 of 54 such halls with a photograph, old and new, have single windows in a wall of masonry (tools/housing/halls/README.md).
+  const slope=obs?.good?!obs.flat && obs.pitch>8:/gabled|hipped|gambrel|mansard/.test(b.roofShape ?? '');
+  if (told && !(slope && told.age!=='old' && told.sure<.9)) return {age:told.age,sure:told.sure};
   const name=fold(b.name);
   if (greek(name)) return {age:'old',sure:.6};
   const corners=local?.length ?? 0,twin=corners>7?mirrored(local):0;
@@ -154,7 +157,7 @@ export function campusAge(f,b,use,{obs=null,built=0,roll=.5,local=null,vault=nul
   const order=Object.entries(s).sort((a,c)=>c[1]-a[1]),gap=order[0][1]-order[1][1];
   // Too close to call: either of the two, always the same for one building.
   const age=gap<.3 && roll>.6?order[1][0]:order[0][0];
-  return {age,sure:Math.min(.9,.35+gap*.22)};
+  return told && age!=='old'?{age:told.age,sure:told.sure}:{age,sure:Math.min(.9,.35+gap*.22)};
 }
 
 /** How much of an outline is its own mirror image over one of its two axes: the share of the corners with a twin, 0 for a round one. */

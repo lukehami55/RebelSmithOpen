@@ -418,6 +418,20 @@ test('what the table of halls says of an age goes before the shape, and a mapped
   assert.deepEqual(campusAge(f,b,'class',{told:{age:'new',sure:.7}}),{age:'new',sure:.7});
   assert.deepEqual(campusAge({...f,year:1912},b,'class',{told:{age:'new',sure:.7}}),{age:'old',sure:1});
 });
+test('under a pitched roof a later year has to be known to outweigh a shape that says old',()=>{
+  const f={area:900,len:50,wid:18,fill:1,height:0,levels:3,zone:{campus:'u'}},b={name:'Harmon Hall'},steep={good:true,flat:false,pitch:34},level={good:true,flat:true,pitch:0};
+  // Its shape says old: a later year that is only likely does not outweigh it, one that is known does.
+  for (const age of ['mid','new']) {
+    assert.equal(campusAge(f,b,'class',{obs:steep,told:{age,sure:.8}}).age,'old');
+    assert.equal(campusAge(f,{...b,roofShape:'hipped'},'class',{told:{age,sure:.8}}).age,'old');
+    assert.deepEqual(campusAge(f,b,'class',{obs:steep,told:{age,sure:.95}}),{age,sure:.95});
+    assert.deepEqual(campusAge(f,b,'class',{obs:level,told:{age,sure:.8}}),{age,sure:.8});
+  }
+  // Its shape does not say old: the table stays right, and an old one of the table stays old.
+  const wide={...f,area:7000,wid:60,levels:4},lab={name:'Science and Innovation Center'};
+  assert.deepEqual(campusAge(wide,lab,'lab',{obs:steep,told:{age:'mid',sure:.5}}),{age:'mid',sure:.5});
+  assert.deepEqual(campusAge(wide,lab,'lab',{obs:steep,told:{age:'old',sure:.5}}),{age:'old',sure:.5});
+});
 test('glass fills its frame: no blank strip over the last whole floor of it',()=>{
   for (const use of ['union','hall','class','library']) for (const age of ['mid','new']) for (const h of [7.5,9.2,11,12.4,14.7,16]) for (const role of ['front','side','rear']) {
     const look=campusLook({b:{},front:0,reg:{edges:[],ring:[[0,0],[60,0],[60,30],[0,30]],box:[0,0,60,30],local:[[0,0],[60,0],[60,30],[0,30]]},f:{seed:h*77|0,area:4000,region:{lat:42,lon:-93},fix:[0,0],zone:{campus:'u'}}},{use,age,on:true,n:Math.round(h/4),h});
