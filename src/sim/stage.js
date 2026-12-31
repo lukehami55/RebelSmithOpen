@@ -151,7 +151,7 @@ export async function createStage({canvas,settings,tier,base,radius=0,rest=null,
       horizon.update(at.x,at.z,vx,vz);
       instancer.update(camera);
     },
-    tick(now) {time.value=now/1000;env.uTime.value=time.value;props.clock.value=time.value;},
+    tick(now) {view.turn();time.value=now/1000;env.uTime.value=time.value;props.clock.value=time.value;},
     draw(dt) {
       camera.getWorldDirection(forward);
       forward.y=0;forward.normalize();
