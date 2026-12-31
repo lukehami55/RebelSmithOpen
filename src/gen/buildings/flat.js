@@ -144,7 +144,7 @@ export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,a
   if (A<55) return;
   const frame=p.reg.frame,count=Math.min(max,Math.max(min,Math.round(A/per)));
   const seams=p.f?.roofBreaks;
-  if (seams) divisionCaps(sink,p,y,avoid);
+  if (seams) divisionCaps(sink,p,y,avoid,p.steps && ring);
   const emit=(kind,x,y,z,...args)=>{
     if (seams?.some(q=>overlapsRect(q,{x,z,w:args[1],d:args[3],angle:-args[0]},.35))) return;
     if (p.roofPhoto && !p.roofPhoto.color(x,z) || underGlass(p,x,z)) return;

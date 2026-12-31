@@ -37,6 +37,14 @@ test('an open loading court retains both returns, two wing seams, a drive and un
   const blocked=new Sink();courtStock(blocked,p,ground(()=> 'driveway'));assert.equal(blocked.colliders.length,0);
 });
 
+test('on a roof at two heights a division ends where its part ends, and one beside the part is not drawn over it',()=>{
+  const ring=[[0,0],[40,0],[40,12],[39,12],[39,26],[0,26]],p=building(ring,'mainstreet'),caps=part=>{const s=new Sink();divisionCaps(s,p,7,[],part);return [...s.buf('bldgTrim').p.subarray(0,s.buf('bldgTrim').count*3)].filter((_,i)=>i%3===0);};
+  p.face.links.add({});planServiceCourts([p],ground());
+  const all=caps(null),half=caps([[0,0],[20,0],[20,26],[0,26]]);
+  assert.ok(all.length && Math.max(...all)>35);
+  assert.ok(half.length && Math.max(...half)<20.2);
+  assert.equal(caps([[0,0],[40,0],[40,9],[0,9]]).length,0);
+});
 test('shared frontage jogs split the roof without erasing floor area or placing a cap through a fixture',()=>{
   const ring=[[0,0],[40,0],[40,12],[39,12],[39,26],[0,26]],p=building(ring,'mainstreet');
   planServiceCourts([p],ground());assert.ok(!p.f.roofBreaks);
