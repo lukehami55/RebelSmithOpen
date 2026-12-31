@@ -49,6 +49,8 @@ function ended(solids,ground,over,dots=[]) {
   const all=closeEnds(solids,dots ?? [],ground,[solids[0].slope]);
   return all.every((s,i)=>s===solids[i])?solids:all.map(s=>solids.includes(s)?s:solid({...s,hipped:Boolean(s.hip?.[0] || s.hip?.[1]),over:[0,1,2,3].map(k=>k===s.buried?0:over)}));
 }
+/** The same, but a slope closed against a wall must not stand up over the survey as the gable of a whole long side: such a piece stays as it was. */
+const closed=(was,over,limit)=>ended(was,was,over).map((s,i)=>ridgeOf(s)>limit && ridgeOf(s)>ridgeOf(was[i])+.6?was[i]:s);
 
 /** The floor of a garage is the drive's, as far as the bank behind it allows; g: the ground along its walls. */
 export function outbuildingFloor(p,tile,g) {
@@ -163,8 +165,7 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
   const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
-  // A slope closed against a wall must not stand up over the survey as the gable of a whole long side: such a piece stays as it was.
-  const done=ended(tall,tall,over).map((s,i)=>ridgeOf(s)>limit && ridgeOf(s)>ridgeOf(tall[i])+.6?tall[i]:s);
+  const done=closed(tall,over,limit);
   return {solids:done,partial:solids.partial,eave:Math.min(...done.map(s=>s.eave))};
 }
 /**
@@ -183,7 +184,7 @@ export function blockPitch(p,floor) {
   const sizes=found.solids.map(s=>[s.eave,(s.rect[2]-s.rect[0])*(s.rect[3]-s.rect[1])]).sort((a,b)=>a[0]-b[0]);
   let half=sizes.reduce((s,q)=>s+q[1],0)/2;
   const main=sizes.find(q=>(half-=q[1])<=0)[0];
-  const near=found.solids.map(s=>Math.abs(s.eave-main)>1.5?solid({...s,eave:Math.max(main-1.5,Math.min(main+1.5,s.eave))}):s),solids=ended(near,near,.4);
+  const near=found.solids.map(s=>Math.abs(s.eave-main)>1.5?solid({...s,eave:Math.max(main-1.5,Math.min(main+1.5,s.eave))}):s),solids=closed(near,.4,obs.ground+obs.ridge-floor+1.3);
   const eave=Math.min(...solids.map(s=>s.eave));
   // A low wing cannot be shown under walls of one height, flat roof or not: it says nothing for or against the slopes of the rest.
   const low=found.solids.filter(s=>s.eave<main-2.5),lift=floor-obs.ground,ring=p.reg.local;
