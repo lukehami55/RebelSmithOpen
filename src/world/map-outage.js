@@ -5,8 +5,8 @@ const MAP=/^(transportation|buildings): /;
 export const mapless=tile=>(tile.degraded ?? []).some(t=>MAP.test(t));
 
 const source=text=>text.split(': ')[0];
-// Another photograph in the place of the right one is less of a loss than none.
-const loss=list=>list.reduce((n,t)=>n+(/: stand-in$/.test(t)?1:2),0);
+// Another photograph in the place of the right one is less of a loss than one without infrared, and that less than none.
+const loss=list=>list.reduce((n,t)=>n+(/: stand-in$/.test(t)?1:/: no infrared$/.test(t)?1.5:2),0);
 /** Does a tile made again (degraded: `now`) lack less than it did, and nothing it did not lack before? */
 export const better=(old,now)=>loss(now)<loss(old) && now.every(n=>old.some(o=>source(o)===source(n)));
 
