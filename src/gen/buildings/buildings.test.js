@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {area,inside,edgeDistance,orientedBox} from './poly.js';
+import {area,inside,edgeDistance,offset,orientedBox} from './poly.js';
 import {regularize,LIMIT} from './regularize.js';
 import {decompose} from './wings.js';
-import {solid,envelope,weld,planeAt,heightAt,topAt,polygonRoof} from './roof.js';
+import {solid,envelope,weld,planeAt,heightAt,topAt,polygonRoof,roofAlong,joined} from './roof.js';
 import {wallFaces} from './faces.js';
 import {Sink} from './mesh.js';
 import {emitRoof,placement} from './shell.js';
 import {classify,massing} from './classify.js';
-import {generateBuildings,planBuildings} from './index.js';
+import {ringRoof} from './residential.js';
+import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
 import {regionAt} from '../../core/region.js';
 import {rng} from '../../core/rng.js';
 import {STRIDE} from '../../core/packets.js';
@@ -106,13 +107,92 @@ test('a simple roof is watertight but for its perimeter',()=>{
   }
 });
 
+const cutUp=q=>{const t=earcut(q.flat(),null,2),o=[];for (let i=0;i<t.length;i+=3) o.push([q[t[i]],q[t[i+1]],q[t[i+2]]]);return o;};
+// Outlines nobody would draw: ragged rounds of up to 60 corners, small and large, combs with teeth of .6 to 2.5 m, a finely drawn circle.
+const ragged=(count,seed=17)=>{
+  const r=rng(seed),out=[];
+  for (let k=0;k<count;k++) {const n=5+Math.floor(r()*56),R=4+r()*22;out.push(Array.from({length:n},(_,i)=>{const a=(i+r()*.7)/n*2*Math.PI,d=R*(.45+.55*r());return [Math.cos(a)*d*1.4,Math.sin(a)*d];}));}
+  for (let t=2;t<15;t+=3) for (const w of [.6,1.2,2.5]) {const c=[[0,0],[t*w*2,0]];for (let i=t-1;i>=0;i--) c.push([(2*i+2)*w,6],[(2*i+1)*w,6],[(2*i+1)*w,12],[2*i*w,12]);out.push(c);}
+  for (const n of [60,120,400]) out.push(Array.from({length:n},(_,i)=>[14*Math.cos(i/n*2*Math.PI),9*Math.sin(i/n*2*Math.PI)]));
+  return out.filter(q=>area(q)>20);
+};
+test('the work of a roof over any outline is bounded, counted in cuts, and so are its pieces',()=>{
+  for (const ring of ragged(400)) {const {cuts,pieces}=polygonRoof(ring,3,.5,.4,cutUp);assert.ok(cuts<9000,`${ring.length} corners: ${cuts} cuts`);assert.ok(pieces.length<=90,`${ring.length} corners: ${pieces.length} pieces`);}
+});
+test('a roof over any outline has no hole and never lies below the head of a wall',()=>{
+  const r=rng(23);
+  for (const [k,ring] of ragged(130,29).entries()) {
+    const roof=polygonRoof(ring,3,.5,.4,cutUp),flat=roof.pieces.map(({plane,poly})=>({plane,poly:area(poly)<0?poly.slice().reverse():poly})),xs=ring.map(q=>q[0]),ys=ring.map(q=>q[1]),x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,d=Math.max(...ys)-y;
+    const at=(u,v)=>{let h=-9;for (const {plane,poly} of flat) if (poly.every((p,i)=>{const q=poly[(i+1)%poly.length];return (q[0]-p[0])*(v-p[1])-(q[1]-p[1])*(u-p[0])>=-1e-3;})) h=Math.max(h,planeAt(plane,u,v));return h;};
+    for (let i=0;i<60;i++) {const u=x+r()*w,v=y+r()*d;if (inside(u,v,ring)) assert.ok(at(u,v)>2.88,`${k}: ${at(u,v)} at ${u},${v}`);}
+    ring.forEach((p,i)=>{
+      if (ring.length>60 && i%31) return;
+      const q=ring[(i+1)%ring.length],row=roofAlong(roof,p,q);
+      assert.ok(row[0][0]<1e-2 && row.at(-1)[1]>.99 && row.every((s,j)=>!j || Math.abs(s[0]-row[j-1][1])<1e-2),`${k}: wall ${i} is roofed from end to end`);
+      for (const [a,b,h0,h1] of row) {const t=(a+b)/2;assert.ok(Math.abs(at(p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t)-(h0+h1)/2)<.02);assert.ok(Math.min(h0,h1)>2.88);}
+    });
+  }
+});
+test('an eave runs on over a small step of the wall, and over no large one',()=>{
+  const ring=d=>[[0,0],[14,0],[14,8],[8,8],[8,8+d],[0,8+d]],top=(d,u,v)=>{const roof=polygonRoof(ring(d),3,.5,.4,cutUp),row=roofAlong(roof,[u,v],[u-1,v]);return row[0][2];};
+  assert.ok(Math.abs(top(.8,12,8)-3.4)<.02);assert.ok(Math.abs(top(.8,7,8.8)-3)<.02);assert.ok(Math.abs(top(2.5,12,8)-3)<.02);
+  assert.equal(new Set(polygonRoof(ring(.8),3,.5,.4,cutUp).pieces.map(q=>String(q.plane))).size,4);
+});
+
 test('polygon roofs cover odd outlines',()=>{
   const ring=[[0,0],[12,0],[16,6],[12,12],[0,12],[-3,6]];
-  const roof=polygonRoof(ring,3,.4,.4,q=>{const t=earcut(q.flat(),null,2),o=[];for (let i=0;i<t.length;i+=3) o.push([q[t[i]],q[t[i+1]],q[t[i+2]]]);return o;},q=>q);
+  const roof=polygonRoof(ring,3,.4,0,cutUp);
   const total=roof.pieces.reduce((s,p)=>s+Math.abs(area(p.poly)),0);
   assert.ok(Math.abs(total-Math.abs(area(ring)))<.05);
   const {edges}=weld(roof.pieces,[roof],true);
   for (const e of edges) assert.ok(edgeDistance((e.a[0]+e.b[0])/2,(e.a[2]+e.b[2])/2,ring)<.02);
+});
+
+test('a roof over any outline is whole, and its eaves are level along every wall',()=>{
+  const r=rng(5);
+  for (let k=0;k<60;k++) {
+    const w=()=>3+r()*8,[a,b,c,d]=[w(),w(),w(),w()],t=r()*2,n=5+Math.floor(r()*8);
+    // Slanted Ls and stars.
+    const ring=k%2?[[0,0],[a+c,0],[a+c+t,b],[a,b+t/3],[a,b+d],[0,b+d]]:Array.from({length:n},(_,i)=>{const q=(i+r()*.7)/n*2*Math.PI,m=4+r()*7;return [Math.cos(q)*m*1.4,Math.sin(q)*m];});
+    if (Math.abs(area(ring))<20) continue;
+    if (area(ring)<0) ring.reverse();
+    const pieces=polygonRoof(ring,3,.5,.4,cutUp).pieces.map(p=>({...p,poly:area(p.poly)<0?p.poly.slice().reverse():p.poly}));
+    const at=(u,v)=>Math.max(-9,...pieces.filter(({poly})=>poly.every((p,i)=>{const q=poly[(i+1)%poly.length];return (q[0]-p[0])*(v-p[1])-(q[1]-p[1])*(u-p[0])>=-1e-4;})).map(p=>planeAt(p.plane,u,v)));
+    for (let i=0;i<120;i++) {const u=-16+r()*40,v=-16+r()*40;if (inside(u,v,ring)) assert.ok(at(u,v)>2.9,`${k}: ${at(u,v)} at ${u},${v}`);}
+    ring.forEach((p,i)=>{const q=ring[(i+1)%ring.length];for (const s of [.2,.5,.8]) assert.ok(Math.abs(at(p[0]+(q[0]-p[0])*s,p[1]+(q[1]-p[1])*s)-3)<.12,`${k}: wall ${i}`);});
+  }
+});
+
+test('joined facets are the same roof in fewer triangles',()=>{
+  const r=rng(11),size=l=>l.reduce((n,q)=>n+Math.abs(area(q.poly)),0),triangles=l=>l.reduce((n,q)=>n+q.poly.length-2,0);let was=0,now=0;
+  for (let k=0;k<60;k++) {
+    const e=envelope(Array.from({length:3},()=>{const u=r()*8,v=r()*8;return solid({rect:[u,v,u+3+r()*8,v+3+r()*8],eave:2.4+Math.round(r()*2),slope:.5,axis:r()<.5?'u':'v',type:'gable',over:[.3,.3,.3,.3]});})),j=joined(e);
+    assert.ok(Math.abs(size(e)-size(j))<.02);was+=triangles(e);now+=triangles(j);
+  }
+  // Slanted outlines meet in corners a hair apart.
+  const ring=[[-8,-8],[6,-10],[12,2],[0,12],[-10,3]],cut=polygonRoof(ring,3,.5,.4,cutUp).pieces;
+  assert.ok(Math.abs(size(cut)-size(joined(cut)))<.02);
+  assert.ok(now<was);
+});
+
+test('a row of an odd outline is flat, unless the survey shows its slopes',()=>{
+  assert.equal(ringRoof({kind:'townhouse'}),'flat');assert.equal(ringRoof({kind:'townhouse',obs:{good:true,flat:true}}),'flat');
+  assert.equal(ringRoof({kind:'townhouse',obs:{good:true,flat:false}}),'poly');assert.equal(ringRoof({kind:'house'}),'poly');assert.equal(ringRoof({kind:'house',flat:true}),'flat');
+});
+
+test('garages, barns and houses of odd outline have one roof from near and from afar',()=>{
+  const t=tile();t.buildingPlan=planBuildings(t);
+  const near=generateBuildings(t).meshes,far=generateFarBuildings(t).meshes,of=(list,re)=>list.filter(m=>re.test(m.material)).flatMap(m=>Array.from({length:m.index.length/3},(_,i)=>[0,1,2].map(k=>{const j=m.index[i*3+k]*3;return [m.position[j],m.position[j+1],m.position[j+2]];})));
+  const N=of(near,/bldgRoof/),F=of(far,/bldgFar/),top=(l,x,z)=>{let h=-1e3;for (const [a,b,c] of l) {
+    const A=(b[0]-a[0])*(c[2]-a[2])-(c[0]-a[0])*(b[2]-a[2]);if (Math.abs(A)<1e-3) continue;
+    const p=((x-a[0])*(c[2]-a[2])-(c[0]-a[0])*(z-a[2]))/A,q=((b[0]-a[0])*(z-a[2])-(x-a[0])*(b[2]-a[2]))/A;
+    if (p>=0 && q>=0 && p+q<=1) h=Math.max(h,a[1]+p*(b[1]-a[1])+q*(c[1]-a[1]));}return h;};
+  let seen=0;
+  for (const id of ['k1','k10','slanted']) {
+    const b=t.buildingPlan.buildings.find(b=>b.id===id),[x0,z0,x1,z1]=b.b.box;
+    for (let x=x0+.4;x<x1;x+=1.1) for (let z=z0+.4;z<z1;z+=1.1) if (inside(x,z,b.reg.ring) && edgeDistance(x,z,b.reg.ring)>.3) {seen++;assert.ok(Math.abs(top(N,x,z)-top(F,x,z))<.35,`${id} ${b.kind} ${top(N,x,z)} ${top(F,x,z)}`);}
+  }
+  assert.ok(seen>100);
 });
 
 test('walls close the gap between roofs and ground',()=>{

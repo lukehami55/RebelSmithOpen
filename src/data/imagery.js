@@ -19,7 +19,7 @@ import {decoded} from './decode-log.js';
 // before has really failed (refused again and again, a band left out, twice no answer in PATIENCE), and colour and infrared always from one
 // service. A first service that only rests a moment after some refusals (net-queue.js) is waited for: a block that happened to be asked in that
 // moment would else show another year than its neighbours, and than itself on the next visit. Only the shared network queue tracks outages. A bad block never blacklists a survey for its neighbours.
-// GeoPlatform answers 403 to a browser that calls itself headless: tools must launch with an ordinary agent (tools/look/agent.mjs).
+// GeoPlatform answers 403 to a browser that calls itself headless: our tools respect that and show the next server's photo.
 // Beside a state line the first service holds two flights of one spot and shows whichever lies further north-west: the newest is asked
 // for (The National Map's two give that of themselves). It is the same one request, and takes no longer.
 const NEWEST='&mosaicRule='+encodeURIComponent(JSON.stringify({mosaicMethod:'esriMosaicAttribute',sortField:'year',sortValue:'3000',ascending:true,mosaicOperation:'MT_FIRST'}));

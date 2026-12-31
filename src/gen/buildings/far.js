@@ -7,9 +7,10 @@ import {createContext} from './context.js';
 import {planBuildings,hydrate,isSlab} from './plan.js';
 import {floorsFor,SIDE} from './houseplan.js';
 import {placement} from './shell.js';
-import {envelope,planeAt,polygonRoof} from './roof.js';
+import {envelope,joined,planeAt} from './roof.js';
 import {wallFaces} from './faces.js';
 import {unitCuts} from './types.js';
+import {ringRoof,ringHip,ringRise} from './residential.js';
 import {gradeAlong,houseFloor} from './site.js';
 import {settle} from './house.js';
 import {ringEdges,facadeQuad,cap,deckCap} from './flat.js';
@@ -19,13 +20,13 @@ import {longCover,farLongCover} from './long-cover.js';
 import {busySide,mainstreetMass,frontCount,frontCuts} from './mainstreet.js';
 import {touchesWall} from './public-wall.js';
 import {cutFace} from './corner-shop.js';
-import {blockPitch,measuredPitch,pitchStyle,pitchedSolids,roofLevels,wallTop} from './massroof.js';
+import {barnSolids,blockPitch,measuredPitch,outbuildingFloor,outbuildingSolids,pitchStyle,roofLevels,wallTop} from './massroof.js';
 import {WALL,ROOF,scale,mix} from './style.js';
 import {apartmentSolids} from './apartment.js';
 import {flatBays,flatRelief,lowerFloors,walkAt} from './flats.js';
 import {bodyLevels,penthouse,crownOf,drawWaterTank,podiumHeight} from './highrise.js';
 import {mansard} from '../brands/pieces.js';
-import {area,cleanRing,inside,offset,segmentDistance} from './poly.js';
+import {area,cleanRing,inside,segmentDistance} from './poly.js';
 import {farParts,farPortal,farStore} from './parts.js';
 import {buildBellTower,buildGlasshouse,farCampusWall,farFront,pitchedCampus,roofTower} from './campus-build.js';
 import {blockAt,doorLevel,gate,gateOn,mallRoof,skylit,storeFronts} from './mall.js';
@@ -36,7 +37,6 @@ import {stripFar,stripForm} from './stripfront.js';
 import {bodyWall,massesOf} from './bodyform.js';
 import {shedFields,shedScheme} from './shedwall.js';
 import {recipeById} from '../brands/catalogue.js';
-import earcut from 'earcut';
 import {farSkyways} from './skyways.js';
 import {tradeTop,stationShell} from './trades.js';
 import {isSchool,schoolRows} from './classrooms.js';
@@ -62,10 +62,13 @@ const PLAIN=[0,0,0,0],ROOFED=[0,0,0,2],PANEL=[0,0,0,3];
 function wall(sink,F,pts,colour,win,su,sv,u0=0) {
   polygon(sink.buf('bldgFar','far',false),pts.map(([s,y])=>F(s,y)),colour,(_,i)=>[(pts[i][0]-u0)*su,pts[i][1]*sv],win);
 }
+// Slivers of wall and roof below this many square metres are less than a few pixels from where this model shows.
+const SPECK=.25;
+const part=(sink,F,pts,...rest)=>{if (Math.abs(area(pts))>=SPECK) wall(sink,F,pts,...rest);};
 function roofFacets(sink,place,pieces,colour) {
   const b=sink.buf('bldgFar','far',false);
-  for (const q of pieces) {
-    if (Math.abs(area(q.poly))<.8) continue;
+  for (const q of joined(pieces)) {
+    if (Math.abs(area(q.poly))<SPECK) continue;
     const pts=q.poly.map(([u,v])=>place.at(u,v,planeAt(q.plane,u,v)));
     // Positive plan area is clockwise from above.
     polygon(b,pts.reverse(),colour,null,ROOFED);
@@ -84,14 +87,14 @@ function shell(sink,o) {
       if (q.ground && top>.9) {
         const foot=q.skin?.wainscot,two=q.skin?(foot?{y:foot.height,above:colour}:null):o.split?.(role,s),cut=two?.y;
         if (cut<top) {
-          wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],foot?farWall(foot.code,foot.colour):colour,win,bays/len,1/fh,q.s0);
-          wall(sink,F,[[q.s0,cut],[q.s1,cut],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],two.above,win,bays/len,1/fh,q.s0);
-        } else wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],colour,win,bays/len,1/fh,q.s0);
-        if (!level) wall(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),q.skin && !o.gabled?colour:o.gable?.(s) ?? colour,PLAIN,0,0);
+          part(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,cut],[q.s0,cut]],foot?farWall(foot.code,foot.colour):colour,win,bays/len,1/fh,q.s0);
+          part(sink,F,[[q.s0,cut],[q.s1,cut],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],two.above,win,bays/len,1/fh,q.s0);
+        } else part(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,level?q.t1:top],[q.s0,level?q.t0:top]],colour,win,bays/len,1/fh,q.s0);
+        if (!level) part(sink,F,[[q.s0,top],[q.s1,top],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),q.skin && !o.gabled?colour:o.gable?.(s) ?? colour,PLAIN,0,0);
       } else {
         // Wall over a lower roof goes on in what it is beside that roof.
         const two=o.split?.(role,s),c=level?(two && low>two.y+.3?two.above:colour):o.gable?.(s) ?? colour;
-        wall(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
+        part(sink,F,[[q.s0,b0],[q.s1,b1],[q.s1,q.t1],[q.s0,q.t0]].filter((v,i,a)=>Math.hypot(v[0]-a[(i+3)%4][0],v[1]-a[(i+3)%4][1])>.02),c,PLAIN,0,0);
       }
     }
   }
@@ -106,7 +109,7 @@ function byUnit(q,units) {
 }
 function farHouse(sink,p,tile) {
   const {style}=p,slab=isSlab(tile.region),site=houseFloor(tile,p.reg.ring,p.door,slab,p.raise),{floor,design:d}=settle(p,site);
-  const place=placement(p.reg.frame,floor),solids=d.solids.filter((s,i)=>i===0 || !s.brow && !s.dormer && (s.porch?d.porch?.full:(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>(s.decor?12:9))).map(whole),old=p.era==='old',walls=farWall(style.code,style.wall);
+  const place=placement(p.reg.frame,floor),big=s=>(s.box[2]-s.box[0])*(s.box[3]-s.box[1])>8,solids=d.solids.filter((s,i)=>i===0 || !s.brow && (!s.dormer && !s.porch || s.porch && d.porch?.full || big(s))).map(whole),old=p.era==='old',walls=farWall(style.code,style.wall);
   // Bands of the near wall: a low skirt is mixed in by its height, brick below and siding above stay two colours.
   const wains=style.wainscot?farWall(style.wainscot.code,style.wainscot.colour):null,upper=style.accent?farWall(style.accent.code,style.accent.colour):null,gable=style.gable?farWall(style.gable.code,style.gable.colour):upper;
   const skirt=wains && style.wainscot.height<1.05?wains:null,porchRoof=d.porch?.full?d.solids.find(s=>s.porch):null;
@@ -133,11 +136,6 @@ function farHouse(sink,p,tile) {
   }
 }
 
-const triangulate=ring=>{
-  const t=earcut(ring.flat(),null,2),out=[];
-  for (let i=0;i<t.length;i+=3) out.push([ring[t[i]],ring[t[i+1]],ring[t[i+2]]]);
-  return out;
-};
 /** Drops corners that move an outline less than `eps`. */
 function coarse(ring,eps) {
   let out=cleanRing(ring,.05);
@@ -390,32 +388,30 @@ function farBlock(sink,p,tile,plan) {
     }
     case 'tank': farTank(sink,p,tile);return;
     case 'garage': case 'shed': case 'strip-garage': {
-      const floor=g.hi+.04,h=kind==='shed'?2.2:2.6,W=p.reg.box[2]-p.reg.box[0],D=p.reg.box[3]-p.reg.box[1],solids=pitchedSolids(p,{eave:h,slope:Math.min(p.district.pitch,2.4/(Math.min(W,D)/2)),over:.25,cover:.9});
-      const c=farWall(style.code,style.wall);
+      const solids=outbuildingSolids(p);
       if (solids) {
-        const place=placement(reg.frame,floor);
-        shell(sink,{place,solids,base:base-floor,fh:2.7,floors:()=>0,role:()=>'side',colour:()=>c,spacing:()=>3,window:()=>0});
+        const place=placement(reg.frame,outbuildingFloor(p,tile,g)),c=farWall(style.code,style.wall);
+        shell(sink,{place,solids,base:base-place.floorY,fh:2.7,floors:()=>0,role:()=>'side',colour:()=>c,spacing:()=>3,window:()=>0});
         roofFacets(sink,place,envelope(solids),farRoof(style.roofCode,style.roof));
         return;
       }
-      block(sink,p,{base,floor,top:floor+h,roofY:floor+h,roof:farRoof(style.roofCode,style.roof),colour:()=>c});
-      return;
     }
+    // An outbuilding of an odd outline is built as such a house is.
     default: {
       // Ring houses, rows and triple-deckers.
-      const slab=isSlab(tile.region) && kind!=='rowhouse',site=houseFloor(tile,reg.ring,p.door,slab,p.raise),floor=site.floor,n=Math.max(1,Math.round(p.massing.storeys)),flat=p.flat || kind==='rowhouse' || kind==='tripledecker';
-      const measured=p.obs?.good?p.obs.eave-p.lift:0,fh=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):kind==='house'?2.74:2.95,top=flat && measured>2.6?measured+.3:n*fh+(flat?.35:.02),c=farWall(finish.code,finish.colour);
-      const {ring}=block(sink,p,{base:site.lo-.4,floor,top:floor+top,roofY:flat?floor+top-.4:undefined,roof,colour:()=>c,windows:e=>e.len>2 && e.role!=='side'?{bay:kind==='house'?3:1.9,fh,rows:n,w:1.1,h:1.5,sill:.7}:null});
+      const slab=isSlab(tile.region) && kind!=='rowhouse',site=houseFloor(tile,reg.ring,p.door,slab,p.raise),floor=site.floor,n=Math.max(1,Math.round(p.massing.storeys)),flat=ringRoof(p)==='flat';
+      const measured=p.obs?.good?p.obs.eave-p.lift:0,fh=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):kind==='rowhouse' || kind==='tripledecker'?2.95:2.74,top=flat && measured>2.6?measured+.3:n*fh+(flat?.35:.02),c=farWall(finish.code,finish.colour);
+      const {edges}=block(sink,p,{base:site.lo-.4,floor,top:floor+top,roofY:flat?floor+top-.4:undefined,roof,colour:()=>c,windows:e=>e.len>2 && e.role!=='side'?{bay:kind==='house'?3:1.9,fh,rows:n,w:1.1,h:1.5,sill:.7}:null});
       if (!flat) {
-        const local=ring.map(q=>reg.frame.local(...q)),span=Math.min(reg.box[2]-reg.box[0],reg.box[3]-reg.box[1]),r=polygonRoof(local,top,Math.min(p.district.pitch,3.1/(span/2)),p.district.over,triangulate,offset);
+        const r=ringHip(p,top);
+        for (const e of edges) for (const [a,b,y,z] of ringRise(p,r,e,top)) part(sink,(s,h)=>e.F(s,h),[[a,floor+top],[b,floor+top],[b,floor+z],[a,floor+y]],c,PLAIN,0,0);
         roofFacets(sink,placement(reg.frame,floor),r.pieces,farRoof(style.roofCode,style.roof));
       }
     }
   }
 }
 function steepBarn(p) {
-  const eave=Math.max(3.6,p.massing.height*.68);
-  const solids=pitchedSolids(p,{eave,slope:.42,over:.35,cover:.9,maxRise:5});
+  const solids=barnSolids(p);
   return solids && {solids,eave:Math.min(...solids.map(s=>s.eave))};
 }
 
