@@ -10,6 +10,7 @@ export function planField(obs,tile,options={}) {
   const r=recipe(crop,obs.id);
   // Unknown and fallow parcels have a ground finish only.
   if ((crop==='bare' || crop==='farmland' || crop==='pasture') && !options.crop) return r;
+  if (crop==='hay' && !options.crop && !obs.windrows) return r;
   const orchard=crop==='orchard',vine=crop==='vineyard',across=options.across ?? obs.across;
   const n=orchard?1:vine?4:ROWS[crop] ?? 6;
   const along=orchard?(options.along ?? obs.along):vine?(options.along ?? obs.block?.along ?? 12):Math.max(8,49/(across*n));

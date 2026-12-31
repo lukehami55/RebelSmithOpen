@@ -122,8 +122,8 @@ vec3 vegTexel=ta.rgb*ta.rgb*vegSay.x+tb.rgb*tb.rgb*vegSay.y+tc.rgb*tc.rgb*vegSay
 vec4 vegN=vegNormal/max(vegLeafCover,1e-4);
 float vegHole=(1.-min(vegLeafCover*3.,1.))*(1.-vegSmall);
 vegTexel=mix(vegTexel,vegWide.rgb*vegWide.rgb*.6,vegHole);vegN=mix(vegN,vec4(.5,.5,.5,.35),vegHole);
-// Bark is lit and coloured as the model's wood is: its texels are not green.
-float vegGreen=smoothstep(-.02,.1,(vegTexel.g-vegTexel.r)/max(vegTexel.g,.002));
+// Bark is lit and coloured as the model's wood is: its texels are not green. (Grey bark has a breath of green in it: not a leaf yet.)
+float vegGreen=smoothstep(.03,.13,(vegTexel.g-vegTexel.r)/max(vegTexel.g,.002));
 vegLeaf=vegGreen;
 vegLight=vegKind(vSeason.z);
 vegAo=vegN.a;
