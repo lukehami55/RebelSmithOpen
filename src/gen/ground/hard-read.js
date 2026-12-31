@@ -43,22 +43,20 @@ export function boxSum(src,cols,rows,r,every=1) {
   return out;
 }
 
-/** The smooth figures of the picture (world/evidence-ground.js) on the grid: {paved,span,pave,cast,fresh} as Float32Arrays. */
+/** The smooth figures of the picture (world/evidence-ground.js) on the grid: {paved,span,pave,cast,fresh,lit,lawn} as Float32Arrays. */
 export function pictureFields(ground,{cols,rows,step,bounds:[w,n]}) {
-  const Q=LATTICE,w0=Math.floor(w/Q)*Q,n0=Math.floor(n/Q)*Q,qc=Math.ceil((w+cols*step-w0)/Q)+2,qr=Math.ceil((n+rows*step-n0)/Q)+2,nodes=new Float32Array(qc*qr*5),f={};
-  for (let j=0;j<qr;j++) for (let i=0;i<qc;i++) {ground(w0+i*Q,n0+j*Q,f);nodes.set([f.paved,Math.max(.16,f.turf-f.paved),f.pave,f.cast,f.fresh ?? .02],(j*qc+i)*5);}
-  const size=cols*rows,out=[0,1,2,3,4].map(()=>new Float32Array(size)),[A,B,C,D,E]=out;
+  const Q=LATTICE,w0=Math.floor(w/Q)*Q,n0=Math.floor(n/Q)*Q,qc=Math.ceil((w+cols*step-w0)/Q)+2,qr=Math.ceil((n+rows*step-n0)/Q)+2,nodes=new Float32Array(qc*qr*7),f={};
+  for (let j=0;j<qr;j++) for (let i=0;i<qc;i++) {ground(w0+i*Q,n0+j*Q,f);nodes.set([f.paved,Math.max(.16,f.turf-f.paved),f.pave,f.cast,f.fresh ?? .02,f.lit ?? f.pave,f.lawn ?? f.pave],(j*qc+i)*7);}
+  const size=cols*rows,out=[0,1,2,3,4,5,6].map(()=>new Float32Array(size));
   for (let r=0;r<rows;r++) {
     const v=(n+(r+.5)*step-n0)/Q,j=Math.floor(v),fz=v-j;
     for (let k=0;k<cols;k++) {
-      const u=(w+(k+.5)*step-w0)/Q,i=Math.floor(u),fx=u-i,p=(j*qc+i)*5,q=p+qc*5,o=r*cols+k;
+      const u=(w+(k+.5)*step-w0)/Q,i=Math.floor(u),fx=u-i,p=(j*qc+i)*7,q=p+qc*7,o=r*cols+k;
       const a=(1-fx)*(1-fz),b=fx*(1-fz),c=(1-fx)*fz,d=fx*fz;
-      A[o]=nodes[p]*a+nodes[p+5]*b+nodes[q]*c+nodes[q+5]*d;B[o]=nodes[p+1]*a+nodes[p+6]*b+nodes[q+1]*c+nodes[q+6]*d;
-      C[o]=nodes[p+2]*a+nodes[p+7]*b+nodes[q+2]*c+nodes[q+7]*d;D[o]=nodes[p+3]*a+nodes[p+8]*b+nodes[q+3]*c+nodes[q+8]*d;
-      E[o]=nodes[p+4]*a+nodes[p+9]*b+nodes[q+4]*c+nodes[q+9]*d;
+      for (let m=0;m<7;m++) out[m][o]=nodes[p+m]*a+nodes[p+7+m]*b+nodes[q+m]*c+nodes[q+7+m]*d;
     }
   }
-  return {paved:out[0],span:out[1],pave:out[2],cast:out[3],fresh:out[4]};
+  return {paved:out[0],span:out[1],pave:out[2],cast:out[3],fresh:out[4],lit:out[5],lawn:out[6]};
 }
 
 const spreads=new WeakMap(),DULL=50,GUESSED='naip without infrared';
@@ -122,7 +120,9 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
   const built=coarse((vectors.built ?? homes).map(p=>({...p,holes:[]})),8),town=sampler({...built,data:boxSum(Float32Array.from(built.data),built.cols,built.rows,6).map(v=>v/169)});
   let dark=null;
   const guess=(x,z)=>imagery.blockAt?.(Math.floor(x/512),Math.floor(z/512))?.source===GUESSED,rough=(s,i,n2)=>Math.sqrt(Math.max(0,s[1][i]/n2-(s[0][i]/n2)**2)),layers=MASKS.map(k=>masks[k]);
-  return {ok,shade,veg:i=>near[2][i]/nearN[i],known:i=>nearN[i]>=Math.min(5,(2*NEAR_+1)**2/2),
+  return {ok,shade,veg:i=>near[2][i]/nearN[i],
+    /** Its light over that of the streets, and of the lawns, round about that lie in the sun. */
+    street:i=>near[0][i]/nearN[i]*fields.pave[i]/fields.lit[i],lawn:i=>near[0][i]/nearN[i]*fields.pave[i]/fields.lawn[i],known:i=>nearN[i]>=Math.min(5,(2*NEAR_+1)**2/2),
     at(i,out=new Float32Array(FEATURES.length)) {
       wide??=bands.map(b=>boxSum(b,cols,rows,WIDE_,every));
       dark??=boxSum(Float32Array.from(shade),cols,rows,WIDE_,every);

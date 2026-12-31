@@ -11,7 +11,7 @@ export async function loadLaz(importer,wasmUrl) {
 }
 
 /**
- * {count, x0,y0,z0, dx,dy,dz (Float32 offsets in file units), cls, rn, nr, flags}. Withheld points are dropped.
+ * {count, x0,y0,z0, dx,dy,dz (Float32 offsets in file units), cls, rn, nr, flags, it (strength), line (of flight, its low byte)}. Withheld points are dropped.
  * flags bit 0: synthetic or key point, bit 1: overlap.
  */
 export function decodeLaz(laz,buffer) {
@@ -29,7 +29,7 @@ export function decodeLaz(laz,buffer) {
     const count=zip.getCount(),length=zip.getPointLength(),format=zip.getPointFormat()&63;
     record=laz._malloc(length+8);
     const out={count:0,x0,y0,z0,dx:new Float32Array(count),dy:new Float32Array(count),dz:new Float32Array(count),
-      cls:new Uint8Array(count),rn:new Uint8Array(count),nr:new Uint8Array(count),flags:new Uint8Array(count)};
+      cls:new Uint8Array(count),rn:new Uint8Array(count),nr:new Uint8Array(count),flags:new Uint8Array(count),it:new Uint16Array(count),line:new Uint8Array(count)};
     const modern=format>=6,at=record>>2;
     let n=0;
     for (let i=0;i<count;i++) {
@@ -52,6 +52,8 @@ export function decodeLaz(laz,buffer) {
       if (withheld) continue;
       out.cls[n]=cls;
       out.flags[n]=flags;
+      out.it[n]=octets[record+12]|octets[record+13]<<8;
+      out.line[n]=octets[record+(modern?20:18)];
       out.dx[n]=ints[at]*sx+ox-x0;
       out.dy[n]=ints[at+1]*sy+oy-y0;
       out.dz[n]=ints[at+2]*sz+oz-z0;

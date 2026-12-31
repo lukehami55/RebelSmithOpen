@@ -3,6 +3,7 @@
 //   const lidar=new LidarSource({assetBase});            // URL of the app's assets/ directory
 //   const result=await lidar.load(bounds,origin,{signal,buildings,groundHeight,maxBytes});
 //   result: null where no project covers the tile, otherwise {project,year,canopies,roofs,stats}
+import {groundGlow} from './glow.js';
 import {compute} from '../evidence-work.js';
 import {sharedRead} from '../requests.js';
 import {decodeIndex,projectsAt,verticalUnit} from './coverage.js';
@@ -34,7 +35,7 @@ const ROOF_PAD=48;
 const SHED_PAD=26;
 const CONCURRENCY=6;
 const SOFT_BYTES=2.8e6;
-const CACHE_POINTS=1.6e6; // 16 bytes each, in every worker
+const CACHE_POINTS=1.6e6; // 19 bytes each, in every worker
 const FEET=.3048006;
 
 export class LidarSource {
@@ -271,8 +272,9 @@ export class LidarSource {
     const canopy=pumpRoofs(points,footprints.at,pumps,roofBox,density,buildings);
     // Overhead wires along the streets (props: where a pole line runs).
     const wires=wiresOf(points,footprints,bounds);
+    const glow=groundGlow(points,roofBox,(x,z)=>footprints.at(x,z)>=0);
     const steps=stepPoints(points,groundHeight,footprints.at,datum,bounds);
-    return {project:project.name,year:project.year || null,canopies,roofs,towers,grounds,sheds,pumps:canopy,wires,vehicles,steps,stats,...(debug?{model,points}:{})};
+    return {project:project.name,year:project.year || null,canopies,roofs,towers,grounds,sheds,pumps:canopy,wires,vehicles,steps,glow,stats,...(debug?{model,points}:{})};
   }
 }
 

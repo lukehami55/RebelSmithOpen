@@ -7,6 +7,7 @@ import {meshRegion} from './mesh.js';
 import {boxSum,readHard} from './hard-read.js';
 import {MAKES,paveScore,makeScores} from './hard-model.js';
 import {mappedPavement} from './airfield.js';
+import {crownsBeside,dropShaded} from './hard-shade.js';
 import {hillsides} from './hillside.js';
 import {believable,beyondVerge} from './hard-shape.js';
 
@@ -15,9 +16,9 @@ import {believable,beyondVerge} from './hard-shape.js';
 export const YARD_CONCRETE=[.278,.26,.222];
 const REACH=11,PAD=48,SURE=.62,SOME=.42,NARROW=2.1,GAP=9,SLIVER=5.2,LEAST=500,TONE=[null,YARD_CONCRETE,[.22,.205,.18],[.2,.15,.1]],LAWN=/^(grass|meadow|village_green|garden|grassland)$/;
 
-/** tile: {imagery (photograph or mosaic), rawHeight, groundTone, vectors, region, evidence}; taken(x,z): 1 what is no yard, 2 streets and lots, 3 streets. shade(x,z) -> asphalt rgb. Judged and
+/** tile: {imagery (photograph or mosaic), rawHeight, groundTone, vectors, region, evidence}; taken(x,z): 1 what is no yard, 2 streets and lots, 3 streets. shade(x,z) -> asphalt rgb. crowns: the patch's trees. Judged and
  *  cleaned by the rules of the near tiles, so that a yard keeps its outline when its tile comes; only their finest scraps are left out. */
-export function farHard(tile,bounds,{taken,shade,fine=true}) {
+export function farHard(tile,bounds,{taken,shade,crowns=null,fine=true}) {
   // The coarse mosaic says nothing finer than four metres.
   const STEP=fine?2:4,AREA=8,area=bounds.map((v,i)=>i<2?v-PAD:v+PAD),grid=createGrid(area,STEP,Uint8Array),pave=createGrid(area,STEP,Uint8Array),street=createGrid(area,STEP,Uint8Array),{cols,rows,bounds:[w,n]}=grid,size=cols*rows;
   for (const b of tile.vectors.nearBuildings) {fillPolygon(grid,[b.outer],1);fillPolygon(pave,[b.outer],1);}
@@ -75,6 +76,7 @@ export function farHard(tile,bounds,{taken,shade,fine=true}) {
     for (let o=0;o<size;o++) if (!kept[o] && open[o] && !green[o] && toKept[o]+toPave[o]<SLIVER) kept[o]=1;
     if (street.data.includes(1)) beyondVerge(kept,o=>sureAt[o]>0,far(street.data,1),m=>far(m,1),m=>boxSum(Float32Array.from(m),cols,rows,AREA));
     believable(kept,o=>sureAt[o]>0,toPave,p,cols,rows);
+    if (crowns) dropShaded(kept,grid,{read,cell:o=>o,open:o=>open[o],sure:o=>sureAt[o]>0,crown:crownsBeside(grid,null,crowns)});
   }
   let region=clip.dropSmall(clip.union(contour(kept,cols,rows,w,n,STEP)),fine?LEAST:1100);
   region=clip.intersect(clip.union(region,mapped),clip.rectRegion(bounds));

@@ -15,7 +15,7 @@ export function gatherPoints(decoded,frame,box,noise=null) {
     }
   }
   const out={n:0,x:new Float32Array(capacity),z:new Float32Array(capacity),y:new Float32Array(capacity),
-    cls:new Uint8Array(capacity),rn:new Uint8Array(capacity),nr:new Uint8Array(capacity)};
+    cls:new Uint8Array(capacity),rn:new Uint8Array(capacity),nr:new Uint8Array(capacity),it:new Uint16Array(capacity),line:new Uint8Array(capacity)};
   let n=0;
   for (const node of decoded) {
     const x0=frame.toX(node.x0),z0=frame.toZ(node.y0),ix=1/frame.kx,iz=1/frame.kz;
@@ -33,6 +33,7 @@ export function gatherPoints(decoded,frame,box,noise=null) {
       out.cls[n]=node.cls[i];
       out.rn[n]=node.rn[i] || 1;
       out.nr[n]=node.nr[i] || 1;
+      if (node.it) {out.it[n]=node.it[i];out.line[n]=node.line[i];}
       n++;
     }
   }

@@ -5,7 +5,7 @@ import {pixelReader} from '../gen/ground/pixels.js';
 
 const BLOCK=512,CELL=64,NODE=32,RADIUS=2.4,BINS=64;
 const VEG=[-.35,.75],HIST={all:VEG,grey:VEG,turf:VEG,live:VEG,lum:[0,256],pave:[0,256],lawn:[0,256],nir:[0,256],cast:[-.16,.16],fresh:[-.3,.3]};
-const NAMES=Object.keys(HIST),KEYS=['paved','turf','light','pave','cast','fresh','floor','photo','lawn','bright','full'];
+const NAMES=Object.keys(HIST),KEYS=['paved','turf','light','pave','cast','fresh','floor','photo','lawn','bright','full','lit'];
 const bin=(v,range)=>{const a=range[0];return Math.max(0,Math.min(BINS-1,Math.floor((v-a)/(range[1]-a)*BINS)));};
 
 function readCell(imagery,w,n,stride) {
@@ -64,7 +64,7 @@ export function groundFigures(h,n,sum) {
   const yard=seen===null || grey===null?0:(1-ramp((seen-quantile(h.grey,.8,VEG,14))/.12))*ramp((mid-paved0-.09)/.07);
   const paved=paved0+(mid-paved0)*yard,turf=seen===null?null:seen+(Math.max(seen,paved+.75*(live-paved))-seen)*yard;
   const floor=n>40?Math.max(.07,Math.min(.2,split(h.all,VEG))):.12;
-  return {paved,turf:turf ?? Math.max(paved+.2,quantile(h.all,.8,VEG,20) ?? .25),
+  return {lit:quantile(h.pave,.8,[0,256],14) ?? 150,paved,turf:turf ?? Math.max(paved+.2,quantile(h.all,.8,VEG,20) ?? .25),
     light:quantile(h.lum,.6,[0,256],20) ?? 125,pave:quantile(h.pave,.5,[0,256],14) ?? 138,
     cast:Math.max(-.06,Math.min(.06,quantile(h.cast,.5,[-.16,.16],14) ?? 0)),fresh:quantile(h.fresh,.5,[-.3,.3],14) ?? .02,
     floor,photo,lawn:Math.max(Math.max(88,photo*.75),Math.min(165,quantile(h.lawn,.5,[0,256],14) ?? Math.max(90,Math.min(150,photo*.95)))),

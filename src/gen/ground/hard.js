@@ -12,6 +12,7 @@ import {MAKES,makeScores,paveScore} from './hard-model.js';
 import {mappedPavement} from './airfield.js';
 import {enclosedPads} from './pads.js';
 import {metres} from './pixels.js';
+import {crownsBeside,dropShaded,laserTurf} from './hard-shade.js';
 
 const SURE=.62,SOME=.42,NARROW=2.1,LEAST=70,AREA=8,MAKE_REACH=11,GAP=9,HOLE=48,SLIVER=5.2,LATTICE=2;
 /** How far round a place where cars turn at the end or corner of a sealed street what is paved is that street's. */
@@ -84,6 +85,9 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[],tur
     beyondVerge(kept,o=>sureAt.data[o]>0,far(street.data,1),mask=>far(mask,1),mask=>boxSum(Float32Array.from(mask),C,R,AREA));
   }
   believable(kept,o=>sureAt.data[o]>0,toPave,p,C,R);
+  const cell=o=>(o/C|0)*LATTICE*cols+o%C*LATTICE;
+  dropShaded(kept,step,{read,cell,open:o=>open[o],sure:o=>sureAt.data[o]>0,crown:crownsBeside(step,tile.lidar?.vehicles),
+    turf:laserTurf(tile.lidar?.glow,step,o=>paveAt[o],o=>open[o] && read.known(cell(o)) && read.veg(cell(o))>.62)});
   // One make for the ground some way round: the most likely of the sums.
   // Scraps of a lot are of the lot's make.
   const asphalt=new Float32Array(size);
