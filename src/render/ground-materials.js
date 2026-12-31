@@ -478,8 +478,8 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
     // than the aerial (gen/roads/pavement.js), and the scale is fitted to roads measured against the white paint beside them in photographs
-    // of 46 towns: the middle one gives back .37 of it, one in four under .28, one in four over .44. Which of them is pale nothing at hand tells, so
-    // the scale is a little narrower than that: a wrong guess then strikes the eye less.
+    // of 46 towns: the middle one gives back .37 of it, one in four under .28, one in four over .44. Which of them is pale nothing at hand
+    // tells, so the scale is held narrower than theirs, about half as wide: a wrong guess is then a small one, and two streets still differ.
     float tone=.06+.17*age;
     // A paver lays an even mat: what varies in it runs with the lanes (lane-sheet.js), and no damp cloud lies across them.
     flatColor=uneven(vec3(.967,.992,.968-.06*age)*tone,n,max(length(gDx),length(gDy)),.05);
