@@ -63,7 +63,12 @@ test('a square corner inside one mapped street is rounded out alike, and a gentl
   assert.ok(bendBrow(edge,bend,dry(14),homes));
   assert.equal(bendBrow(edge,bend,dry(6),homes),null);
   assert.deepEqual(bends(road([[80,0],[0,0],[-70,40]])),[]);
-  assert.deepEqual(bends(road([[80,0],[0,0],[0,15]])),[]);
+  const near=road([[80,0],[0,0],[0,15]]),rest=road([[0,15],[0,90]]);
+  assert.deepEqual(bends(near),[]);
+  // The map may split the street a little past its corner: it is read on over the join, once.
+  near.b=rest.a={edges:[{edge:near,out:false},{edge:rest,out:true}]};
+  assert.deepEqual(bends(near).map(b=>[Math.round(b.x),Math.round(b.z),b.s]),[[0,0,80]]);
+  assert.deepEqual(bends(rest),[]);
   // What is paved round it is the street's own, were it read as gravel or not.
   assert.deepEqual(turningPlaces([{...edge,surface:'concrete'}],[-100,-100,100,100]).map(t=>t.make),['concrete']);
   assert.deepEqual(turningPlaces([{...edge,surface:'gravel'}],[-100,-100,100,100]),[]);

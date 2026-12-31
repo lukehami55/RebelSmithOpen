@@ -91,18 +91,25 @@ export function eyebrow(node,arms,imagery,buildings=[],height=null) {
 }
 const homely=edge=>edge.cls==='residential' && edge.curbed && !edge.bridge;
 
-/** The square corners inside one mapped street: [{x,z,s,ways}], ways: where the street comes from and goes to. Its ends are joins, not bends. */
+// The next stretch of a street past its end, away from it: where the map splits it with nothing else meeting there.
+const onward=(edge,node)=>{
+  const o=node?.edges.length===2 && node.edges.find(q=>q.edge!==edge);
+  if (!o || o.edge.cls!==edge.cls || o.edge.bridge) return [];
+  const {points,length}=o.edge;
+  return o.out?slice(points,0,Math.min(length,BROW.arm)):slice(points,Math.max(0,length-BROW.arm),length).reverse();
+};
+/** The square corners inside one mapped street: [{x,z,s,ways}], ways: where the street comes from and goes to. Its very ends are joins, not bends. */
 export function bends(edge) {
-  const {arm}=BROW,list=[],L=edge.length;
+  const {arm}=BROW,list=[],before=onward(edge,edge.a).reverse(),line=[...before.slice(0,-1),...edge.points,...onward(edge,edge.b).slice(1)],L=lengthOf(line),past=before.length?lengthOf(before):0;
   let best=null;
   for (let s=arm;s<=L-arm;s+=2) {
-    const p=pointAt(edge.points,s),ways=[s-arm,s+arm].map(t=>{const q=pointAt(edge.points,t),x=q.x-p.x,z=q.z-p.z,l=Math.hypot(x,z) || 1;return [x/l,z/l];}),dot=ways[0][0]*ways[1][0]+ways[0][1]*ways[1][1];
+    const p=pointAt(line,s),ways=[s-arm,s+arm].map(t=>{const q=pointAt(line,t),x=q.x-p.x,z=q.z-p.z,l=Math.hypot(x,z) || 1;return [x/l,z/l];}),dot=ways[0][0]*ways[1][0]+ways[0][1]*ways[1][1];
     if (dot<-.62) {if (best) list.push(best);best=null;}
     else if (!best || dot>best.dot) best={x:p.x,z:p.z,s,ways,dot};
   }
   if (best) list.push(best);
   // Still turning where the reading begins or stops, its corner lies nearer an end than an arm's length: not told.
-  return list.filter(b=>sharp(b.dot) && b.s>arm+1 && b.s<L-arm-2);
+  return list.filter(b=>sharp(b.dot) && b.s>arm+1 && b.s<L-arm-2).map(b=>({...b,s:b.s-past}));
 }
 export const bendBrow=(edge,bend,imagery,buildings=[],height=null)=>imagery && homely(edge)?browAt(bend,bend.ways,edge.half,imagery,buildings,height):null;
 
@@ -228,16 +235,6 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through,survey,height
     }
     for (const [a,b] of openRuns(edge,0,edge.length)) target.push(edge.accessShape && !edge.indoor?accessCorridor(edge):corridor(edge.indoor?slice(edge.points,a,b):edge.points,edge.half,{cap:target===drives || target===lots?'butt':'round'}));
   }
-  for (const edge of edges) {
-    edge.brows=[];
-    if (!homely(edge) || edge.indoor) continue;
-    for (const bend of bends(edge)) {
-      const brow=bend.x>box[0]-20 && bend.x<box[2]+20 && bend.z>box[1]-20 && bend.z<box[3]+20 && bendBrow(edge,bend,imagery,buildings,height);
-      if (!brow) continue;
-      edge.brows.push(brow);
-      curbed.push(fillet(union(circle(brow.x,brow.z,brow.radius,48),corridor(slice(edge.points,Math.max(0,bend.s-32),Math.min(edge.length,bend.s+32)),edge.half)),6));
-    }
-  }
   for (const node of nodes.values()) {
     if (node.x<box[0]-20 || node.x>box[2]+20 || node.z<box[1]-20 || node.z>box[3]+20) continue;
     const here=node.edges.filter(({edge})=>!edge.bridge);
@@ -294,6 +291,18 @@ function streetCorridors(edges,nodes,imagery,box,buildings,through,survey,height
       const lead=sealed.reduce((best,s)=>!best || s.edge.rank>best.rank?s.edge:best,null);
       if (own.length) (isMinor(lead)?lots:lead.curbed?curbed:open).push(own);
     } else target.push(paved);
+  }
+  for (const edge of edges) {
+    edge.brows=[];
+    if (!homely(edge) || edge.indoor) continue;
+    for (const bend of bends(edge)) {
+      const brow=bend.x>box[0]-20 && bend.x<box[2]+20 && bend.z>box[1]-20 && bend.z<box[3]+20 && bendBrow(edge,bend,imagery,buildings,height);
+      // Close to a join that is itself rounded out, it is the same corner.
+      if (!brow || [edge.a,edge.b].some(n=>n.bulb && Math.hypot(n.x-bend.x,n.z-bend.z)<BROW.kerb)) continue;
+      edge.brows.push(brow);
+      curbed.push(fillet(union(circle(brow.x,brow.z,brow.radius,48),corridor(slice(edge.points,Math.max(0,bend.s-32),Math.min(edge.length,bend.s+32)),edge.half),
+        ...[edge.a,edge.b].filter((n,k)=>n.edges.length===2 && (k?edge.length-bend.s:bend.s)<32).flatMap(n=>n.edges.filter(q=>q.edge!==edge && homely(q.edge)).map(({edge:o,out})=>corridor(out?slice(o.points,0,Math.min(o.length,32)):slice(o.points,Math.max(0,o.length-32),o.length),o.half)))),6));
+    }
   }
   for (const {edge,ring} of tapers(nodes)) if (!edge.bridge && overlaps(edge.box,box,20)) (edge.curbed?curbed:open).push(polygonRegion([{outer:ring}]));
   return {curbed:clip.joined(...curbed),open:clip.joined(...open),lots,drives,centres};
