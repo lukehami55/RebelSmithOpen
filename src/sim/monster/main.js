@@ -29,7 +29,7 @@ const link=createLink(receive),arriving=createArrival({onCancel:()=>toSetup()});
 document.body.append(arriving.root);
 const cards=createCards();
 const setup=createSetup({ball:{name:'Save the City'},title:'Save the City',heading:'Select a building to protect',target:false,plan,onPlay:open,foe:true,extra:[el('h2',{textContent:'Monster'}),cards.node],
-  words:{pin:'Protect',hint:'The building the monster is after',find:'Landmark, address or city',play:'Next',ask:'',wait:'',note:'Click a building on the map',near:'',fact:'Route time',drag:'Drag the monster to move its start'}});
+  words:{pin:'Building',find:'Landmark, address or city',play:'Next'}});
 const flyover=createFlyover({onPlay:()=>play(),onBack:()=>toSetup()});
 const hud=createHud({onPause:pause,onResume:resume,onRetry:retry,onSetup:()=>toSetup(),onReplay:replay,onExitReplay:endReplay});
 let state='setup',hourFor,building,stage,arena,source,fight,pins,found,way,pin,name='';

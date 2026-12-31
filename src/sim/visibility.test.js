@@ -6,7 +6,7 @@ import {createFollow} from './follow.js';
 import {createBallView} from './ball-view.js';
 import {createBall} from './ball.js';
 import {createContact} from './contact.js';
-import {grade,mapLie,readLie} from './lie.js';
+import {grade,readLie} from './lie.js';
 import {PROJECTILES,groundOf} from './projectiles.js';
 import {readShot} from './shot.js';
 import {targetHit,TARGET} from './rules.js';
@@ -98,11 +98,7 @@ test('the ball remains findable inside a crown, through rest and on the next sho
   }
 });
 
-test('setup estimates and the live sight line identify obstacles without changing aim',()=>{
-  const feature=(id,cls)=>({layer:{id},properties:{class:cls}});
-  const info=mapLie(t=>t>.62 && t<.7?[feature('house')]:[feature('green','grass')]);
-  assert.deepEqual(info,{start:'Grass',warning:'Building on line'});
-  assert.equal(mapLie(()=>[feature('green','wood')]).warning,'Woods on line');
+test('the live sight line identifies obstacles without changing aim',()=>{
   assert.equal(grade(-2,50),'4% downhill');assert.equal(grade(1.4,142.6),'1% uphill');
   const a=arena([], (x,y,z,dx)=>Math.abs(dx)<.1?{t:8,kind:'tree'}:null);
   const s={x:0,y:.02,z:0},t={x:0,y:1.4,z:142.6};
