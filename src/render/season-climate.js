@@ -136,7 +136,7 @@ export function yearOf(lat,lon,height=0) {
       // Mown grass where nothing says it is watered. While the roadsides stay green all of it grows, whatever it looked like on the day it was
       // photographed from the air (lush). Where they burn (thirst) a lawn is let go straw if winter rain brings it back by itself, as in the
       // Northwest; where it would die of it people water it or have none.
-      const awake=1-ramp(.08,.5,dormant),lush=awake*(1-ramp(.05,.4,parch)),thirst=awake*ramp(.08,.45,parch)*(.3+.7*grows)*(1-here.basin);
+      const awake=1-ramp(.08,.5,dormant),lush=awake*(1-ramp(.05,.4,parch)),thirst=awake*Math.min(1,1.35*ramp(.08,.45,parch)*(.3+.7*grows))*(1-here.basin);
       // As the last banks recede, their runoff still wets the exposed paving.
       const runoff=Math.max(0,lying(logit(sample(own.cover,d-5)))-snow);
       const wet=clamp(ramp(.01,.9,snow)*(.1+.9*ramp(-9,2,t))+.75*runoff*ramp(-2,4,t));

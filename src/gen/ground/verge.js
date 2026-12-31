@@ -112,6 +112,8 @@ export function readVerge(tile,{grid,green},road) {
         if (loose) width=Math.max(width,Math.min(2.4,.8*(h.shoulderR ?? 1.2)));
         // (From Texas to Dakota the turf is straw by August and tells nothing.)
         if (seen.wide!=null && !(sward && tile.region?.lon<-94)) width=dry>1?Math.min(4,.5*width+.55*seen.wide):Math.min(1.4,.7*width+.35*seen.wide);
+        // Where houses stand close the turf is kept up to the paving; no lorry pulls off there.
+        if (!arid) width*=1-.8*built;
         // Two metres of it anywhere: what stands nearer is cut by whoever keeps the road.
         const met=clearStrip(low,high),clear=Math.max(1.6,Math.max(met ?? CLEAR[e.cls]*(.85+.3*pull),width+.4));
         // How far the mower comes: over the whole strip at two sides of three, one width of its bar at the next, and where nobody
