@@ -20,13 +20,14 @@ globalThis.OffscreenCanvas=class {
   }};}
 };
 // The three servers, answering as each test says; every request is noted.
-let asked=[],answer=()=>({status:200,ms:0});
+let asked=[],waiting=0,answer=()=>({status:200,ms:0});
 const serverOf=url=>/basemap/.test(url)?'map':/geoplatform/.test(url)?'geo':/USGSNAIPImagery/.test(url)?'nmI':'nmP';
 globalThis.fetch=async (url,{signal}={})=>{
   const who=serverOf(String(url)),band=new URL(url).searchParams.get('bandIds')?'cir':'rgb';
   asked.push(`${who} ${band}`);
   const {status,ms,version=''}=answer(who,band);
-  await new Promise((done,fail)=>{const t=setTimeout(done,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});});
+  waiting++;
+  try {await new Promise((done,fail)=>{const t=setTimeout(done,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});});} finally {waiting--;}
   return new Response(status===200?new Blob([`${who} ${band}${version}`],{type:'image/jpeg'}):'no',{status,headers:{'content-type':status===200?'image/jpeg':'text/plain'}});
 };
 const {frameOf,surveyKey}=await import('./frame.js');
@@ -396,13 +397,18 @@ test('a service that stands in for the first is waited for less long, unless a t
   assert.equal(patienceWith({name:'USGSNAIPPlus'},true),patienceWith({name:PREFERRED},false));
 });
 
-// Time by hand: every wait runs in steps of half a second.
+// Time by hand: every wait runs in steps of half a second. While no request is out the machine is at work itself (reading, hashing), however long
+// it takes on a busy day: that is let finish before the clock goes on.
+const pause=setTimeout;
 const slowly=async (t,job)=>{
   t.mock.timers.enable({apis:['setTimeout']});
   t.mock.method(AbortSignal,'timeout',limit=>{const c=new AbortController();setTimeout(()=>c.abort(new DOMException('time is up','TimeoutError')),limit);return c.signal;});
   let over=false,ms=0;
   const done=job().then(value=>({value}),error=>({error})).finally(()=>{over=true;});
-  for (;!over && ms<200000;ms+=500) {t.mock.timers.tick(500);await new Promise(setImmediate);await new Promise(setImmediate);}
+  for (;!over && ms<200000;ms+=500) {
+    t.mock.timers.tick(500);await new Promise(setImmediate);await new Promise(setImmediate);
+    for (let i=0;i<20 && !waiting && !over;i++) await new Promise(done=>pause(done,5));
+  }
   t.mock.timers.reset();
   return {...await done,ms};
 };
