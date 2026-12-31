@@ -12,8 +12,9 @@ import {setAnchor} from './render/anchor.js';
 import {createWaterMirror} from './render/water-mirror.js';
 import {createLocalSky} from './render/local-sky.js';
 import {createView} from './render/view.js';
-import {drawOnce} from './render/warm.js';
+import {createWeights,drawOnce,lettersOf} from './render/warm.js';
 import {otherwise} from './render/add-light.js';
+import {nextFrame} from './render/send-layers.js';
 import {createFirstPicture} from './render/first-picture.js';
 import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,framed,linkedOf,withoutUnlinked} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
@@ -295,6 +296,8 @@ world.fitted=tile=>state!=='play' || tileReady(tile);
 world.prepares=true; // world/reveal.js leaves the linking to prepare.js
 // The grass reads again what it holds of a tile that came or went (it keeps only its own field, wherever its eye stands).
 world.onTile((kind,tile)=>grass.invalidate(tile.bounds));
+// The materials above and the game with its cars are a long frame each: not one of both. (Who picks a place meanwhile waits as before: go.)
+await nextFrame();
 game=createGame({scene,camera,renderer,world,dom:canvas,options:{quality:settings.quality,hour:()=>sky.hour,lanes:qa?params.get('lanes'):null,container:document.getElementById('hud'),cull:()=>free.on || state==='play' && !glide.on ? (reflects?'mirror':true) : false,assetBase:`${base}assets/game/`,fov:settings.fov,
   units:settings.units,onPause:pause,onMapPoint(p) {travel({...geoOf(p.x,p.z),name:p.title,title:p.title},p.action);}}});
 game.setKidsMode(settings.kidsMode==='on');
@@ -666,16 +669,18 @@ function rehearse(now) {
  *  program as it first draws, one after the other, and half of loading that part of it had nothing to do. */
 let aheadAt=0;
 function ahead(now,stands) {
+  if (prepareState().hard>4) first.hold();
   if (!arriveAt || now<aheadAt || first.busy || !framed()) return;
   aim();
   const kinds=()=>first.kinds((met,most)=>kindsOf(met,most,linkedOf));
-  // (Where kinds are dear nothing but them is left to wait for once the place stands; cheap ones go many at a time, or the turns cost more than they.)
-  aheadAt=now+(kinds() && otherwise(kinds)?stands?200:700:stands && first.turn<16?0:120);
+  aheadAt=now+first.pause(kinds() && otherwise(kinds),stands);
   world.castersDirty=true;
 }
 const programOf=m=>renderer.properties.get(m).currentProgram;
-/** Draws up to `most` of the kinds that are not in `met` yet: how many it drew. */
-const kindsOf=(met,most,ready=null)=>drawOnce(scene,()=>withoutUnlinked(()=>view.render()),met,most,programOf,world.together,ready);
+const weigh=createWeights(programOf,lettersOf(renderer));
+const PASSES=2; // of the frame's own passes, new ones in one picture nobody sees
+/** Draws kinds that are not in `met` yet, up to a weight of `most`: how many it drew. */
+const kindsOf=(met,most,ready=null)=>drawOnce(scene,()=>withoutUnlinked(()=>view.render(most<Infinity?PASSES:Infinity)),met,most,programOf,world.together,ready,weigh);
 /** All stands where the first picture will find it. */
 function aim() {
   const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
@@ -700,7 +705,7 @@ function piece(once) {
     all=kinds() && otherwise(kinds);
     if (all) oncedAt=performance.now();
   }
-  else first.piece(()=>withoutUnlinked(()=>view.render()));
+  else first.piece(()=>withoutUnlinked(()=>view.render(PASSES)));
   world.castersDirty=true;
   return all;
 }
@@ -733,7 +738,7 @@ function finish(now) {
   way.programs=renderer.info.programs.length;
   // While the card is at it the ground about the first view is read for its grass: that is the page's own work.
   if (first.busy && !late) {way.card++;grass.update(camera,time.value,false,6);return false;}
-  if ((!warmed.once || !first.over) && !late) {way.piece++;warmed.once=piece(!warmed.once) || warmed.once;return false;}
+  if ((!warmed.once || !first.over || view.left) && !late) {way.piece++;warmed.once=piece(!warmed.once) || warmed.once;return false;}
   if (lone && !late) {way.link++;return false;}
   lamps.update(camera,frameTime);
   grass.update(camera,time.value,false,6);

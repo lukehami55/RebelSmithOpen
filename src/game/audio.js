@@ -90,7 +90,12 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
   function hire() {
     if (worker) return;
     worker=new Worker(new URL('./audio/synth-worker.js',import.meta.url),{type:'module'});
-    worker.onmessage=({data:{key,data}})=>{if (!ctx || buffers.has(key)) return;const b=ctx.createBuffer(1,data.length,ctx.sampleRate);b.getChannelData(0).set(data);buffers.set(key,b);if (key==='enginePops') fireUp();};
+    const own=worker;
+    worker.onmessage=({data:{key,data,done}})=>{
+      // All made: its compiled code and memory are the page's again.
+      if (done) {own.terminate();if (worker===own) worker=null;return;}
+      if (!ctx || buffers.has(key)) return;const b=ctx.createBuffer(1,data.length,ctx.sampleRate);b.getChannelData(0).set(data);buffers.set(key,b);if (key==='enginePops') fireUp();
+    };
   }
   function render() {
     try {
