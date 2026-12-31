@@ -27,13 +27,17 @@ export function lineOf(f) {
 export function barriers(list) {
   const lines=list.filter(p=>p.length>1);
   if (!lines.length) return null;
-  const segments=lines.flatMap(p=>p.slice(1).map((b,i)=>[p[i][0],p[i][1],b[0],b[1]]));
-  return {lines,
+  return {lines,...over(lines.flatMap(p=>p.slice(1).map((b,i)=>[p[i][0],p[i][1],b[0],b[1]])))};
+}
+function over(segments) {
+  return {
     parts(x0,z0,x1,z1) {
       const w=Math.min(x0,x1),e=Math.max(x0,x1),n=Math.min(z0,z1),s=Math.max(z0,z1);
       for (const [a,b,c,d] of segments) if ((a<=e || c<=e) && (a>=w || c>=w) && (b<=s || d<=s) && (b>=n || d>=n) && crosses(x0,z0,x1,z1,a,b,c,d)) return true;
       return false;
     },
+    /** The same of those alone that come within r of a point, for many questions asked round it. */
+    round:(x,z,r)=>over(segments.filter(([a,b,c,d])=>Math.min(a,c)-r<=x && Math.max(a,c)+r>=x && Math.min(b,d)-r<=z && Math.max(b,d)+r>=z)),
     near:(x,z,r)=>segments.some(([a,b,c,d])=>Math.min(a,c)-r<x && Math.max(a,c)+r>x && Math.min(b,d)-r<z && Math.max(b,d)+r>z && segmentDistance(x,z,[a,b],[c,d])<r)};
 }
 
@@ -79,6 +83,7 @@ export const AROUND=2;
  */
 export function fallsInSurvey({raw,use,size,at,near,dry=()=>NaN}) {
   const middle=new Float32Array(size*size).fill(NaN),bar=new Uint8Array(size*size);
+  const buffer=new Float32Array((REACH*2+1)**2);
   let any=false;
   // Where the land beside the upper water lies no higher than it, that is no water but the river's own bank, mapped as part of it.
   const bank=(c,r,high)=>{
@@ -90,16 +95,15 @@ export function fallsInSurvey({raw,use,size,at,near,dry=()=>NaN}) {
     return over.length>2 && over.sort((p,q)=>p-q)[over.length>>1]<.8;
   };
   for (let r=RIM;r<size-RIM;r++) for (let c=RIM;c<size-RIM;c++) {
-    let lo=Infinity,hi=-Infinity;
-    const list=[];
+    let lo=Infinity,hi=-Infinity,count=0;
     for (let j=Math.max(0,r-REACH);j<=Math.min(size-1,r+REACH);j++) for (let i=Math.max(0,c-REACH);i<=Math.min(size-1,c+REACH);i++) {
       const o=j*size+i;
       if (!use[o]) continue;
       const y=raw[o];
-      list.push(y);if (y<lo) lo=y;if (y>hi) hi=y;
+      buffer[count++]=y;if (y<lo) lo=y;if (y>hi) hi=y;
     }
-    if (list.length<10 || hi-lo<DROP || near(...at(c,r))) continue;
-    list.sort((a,b)=>a-b);
+    if (count<10 || hi-lo<DROP || near(...at(c,r))) continue;
+    const list=buffer.subarray(0,count).sort();
     lo=list[Math.floor((list.length-1)*.08)];hi=list[Math.floor((list.length-1)*.92)];
     // Something between that stands above both waters is a bank or a road over a culvert: nothing falls there.
     const d=hi-lo;
@@ -143,5 +147,18 @@ export function fallsInSurvey({raw,use,size,at,near,dry=()=>NaN}) {
     }
   }
   // A lone piece of a few metres is a boulder or a seam in the survey, never yet a fall. (At the rim the next piece may lie out of sight.)
-  return out.filter(f=>f.rim || f.sides.some(k=>ends.get(k)>1)).map(f=>f.cuts);
+  const kept=out.filter(f=>f.rim || f.sides.some(k=>ends.get(k)>1)),lines=kept.map(f=>f.cuts),open=[];
+  for (const f of kept) f.sides.forEach((k,i)=>{if (ends.get(k)===1) open.push({f,at:f.cuts[i],from:f.cuts[1-i],used:false});});
+  // A node that rock spoils breaks a line, and its ends lie where the fall is as high as ever: across one cell they are joined, and else run on a cell's length while water stands at two heights beside them.
+  const reading=(x,z)=>{const [x0,z0]=at(0,0),cell=at(1,0)[0]-x0,c=Math.round((x-x0)/cell),r=Math.round((z-z0)/cell);return c<0 || r<0 || c>=size || r>=size || !use[r*size+c]?NaN:raw[r*size+c];};
+  const cell=at(1,0)[0]-at(0,0)[0]+.01,gap=(a,b)=>Math.max(Math.abs(a.at[0]-b.at[0]),Math.abs(a.at[1]-b.at[1]));
+  for (const a of open) if (!a.used) {
+    const b=open.filter(q=>q.f!==a.f && !q.used && gap(a,q)<cell).sort((p,q)=>gap(a,p)-gap(a,q))[0];
+    if (b && gap(a,b)>.4) {a.used=b.used=true;lines.push([a.at,b.at]);}
+  }
+  for (const {at:p,from,used} of open) if (!used) {
+    const l=Math.hypot(p[0]-from[0],p[1]-from[1]),dx=(p[0]-from[0])/l,dz=(p[1]-from[1])/l,side=o=>reading(p[0]+dx*5-dz*o,p[1]+dz*5+dx*o);
+    if (Math.abs(side(12)-side(-12))>=DROP) lines.push([p,[p[0]+dx*7.9,p[1]+dz*7.9]]);
+  }
+  return lines;
 }

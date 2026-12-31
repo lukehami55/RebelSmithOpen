@@ -74,7 +74,7 @@ export function yearOf(lat,lon,height=0) {
   let deep=0;
   for (let i=0;i<DAYS*2;i++) {
     const t=warmth(here,i%DAYS);
-    if (t<-.6) deep=Math.sqrt(deep*deep+.000484*(-t-.6));else if (t>0) deep=Math.max(0,deep-.007*t);
+    if (t<-.6) deep=Math.sqrt(deep*deep+.000484*(-t-.6));else if (t>0 && own.swe[i%DAYS]<20) deep=Math.max(0,deep-.007*t); // (the snow on it goes first)
     hard[i%DAYS]=deep;frozen[i%DAYS]=ramp(.015,.16,deep);
   }
   const thick=soft(hard,18),ice=soft(frozen,21);

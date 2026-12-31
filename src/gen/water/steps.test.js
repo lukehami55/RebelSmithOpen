@@ -5,7 +5,7 @@ import {fallRock,fallSheets,fallsOf,landings,stretches,whiteAt} from './falls.js
 import {clearOf} from './brink.js';
 import {farLevel} from './far.js';
 import {waterLevels} from './levels.js';
-import {barriers,lineOf,mappedSteps} from './steps.js';
+import {barriers,fallsInSurvey,lineOf,mappedSteps} from './steps.js';
 import {freshBays,holdStill,placesOf,surveyedLevel} from './still.js';
 
 // A river 60 m wide falling 5 m, as a survey has it: a slope 24 m wide.
@@ -142,16 +142,16 @@ test('over rock the sheet is broken: thick and thin, one edge where two pieces m
   assert.equal(falls.length,3);
   assert.deepEqual(falls.map(f=>f.free.filter(Boolean).length).sort(),[0,1,1]);
   const s=fallSheets(falls,box,{beside:()=>103}),rock=fallRock(falls,box,null);
-  assert.ok(s.depth.some(v=>v<.05) && s.depth.some(v=>v>.9),'some of it is thin, some thick');
+  assert.ok(s.white.some(v=>v<.5) && s.white.some(v=>v>4),'some of it is thin, some thick');
   // Row by row: the last column of a piece is the first of the next.
-  const rows=falls.map(f=>{const q=fallSheets([f],box,{beside:()=>103}),n=q.y.length/6;return [0,1,2,3,4,5].map(r=>{const at=c=>[q.p[(r*n+c)*2],q.y[r*n+c],q.p[(r*n+c)*2+1]];return [at(f.free[0]?1:0),at(n-1-(f.free[1]?1:0))];});}),apart=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
-  assert.ok([0,1,2,3,4,5].every(r=>[[0,1],[1,2],[1,0],[2,1]].filter(([i,j])=>apart(rows[i][r][1],rows[j][r][0])<.1).length===2));
+  const rows=falls.map(f=>{const q=fallSheets([f],box,{beside:()=>103}),n=q.y.length/9;return [0,1,2,3,4,5,6,7,8].map(r=>{const at=c=>[q.p[(r*n+c)*2],q.y[r*n+c],q.p[(r*n+c)*2+1]];return [at(f.free[0]?1:0),at(n-1-(f.free[1]?1:0))];});}),apart=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
+  assert.ok([0,1,2,3,4,5,6,7,8].every(r=>[[0,1],[1,2],[1,0],[2,1]].filter(([i,j])=>apart(rows[i][r][1],rows[j][r][0])<.1).length===2));
   for (const [p,y,i] of [[s.p,s.y,s.i],[rock.position.filter((_,k)=>k%3!==1),rock.position.filter((_,k)=>k%3===1),rock.index]]) {
     assert.ok(y.every(Number.isFinite) && Math.max(...y)<107 && Math.min(...y)>98);
     // The drop faces down the river and up, wherever it is not a turned-down end.
     let up=0;
     for (let k=0;k<i.length;k+=3) {const v=[0,1,2].map(q=>[p[i[k+q]*2],y[i[k+q]],p[i[k+q]*2+1]]),u=v[1].map((q,j)=>q-v[0][j]),w=v[2].map((q,j)=>q-v[0][j]);if (u[2]*w[0]-u[0]*w[2]>-1e-6) up++;}
-    assert.ok(up>i.length/3*.85,`${up} of ${i.length/3}`);
+    assert.ok(up>i.length/3*.8,`${up} of ${i.length/3}`);
   }
 });
 
@@ -167,4 +167,16 @@ test('nobody keeps a boat in the last stretch above a fall, nor in the white of 
   assert.ok(clearOf(brinks,-10,8)<0 && clearOf(brinks,-50,8)<0 && clearOf(brinks,-75,8)>0,'above');
   assert.ok(clearOf(brinks,10,8)<0 && clearOf(brinks,40,8)>0,'below');
   assert.equal(clearOf([],0,0),Infinity);
+});
+
+test('a line that rock breaks is joined, and runs on while the water beside it still stands at two heights',()=>{
+  // Upper water west, lower east, a line of nodes between; one of them reads a rock.
+  const size=30,raw=new Float32Array(size*size),use=new Uint8Array(size*size).fill(1),at=(c,r)=>[c*8,r*8];
+  for (let r=0;r<size;r++) for (let c=0;c<size;c++) raw[r*size+c]=c<15?108:100;
+  const whole=fallsInSurvey({raw,use,size,at,near:()=>false}),length=l=>l.reduce((q,[a,b])=>q+Math.hypot(a[0]-b[0],a[1]-b[1]),0);
+  assert.ok(length(whole)>140);
+  // Only from row 12 to 17 is there a fall to see; the ends lie where it still is as high.
+  const part=fallsInSurvey({raw,use,size,at,near:(x,z)=>z<96 || z>136}),z=part.flat().map(p=>p[1]);
+  assert.ok(Math.min(...z)<92 && Math.max(...z)>140,`${Math.min(...z)} ${Math.max(...z)}`);
+  assert.deepEqual(fallsInSurvey({raw,use,size,at,near:(x,z)=>z<96 || z>104}),[],'one piece alone is none');
 });

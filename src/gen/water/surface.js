@@ -23,12 +23,13 @@ export function waterMeshes(tile,plan,field) {
   const inner=clip.offset(regions.all,-BAND),deep=clip.offset(regions.all,-DEEP),middle=clip.subtract(inner,deep);
   // Nothing spans a step: bed and surface are cut along it, under what stands there and behind what falls.
   const falls=fallsOf(tile,plan),edges=[...(plan.mapped?.lines ?? []).flatMap(l=>clip.corridor(l,CUT)),...falls.flatMap(f=>clip.corridor([-1,1].map(k=>[f.x+f.dx*k*(f.l/2+.05),f.z+f.dz*k*(f.l/2+.05)]),Math.min(f.half,CUT)))];
+  const beside=(x,z)=>plan.distance(x,z)<0?plan.level(x,z):field.height(x,z,true);
   if (falls.length) field=Object.create(field,{height:{value:underFalls(plan,field)}});
   if (wet.length) {
     const bed=(x,z)=>plan.bed(x,z,field.height(x,z,true));
     const beds=[[clip.subtract(regions.all,inner),4],[middle,8]].map(([r,cell])=>surfacePacket(meshRegion(within(edges.length?clip.subtract(r,edges):r),bounds,cell),'bed',field,{heightAt:bed})).filter(Boolean);
     // Closed from below along the tile's edge, as the ground is.
-    const rim=rimPacket(beds,bounds,1.5),rock=beds.length?fallRock(falls,bounds,tile.origin):null;
+    const rim=rimPacket(beds,bounds,1.5),rock=beds.length?fallRock(falls,bounds,tile.origin,beside):null;
     // The rock that water falls over is a part of the bed.
     if (rock) beds[0]=mergePackets([beds[0],{...beds[0],position:Float32Array.from(rock.position),normal:Int16Array.from(rock.normal,v=>Math.round(v*32767)),index:rock.index,bounds:boundsOf(rock.position)}]);
     out.push(...beds,rim);
@@ -44,7 +45,7 @@ export function waterMeshes(tile,plan,field) {
   const parts=[meshRegion(within(cut(clip.subtract(reach,inner))),bounds,2),meshRegion(within(cut(middle)),bounds,8)];
   if (land.length) parts.push(meshRegion(clip.subtract(land,edges),bounds,2));
   if (below.length) parts.push(meshRegion(below,bounds,8));
-  const sheets=fallSheets(falls,bounds,{origin:tile.origin,beside:(x,z)=>plan.distance(x,z)<0?plan.level(x,z):field.height(x,z,true)});
+  const sheets=fallSheets(falls,bounds,{origin:tile.origin,beside});
   if (sheets) parts.push(sheets);
   out.push(surface(tile,plan,field,parts,'water',falls),surface(tile,plan,field,[meshRegion(within(cut(deep)),bounds,open)],'waterDeep'));
   return out.filter(Boolean);
