@@ -44,3 +44,11 @@ test('where the ground\'s step is not known a green verge never takes a kerb awa
   assert.ok(Math.abs(settledOdds({...seen,step:null,green:.2})-.66)<.005);
   for (const green of [null,-.1,.1,.35,.6]) assert.equal(settledOdds({...seen,step:null,green}),settledOdds(seen));
 });
+
+test('lush lawns take no kerb away where they stand above the street; where they lie level with it or lower they do',()=>{
+  // A residential street of a town in the Midwest, concrete gutters on both sides, as it was read; and the same with the ground lower.
+  const seen={alone:.508,own:.577,meets:.714,band:-1.796,green:.382};
+  assert.ok(settledOdds({...seen,step:.079})>.5);
+  for (const step of [.01,0,-.05]) assert.ok(settledOdds({...seen,step})<.2);
+  assert.ok(settledOdds({alone:.2,meets:.2,band:-3,step:.079,green:.382})<.1,'what was no kerb without the ground is none for that');
+});
