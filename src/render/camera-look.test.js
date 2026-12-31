@@ -1,12 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {asked,FILM,filmGLSL,METER,metered,STREET,weigh} from './camera-look.js';
+import {Vector3} from 'three';
+import {env} from './environment.js';
+import {asked,FILM,filmGLSL,FRAME,meter,METER,metered,STREET,weigh} from './camera-look.js';
 
 test('the light meter opens in shade, closes on a bright lot, and only so far',()=>{
   assert.equal(metered(.18),1);
   assert.ok(metered(.07)>1.5 && metered(.27)<.85);
   assert.equal(metered(.001),1.75);
   assert.equal(metered(3),.8);
+});
+test('a frame that took long opens the picture no more than a short one; only a cut starts right',()=>{
+  const eye={position:new Vector3(5,2,5)},{pass}=meter(eye),u=pass.fullscreenMaterial.uniforms,was=env.uTime.value;
+  const draw=t=>{env.uTime.value=t;pass.turns++;pass.render({toneMappingExposure:1,setRenderTarget() {},render() {}},{texture:null});return u.gone.value;};
+  assert.ok(draw(10)>1.5,'the first picture is metered as it is');
+  assert.ok(Math.abs(draw(10.016)-.016)<1e-6);
+  for (const long of [.3,.7,2,9]) assert.equal(draw(env.uTime.value+long),FRAME);
+  assert.ok(2**(METER.rate*FRAME)<1.02,'less than two parts in a hundred');
+  eye.position.x+=3;assert.ok(draw(env.uTime.value+.1)<1.5,'driven on');
+  eye.position.x+=500;assert.ok(draw(env.uTime.value+.016)>1.5,'another place');
+  pass.turns=60;assert.ok(draw(env.uTime.value+1)>1.5,'the picture was held on purpose');
+  pass.fresh=true;assert.ok(draw(env.uTime.value+.016)>1.5);assert.ok(draw(env.uTime.value+.016)<1.5);
+  env.uTime.value=was;
 });
 test('the film curve is written with plain numbers and leaves white a way to be reached',()=>{
   assert.doesNotMatch(filmGLSL(),/NaN|undefined|e-\d+[,)]\s*\*/);
