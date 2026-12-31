@@ -61,23 +61,13 @@ export function pictureFields(ground,{cols,rows,step,bounds:[w,n]}) {
   return {paved:out[0],span:out[1],pave:out[2],cast:out[3],fresh:out[4]};
 }
 
-const spreads=new WeakMap(),DULL=50,GUESSED='naip without infrared';
+const GUESSED='naip without infrared';
 /**
- * A picture without infrared through haze: lawn and asphalt are one grey in it, and it says nothing of ground no map outlines. (One had all its
- * greens but a tenth within 28 steps of 255; eighteen others, of nine places, within 70 to 150.)
+ * A picture whose infrared is guessed from its colours (data/imagery.js pseudoInfrared): a photograph whose infrared did not come in time, or the mosaic
+ * in its place. A dull or dry lawn is as little green in the guess as asphalt, so it says nothing of ground no map outlines: that stays what map and
+ * laser say, until the tile is made again on the true picture.
  */
-export function sayless(block) {
-  if (!block?.rgb || block.source!==GUESSED) return false;
-  if (!spreads.has(block)) {
-    const h=new Uint32Array(256),d=block.rgb;
-    let n=0,low=0,high=255;
-    for (let i=0;i<d.length;i+=44) if (d[i+3]) {h[d[i+1]]++;n++;}
-    for (let s=h[0];s<n*.05;) s+=h[++low];
-    for (let s=h[255];s<n*.05;) s+=h[--high];
-    spreads.set(block,high-low);
-  }
-  return spreads.get(block)<DULL;
-}
+export const sayless=block=>block?.source===GUESSED || block?.source==='basemap';
 
 export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','lightWide','rough','roughWide','fresh','freshWide','near','work','home','field','wood','park','arid','blind','shade','house','hall','coast','town','pave','lawn','yard'];
 /**

@@ -82,8 +82,8 @@ async function turn(signal,bounds,work) {
 }
 
 // One photograph from one server. A refusal is asked of it again (net-worker.js) before the next server is.
-async function ask(server,query,signal,limit,again) {
-  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:again?false:server===SERVERS[0]?REST:true});
+async function ask(server,query,signal,limit,again,sent=null) {
+  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,sent,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:again?false:server===SERVERS[0]?REST:true});
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
   const blob=await response.blob();
   const bitmap=await createImageBitmap(blob);
@@ -122,31 +122,55 @@ function blank(data) {
  * Colour and infrared of one block, both from the first server in the fixed order that gives both: {rgb, cir}. Where none gives
  * both, colour alone from the first that gave it ({rgb, cir:null, lost}); a mix of two surveys is never made.
  * sure: every server asked before it answered, and has no picture here. Else the one given only stands in for a better one.
+ * One that stands in and is slow is not let go when the next is asked: The National Map's two show one flight, each takes anything from
+ * three seconds to forty, and what was thrown away after nineteen left every fourth place without infrared. The first of them that is
+ * whole is taken; if that is the later one, the tile made again asks for the earlier (request, below), so a place ends on one picture.
  */
 async function inOrder(list,rgbQuery,cirQuery,signal,again) {
-  let last=new Error('NAIP service went down'),partial=null,sure=true;
-  for (const server of list) {
+  const jobs=[];
+  try {
+    for (const server of list) {
+      signal.throwIfAborted();
+      const job=attempt(server,rgbQuery,cirQuery,signal,again);
+      jobs.push(job);
+      await Promise.race([job.over,...jobs.map(j=>j.whole),...(again || server.name===PREFERRED?[]:[job.slow])]);
+      signal.throwIfAborted();
+      if (jobs.some(j=>j.pair)) break;
+    }
+    if (!jobs.some(j=>j.pair)) await Promise.race([Promise.all(jobs.map(j=>j.over)),...jobs.map(j=>j.whole)]);
     signal.throwIfAborted();
-    const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again);
-    // Without colour the infrared is no use: its wait is cut short.
-    const rgb=ask(server,rgbQuery,until,limit,again).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again);
-    const [colour,infrared]=await Promise.allSettled([rgb,cir]);
-    signal.throwIfAborted();
-    if (colour.status==='fulfilled' && infrared.status==='fulfilled') return {rgb:colour.value,cir:infrared.value,sure};
-    last=colour.reason ?? infrared.reason;
-    sure&&=Boolean(colour.reason?.none);
-    if (colour.status==='fulfilled') partial??={rgb:colour.value,cir:null,lost:infrared.reason};
-  }
-  if (partial) return partial;
-  throw Object.assign(last,{none:sure});
+    const at=jobs.findIndex(j=>j.pair),none=n=>jobs.slice(0,n).every(j=>j.none);
+    if (at>=0) return {...jobs[at].pair,sure:none(at)};
+    const partial=jobs.find(j=>j.colour);
+    if (partial) return {rgb:partial.colour,cir:null,lost:partial.error};
+    throw Object.assign(jobs.at(-1)?.error ?? new Error('NAIP service went down'),{none:none(jobs.length)});
+  } finally {for (const j of jobs) j.stop();}
+}
+/** One server's colour and infrared, asked at once. over: it has said its last word; whole: resolves only when both are there; slow: BACKUP has passed since it was asked. */
+function attempt(server,rgbQuery,cirQuery,signal,again) {
+  const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again),job={pair:null,colour:null,error:null,none:false};
+  let timer=null,tell;
+  job.slow=new Promise(done=>{tell=done;});
+  const sent=()=>{timer??=setTimeout(tell,BACKUP);};
+  // Without colour the infrared is no use: its wait is cut short.
+  const rgb=ask(server,rgbQuery,until,limit,again,sent).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again,sent);
+  job.over=Promise.allSettled([rgb,cir]).then(([colour,infrared])=>{
+    if (colour.status==='fulfilled') job.colour=colour.value;
+    if (colour.status==='fulfilled' && infrared.status==='fulfilled') job.pair={rgb:colour.value,cir:infrared.value};
+    else {job.error=colour.reason ?? infrared.reason;job.none=Boolean(colour.reason?.none);}
+  });
+  job.whole=new Promise(done=>{job.over.then(()=>{if (job.pair) done();});});
+  job.stop=()=>{clearTimeout(timer);controller.abort();};
+  return job;
 }
 // How long one request may take, ms. A service that takes twenty seconds on a busy evening is not down, and what it has begun is not thrown
 // away: asked anew it takes as long again. (One that does not answer at all is known by net-queue.js Health.)
 const PATIENCE=45000;
 // One that only stands in while the first is down gets less: it has six places, one that hangs in them holds up every tile behind it, and
 // what is made on it is made again anyway (measured with the first one down, driving at 14 m/s: a third fewer tiles stood with 45 s).
-const BACKUP=19000;
-export const patienceWith=(server,again)=>again || server.name===PREFERRED?PATIENCE:BACKUP;
+// So the next is asked beside it after BACKUP, and both are given up when that one has had as long.
+const BACKUP=19000,LAST=SERVERS.at(-1).name;
+export const patienceWith=(server,again)=>again || server.name===PREFERRED?PATIENCE:server.name===LAST?BACKUP:2*BACKUP;
 // At speed a photograph that will not come in time is given up for now: the mosaic's answer now is worth more. The tile made of it is
 // made again when there is time (tile-source.js), so what stands here does not depend on how fast one first came by.
 const waited=new Map(); // ground -> when its photograph was first asked for, so that the next tile on it does not wait as long again

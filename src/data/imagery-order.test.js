@@ -396,6 +396,43 @@ test('a service that stands in for the first is waited for less long, unless a t
   assert.equal(patienceWith({name:'USGSNAIPPlus'},true),patienceWith({name:PREFERRED},false));
 });
 
+// Time by hand: every wait runs in steps of half a second.
+const slowly=async (t,job)=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  t.mock.method(AbortSignal,'timeout',limit=>{const c=new AbortController();setTimeout(()=>c.abort(new DOMException('time is up','TimeoutError')),limit);return c.signal;});
+  let over=false,ms=0;
+  const done=job().then(value=>({value}),error=>({error})).finally(()=>{over=true;});
+  for (;!over && ms<200000;ms+=500) {t.mock.timers.tick(500);await new Promise(setImmediate);await new Promise(setImmediate);}
+  t.mock.timers.reset();
+  return {...await done,ms};
+};
+test('a slow service that stands in is kept waiting beside the next one, and the first whole pair is taken',async t=>{
+  await setVisit('beside');asked=[];
+  answer=who=>who==='geo'?{status:403,ms:0}:{status:200,ms:who==='nmI'?26000:60000};
+  const source=await worker(),{value,ms}=await slowly(t,()=>source.block(41,3,origin,signal));
+  assert.equal(value.source,'naip');
+  assert.equal(value.survey,'USGSNAIPImagery','what it had begun was not thrown away');
+  assert.ok(ms>=26000 && ms<30000,`${ms}`);
+  assert.equal(asked.filter(a=>a==='nmI rgb').length,1,'nor asked twice');
+  assert.ok(asked.includes('nmP cir'),'the next was asked meanwhile');
+  assert.equal(value.standin,true);
+});
+test('where the later one is there first it is taken for now, and the tile made again ends on the earlier one',async t=>{
+  await setVisit('later-first');
+  answer=who=>who==='geo'?{status:403,ms:0}:{status:200,ms:who==='nmI'?36000:3000};
+  const first=await slowly(t,async()=>(await worker()).block(43,3,origin,signal));
+  assert.equal(first.value.survey,'USGSNAIPPlus');
+  assert.equal(first.value.source,'naip');
+  assert.ok(first.ms<25000,`${first.ms}`);
+});
+test('services that hang are given up no later than one after the other, and colour alone is the last resort',async t=>{
+  await setVisit('hang');
+  answer=(who,band)=>who==='geo'?{status:400,ms:0}:who==='map'?{status:200,ms:0}:{status:200,ms:who==='nmI' && band==='rgb'?2000:900000};
+  const {value,ms}=await slowly(t,async()=>(await worker()).block(45,3,origin,signal));
+  assert.equal(value.source,'naip without infrared');
+  assert.ok(ms<=39000,`${ms}`);
+});
+
 test('a far patch reads the photograph of its tiles: two pictures of one service, kept, and nothing of another year',async ()=>{
   const {widePhoto}=await import('./imagery.js'),box=[2048,1024,3072,2048];
   await setVisit('wide');asked=[];answer=()=>({status:200,ms:0});

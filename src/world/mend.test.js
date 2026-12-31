@@ -39,6 +39,21 @@ test('a tile that lost its survey is made again when nothing else is wanted, and
   assert.equal(w.sent.length,2,'nothing left to do');
 });
 
+test('one so far off or so well hidden that nobody can tell is put in while the camera stands still, one in plain view is not',()=>{
+  const w=world([tile(0,0,['photographs: no infrared']),tile(4,0,['photographs: no infrared'])]),m=new Mender(w,{unseenBy:()=>false});
+  w.reveal={slight:t=>t.tx===4};
+  m.update(0);m.update(10000);
+  m.receive(whole(w.sent[0]));m.update(10001);
+  m.receive(whole(w.sent.at(-1)));
+  for (let t=10002;t<10010;t++) m.update(t);
+  assert.deepEqual(w.put,['4,0']);
+  assert.deepEqual([m.report().hand,m.report().owing],[1,1]);
+  m.atOnce=true; // a tool whose camera never turns
+  m.update(10010);
+  assert.deepEqual(w.put,['4,0','0,0']);
+  assert.equal(m.report().owing,0);
+});
+
 test('while the service is silent it is asked ever more rarely, another tile each time',()=>{
   const w=world([tile(0,0),tile(1,0)]),m=new Mender(w,{unseenBy:()=>true}),at=[];
   m.update(0);

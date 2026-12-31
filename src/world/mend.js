@@ -1,6 +1,7 @@
 // A tile whose laser survey, crop labels or any other source did not come in time is made without it and says so (tile.degraded). It is
-// made again here while it stands, and the whole tile takes its place only where nobody sees it happen: behind the loading screen, or
-// while the tile and the shadows it throws are out of the picture. Until then the better one is kept in hand.
+// made again here while it stands, and the whole tile takes its place only where nobody sees it happen: behind the loading screen, while
+// the tile and the shadows it throws are out of the picture, or where it is so small in it, or so well hidden by hills and houses, that a
+// tile could take the far country's place there too (reveal.js). Until then the better one is kept in hand.
 import * as THREE from 'three';
 import {gapTo} from './scheduler.js';
 import {better,mapless} from './map-outage.js';
@@ -32,6 +33,7 @@ export function unseen(camera,bounds,packets,light=STILL) {
 export class Mender {
   constructor(world,{unseenBy=unseen}={}) {
     Object.assign(this,{world,unseenBy});
+    this.atOnce=false; // for the tools: a camera that never turns gets each better tile as it comes
     this.reset();
   }
   reset() {
@@ -43,8 +45,12 @@ export class Mender {
     this.wide=false; // the last try found something: more than one at a time
     this.count={tried:0,failed:0,mended:0,gone:0,last:''};
   }
-  /** For the tools. */
-  report() {return {...this.count,trying:this.jobs.size,hand:this.hand.size};}
+  /** For the tools. owing: tiles that stand without a source and are still to be asked for. */
+  report() {
+    let owing=0;
+    for (const tile of this.world.tiles.values()) owing+=tile.degraded.length>0 && !((this.known.get(tile)?.tries ?? 0)>=TRIES || tile.rest || broken(tile));
+    return {...this.count,trying:this.jobs.size,hand:this.hand.size,owing};
+  }
 
   /** Each frame. */
   update(now=performance.now()) {
@@ -57,7 +63,7 @@ export class Mender {
     for (const [key,j] of this.jobs) if (w.tiles.get(key)!==j.tile || w.owed || w.pending.size>w.workers.length && !other(j.tile)) this.cancel(key,j);
     // One a frame, and never in the frame in which another tile is put in.
     if (this.hand.size && !w.fresh && !w.queue.length) for (const [key,{tile,data}] of this.hand) {
-      if (w.quick || !tile.shown || w.view && this.hidden(tile,data.meshes)) {
+      if (w.quick || this.atOnce || !tile.shown || w.view && (this.hidden(tile,data.meshes) || w.reveal?.slight(tile,now))) {
         this.hand.delete(key);
         w.exchange(tile,data);
         this.count.mended++;
