@@ -109,13 +109,22 @@ function arrow(paint,origin,dx,dz,turns,size='standard') {
 /** Length of a lane-use arrow. */
 const arrowLength=(turns,size)=>{const s=ARROW_SIZE[size],t=turns.includes('s'),k=/[lr]/.test(turns);return t && k?s.both:t?s.through:s.turn;};
 
+/** How far from its end a shared turn lane is the left-turn pocket of the traffic that comes to a signal there (0: it is none): what queues
+ *  in a cycle and no more than two fifths of the block; all of a short piece that a drive or an alley cuts off the block (far: its other arm). */
+export const pocketOf=(edge,arm,far)=>{
+  if (arm?.control!=='signal' || !(edge.centre>0) || edge.oneway || bayOf(edge)) return 0;
+  const run=edge.length-arm.trim;
+  return run>45?arm.trim+Math.min(48,run*.4):run>12 && (!far || far.control==='none')?edge.length:0;
+};
+
 function edgeLines(paint,edge,s0,s1) {
   paintLines(paint,edge,s0,s1);
   if (!edge.centre || edge.oneway || bayOf(edge)) return;
-  // Arrows facing both ways in a shared turn lane.
-  const end=Math.min(s1,edge.length);
+  // Arrows facing both ways in a shared turn lane, between its pockets.
+  const [lo,hi]=paint.pocket ?? [0,edge.length],end=Math.min(s1,hi);
+  if (lo>0) s0=Math.max(s0,lo-30);
   const size=arrowSize(edge),L=arrowLength('l',size);
-  for (let d=s0+46;d<end-46;d+=92) for (const sign of [1,-1]) {
+  for (let d=s0+46;d<end-(hi<edge.length?16:46);d+=92) for (const sign of [1,-1]) {
     const p=pointAt(edge.points,d+sign*3.4-sign*L/2);
     arrow(paint,[p.x,p.z],p.dx*sign,p.dz*sign,'l',size);
   }
@@ -411,7 +420,10 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       layWear(paint,edge,from,edge.length-to,on);
     }
     if (B && edge.turnFit) mergeGuide(paint,edge,crossings.get(B),WHITE);
+    const pockets=[pocketOf(edge,A,B),pocketOf(edge,B,A)];
+    paint.pocket=pockets[0] || pockets[1]?[pockets[0],edge.length-pockets[1]]:null;
     for (const [a,b] of clear(Math.max(A?inset(A):0,edge.flareA?Math.min(18,edge.length*.55):0),edge.length-Math.max(B?inset(B):0,edge.flareB?Math.min(18,edge.length*.55):0))) edgeLines(paint,edge,a,b);
+    paint.pocket=null;
     layEdgeBreaks(paint,edge,A?A.trim+2:0,edge.length-(B?B.trim+2:0),surfaceAt);
     for (const arm of [A,B]) {
       if (!arm || arm.control!=='none' || arm.crosswalk || !sideLeg(edge,arm.end)) continue;
@@ -483,7 +495,10 @@ export function buildMarkings(network,controls,vectors,bounds,field,surfaceAt,st
       // A bay used one way (sides.js bayOf): its arrows in the bay's middle, for the way it serves only, whatever the control.
       const bay=bayOf(edge),mid=(edge.axis ?? 0)*(away?1:-1);
       if (bay) {if ((bay==='forward')===(arm.end==='b')) for (const d of bayStations(edge,arm,stop,arrowLength('l',size))) lay(mid,d,'l');}
-      else if (edge.centre && arm.control==='signal' && edge.length>arm.trim+45) for (const d of arrowStations(edge,arm,stop,arrowLength('l',size),false)) lay(mid,d,'l');
+      else {
+        const L=arrowLength('l',size),pocket=pocketOf(edge,arm,arm.end==='a'?B:A);
+        if (pocket) for (const d of arrowStations(edge,arm,stop,L,false)) if (d+L<pocket) lay(mid,d,'l');
+      }
       // Surveyed turn lanes (OSM turn:lanes, at the end of the mapped way) paint what each lane may do.
       const told=surveyedArrows(edge,arm,entering.length);
       if (told) {

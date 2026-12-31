@@ -72,3 +72,10 @@ test('the ground past a pavement is read over both sides, so a street across a s
   assert.deepEqual(edgeStep(line,4,(x,z)=>z>0?0:null,null),{step:null,green:null});
   assert.deepEqual(edgeStep(line,4,null,null),{step:null,green:null});
 });
+
+test('a street made wider for the centre lane in its photograph keeps the kerb its walk speaks for',()=>{
+  const at=[[0,0],[200,0]],read=edgeReader({roads:[],paths:[],imagery:picture(true),housing:null}),road={cls:'primary',facts:{}};
+  const kerb=section=>read(road,at,{density:3,...section}).kerb,before=kerb({half:4.5});
+  assert.ok(kerb({half:7.6})<before-.3);
+  assert.equal(kerb({half:7.6,centre:3.6,addCentre:'photo'}),before);
+});
