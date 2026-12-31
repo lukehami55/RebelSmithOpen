@@ -104,11 +104,12 @@ export function campusUse(f,b,town=false) {
 
 /**
  * When it was built, as 'old' (to 1945), 'mid' (to 1985) or 'new', with how sure that is.
- * A mapped year settles it. Else by what each time built: narrow plans under steep roofs and many short wings; long flat slabs and towers of
+ * A mapped year settles it, or what the table of halls says (told: old map sheets, known years; data/housing.js). Else by what each time built: narrow plans under steep roofs and many short wings; long flat slabs and towers of
  * rooms; deep plans, tall storeys and halls for sport, health and research.
  */
-export function campusAge(f,b,use,{obs=null,built=0,roll=.5,local=null,vault=null}={}) {
+export function campusAge(f,b,use,{obs=null,built=0,roll=.5,local=null,vault=null,told=null}={}) {
   if (f.year) return {age:f.year<1946?'old':f.year<1986?'mid':'new',sure:1};
+  if (told) return {age:told.age,sure:told.sure};
   const name=fold(b.name);
   if (greek(name)) return {age:'old',sure:.6};
   const corners=local?.length ?? 0,twin=corners>7?mirrored(local):0;
@@ -192,8 +193,10 @@ export function unseenRoof(use,age,{wid=0,courts=false,roll=0},n) {
   return roll%7<4?'gabled':'hipped';
 }
 
+/** The usual storey, m. Halls of today have higher ones the taller they are: 4.1 m in low ones, 4.8 at 22 m, 5.1 from 26 m (143 with height and floors on the map). */
+export const storey=(use,age,h=0)=>use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:age==='new'?Math.max(use==='lab'?4.5:0,4.05+Math.max(0,Math.min(1.05,(h-13)*.08))):4.05;
 export function campusStoreys(use,age,height,levels,top=0,least=2.7) {
-  const fh=use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:use==='lab' && age==='new'?4.5:4.05;
+  const fh=storey(use,age,height);
   const open=/^(rec|arts|plant)$/.test(use) || use==='museum' && age!=='old';
   const h=height || (levels || (open?2:use==='hall'?3:2))*fh+.9;
   if (open) return {n:Math.max(1,Math.min(levels || 9,Math.round((h-.9)/5.2))),h};

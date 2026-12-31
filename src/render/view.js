@@ -68,7 +68,7 @@ export function createView(canvas,settings,tier) {
     // Scatter only HDR highlights, before the film curve. The HUD stays crisp.
     const glow=guardBloom(new BloomEffect({blendFunction:BlendFunction.ADD,luminanceThreshold:.95,luminanceSmoothing:.5,intensity:.2,levels:6,radius:.68}));
     env.uMirror.value=1;
-    light=meter();
+    light=meter(camera);
     composer.addPass(light.pass);
     const street=streetMirror(camera,glow);
     composer.addPass(soft=street.soft);
@@ -99,6 +99,10 @@ export function createView(canvas,settings,tier) {
       sky.probe.intensity=sky.ambient;
       renderer.toneMappingExposure=EXPOSURE*sky.exposure;
     },
+    /** Once a turn of the loop, with a picture or without: the light meter tells a picture that was held from a frame that took long. */
+    turn() {if (light) light.pass.turns++;},
+    /** The next picture has nothing to do with the last: the light meter starts right. */
+    cut() {if (light) light.pass.fresh=true;},
     /** The air of a region. */
     air({biome}) {scene.fog.density=CLEAR[biome] ?? CLEAR.default;},
     /** High tier: one more full-screen effect before the last pass. Returns its pass (switch with .enabled), or null. */
@@ -135,6 +139,8 @@ export function createView(canvas,settings,tier) {
       try {composer.render();} finally {renderer.render=draw;ahead(programs.length===n);}
       return programs.length-n;
     },
+    /** The next picture draws what rests in dry weather once more: some of it may have been given another program since (smoke, as the scene has it). */
+    again() {if (soft) soft.ahead=true;if (veil) veil.ahead=true;},
     /** Links the programs of root's objects as the frame will draw them (scene: lights, fog), and nothing else. */
     compileOnly(root,camera,scene) {
       const target=renderer.getRenderTarget();

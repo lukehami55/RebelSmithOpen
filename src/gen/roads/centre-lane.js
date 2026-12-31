@@ -1,9 +1,9 @@
 // A shared centre turn lane the survey's count left out. OSM `lanes` should count a two-way left-turn lane, but mappers often give
 // only the through lanes (2+2 on a five-lane arterial). A centre lane is drawn only on evidence: the federal inventory says the middle
 // turns (TURN_LANES_L 3) on this piece, or on the same street straight on (the inventory surveys turn lanes on sample sections only, so a
-// silent record between two that turn is a gap, not a no), or the map counts it there. Extra pavement is not evidence: kerb parking,
-// shoulders and bridge decks take room too. (The photograph is no help here: at NAIP's 0.5 m a centre line's yellow stands about 0.02
-// above the asphalt in chroma, too little to tell a turn lane's two lines from a double yellow.)
+// silent record between two that turn is a gap, not a no), the map counts it there, or the photograph shows it (centre-read.js: no pixel
+// does, the street added up along its length does). Extra pavement alone is not evidence: kerb parking, shoulders and bridge decks take
+// room too.
 import {lengthOf} from '../../core/line.js';
 import {medianOf,surveyedLanes} from './lane-count.js';
 
@@ -42,23 +42,53 @@ export function centreFact(road) {
   return null;
 }
 
+// How sure the photograph must be (centre-read.js): of 1100 plain streets one in 120 passes, of those with a centre lane two in three.
+// A mapper who counted each direction's lanes and none between is seldom wrong, so more is asked there.
+const SURE=.8,SURER=.95,LIKELY=.45,HINT=.15,SHORT=100;
+/** What the photograph is asked of a piece whose record has no lane in the middle: {lanes (each way), sure}, or null (not asked). */
+export function centreAsked(road) {
+  if (road.oneway || road.link || road.tunnel || !RANKED.test(road.cls) || road.facts?.unmarked || road.facts?.divider) return null;
+  const s=surveyedLanes(road),tags=road.facts?.tags ?? {},h=road.facts?.hpms;
+  if (s && (s.centre || s.single || s.lanes[0]!==s.lanes[1]) || medianOf(h,null) || Object.keys(tags).some(k=>/^(turn:lanes|lanes:both_ways)/.test(k))) return null;
+  return {lanes:s?.lanes[0] ?? 1,sure:tags['lanes:forward'] || tags['lanes:backward']?SURER:SURE};
+}
+/**
+ * Pieces the photograph shows a centre lane on. odds(road,lanes) -> 0..1 or null. A short piece shows little: up to SHORT metres (every tile
+ * that builds it reads both its neighbours too) one that is likely takes the word of a sure neighbour straight on, and one hidden by trees
+ * or cars, or a bridge, that of two.
+ */
+export function centreShown(roads,odds) {
+  const asked=new Map(),sure=new Set();
+  for (const r of roads) {
+    const q=r.points?.length>1 && centreAsked(r);
+    if (!q) continue;
+    const p=r.bridge?null:odds(r,q.lanes);
+    asked.set(r,p);
+    if (p>=q.sure) sure.add(r);
+  }
+  if (!sure.size) return sure;
+  const next=straightOn(roads),out=new Set(sure);
+  for (const [r,p] of asked) {
+    if (sure.has(r) || p!=null && p<HINT || lengthOf(r.read ?? r.points)>SHORT) continue;
+    const sides=[0,1].filter(end=>{const n=next(r,end)?.o;return n && (sure.has(n) || centreFact(n)===true);}).length;
+    if (sides===2 || sides && p>=LIKELY) out.add(r);
+  }
+  return out;
+}
+
 // How far along its street a piece looks for the inventory's answer, its own length included. A tile holds every map piece within
 // 484 m of it (data/roads.js) and reads sections for those within 104 m: so every tile that reads a piece holds the whole walk.
 export const NEAR_REACH=380;
 const lanesOf=r=>String(surveyedLanes(r)?.lanes ?? '');
 const endOf=(r,end)=>{const p=r.points,n=p.length-1,[a,b]=end?[p[n-1],p[n]]:[p[1],p[0]],l=Math.hypot(b[0]-a[0],b[1]-a[1]) || 1;return {key:r.joints?.find(j=>j.i===(end?n:0))?.key,dx:(b[0]-a[0])/l,dz:(b[1]-a[1])/l};};
 
-/**
- * Pieces whose own facts are silent on a centre lane but whose street, straight on within NEAR_REACH, is surveyed with one (and with no
- * known other answer between). roads: map pieces with facts and joints. Returns a Set. Pure: the answer follows from the facts alone.
- */
-export function centreAlong(roads,reach=NEAR_REACH) {
+/** (piece, end 0|1) -> the piece of the same street that carries it straight on there: {o, end (it leaves by)} or null. */
+function straightOn(roads) {
   const at=new Map();
   for (const r of roads) for (const j of r.joints ?? []) {let l=at.get(j.key);if (!l) at.set(j.key,l=[]);l.push(r);}
-  const out=new Set();
   const kin=(r,o)=>o!==r && o.cls===r.cls && !o.link && !o.oneway && (!r.name || !o.name || o.name===r.name) && lanesOf(o)===lanesOf(r);
   // From piece r out of its `end`, the straightest kin piece leaving that joint: [piece, the end it leaves by] or null.
-  const next=(r,end)=>{
+  return (r,end)=>{
     const e=endOf(r,end);
     if (!e.key) return null;
     let best=null;
@@ -74,6 +104,14 @@ export function centreAlong(roads,reach=NEAR_REACH) {
     }
     return best;
   };
+}
+
+/**
+ * Pieces whose own facts are silent on a centre lane but whose street, straight on within NEAR_REACH, is surveyed with one (and with no
+ * known other answer between). roads: map pieces with facts and joints. Returns a Set. Pure: the answer follows from the facts alone.
+ */
+export function centreAlong(roads,reach=NEAR_REACH) {
+  const next=straightOn(roads),out=new Set();
   for (const r of roads) {
     if (r.oneway || r.link || !RANKED.test(r.cls) || !r.points || r.points.length<2 || centreFact(r)!==null) continue;
     let used=lengthOf(r.points);

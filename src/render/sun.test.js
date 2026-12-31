@@ -26,6 +26,21 @@ test('coincident outer steps keep the wide map and its transform together for at
   sun.dispose();
 });
 
+test('the depth to which the finest map answers goes with the viewer, not in jumps',()=>{
+  const sun=createSun(new T.Scene(),new T.Vector3(.95,.3,.1).normalize(),'high'),at=new T.Vector3(),forward=new T.Vector3(1,0,0);
+  let last=null,middle=0;
+  for (let x=0;x<200;x+=.5) {
+    for (const c of sun.cascades) c.light.shadow.needsUpdate=false;
+    sun.update(at.set(x,0,0),forward);
+    const [c,m]=sun.cascades;
+    if (last!==null) assert.ok(Math.abs(c.w-last)<1.1,'at '+x);
+    if (m.light.shadow.needsUpdate) middle++;
+    last=c.w;
+  }
+  assert.ok(middle<25,'the middle map still rests: '+middle);
+  sun.dispose();
+});
+
 test('the middle blend follows the eye across cached map steps and still admits dirty casters',()=>{
   for (const quality of ['low','balanced','high']) {
     const sun=createSun(new T.Scene(),new T.Vector3(0,1,0),quality);

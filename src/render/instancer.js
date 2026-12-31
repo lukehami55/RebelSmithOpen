@@ -280,11 +280,11 @@ export class Instancer {
   }
   /** Heavy casters are put in order again when the shadow maps have moved some way. */
   sort() {
-    const [x,y]=cascadeAt(),version=cascadeVersion(),s=this.sorted;
+    const [x,y,w]=cascadeAt(),version=cascadeVersion(),s=this.sorted;
     if (!Number.isFinite(x)) return;
-    const far=s?Math.hypot(x-s.x,y-s.y):Infinity;
+    const far=s?Math.hypot(x-s.x,y-s.y,w-s.w):Infinity;
     if (s && s.version===version && far<ROOM*.7) return;
-    this.sorted={x,y,version};
+    this.sorted={x,y,w,version};
     for (const [kind,pool] of this.kinds) if (pool.heavy) {
       this.dirty.add(kind);
       // A leap: what was drawn into the maps meanwhile may lack some.

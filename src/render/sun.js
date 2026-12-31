@@ -117,11 +117,13 @@ export function createSun(scene,direction,quality='balanced',color=[1,.95,.86],i
       let middleMoved=false;
       cascades.forEach((c,i)=>{
         p.copy(focus).addScaledVector(ahead,c.half*LEAN[i]);
+        // In depth the finest goes with the viewer, for past its depth the next map answers (chunks.js): with steps of 24 m that border jumped,
+        // and with it the shade of all that stood there. The others are drawn anew for every such step.
         // Move the middle map in whole blocks of texels. Its blend
         // still follows the viewer continuously, independent of redraws.
         const step=c.texel*(i===0?1:i===1?c.size/32:32);
         const u=p.dot(right),v=p.dot(top);
-        const x=Math.round(u/step)*step,y=Math.round(v/step)*step,w=Math.round(p.dot(direction)/24)*24;
+        const x=Math.round(u/step)*step,y=Math.round(v/step)*step,deep=i?24:.25,w=Math.round(p.dot(direction)/deep)*deep;
         if (i===1) {
           // Our fixed PCF kernel leaves both outer shadowRadius uniforms
           // free. Carry the blend centre in half-widths (chunks.js).
