@@ -10,6 +10,9 @@ const SHOW=70,AHEAD=220,LOAD=1.6e6;
 // A tile that comes late (world.late: still being made when the player came in, or when it came near) waits until it can take its place
 // unnoticed, but not nearer than HOLD metres or REACH seconds, nor for someone faster than FAST (m/s).
 const HOLD=210,REACH=6,FAST=45,ASK=120; // ASK: ms between two looks at one tile
+// For someone who stands still that moment may never come: after LONG ms in full view it goes in all the same, and what stood for it melts away.
+// One at a time: the next when GAP ms have passed.
+const LONG=10000,STILL=2,GAP=2000; // STILL: m/s
 // The far country stands for a tile until all it draws with is ready (world.fitted: render/prepare.js), but for at most LINK ms (near, far
 // off), and not where the player is about to stand on it.
 const LINK=[3000,8000],STAND=40;
@@ -31,6 +34,13 @@ export class Reveal {
   get speed() {const p=this.world.player;return Math.hypot(p?.vx ?? 0,p?.vz ?? 0);}
   /** Too fast to wait for a moment that nobody can tell? Not on the way down to the start (stream.active: in play), which looks fast too. */
   get rushed() {return this.speed>FAST && Boolean(this.world.stream?.active);}
+  /** Has it waited long enough in the sight of someone who does not move? On the move it comes near or out of the picture by itself. */
+  long(tile,now=performance.now()) {
+    if (this.speed>STILL) {tile.plainAt=0;return false;}
+    if (now-(tile.plainAt||=now)<=LONG || now-(this.longAt ?? -Infinity)<GAP) return false;
+    this.longAt=now;
+    return true;
+  }
   /** May it take the far country's place now? Always, unless it came late (world.late): then where nobody can tell. */
   unnoticed(tile,gap,now=performance.now()) {
     const w=this.world;
@@ -88,7 +98,7 @@ export class Reveal {
       if (gap<this.world.radius+SHOW+AHEAD && !this.ready(tile,gap)) continue;
       // Sent ahead, it shows as it comes near the player, or near the eye where that stands far behind (a ball in flight).
       const eye=this.world.eye,seen=tile.sent1 && eye && gapTo(eye.x,eye.z,tile.tx,tile.tz)<this.world.radius*.9;
-      if (this.at(tile,gap) || tile.sent1 && (gap<this.world.radius+SHOW || seen) && (this.rushed || this.unnoticed(tile,gap))) {this.show(tile);return;}
+      if (this.at(tile,gap) || tile.sent1 && (gap<this.world.radius+SHOW || seen) && (this.rushed || this.unnoticed(tile,gap) || this.long(tile))) {this.show(tile);return;}
       // A place asked for besides the player's (world.also: where a ball in flight comes down) is sent whole, nearest the way first.
       const asked=!tile.sent1 && this.world.also?.some(a=>a.send && gapTo(a.x,a.z,tile.tx,tile.tz)<=a.r);
       if (!tile.sent1 && (asked || gap<this.world.radius+SHOW+AHEAD) && (asked?-1e6+gap:gap)<least) {least=asked?-1e6+gap:gap;next=tile;}
