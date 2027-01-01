@@ -33,9 +33,7 @@ function layPitched(p,tile) {
   const under=new Set();
   for (const {c,near,s,solid:d} of dormers) {const n=s<2?near:-near,q=p.reg.frame.world(...(s%2?[c,n]:[n,c])),far=e=>segmentDistance(...q,e.a,e.b),e=edges.reduce((a,e)=>far(e)<far(a)?e:a);d.foot=top(e);under.add(e.i);}
   // A long front with no window or gable in its roof has a middle that stands forward under a gable: with them one in eight of such halls, and 21 of 57 have one on photographs.
-  // None where the roof already ends in a gable of its own over the middle of that front.
-  const own=()=>{const [u,v]=p.reg.frame.local(...front.at(front.len/2,-.6));return Math.max(0,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v)))>top(front)+1.2;};
-  const middle=front && !under.has(front.i) && !own()?Math.max(.2,pitch.solids[0].slope):0;
+  const middle=front && !under.has(front.i)?Math.max(.2,pitch.solids[0].slope):0;
   return {g,edges,find,floor,pitch,dormers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,middle:e===front?middle:0,bay:e===front && p.campus.bay?.i===e.i && p.campus.bay.deep,glassAt:glassEnd(look,e,0,e.len)})};
 }
 /** A wall in pieces where the eaves over it step by more than half a storey: rise(s) is their height at s. A short dip or a short peak starts no piece of its own. */
