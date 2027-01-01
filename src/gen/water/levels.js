@@ -153,12 +153,23 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
   // Beside a line only the nodes on one's own side count.
   const split=bars?new Uint8Array(size*size):null;
   if (bars) for (let r=0;r<size;r++) for (let c=0;c<size;c++) if (bars.near(w+(c+.5)*LATTICE,n+(r+.5)*LATTICE,LATTICE*.75)) split[r*size+c]=1;
-  const local=new Map();
+  const inside=new Map(),local=new Map(),about=(kept,cell,i,j,r)=>{
+    let lines=kept.get(cell);
+    if (!lines) kept.set(cell,lines=bars.round(w+(i+.5)*LATTICE,n+(j+.5)*LATTICE,r));
+    return lines;
+  };
   const mine=(x,z,i,j)=>{
     const cell=j*size+i;
-    if (!local.has(cell)) local.set(cell,bars.round(w+(i+.5)*LATTICE,n+(j+.5)*LATTICE,LATTICE*3));
-    const lines=local.get(cell);
-    let sum=0,t=0,best=Infinity,held=NaN;
+    let sum=0,t=0,best=Infinity,held=NaN,lines=about(inside,cell,i,j,LATTICE*.5+.01);
+    // The cell's own corners settle it nearly always; only a point shut off from them looks further.
+    for (let q=j;q<=j+1;q++) for (let p=i;p<=i+1;p++) {
+      const y=out[q*size+p],nx=w+p*LATTICE,nz=n+q*LATTICE;
+      if (p>=size || q>=size || Number.isNaN(y) || Math.abs(nx-x)>=LATTICE || Math.abs(nz-z)>=LATTICE || lines.parts(x,z,nx,nz)) continue;
+      const g=(1-Math.abs(nx-x)/LATTICE)*(1-Math.abs(nz-z)/LATTICE);
+      sum+=y*g;t+=g;
+    }
+    if (t>.02) return sum/t;
+    sum=t=0;lines=about(local,cell,i,j,LATTICE*3);
     for (let q=j-2;q<=j+3;q++) for (let p=i-2;p<=i+3;p++) {
       if (p<0 || q<0 || p>=size || q>=size || Number.isNaN(out[q*size+p])) continue;
       const nx=w+p*LATTICE,nz=n+q*LATTICE,g=(1-Math.abs(nx-x)/LATTICE)*(1-Math.abs(nz-z)/LATTICE),near=Math.abs(nx-x)<LATTICE && Math.abs(nz-z)<LATTICE,d=Math.hypot(nx-x,nz-z);
