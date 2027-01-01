@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {attachedHeight,mappedOr} from './plan.js';
+import {attachedHeight,mappedOr,surveyed} from './plan.js';
+import {massing} from './classify.js';
 
 test('a weak ridge across a party wall cannot turn a mapped shop into a tower',()=>{
   const f={levels:4,wid:7,near:{touching:2},height:48.6,seen:{good:false,eave:6.5}};
@@ -20,4 +21,28 @@ test('returns that read a storey short never lower a mapped height; a map far of
   // The highest returns a storey under the map's height: the map is high (one-storey bank mapped at 8.2 m, roof read at 5.8 m).
   assert.equal(mappedOr({height:8.2},5.8,5.8),5.8);
   assert.equal(mappedOr({height:8.2},7.4,6.1),8.2);
+});
+
+test('a well-read roof overrules a map that says more, but not a map that is newer than the flight',()=>{
+  const flat={flat:true,eave:12,ridge:12.8,levels:[{y:12.2,area:900}]};
+  // Level within a storey: the deck. A low part beside a tall one: no higher than the highest returns.
+  assert.equal(surveyed({height:16.7,area:1000},flat,16.7),12.7);
+  assert.equal(surveyed({height:22,area:1000},{flat:true,eave:5,ridge:19,levels:[{y:5,area:400}]},22),19);
+  assert.equal(surveyed({height:11,area:1000},{flat:true,eave:5,ridge:19,levels:[{y:5,area:400}]},11),11);
+  assert.equal(surveyed({height:14,area:1000},{flat:false,eave:8,ridge:12.5,levels:null},14),12.5);
+  // The height is not the map's, or the map has none.
+  assert.equal(surveyed({height:9,area:1000},flat,12.7),12.7);
+  assert.equal(surveyed({area:1000},flat,12.7),12.7);
+  // Raised since: a later year, or floors that bear out a height more than twice what was seen. One figure alone may be a slip.
+  assert.equal(surveyed({height:16.7,area:1000},flat,12.7,true),16.7);
+  assert.equal(surveyed({height:30,levels:8,area:1000},flat,12.7),30);
+  assert.equal(surveyed({height:30,area:1000},flat,12.7),12.7);
+  assert.equal(surveyed({height:30,levels:2,area:1000},flat,12.7),12.7);
+});
+
+test('a shop of one tall floor stands as high as it was measured',()=>{
+  const f={area:300,height:6.1,levels:0,region:{},near:{},seen:{good:true,flat:true,eave:5.6,ridge:6}};
+  assert.equal(massing('mainstreet',f,()=>0).height,6.1);
+  assert.equal(massing('mainstreet',{...f,seen:{...f.seen,good:false}},()=>0).height,4.7);
+  assert.equal(massing('mainstreet',{...f,height:7.2},()=>0).storeys,2);
 });

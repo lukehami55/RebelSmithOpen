@@ -63,6 +63,7 @@ import {confirmedGone} from './absence.js';
 import {venueClaims} from '../venues/find.js';
 import {beside} from './claims.js';
 
+const HOMELY=new Set(['house','mobilehome','townhouse','rowhouse','tripledecker','apartment','garage','shed','strip-garage','barn']);
 export const RESIDENTIAL=new Set(['house','mobilehome','rowhouse','tripledecker','townhouse','apartment']);
 const SLAB=new Set(['florida','desert','california','texas','hawaii','highdesert']);
 export const isSlab=region=>SLAB.has(region.biome);
@@ -252,6 +253,7 @@ export function planBuildings(tile) {
     r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
     else {
+      if (!r.parts && r.obs?.good && !HOMELY.has(r.kind)) r.f.height=surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year);
       if (letters.has(r)) r.b={...r.b,name:letters.get(r)};
       // What is no larger than a home stays one, with the letters on it.
       r.letters=r.kind==='house' && homeSized(r)?lettersOf(r.b.name):null;
@@ -260,6 +262,7 @@ export function planBuildings(tile) {
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
+      if (r.obs?.good && !HOMELY.has(r.kind)) r.f.height=surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year);
       r.parts=null;
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+(r.b.family ?? r.b.id))%MODELS;
@@ -546,6 +549,20 @@ export function mappedOr(b,ridge,seen) {
   const mapped=b.height>0?b.height:0;
   // The eave may read a storey short; the highest returns do not: a ridge more than a quarter under the map's height means the map is high.
   return mapped && Math.max(seen,ridge)>=mapped*.75 && seen<mapped?mapped:seen;
+}
+
+/**
+ * How tall a building other than a home is whose roof the survey saw well, where `height` came from the map: 133 of 46 places stood 3.9 m off by the map, 2.7 by this.
+ * No higher than its highest returns, and where low and high edge of a flat roof are one storey or less apart, as high as its deck. What was built or raised after
+ * the flight keeps the map's word: where the map gives a later year (`later`), or where its floors bear out a height more than twice what was seen.
+ */
+export function surveyed(b,obs,height,later=false) {
+  const {ridge,eave,flat}=obs,per=b.levels>1?b.height/b.levels:0;
+  if (!(b.height>0)) return height;
+  if (later || ridge<b.height*.5 && per>2.6 && per<5.6) return Math.max(height,b.height);
+  if (height!==b.height) return height;
+  const deck=obs.levels?.find(l=>l.area>b.area*.18);
+  return Math.min(height,flat && ridge-eave<3 && deck?deck.y+.5:ridge);
 }
 
 // Across a party wall the return from a tall neighbour can make a
