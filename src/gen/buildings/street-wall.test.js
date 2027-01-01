@@ -126,12 +126,13 @@ test('deep shops wall to wall are no rows of rented units, though such a firm is
   assert.ok(units.every(r=>r.kind==='warehouse' && r.storage));
 });
 
-test('the low bank with its lanes is not made of a tall one, nor of one among shops',()=>{
+test('the low bank is not made of a tall one; a low one among shops is a bank to look at, no row of shop windows',()=>{
   const bank=(o={},height=5.5)=>tradeOf({b:{kind:'',name:''},kind:'office',f:{area:600,height},massing:{storeys:1},biz:{tenants:[{place:{category:'bank',kinds:['bank'],confidence:.9}}]},...o});
   assert.equal(bank(),'bank');
   assert.equal(bank({massing:{storeys:4}},16),'');
   assert.equal(bank({},12),'');
-  assert.equal(bank({kind:'mainstreet'}),'');
+  assert.equal(bank({kind:'mainstreet'}),'bank');
+  assert.equal(bank({kind:'mainstreet',massing:{storeys:3}},10.9),'');
 });
 
 test('one business that fills a building by itself keeps it; close beside another or wall to wall it is a front of the row',()=>{
