@@ -178,7 +178,7 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
     // One level deck over most of the footprint is how high it is: a tall hall on one floor, or more floors than the map counts.
     if (seen?.good && seen.flat && seen.deck) {
       const h=seen.deck,n=s===1 && h<14 || h<s*6.2+1.5?s:Math.min(12,Math.round((h-.6)/3.9));
-      if (h>n*3) return {storeys:n,mapped,height:h,seen:true};
+      if (h>n*3) return {storeys:n,mapped,height:h+.45,seen:true}; // the wall stands .95 over the roof, and h is .5 over it
     }
     // Older attached shops can have a high sales floor plus a parapet.
     // Keep their measured cornice instead of shortening an entire block

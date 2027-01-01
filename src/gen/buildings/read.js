@@ -33,10 +33,10 @@ export function readRoof(roof,frame,footArea) {
     confidence:roof.confidence,good,through:through || undefined,tree:roof.treeCover ?? 0,planes,own,cells:roof.cells ?? null,...(roof.low && {low:roof.low}),dots:good && roof.dots?dotsIn(roof.dots,frame):null,loose:!good && home && roof.dots?dotsIn(roof.dots,frame):null,levels:flat && good?readLevels(planes,footArea):null};
 }
 
-/** The foot of a flat roof, where a strip of something low beside it (a porch, a yard, an ell) was taken for it: the height most of it has. */
+/** The height most of a flat roof has, not that of its lowest edge or of a strip of something low beside it (a porch, a yard, an ell). */
 function mainDeck(planes,eave) {
   const ys=roofSamples({planes},()=>true).map(q=>q[2]).sort((a,b)=>a-b),mid=ys[ys.length>>1];
-  return ys.length>=12 && mid>eave+1.5 && ys.filter(y=>y<mid-1.5).length<ys.length*.35?mid:eave;
+  return ys.length>=12 && mid>eave && ys.filter(y=>y<mid-1.5).length<ys.length*.35?mid:eave;
 }
 
 /** Single returns of a roof in the building's own frame: [[u,v,metres above its ground]...]. */

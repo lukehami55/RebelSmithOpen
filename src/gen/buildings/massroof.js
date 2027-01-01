@@ -122,6 +122,9 @@ export function roofLevels(p) {
   return {base:base.y,raised:kept};
 }
 
+/** The same for the level roof of a home, over the floor it is built from, wherever that lies on the ground; 0 without a good survey. */
+export const flatMeasured=(p,floor)=>p.obs?.good?p.obs.ground+p.obs.eave-floor:0;
+
 /** Top of the walls: a measured roof keeps its own height over the sea. */
 export const wallTop=(p,floor,least=3)=>Math.max(floor+least,p.obs && p.massing.seen?p.obs.ground+p.massing.height:floor+p.massing.height);
 
@@ -271,7 +274,7 @@ export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   }
 }
 
-/** Decks measured above the main one. o: {y0 (world roof height), on (r) -> whether it stands on this roof, ground, code, colour, roof:{code,colour}, facade|null} */
+/** Decks measured above the main one. o: {y0 (world roof height), on (r) -> whether it stands on this roof, ground, code, colour, roof:{code,colour}, facade|null, home: a storey of a house, which has windows when it is one high} */
 export function raisedDecks(sink,p,o) {
   const levels=roofLevels(p),avoid=[];
   if (!levels) return avoid;
@@ -281,7 +284,7 @@ export function raisedDecks(sink,p,o) {
     if (top<o.y0+1.4 || o.on && !o.on(r)) continue;
     const ring=[[r.u-r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v+r.d/2],[r.u-r.w/2,r.v+r.d/2]].map(q=>f.world(...q));
     flatRoof(sink,{ring,y:top-.45,parapet:.45,thick:.2,code:o.roof.code,colour:o.roof.colour,coping:scale(o.colour,.6),seed:p.seed,frame:f,inner:scale(o.colour,.8)});
-    const windows=o.facade && top-o.y0>5 && r.w*r.d>110,levelsUp=windows?Math.max(1,Math.round((top-.8-o.y0)/o.facade.floorH)):0;
+    const windows=o.facade && top-o.y0>(o.home?2.4:5) && r.w*r.d>(o.home?40:110),levelsUp=windows?Math.max(1,Math.round((top-.8-o.y0)/o.facade.floorH)):0;
     for (const e of ringEdges(ring)) {
       if (windows) {
         facadeQuad(sink,e,0,e.len,o.y0,top-.8,{floorH:(top-.8-o.y0)/levelsUp,bay:o.facade.bay,style:o.facade.style,colour:o.colour,seed:p.seed});
