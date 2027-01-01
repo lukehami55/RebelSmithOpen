@@ -3,7 +3,7 @@ import {ringEdges,courtyards} from './flat.js';
 import {polygon,box,post} from './mesh.js';
 import {gradeAlong} from './site.js';
 import {hallFloor,mainFront,plinth} from './retail.js';
-import {emitPitch,measuredPitch} from './massroof.js';
+import {emitPitch,measuredPitch,withDeck} from './massroof.js';
 import {entranceSteps} from './civic.js';
 import {decompose} from './wings.js';
 import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,glassEnd,shifted,streetWall} from './campus-kit.js';
@@ -21,7 +21,7 @@ export function pitchedCampus(p,tile) {
   return laid.get(p);
 }
 function layPitched(p,tile) {
-  const g=gradeAlong(tile,p.reg.ring),whole=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,whole,g),pitch=measuredPitch(p,floor);
+  const g=gradeAlong(tile,p.reg.ring),whole=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,whole,g),pitch=withDeck(p,floor,measuredPitch(p,floor));
   if (!pitch) return null;
   const dormers=attic(p,pitch);
   pitch.solids.push(...dormers.map(d=>d.solid));
@@ -35,7 +35,7 @@ function layPitched(p,tile) {
   // A long front with no window or gable in its roof has a middle that stands forward under a gable: with them one in eight of such halls, and 21 of 57 have one on photographs.
   // None where the roof already ends in a gable of its own over the middle of that front.
   const own=()=>{const [u,v]=p.reg.frame.local(...front.at(front.len/2,-.6));return Math.max(0,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v)))>top(front)+1.2;};
-  const middle=front && !under.has(front.i) && !own()?Math.max(.2,pitch.solids[0].slope):0;
+  const middle=front && !pitch.deck && !under.has(front.i) && !own()?Math.max(.2,pitch.solids[0].slope):0;
   return {g,edges,find,floor,pitch,dormers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,middle:e===front?middle:0,bay:e===front && p.campus.bay?.i===e.i && p.campus.bay.deep,glassAt:glassEnd(look,e,0,e.len)})};
 }
 /** A wall in pieces where the eaves over it step by more than half a storey: rise(s) is their height at s. A short dip or a short peak starts no piece of its own. */
@@ -94,7 +94,7 @@ export function drawDormers(sink,p,floor,dormers) {
  */
 export function attic(p,pitch) {
   const main=pitch.solids[0],{age,use}=p.campus,out=[];
-  if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || pitch.partial || main.rot || main.type!=='gable' || main.slope<.4) return out;
+  if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || pitch.partial || pitch.deck || main.rot || main.type!=='gable' || main.slope<.4) return out;
   const long=main.axis==='u'?0:1,[lo,hi]=[main.span[long],main.span[long+2]],deep=(main.span[3-long]-main.span[1-long])/2,w=1.9,set=.9,eave=main.eave+main.slope*set+1.45,slope=main.hipped?.55:.85;
   const sides=long?[0,2]:[1,3],ridge=main.eave+main.slope*deep,put=(s,c,w,set,eave,slope,hip,front,extra)=>{
     const edge=s===0?main.span[2]:s===1?main.span[3]:s===2?-main.span[0]:-main.span[1],near=edge-set,mid=edge-deep,o=s<2?[mid,near]:[-near,-mid],over=[.2,.2,.2,.2];
