@@ -125,12 +125,13 @@ export function wallFront(r) {
   if (f.area<60 || f.area>(r.kind==='strip'?2600:4200) || f.parts && f.area>1500 || f.year>1975) return -1;
   if ((f.levels || Math.round((f.height || 0)/3.7))>5) return -1;
   // A theatre belongs to its street as a shop does, whatever roof its hall has.
-  const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null,sure=F.trade>=.75 || isHall(r.b.name,f.area,f.len,f.height);
+  const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null,hall=isHall(r.b.name,f.area,f.len,f.height),sure=F.trade>=.75 || hall;
   // A lane to a window, or bays, need room beside the building.
   if (brand && (brand.fuel || (brand.drive || brand.bays) && f.near.gap>3)) return -1;
   // A chain looks like itself, in a row as on its own lot; and what touches no neighbour is left what it was taken for alone: of the buildings judged
-  // by eye nearly every one wrongly made a shop of the row stood free.
-  if (brand?.match || ownHouse(r) || !(F.run>1 || f.near.gap<=TOUCH)) return -1;
+  // by eye nearly every one wrongly made a shop of the row stood free. A theatre
+  // is known by its name and its size, and often has a lane beside it.
+  if (brand?.match || ownHouse(r) || !(hall || F.run>1 || f.near.gap<=TOUCH)) return -1;
   // A home among shops stays a home: under a pitched roof, in a zone of homes, or by itself with nothing known to be sold there.
   if (!sure && (f.zone.residential || HOMES.test(f.kind) || f.seen?.good && !f.seen.flat || F.trade<.3 && f.near.gap>4)) return -1;
   // Among homes the wall alone says little: a terrace stands at the walk as shops do, wall to wall. There must be a counter in it, or it is one flat

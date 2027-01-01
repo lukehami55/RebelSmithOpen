@@ -44,6 +44,10 @@ test('a theatre among shops is one of them under any roof, a small or low room o
   assert.equal(hall({height:5}),'civic');
   assert.equal(hall({},'Bijou Hall'),'civic');
   assert.equal(hall({},'Bijou Theatre',{gap:12}),'civic','by itself under a gable');
+  // With a lane beside it, where a shop would be left alone.
+  const lane={near:{gap:3},seen:{good:true,flat:true}};
+  assert.equal(hall(lane),'mainstreet');
+  assert.equal(hall(lane,'Bijou Hall'),'civic');
 });
 
 test('a building that touches nothing stays what it was; one wall to wall or close beside another joins',()=>{
