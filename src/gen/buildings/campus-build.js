@@ -49,21 +49,33 @@ export function weighedEnds(p,solids,floor) {
     const k=s.axis==='u'?0:1,half=(s.rect[3-k]-s.rect[1-k])/2,others=solids.filter(o=>o!==s && o.walls && !o.decor),hip=[0,1].map(e=>Boolean(s.hip?.[e]));
     if (half<3 || s.rect[k+2]-s.rect[k]<half*2.2) return s;
     const mine=cells.filter(([u,v])=>within(s,u,v,-c.step*.4)),now=hip.slice();
-    for (const e of [0,1]) {
-      const side=(e?0:2)+k;
-      if (s.buried===side || s.joins?.includes(side)) continue;
+    // How far off the heights are under a gable and under a hip at each end, where the two differ and nothing else stands.
+    const free=[2,0].map(side=>s.buried!==side+k && !s.joins?.includes(side+k)),ends=free.map((ok,e)=>{
+      if (!ok) return null;
       const [gable,hipped]=[false,true].map(h=>solid({...s,hip:hip.map((q,i)=>i===e?h:q)}));
-      let n=0,gain=0;
+      let n=0,a=0,d=0;
       for (const [u,v,y] of mine) {
-        const a=heightAt(gable,u,v),d=heightAt(hipped,u,v);
-        if (a-d<1 || others.some(o=>within(o,u,v) && heightAt(o,u,v)>d+.3)) continue;
-        n++;gain+=Math.min(6,Math.abs(y-a))-Math.min(6,Math.abs(y-d));
+        const g=heightAt(gable,u,v),h=heightAt(hipped,u,v);
+        if (g-h<1 || others.some(o=>within(o,u,v) && heightAt(o,u,v)>h+.3)) continue;
+        n++;a+=Math.min(6,Math.abs(y-g));d+=Math.min(6,Math.abs(y-h));
       }
-      if (n<5) continue;
-      gain/=n;
-      if (Math.abs(gain)>.25) now[e]=gain>0;
-      else if (said==='hip' || said==='gable') now[e]=said==='hip';
+      return n<5?null:{a:a/n,d:d/n};
+    });
+    const turned=ends.map((q,e)=>q && (hip[e]?q.d-q.a>.5 && q.a<1.25:q.a-q.d>.5 && q.d<1.25));
+    for (const e of [0,1]) {
+      const q=ends[e];
+      if (!q) continue;
+      // Few roofs are a hip at one end and a gable at the other: for that a hip gives way only where it is far off.
+      if (turned[e]) now[e]=hip[e]?hip[1-e] && !turned[1-e] && q.d-q.a<1.2:true;
+      else if (Math.abs(q.a-q.d)<.25 && (said==='hip' || said==='gable')) now[e]=said==='hip';
     }
+    // And an end in the open that says nothing goes with one that turned.
+    const open=e=>{
+      const q=[0,0],c=s.rot?s.cos:1,n=s.rot?s.sin:0;
+      q[k]=e?s.rect[k+2]+.6:s.rect[k]-.6;q[1-k]=(s.rect[1-k]+s.rect[3-k])/2;
+      return free[e] && !others.some(o=>within(o,q[0]*c-q[1]*n,q[0]*n+q[1]*c));
+    };
+    for (const e of [0,1]) if (now[e] && !hip[e] && !now[1-e] && !(ends[1-e]?.d-ends[1-e]?.a>.25) && open(1-e)) now[1-e]=true;
     return now.every((h,e)=>h===hip[e])?s:solid({...s,hip:now,hipped:now[0] || now[1]});
   });
 }

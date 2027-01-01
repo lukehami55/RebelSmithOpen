@@ -110,4 +110,11 @@ test('the end of a roof is a hip where the heights there fall away, and a gable 
   for (const hip of [[true,true],[true,false],[false,true],[false,false]]) for (const drawn of [[false,false],[true,true]]) for (const tag of [undefined,'gabled','hipped']) assert.deepEqual(ends(drawn,hip,tag),hip);
   // Nothing seen at the ends: as it was.
   assert.deepEqual(ends([true,false],[false,false],'gabled',true),[true,false]);
+  // One end under trees goes with the other; a roof a little nearer to a gable at one end of two hips stays.
+  const half=seen([true,true]);
+  for (let n=0;n<half.y.length;n++) if (n%20<5) half.y[n]=NaN;
+  assert.deepEqual(weighedEnds({obs:{good:true,cells:half},b:{},reg:{frame}},[roof([false,false])],1)[0].hip,[true,true]);
+  // Not where another roof stands against that end.
+  const wing=solid({rect:[-34,-12,-20,12],eave:9,slope:.5,axis:'v',type:'gable',hip:[false,false],walls:true,over:[.5,.5,.5,.5]});
+  assert.deepEqual(weighedEnds({obs:{good:true,cells:half},b:{},reg:{frame}},[roof([false,false]),wing],1)[0].hip,[false,true]);
 });
