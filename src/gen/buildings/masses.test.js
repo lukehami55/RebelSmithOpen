@@ -55,3 +55,10 @@ test('a tower in the front wall of a hall stands, one a cell wide or in the midd
   assert.equal(cut((x,z)=>x>57 && x<60 && z>51),null);
   assert.equal(cut((x,z)=>x>54 && x<63 && z>30 && z<39),null);
 });
+test('trees that hang over the wall of a hall are no tower, a level top beside trees is one',()=>{
+  const cut=high=>massParts(b,reg,{ground:100,tree:.2,cells:hall((x,z)=>x>54 && x<66 && z>51?high(Math.floor(x/3)+Math.floor(z/3)):112)},inside,0,true);
+  const top=m=>m?Math.max(...m.solids.map(s=>s.y1)):0;
+  assert.ok(top(cut(()=>124))>24);
+  // Heights from 5 to 16 m over the roof, no two cells alike.
+  for (const by of [[117,121,125,128],[118,122,126,119]]) assert.ok(top(cut(k=>by[k%4]))<16,`${top(cut(k=>by[k%4]))}`);
+});
