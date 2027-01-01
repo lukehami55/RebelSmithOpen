@@ -307,10 +307,7 @@ export function planBuildings(tile) {
   }
   // A dome the map draws gets its top from the survey where that met one.
   for (const r of records) if (r.b.parts?.length && owned.has(key(r.b)) && r.obs?.cells && r.parts?.solids.some(s=>s.shape==='dome' || s.shape==='onion')) {
-    for (const s of r.parts.solids) if (s.shape==='dome' || s.shape==='onion') {
-      const top=topSeen(r.obs,s);
-      if (top && Math.abs(s.y1-top)>1.5 && top-s.rh>s.y0) s.y1=top;
-    }
+    for (const s of r.parts.solids) if (s.shape==='dome' || s.shape==='onion') s.y1=domeTop(s,topSeen(r.obs,s),r.parts.solids);
     r.parts.top=Math.max(...r.parts.solids.map(s=>s.y1));
   }
   // Only what this tile draws is cut into masses.
@@ -845,6 +842,12 @@ function topSeen({cells,ground},{ring}) {
   seen.sort((a,b)=>b-a);
   // Of many cells the highest may be a mast or a cross.
   return seen.length>2?seen[Math.floor(seen.length*.1)]:0;
+}
+/** Where a dome the map draws ends: at the top the survey met, unless that makes it a pole, as on a tower the map leaves out. */
+export function domeTop(s,top,solids) {
+  if (!top || Math.abs(s.y1-top)<=1.5 || top-s.rh<=s.y0) return s.y1;
+  const [x,z]=centroid(s.ring),under=Math.max(0,...solids.filter(o=>o!==s && !/dome|onion/.test(o.shape) && inside(x,z,o.ring)).map(o=>o.y1));
+  return top>s.y1 && under && top-s.rh-under>2.5*Math.sqrt(s.area/Math.PI)?s.y1:top;
 }
 /** Whether a level roof at the height the hall is given is nearer to the survey than the slopes of one whose eave is low for that height. */
 function boxNearer(r) {

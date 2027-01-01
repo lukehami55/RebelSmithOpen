@@ -6,6 +6,7 @@ import {exposedWalls,raise} from './parts-walls.js';
 import {loft} from './parts-emit.js';
 import {campusSides} from './parts.js';
 import {area,frame,inside} from './poly.js';
+import {domeTop} from './plan.js';
 
 const box=(x0,z0,x1,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],G=100;
 // A survey of a roof at 2 m with the noise of one: h(x, z) over the ground.
@@ -93,4 +94,14 @@ test('a cap is drawn closed, upright and in few triangles',()=>{
     assert.ok(P.every(p=>inside(p[0],p[2],s.ring) || s.ring.some((q,i)=>{const r=s.ring[(i+1)%s.ring.length],l=Math.hypot(r[0]-q[0],r[1]-q[1]);return Math.abs((p[0]-q[0])*(r[1]-q[1])-(p[2]-q[1])*(r[0]-q[0]))/l<.01;})));
   }
   assert.equal(capShare({k:1},0),1);assert.equal(capShare({k:1},1),0);assert.equal(capShare({a:.5},.4),1);assert.equal(capSteps(3),1);assert.equal(capSteps(10),4);
+});
+
+test('a mapped dome goes up to where the survey met it, but never stands on a pole',()=>{
+  const hall={shape:'flat',y0:0,y1:15,ring:box(0,0,60,20)},at=(r,y1,rh)=>({shape:'dome',y0:0,y1,rh,area:Math.PI*r*r,ring:box(30-r,10-r,2*r,2*r)});
+  const big=at(9,20,7),small=at(2,21,3);
+  assert.equal(domeTop(big,31,[hall,big]),31);
+  assert.equal(domeTop(small,27,[hall,small]),21,'the map leaves its tower out');
+  assert.equal(domeTop(small,27,[{...hall,y1:22},small]),27,'and here it is');
+  assert.equal(domeTop(small,18.5,[hall,small]),18.5,'down is no pole');
+  assert.equal(domeTop(big,0,[hall,big]),20,'nothing seen');
 });
