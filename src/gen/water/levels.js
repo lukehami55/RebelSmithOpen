@@ -9,7 +9,7 @@ const SPREAD=5;
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
 // What lies round a node as far as POOL cells is seen whole by every tile that uses the node.
-const POOL=5,HIGH=10;
+const POOL=5,HIGH=10,LEDGE=4,LIP=20;
 /**
  * Where water falls ten metres and more, spray and a filled-in survey stand before it as a cone, and the cone is not water: the pool lies
  * as low there as it does a little way out. And what the survey plainly has up with the upper river is not the pool's, whatever side of
@@ -107,7 +107,7 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     found.push(...spare.filter(l=>!shown(l.slice(l.length>>1))).flat());
     if (found.length) {weld(found);own=barriers(found);bars=barriers([...(mapped?.lines ?? []),...found]);}
   }
-  const out=new Float32Array(size*size).fill(NaN),WIDE=2*SPREAD+1,cut=new Uint8Array(WIDE*WIDE),fade=new Float64Array(WIDE*WIDE),middle=(a,n)=>{rise(a,n);return a[n>>1];};
+  const out=new Float32Array(size*size).fill(NaN),WIDE=2*SPREAD+1,cut=new Uint8Array(WIDE*WIDE),fade=new Float64Array(WIDE*WIDE),lips=new Map(),middle=(a,n)=>{rise(a,n);return a[n>>1];};
   for (let j=-SPREAD,k=0;j<=SPREAD;j++) for (let i=-SPREAD;i<=SPREAD;i++) fade[k++]=Math.exp(-(i*i+j*j)/7);
   for (let r=0;r<size;r++) for (let c=0;c<size;c++) {
     const o=r*size+c;
@@ -115,15 +115,17 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     let least=0;
     const px=w+c*LATTICE,pz=n+r*LATTICE,far=mapped?.near(px,pz,SPREAD*LATTICE+4),by=own?.near(px,pz,AROUND*LATTICE*1.5),
       lines=far?mapped.round(px,pz,SPREAD*LATTICE):null,ours=by?own.round(px,pz,AROUND*LATTICE):null,
-      parted=far || by?(x,z)=>far && lines.parts(px,pz,w+x*LATTICE,n+z*LATTICE) || by && Math.abs(x-c)<=AROUND && Math.abs(z-r)<=AROUND && ours.parts(px,pz,w+x*LATTICE,n+z*LATTICE):null;
+      parted=far || by?(x,z)=>far && lines.parts(px,pz,w+x*LATTICE,n+z*LATTICE)?2:by && Math.abs(x-c)<=AROUND && Math.abs(z-r)<=AROUND && ours.parts(px,pz,w+x*LATTICE,n+z*LATTICE)?3:0:null;
     // What is seen from here, firm readings (core) before loose ones, and what lies beyond a line.
-    let count=0,firm=0,cutOff=0,cutFirm=0,nearest=Infinity,nearFirm=Infinity;
+    let count=0,firm=0,nearest=Infinity,nearFirm=Infinity;
+    const cutOff=[0,0],cutFirm=[0,0];
     for (let j=-SPREAD,k=0;j<=SPREAD;j++) for (let i=-SPREAD;i<=SPREAD;i++,k++) {
       const x=c+i,z=r+j;
       cut[k]=1;
       if (x<0 || z<0 || x>=size || z>=size || !weight[z*size+x]) continue;
       const sure=weight[z*size+x]>.5,d=i*i+j*j;
-      if (parted?.(x,z)) {cutOff++;if (sure) cutFirm++;cut[k]=2;continue;}
+      const line=parted?.(x,z);
+      if (line) {cutOff[line-2]++;if (sure) cutFirm[line-2]++;cut[k]=line;continue;}
       cut[k]=0;count++;if (d<nearest) nearest=d;
       if (sure) {firm++;if (d<nearFirm) nearFirm=d;}
     }
@@ -139,12 +141,30 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     rise(use,m);
     const lower=use[Math.floor((m-1)*.25)];
     // Beside a step the survey's own slope reaches some way into either side: above it the higher readings are the water, below it the lower.
-    let near=lower;
-    if (cutOff) {
-      const other=middle(use,gather(2,cutFirm,Infinity));
-      m=gather(0,firm,far?Infinity:AROUND*AROUND*2);
-      const d=m?middle(use,m)-other:0;
-      if (Math.abs(d)>.35) near=use[Math.floor((m-1)*(d>0?.75:.2))];
+    let near=lower,lip=NaN;
+    if (cutOff[0]+cutOff[1]) {
+      // (On a ledge between a mapped weir and a fall over rock the nearer edge, that of the fall, tells above from below.)
+      const line=cutOff[1]?1:0,other=middle(use,gather(line+2,cutFirm[line],Infinity)),about=AROUND*AROUND*2;
+      m=gather(0,firm,far && !line?Infinity:about);
+      let d=m?middle(use,m)-other:0,part=d>0?.75:.2;
+      // Under a low weir, with water far below in sight: that lies past a fall too far off to have a say here, and is none of this.
+      const deep=far && !line && falls?.size && m?use[Math.floor((m-1)*.92)]-use[Math.floor((m-1)*.08)]:0;
+      if (deep>LEDGE) {
+        // (Many times as far below as the weir is high, or it is the weir's own pool, with a ledge in it.)
+        const n=gather(0,firm,Math.max(about,nearest)),y=middle(use,n);
+        if (other-y<LEDGE && deep>(other-y)*6) {d=y-other;m=n;part=d>0?.75:.5;} else {m=gather(0,firm,Infinity);rise(use,m);}
+      }
+      if (Math.abs(d)>.35) near=use[Math.floor((m-1)*part)];
+      // The river comes to the edge of a fall at one height all along it: that of what lies level above it, not of the slope the survey has beside it.
+      if (line && d>2 && own.near(px,pz,LATTICE*1.5)) {
+        m=gather(0,firm,LIP);rise(use,m);
+        // (And not that of the river above the next fall upstream.)
+        while (m>1 && use[m-1]>near+Math.max(.6,d*.35)) m--;
+        const least=other+(use[Math.floor((m-1)*.92)]-other)*.85;
+        let k=0;
+        while (k<m-1 && use[k]<least) k++;
+        lips.set(o,lip=Math.fround(use[(k+m)>>1]));
+      }
     }
     let sum=0,total=0,noise=0,brine=0,river=0,lake=0,g0=0;
     for (let j=-SPREAD,q=0;j<=SPREAD;j++) for (let i=-SPREAD;i<=SPREAD;i++,q++) {
@@ -155,7 +175,7 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
       const b=g*Math.exp(-d*d/.45);
       sum+=raw[k]*b;total+=b;
     }
-    let y=total?sum/total:near;
+    let y=lip===lip?lip:total?sum/total:near;
     noise/=g0;brine/=g0;river/=g0;lake/=g0;
     // The sea stands at one height, whatever the survey's day and make.
     // A river below it was flown at low tide: it meets the sea level, not down a step.
@@ -165,6 +185,13 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     const bottom=Math.max(brine,y<sea && y>sea-40?smooth(.45,1.1,noise)*(1-lake):0);
     if (y<sea+1.6 || brine>.9) y+=(sea-y)*bottom;
     out[o]=y;
+  }
+  // Two shelves of an edge run into each other, unless the survey shows a step of its own.
+  for (const [o,y] of lips) {
+    if (out[o]!==y) continue; // (the sea has it)
+    let sum=0,t=0;
+    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {const v=lips.get(o+j*size+i);if (Math.abs(v-y)<2) {sum+=v;t++;}}
+    out[o]=sum/t;
   }
   if (falls?.size) {
     const at=o=>[w+o%size*LATTICE,n+Math.floor(o/size)*LATTICE];

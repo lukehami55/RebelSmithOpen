@@ -257,3 +257,33 @@ test('past an open end the sheet that lies low is water that has fallen, not the
   s.y.forEach((y,i)=>{const x=s.p[i*2];if ((x<59 || x>101) && y<110) {low++;assert.ok(s.pour[i*5+2]>1.5,`${s.pour[i*5+2]}`);}});
   assert.ok(low>6,`${low}`);
 });
+
+/** Water everywhere, as high as surface(x,z), surveyed every two metres; bars: mapped lines. */
+function leveled(surface,bars=null) {
+  const side=193,heights=new Float32Array(side*side),mask=new Uint8Array(side*side).fill(3);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) heights[j*side+i]=surface(-64+i*2,-64+j*2);
+  return waterLevels({bounds:[-64,-64],side,step:2,heights},mask,mask,{bars:bars && barriers(bars),rivers:new Set([3]),falls:new Set([3])});
+}
+/** The river's height a little above its edge, every 4 m along it. */
+const lipOf=(l,lo,hi,away=3)=>l.found.filter(([a,b])=>a[1]>lo && b[1]>lo && a[1]<hi && b[1]<hi).map(([a,b])=>{
+  const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,d=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=(b[1]-a[1])/d*away,nz=(a[0]-b[0])/d*away;
+  return Math.max(l.sample(x+nx,z+nz),l.sample(x-nx,z-nz));
+});
+
+test('a wide fall has one lip: level all along, though the survey rounds its edge off more in one place than in another',()=>{
+  const l=leveled((x,z)=>{const w=10+8*Math.sin(z/17)**2,t=Math.max(0,Math.min(1,(x-96)/w));return 150-50*t;}),lip=lipOf(l,0,250);
+  assert.ok(lip.length>20);
+  assert.ok(Math.max(...lip)-Math.min(...lip)<.5 && Math.abs(lip[0]-150)<.5,`${Math.min(...lip)} ${Math.max(...lip)}`);
+});
+
+test('the ledge between a weir and the fall below it is river to its edge, not pool',()=>{
+  // A weir at x=60 with 3 m of drop, then 44 m of river at 117, then 75 m down over some 12 m.
+  const l=leveled(x=>x<60?120:x<104?117:Math.max(42,117-(x-104)*6.2),[[[60,-70],[60,330]]]);
+  for (let z=20;z<=230;z+=6) for (let x=64;x<=100;x+=4) assert.ok(Math.abs(l.sample(x,z)-117)<.6,`${x},${z} ${l.sample(x,z)}`);
+  assert.ok(Math.abs(l.sample(50,128)-120)<.5);
+});
+
+test('of two falls one below the other each keeps a lip of its own',()=>{
+  const l=leveled(x=>x<90?109:x<130?104:96),at=x=>l.sample(x,128);
+  assert.ok(Math.abs(at(72)-109)<.5 && Math.abs(at(108)-104)<.5 && Math.abs(at(118)-104)<.5 && Math.abs(at(144)-96)<.5,`${at(72)} ${at(108)} ${at(118)} ${at(144)}`);
+});
