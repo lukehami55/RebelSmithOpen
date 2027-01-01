@@ -292,7 +292,7 @@ export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
   for (const f of falls) {
     if (!owns(f,bounds)) continue;
     const o=y.length,columns=columnsOf(f,origin),rows=f.wild?rowsOf(f):ROWS;
-    const last=f.wild?rows.at(-1).tau:0;
+    const last=!f.wild?0:f.steps?Math.max(...f.steps.map(s=>Math.sqrt(Math.max(.01,s.top-s.foot)/4.9))):rows.at(-1).tau; // (of a cascade that of its highest ledge)
     for (const r of rows) for (const c of columns) {
       const t=f.wild?r.t:r;
       const fan=c.tail && f.slim?.3+Math.min(1.8,(f.high-f.low)*.12)*Math.max(0,t):c.tail; // (a brook spreads a little on its way down)

@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {env} from '../../render/environment.js';
@@ -23,6 +24,10 @@ test('spray hangs there when a fall comes in sight, and no more of it where fall
   const spray=[],out=[],mist=createMist({world:world(spray),particles:{smoke:p=>out.push(p)}});
   for (let i=0;i<60;i++) {spray.push({...high,z:i*12});for (let t=0;t<.8;t+=.1) mist.update(.1,eye());if (!i) assert.ok(out.some(p=>p.delay<-1));}
   assert.ok(out.length/48*8.5<2*46,`${out.length}`);
+});
+
+test('the game gives it the world that has the tiles, not its own view of it',()=>{
+  assert.match(readFileSync(new URL('../index.js',import.meta.url),'utf8'),/createMist\(\{world:source,/);
 });
 
 test('no spray stands before frozen falls',()=>{

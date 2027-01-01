@@ -91,7 +91,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     world.damage=hit=>!world.kidsMode && !zombies && destruct.damage(hit);
     world.blast=(...args)=>!world.kidsMode && destruct.blast(...args);
   }
-  const waterFx=waterKit.createWaterFx?.({scene,world}) ?? null,mist=createMist({world,particles:effects.particles}),swim=waterKit.createSwim?.(world) ?? null;
+  const waterFx=waterKit.createWaterFx?.({scene,world}) ?? null,mist=createMist({world:source,particles:effects.particles}),swim=waterKit.createSwim?.(world) ?? null;
   const walker=createWalker(world),character=createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}),drone=createDrone({scene,world,assets});
   walker.external=Boolean(swim);
   const traffic=createTraffic({world,fleet,effects,events,camera,burner,density:tier.traffic,hour:options.hour,lanes:options.lanes});

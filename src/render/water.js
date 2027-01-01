@@ -129,7 +129,7 @@ const WAVES=/* glsl */`
       vec2 pourWide=fwidth(vBody.xy);float pourLong=fwidth(vBody.w);
       // Nor does a river lie on a cliff beside one: it comes down in pieces too.
       vec3 upright_=cross(dFdx(vGround),dFdy(vGround));
-      bool steep=!pours && vMotion.z>.3 && abs(upright_.y)<.62*length(upright_);
+      bool steep=!pours && vMotion.z>.3 && abs(upright_.y)<.5*length(upright_);
       if (steep) {pourWide=fwidth(vGround.xz);pourLong=fwidth(vGround.y)/11.;}
       if (pours) {wBody=vec4(.3,-3.,vBody.z,0.);wMove=vec4(vMotion.xy,0.,0.);}
     #endif
@@ -276,19 +276,20 @@ const WAVES=/* glsl */`
       #ifndef DEEP_WATER
       if (pours || steep) {
         vec2 c=steep?vGround.xz:vBody.xy;
-        float tau=steep?1.2:max(0.,vBody.w),last=steep?2.:-vMotion.w-1.,full=steep?.3+.25*min(2.,vMotion.z):vMotion.z,fell=4.9*tau*tau,wide=length(pourWide),fine=mix(2.1,1.,smoothstep(.9,2.2,last)),since=steep?time+vGround.y/11.:time-tau,late=smoothstep(.5,1.6,tau);
+        float tau=steep?1.2:max(0.,vBody.w),last=steep?2.:-vMotion.w-1.,full=steep?.45+.25*min(2.,vMotion.z):vMotion.z,fell=4.9*tau*tau,wide=length(pourWide),small=step(last,1.35),fine=1.+1.1*small,since=steep?time+vGround.y/11.:time-tau,late=smoothstep(.5,1.6,min(tau,last));
+        // Short drops: finer, and drawn out into threads, for there is no time to part. One or the other: a pace that changed along a fall would tear it.
         // A pixel that spans several clumps has their mean.
         #define POUR(s,t) (1.-smoothstep(.35,.9,max(wide*(s),pourLong*(t))))
         float own=wNoise(c*1.3+9.)*1.6+wNoise(c*4.3+5.)*.9;
-        float broad=wClump(c,since*.12+own*.12,.11,5.,1.),strand=wClump(c,since*.3+own*.3,.5*fine,3.,POUR(.5*fine,.3)),lump=mix(late<1.?wClump(c,since*3.6+own*2.2,1.3*fine,11.,POUR(1.3*fine,3.6)):.5,late>0.?wClump(c,since*9.+own*2.2,1.1*fine,17.,POUR(1.1*fine,9.)):.5,late), // (faster, it breaks again)
-          tuft=wClump(c,since*17.+own*2.2,4.3*fine,23.,POUR(4.3*fine,17.)),hair=wClump(c,since*46.+own*2.2,14.,37.,POUR(14.,46.));
+        float broad=wClump(c,since*.12+own*.12,.11,5.,1.),strand=wClump(c,since*.3+own*.3,.5*fine,3.,POUR(.5*fine,.3)),lump=mix(late<1.?wClump(c,since*mix(3.6,2.4,small)+own*2.2,1.5*fine,11.,POUR(1.5*fine,3.6)):.5,late>0.?wClump(c,since*9.+own*2.2,1.1*fine,17.,POUR(1.1*fine,9.)):.5,late), // (faster, it breaks again)
+          tuft=wClump(c,since*mix(17.,7.5,small)+own*2.2,4.3*fine,23.,POUR(4.3*fine,17.)),hair=wClump(c,since*mix(46.,21.,small)+own*2.2,mix(14.,19.,small),37.,POUR(mix(14.,19.,small),46.));
         float sway=(strand-.5)*.9+(broad-.5)*.7;
         // Clear at the crest, the longer the more water runs there; then it breaks.
         float torn=smoothstep(.1,.5+2.2*max(0.,full),fell+sway*2.6*full+(lump-.5)*.8);
-        float thick=full*1.15-.14+sway*(1.5-.75*full)+torn*((lump-.5)*1.3+(tuft-.5)*.7+(hair-.5)*.35)-.22*smoothstep(0.,1.,tau/max(last,.01))*(1.-.75*full);
-        float there=smoothstep(.26,.5,thick),white=torn*smoothstep(.28,.66,thick),light=smoothstep(.02,1.,.46+sway*.45+(lump-.5)*1.5+(tuft-.5)*1.1+(hair-.5)*.7);
+        float thick=full*1.15-.14+sway*(1.5-.75*full)+torn*((lump-.5)*mix(1.3,.85,small)+(tuft-.5)*mix(.7,.95,small)+(hair-.5)*mix(.35,.6,small))-.22*min(1.,tau/max(last,.01))*(1.-.75*full);
+        float there=smoothstep(.26,.5,thick),white=torn*smoothstep(.28,.66,thick),light=smoothstep(.02,1.,.46+sway*.45+(lump-.5)*mix(1.5,.9,small)+(tuft-.5)*1.1+(hair-.5)*mix(.7,1.,small));
         // The foot of a high fall stands in its own spray.
-        float veil=smoothstep(1.1,2.2,last)*smoothstep(.83,1.,tau/max(last,.01)+(broad-.5)*.16);
+        float veil=smoothstep(1.3,2.4,last)*smoothstep(.91,1.,tau/max(last,.01)+(broad-.5)*.1)*step(tau,last*1.01);
         white=mix(white,1.,veil*.9);there=mix(there,max(there,smoothstep(.3,.7,full)),veil);light=mix(light,.62,veil*.7);
         vec3 clear=mix(vec3(.03,.082,.064),vec3(.10,.21,.17),strand*.5+lump*.5);
         float shows=there*mix(.74,.96,white);
@@ -383,8 +384,11 @@ const FINISH=/* glsl */`
     // Water that falls stands upright, though it is lit as if it lay: it mirrors no sky.
     vec3 upright=cross(dFdx(vGround),dFdy(vGround));
     fresnel*=smoothstep(.3,.7,abs(upright.y)/max(length(upright),1e-9));
+    #ifndef DEEP_WATER
+    if (wPour>=0.) fresnel*=smoothstep(.25,.9,wPour); // (a wet rock is no mirror)
     #endif
-    vec3 gleam=radiance*fresnel+reflectedLight.directSpecular*(1.-wFoam);
+    #endif
+    vec3 gleam=radiance*fresnel+reflectedLight.directSpecular*(1.-wFoam)*(wPour>=0.?.2:1.);
     vec3 scatter=reflectedLight.directDiffuse+amb*diffuseColor.rgb;
     #if !defined(FAR_WATER) && !defined(DEEP_WATER)
     // Light goes into a cloud of drops and comes out all round: less of it on the sunny side, more on the other.
