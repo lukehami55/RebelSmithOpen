@@ -12,6 +12,7 @@ import {roofSpots,ringEdges} from '../buildings/flat.js';
 import {groundAtFront} from '../buildings/retail.js';
 import {baseGround,penthouse} from '../buildings/highrise.js';
 import {mainstreetMass} from '../buildings/mainstreet.js';
+import {tradeTop} from '../buildings/trades.js';
 import {blockPitch,roofLevels,wallTop,measuredPitch,tintedPitch} from '../buildings/massroof.js';
 import {partFloor} from '../buildings/parts.js';
 import {deckRim,raise,settleParts,openDeck} from '../buildings/parts-walls.js';
@@ -75,6 +76,8 @@ export function decksOf(p,tile) {
   const front=groundAtFront(tile,ringEdges(ring,p),g),raised=roofLevels(p)?.raised ?? [];
   const over=y=>raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
   let y;
+  // The low kits of a trade have a height of their own and one deck: what the survey saw above it is not built, and nothing stands there.
+  if (p.trade && p.trade!=='fire') return [deck(tradeTop(p,front+.06)-(p.trade==='motel'?.6:.7))];
   if (p.kind==='canopy' && !p.fuel) return [deck(g.hi+(p.f.area>60?3.1:2.6)+.32)];
   if (tower) {
     const floor=Math.max(front+.05,g.hi-1.5),min=p.b.minHeight || 0,top=Math.max(floor+min+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,seen:Boolean(p.f.seen)}},floor));

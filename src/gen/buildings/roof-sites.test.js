@@ -151,3 +151,14 @@ test('formal grounds follow the entrance, admit rear access and stop at the road
   const order=wingOrder(28,26);
   assert.ok(order.n>=5 && order.rows===3 && Math.abs(order.floor*order.rows+order.ent+order.base-26)<.001);
 });
+
+test('nothing stands above the one deck of a low trade, however high the survey saw the building',()=>{
+  for (const [trade,top] of [['bank',7],['dealer',8.5],['autoshop',6.5],['carwash',7]]) for (const kind of ['office','retail','mainstreet']) {
+    const p=building(rectangle(0,0,34,24),kind),t=ground();
+    Object.assign(p,{trade,massing:{storeys:4,height:16.8,seen:true},obs:{good:true,flat:true,ground:0,eave:16.8,ridge:16.8,planes:[],levels:[{y:12,area:90,u:0,v:0,w:10,d:9}]},lift:0});p.f.height=16.8;p.f.zone={};
+    t.buildingPlan={buildings:[p],frontage:[]};
+    const decks=decksOf(p,t);
+    assert.equal(decks.length,1,`${trade} ${kind}`);
+    assert.ok(decks[0].y<=top && decks[0].y>3,`${trade} ${kind} ${decks[0].y}`);
+  }
+});

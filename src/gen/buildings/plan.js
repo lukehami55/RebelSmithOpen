@@ -60,6 +60,7 @@ import {ringEdges} from './flat.js';
 import {churchEnd,naveEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
 import {goesRound} from './corner-shop.js';
+import {shopSide} from './street-wall.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
 import {confirmedGone} from './absence.js';
@@ -794,7 +795,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   if (kind==='church') p.worship=r.worship;
   const own=r.face?.sides[side];
   // In dry country a yard is bare too: only a row, or a wall close to the curb, is taken to stand on a walk.
-  if (r.zero && own?.street && !['house','mobilehome','garage','shed','barn','tank','canopy'].includes(kind) && (!tile.region.arid || r.face.run>1 || own.street.d<13)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && s.street.d<22 && s.green<.4 && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];
+  if (r.zero && own?.street && !['house','mobilehome','garage','shed','barn','tank','canopy'].includes(kind) && (!tile.region.arid || r.face.run>1 || own.street.d<13)) p.apron=[apronOf(p,side,own.street.d),...r.face.sides.flatMap((s,i)=>i!==side && s.street?.weight>.5 && (s.street.d<22 && s.green<.4 || shopSide(s)) && s.party<s.len*.4?[apronOf(p,i,s.street.d)]:[])];
   if (r.storage) p.storage=true;
   if (r.clinic) p.clinic=true;
   if (r.publicUse) p.publicUse=r.publicUse;
