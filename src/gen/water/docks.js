@@ -11,6 +11,8 @@ import {launchLanes} from './launch.js';
 import {recreationPlan} from '../recreation/index.js';
 import {CODE} from './kinds.js';
 import {SHORE} from './shore.js';
+import {clearOf} from './brink.js';
+import {fallsOf} from './falls.js';
 
 const CEDAR=COLOURS.weathered,ALUMINIUM=COLOURS.galv.map(v=>v*1.25),CONCRETE=COLOURS.concrete;
 
@@ -168,10 +170,13 @@ export function planDocks(tile,plan) {
   // A lone public pier is for walking and fishing: it has rails, and no boats.
   for (const d of single) if (d.lone && !single.some(q=>q!==d && Math.hypot(q.x-d.x,q.z-d.z)<70)) d.rail=true;
   const lanes=launchLanes(tile),clear=d=>!lanes.length || !deckBoxes(d).some(b=>lanes.some(l=>boxesOverlap(l,b)));
-  const homes=homeDocks(tile,plan,single,basin).filter(clear);
-  return [...single,...homes,...marinaDocks(tile,plan,[...single,...homes]).filter(clear)];
+  // What is mapped stands where it stands. Nobody would put another right above a fall, or below it, and white water looks like boats from above.
+  const {brinks}=fallsOf(tile,plan),calm=d=>clearOf(brinks,d.x,d.z)>0 && (d.points ?? []).every(p=>clearOf(brinks,...p)>0 && !swift(plan,p)),fit=d=>clear(d) && calm(d);
+  const homes=homeDocks(tile,plan,single,basin).filter(fit);
+  return [...single,...homes,...marinaDocks(tile,plan,[...single,...homes]).filter(fit)];
 }
 
+const swift=(plan,[x,z])=>Math.hypot(...(plan.steep?.(x,z) ?? [0,0]))>.006;
 // Nobody ties up in the breakers.
 const beachOrSurf=(plan,p)=>plan.surf(p.x,p.z)>.25 || plan.hasSalt && SHORE[plan.shore.at(p.x,p.z)]==='beach';
 function homeDocks(tile,plan,mapped,basin) {
@@ -341,7 +346,8 @@ export function assembleDock(dock,{tile,plan,build,put,collide}) {
         // Over a beach a high deck stands on piles as well.
         const overWater=wet(x,z);
         if (!overWater && y1-ground(x,z)<1.1) continue;
-        const foot=ground(x,z)-.3,up=dock.style==='metal'?.5:dock.style==='plain' && i%4===0?.7:0,thick=dock.style==='ocean'?2.1:dock.style==='metal'?.42:1;
+        // Past a fall its piles stand in the lower water.
+        const here=overWater?level(x,z):water,foot=Math.min(ground(x,z),here<water-1?here-.6:Infinity)-.3,up=dock.style==='metal'?.5:dock.style==='plain' && i%4===0?.7:0,thick=dock.style==='ocean'?2.1:dock.style==='metal'?.42:1;
         put({kind:'water.pile',x,y:foot,z,sx:thick,sy:y1-.05-foot+up,sz:thick,variant:overWater?Math.min(0,foot-water):0,tint:dock.style==='metal'?[1.9,2,2.05]:[1,1,1]});
         if (dock.style==='ocean') collide({type:'cylinder',kind:'pier',x,z,r:.27,y0:foot,y1:y1-.4});
       }

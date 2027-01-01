@@ -10,6 +10,7 @@ import {airwayOf,wholeAirways} from './airways.js';
 import {readAddresses,readPlaces,readShopPoints} from './places.js';
 import {loadSegments,readWays} from './roads.js';
 import {ashore} from './piers.js';
+import {standInWater} from './standing.js';
 import {openPitches,recreationTags} from './recreation-data.js';
 import {readSites} from './sites.js';
 import {signalPoint} from './road-facts.js';
@@ -296,6 +297,7 @@ export async function loadVectors(source,owned,padded,origin,geoBox,context) {
   out.golfPlaces=readPlaces(layers[4],grow(GOLF_REACH),origin,t=>/driving_range|miniature_golf|golf_entertainment/.test(`${t.basic_category ?? ''}${typeof t.taxonomy==='string'?t.taxonomy:JSON.stringify(t.taxonomy ?? '')}`) || /top ?golf|drive ?shack|big ?shots golf/i.test(`${t['@name'] ?? ''} ${typeof t.brand==='string'?t.brand:JSON.stringify(t.brand ?? '')}`));
   out.landmarks=features;
   out.airways=await wholeAirways(source,out.airways,padded,origin,context);
+  standInWater(out);
   out.sites=readSites(layers[2],padded,origin);
   out.trees=trees;
   return out;

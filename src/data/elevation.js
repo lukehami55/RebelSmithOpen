@@ -165,6 +165,7 @@ ${from}`;
     // Preserve the finest 3DEP survey available. Prefilter the 1 m COG at 2 m
     // for a 4 m mesh, avoiding the full-resolution blocks between vertices.
     let overview;
+    let steps=null;
     if (url.includes('/Elevation/1m/') || url.includes('/Elevation/S1M/')) {
       if (await tiff.getImageCount()>1) {
         const image=await tiff.getImage(1);
@@ -173,7 +174,28 @@ ${from}`;
       }
     }
     signal.throwIfAborted();
-    return {reference,overview};
+    // The coarsest picture of the file whose cells are no wider than so many metres.
+    const upTo=async wide=>{
+      steps??=await Promise.all(Array.from({length:await tiff.getImageCount()},(_,i)=>tiff.getImage(i)));
+      const width=image=>Math.abs(image.getResolution(reference)[0]);
+      return steps.filter(image=>width(image)<=wide).reduce((a,b)=>width(b)>width(a)?b:a,reference);
+    };
+    return {reference,overview,upTo};
+  }
+
+  /**
+   * Heights at places far apart (a whole lake), read from the coarse pictures inside the same files, in the same order, as the ground's
+   * sheets: {heights (NaN where no 1 m survey lies), from: which file each came from, -1 for none}. Throws where a file does not answer.
+   */
+  async spread(coords,boxes,wide,context) {
+    const heights=new Float32Array(coords.length/2).fill(NaN),from=new Int8Array(heights.length).fill(-1);
+    for (const [k,source] of ['seamless','1 m surveys'].entries()) for (const [i,url] of (await this.filesOf(source,boxes,context)).entries()) {
+      const {reference,upTo}=await this.image(url,context.signal);
+      if (!await this.rasterWindow(await upTo(wide),reference,coords,heights,context.signal)) continue;
+      for (let j=0;j<from.length;j++) if (from[j]<0 && Number.isFinite(heights[j])) from[j]=k*64+i;
+      if (!heights.includes(NaN)) return {heights,from};
+    }
+    return {heights,from};
   }
 
   async raster(url,coordinates,heights,signal) {
