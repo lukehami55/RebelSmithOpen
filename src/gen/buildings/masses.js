@@ -149,7 +149,7 @@ function evenly(pieces,lattice,box,axis) {
     }
     if (!best || sum<best.sum) best={sum,out};
   }
-  return best.sum<was+lattice.length*.08?best.out:pieces;
+  return best.sum<was+lattice.length*.02?best.out:pieces;
 }
 
 // A compact upper level surrounded on all sides by one lower roof can
