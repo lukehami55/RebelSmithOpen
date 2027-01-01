@@ -13,10 +13,10 @@ import {touchesWall} from './public-wall.js';
 import {isHall} from './street-wall.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],SIGN=[FINISH.sign,0],LAMP=[FINISH.lamp,0],WARM=[1,.82,.52];
-const VENUE=/^(theatre|theater|cinema|theatre_venue|movie_theater|performing_arts_theater)$/;
+const VENUE=/^(theatre|theater|cinema|theatre_venue|movie_theater|performing_arts_theater|auditorium|music_venue)$/;
 const BANK=/^(bank|bank_or_credit_union|bank_credit_union)$/,BANKED=/\b(bank|savings|trust co(mpany)?)\b/i,NO_BANK=/\bbank (street|st|ave(nue)?|road|rd|barn|lofts?|apartments?|block)\b|\b(food|blood|river|west|left|right|piggy) bank\b/i;
 const size=p=>{const [u0,v0,u1,v1]=p.reg.box ?? [0,0,0,0];return {long:Math.max(u1-u0,v1-v0),wide:Math.min(u1-u0,v1-v0)};};
-const has=(p,test)=>p.biz?.tenants?.find(t=>test.test(t.place?.category ?? '') && t.place.confidence>=.65);
+const has=(p,test)=>p.biz?.tenants?.find(t=>test.test(t.place?.category ?? '') && t.place.confidence>=.75);
 
 /** The name over the marquee of a building that is a theatre by name and by its size, or ''. */
 export function theatreName(p) {
@@ -29,7 +29,7 @@ export function theatreName(p) {
 
 /** The name for a marquee over one bay of a building with several shops, where this one is its theatre: by its own name and use, and with room for a hall. */
 export function bayHall(p,t) {
-  if (!t?.text || t.brand || !VENUE.test(t.place?.category ?? '') || !(t.place.confidence>=.65)) return '';
+  if (!t?.text || t.brand || !VENUE.test(t.place?.category ?? '') || !(t.place.confidence>=.75)) return '';
   return isHall(t.text,p.b.area,size(p).long,p.massing?.height)?t.text:'';
 }
 
@@ -39,7 +39,7 @@ export function bankFront(p) {
   const {long,wide}=size(p),h=p.massing.height,year=p.f?.year || p.built?.year || 0,tenants=p.biz?.tenants ?? [];
   if (p.b.area<130 || p.b.area>900 || wide<8 || wide>24 || long>42 || long>wide*3.4 || h<6 || h>16 || p.massing.storeys>4 || year>1948 || p.f.lot?.parking>.3) return '';
   const named=(p.b.kind==='bank' || BANKED.test(p.b.name ?? '')) && !NO_BANK.test(p.b.name ?? '') && tenants.filter(t=>!BANK.test(t.place?.category ?? '')).length<2,t=has(p,BANK);
-  if (!named && !(t && tenants.length<3 && tenants[0]===t)) return '';
+  if (!named && !(t && tenants.length===1)) return '';
   if (year) return year<1905?'brick':year<1929?'temple':'deco';
   const dry=/california|desert|florida|texas/.test(p.f.region?.biome),k=p.seed%10;
   return k<(dry?3:4)?'brick':k<(dry?6:8)?'temple':'deco';

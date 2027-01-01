@@ -27,6 +27,7 @@ test('the front of an old bank is for its own corner building of the right size'
     'too low':bank({},{massing:{height:4.6,storeys:1}}),'too large':bank({area:1500}),'not a shop row':bank({},{kind:'office'}),'a street of that name':bank({name:'Bank Street Lofts'}),'a block of shops of that name':bank({name:'Bank Block'}),
     'a name with shops in it':bank({},{biz:{tenants:[tenant('Books','bookstore'),tenant('Cuts','barber')]}}),
     'one tenant of several':bank({name:''},{biz:{tenants:[tenant('Cafe','cafe'),tenant('Farmers Bank','bank'),tenant('Books','bookstore')]}}),
+    'an office over it':bank({name:''},{biz:{tenants:[tenant('Farmers Bank','bank'),tenant('Hale Law','attorney_or_law_firm')]}}),
   })) assert.equal(bankFront(p),'',why);
   assert.ok(bankFront(bank({name:''},{biz:{tenants:[tenant('Farmers Bank','bank')]}})));
 });
