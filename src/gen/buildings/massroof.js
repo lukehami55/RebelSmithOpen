@@ -8,6 +8,7 @@ import {closeEnds} from './roofends.js';
 import {rng} from '../../core/rng.js';
 import {inside,area,clip} from './poly.js';
 import {wallFaces} from './faces.js';
+import {polygon} from './mesh.js';
 import {emitRoof,placement,wallPolygon} from './shell.js';
 import {ringEdges,wallQuad,facadeQuad,flatRoof,copingEdge,cap} from './flat.js';
 import {scale,ROOF} from './style.js';
@@ -316,13 +317,16 @@ export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   const place=placement(p.reg.frame,floor);
   if (pitch.solids.partial || pitch.partial) cap(sink.buf('bldgRoof'),p.reg.ring,p.b.holes ?? [],floor+pitch.eave-.04,[.4,.39,.37],[ROOF.membrane*256+seed],true,p.reg.frame);
   emitRoof(sink,{place,solids:pitch.solids,style,seed,fascia:.22,flush:true});
-  gableWalls(sink,place,pitch,{code,colour,seed});
+  gableWalls(sink,place,pitch,{code,colour,seed,roof:style});
 }
+const STEP=.9;
 /**
  * The walls above `eave` under a set of roof solids. wanted(solid, u, v): whether that of a solid is, by a spot just outside its middle.
+ * roof: what the roofs are laid with; a step between two of them too low for a wall is shut with the same, as roofers do: seen from above a strip
+ * of brick along a ridge looks like an open joint.
  * dress(solid, line, s0, s1, lo, hi) -> whether it has drawn the stretch between the highest of the roofs below and the solid's own eave.
  */
-export function gableWalls(sink,place,pitch,{code,colour,seed},wanted=null,dress=null) {
+export function gableWalls(sink,place,pitch,{code,colour,seed,roof=null},wanted=null,dress=null) {
   for (const face of wallFaces(pitch.solids)) {
     // A gable that stands out over the wall ends on top of it, however low another roof of the building begins.
     const F=place.face(face.line),foot=pitch.solids[face.solid].foot ?? pitch.eave;
@@ -340,6 +344,10 @@ export function gableWalls(sink,place,pitch,{code,colour,seed},wanted=null,dress
       const b0=q.ground?foot-.03:Math.max(q.b0-.05,foot-.03),b1=q.ground?foot-.03:Math.max(q.b1-.05,foot-.03);
       let pts=[[q.s0,b0],[q.s1,b1],[q.s1,q.t1-.015],[q.s0,q.t0-.015]];
       pts=clip(pts,0,1,-(foot-.03));
+      if (roof && !q.ground && Math.max(q.t0-q.b0,q.t1-q.b1)<STEP) {
+        if (pts.length>2) polygon(sink.buf('bldgRoof'),pts.map(([s,y])=>F(s,y)),roof.roof,(_,i)=>pts[i],[roof.roofCode*256+seed]);
+        continue;
+      }
       const lo=free.get(q),top=t=>q.t0+(q.t1-q.t0)*(t-q.s0)/Math.max(1e-6,q.s1-q.s0);
       for (const part of lo==null?[pts]:[clip(pts,0,-1,lo),clip(pts,0,1,-own)]) if (part.length>2) wallPolygon(sink,F,part,top,[{code,colour}],seed,0);
     }

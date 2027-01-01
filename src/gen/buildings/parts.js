@@ -640,7 +640,7 @@ export function pitchOver(sink,p,s,floor,list,body) {
   if (s.area-solids.reduce((n,w)=>n+(w.rect[2]-w.rect[0])*(w.rect[3]-w.rect[1]),0)>.5) cap(sink.buf('bldgRoof'),s.ring,s.holes,floor+eave-.04,[.4,.39,.37],[ROOF.membrane*256+p.seed],true,frame);
   emitRoof(sink,{place,solids:all,style:p.campus?p.style:pitchStyle(p),seed,fascia:.22,flush:true});
   // The walls of the outline are drawn with the parts; here only those where one of its own roofs stands over the next, and under small gables.
-  if (all.length>1) gableWalls(sink,place,{solids:all,eave},{code:s.wallF.code,colour:s.wallF.colour,seed},(k,u,v)=>k>=solids.length || inside(...frame.world(u,v),s.ring),
+  if (all.length>1) gableWalls(sink,place,{solids:all,eave},{code:s.wallF.code,colour:s.wallF.colour,seed,roof:p.campus?p.style:pitchStyle(p)},(k,u,v)=>k>=solids.length || inside(...frame.world(u,v),s.ring),
     p.parts.use==='campus'?(k,line,s0,s1,lo,hi)=>k<solids.length && s1-s0>2.2 && innerWall(sink,p,s,place.face(line),frame.dir(line.nu,line.nv),s0,s1,lo,hi,floor,body):null);
   if (dormers.length) drawDormers(sink,p,floor,dormers);
   if (main && p.campus) roofTops(sink,p,floor,{solids,eave},frame,(x,z,y)=>!list.some(q=>q!==s && within(q,x,z) && q.top.at(x,z)>y));
