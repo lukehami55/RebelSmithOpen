@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {joinWall,leaveRows,readStreetWall,shopSide} from './street-wall.js';
+import {joinWall,leaveRows,readStreetWall,reopen,shopSide} from './street-wall.js';
 import {joinStreet} from './blockface.js';
 import {markStorage} from './special.js';
 import {goesRound} from './corner-shop.js';
@@ -10,7 +10,7 @@ import {tradeOf} from './trades.js';
 function lot(x,o={},f={},trade=1) {
   const {w=10,d=12,way=1,deep=24,weight=1.15,cross=null,...rest}=o,wall=(x,z,nx,nz,len,street)=>({x,z,nx,nz,len,width:len,party:0,lot:false,green:0,street});
   return {kind:'mainstreet',b:{part:false,id:`${x}/${way}`,kind:'',name:''},biz:null,...rest,
-    f:{area:w*deep,len:deep,wid:w,x,z:way*(d+deep/2),kind:'',parts:false,year:0,levels:0,height:7,zone:{},seen:{good:true,flat:true},near:{gap:2,houses:0},lot:{parking:0},fill:1,...f},reg:{frame:{angle:0},ring:[[x-w/2,way*d],[x+w/2,way*d],[x+w/2,way*(d+deep)],[x-w/2,way*(d+deep)]]},
+    f:{area:w*deep,len:deep,wid:w,x,z:way*(d+deep/2),kind:'',parts:false,year:0,levels:0,height:7,zone:{},seen:{good:true,flat:true},near:{gap:1,houses:0},lot:{parking:0},fill:1,...f},reg:{frame:{angle:0},ring:[[x-w/2,way*d],[x+w/2,way*d],[x+w/2,way*(d+deep)],[x-w/2,way*(d+deep)]]},
     face:{trade,run:1,chain:[],sides:[wall(x,way*d,0,-way,w,{d,weight,cls:'primary',score:1}),wall(x+w/2,way*(d+deep/2),1,0,deep,cross),wall(x,way*(d+deep),0,way,w,null),wall(x-w/2,way*(d+deep/2),-1,0,deep,null)]}};
 }
 /** Shops on both sides, 12 m from axis to axis, with a place left open at x=0. */
@@ -46,13 +46,32 @@ test('a theatre among shops is one of them under any roof, a small or low room o
   assert.equal(hall({},'Bijou Theatre',{gap:12}),'civic','by itself under a gable');
 });
 
-test('a building that touches nothing joins under a flat roof and without its own car park; one wall to wall joins as it is',()=>{
-  const roof=flat=>({seen:{good:true,flat}});
-  assert.equal(among({kind:'pad'},roof(true)),'mainstreet');
-  assert.equal(among({kind:'pad'},roof(false)),'pad');
-  assert.equal(among({kind:'retail'},{seen:null}),'retail');
-  assert.equal(among({kind:'office'},{lot:{parking:.4}}),'office');
-  assert.equal(among({kind:'retail'},{...roof(false),near:{gap:0,houses:0}}),'mainstreet');
+test('a building that touches nothing stays what it was; one wall to wall or close beside another joins',()=>{
+  const at=(gap,o={},f={})=>among({kind:'pad',...o},{near:{gap,houses:0},...f});
+  for (const gap of [2,3.3,12,40]) assert.equal(at(gap),'pad',`${gap} m`);
+  for (const gap of [0,.4,1.4]) assert.equal(at(gap),'mainstreet',`${gap} m`);
+  // Under a pitched roof, or with cars about it, only wall to wall.
+  const pitched={seen:{good:true,flat:false}};
+  assert.equal(at(1,{},pitched),'pad');
+  assert.equal(at(1,{kind:'retail'},{seen:null}),'retail');
+  assert.equal(at(1,{kind:'office'},{lot:{parking:.4}}),'office');
+  assert.equal(at(0,{kind:'retail'},pitched),'mainstreet');
+});
+
+test('a chain keeps the building of its kit, also wall to wall in a row; a trade without one is a front of the row',()=>{
+  const at=(brand,gap)=>among({kind:'pad',biz:{anchor:{brand}}},{near:{gap,houses:0}});
+  for (const brand of ['papajohns','starbucks','subway']) for (const gap of [0,1,3.3]) assert.equal(at(brand,gap),'pad',`${brand} ${gap}`);
+  assert.equal(at('pharmacy',0),'mainstreet');
+});
+
+test('what left the rows with a business in it gets the windows of a shop, a public building does not',()=>{
+  const of=(category,o={},f={})=>{const r={left:true,kind:'civic',f:{kind:'',area:400,...f},biz:{tenants:[{place:{category,confidence:.9}}]},...o};reopen(r);return r.kind;};
+  assert.equal(of('dance_studio'),'pad');
+  assert.equal(of('dance_studio',{kind:'office'},{area:700}),'retail');
+  for (const c of ['fire_station','police_station','post_office','library','theatre_venue','medical_clinic']) assert.equal(of(c),'civic',c);
+  assert.equal(of('dance_studio',{left:false}),'civic');
+  assert.equal(of('dance_studio',{biz:null}),'civic');
+  assert.equal(of('dance_studio',{},{kind:'courthouse'}),'civic');
 });
 
 test('a low business by itself is no row of shops; an old block, one in a row or in a shopping street is',()=>{
@@ -130,10 +149,10 @@ test('one business that fills a building by itself keeps it; close beside anothe
   for (const c of ['bank','credit_union','dentist','medical_clinic','post_office']) {
     assert.equal(at(biz(c),12),'pad',c);
     assert.equal(at(biz(c),0),'mainstreet',c+' wall to wall');
-    assert.equal(at(biz(c),2),'mainstreet',c+' close beside another');
+    assert.equal(at(biz(c),1),'mainstreet',c+' close beside another');
   }
-  assert.equal(at(biz('bank',2),12),'mainstreet','two firms in it');
-  for (const c of ['gift_shop','cafe','restaurant','hair_salon']) assert.equal(at(biz(c),12),'mainstreet',c);
+  assert.equal(at(biz('bank',2),1),'mainstreet','two firms in it');
+  for (const c of ['gift_shop','cafe','restaurant','hair_salon']) assert.equal(at(biz(c),1),'mainstreet',c);
   const weak=biz('dentist');weak.tenants[0].place.confidence=.5;
-  assert.equal(at(weak,12),'mainstreet','an unsure record');
+  assert.equal(at(weak,1),'mainstreet','an unsure record');
 });

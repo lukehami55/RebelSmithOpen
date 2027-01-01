@@ -178,7 +178,7 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
     // Older attached shops can have a high sales floor plus a parapet.
     // Keep their measured cornice instead of shortening an entire block
     // at the 5.5 m per floor cutoff.
-    const limit=levels>=2 && f.near?.touching && seen && seen.ridge>=tall*.75?s*6.2+1.5:s===1 && seen?.good?6.5:s*5.5;
+    const limit=levels>=2 && f.near?.touching && seen && seen.ridge>=tall*.75?s*6.2+1.5:s===1 && seen?.good && seen.flat?6.5:s*5.5;
     return {storeys:s,mapped,height:f.height>3 && f.height<limit && f.height>s*3?f.height:s*3.8+.9};
   }
   const base={strip:5.4,retail:5.4,bigbox:8.2,pad:4.9,warehouse:area>2500?9.5:6.2,barn:6,school:area>2500?6.2:4.8,civic:5.6,church:7,canopy:5.2}[kind] ?? 5;
