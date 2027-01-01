@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {freeBlock} from './mainstreet-style.js';
 import {attachedHeight,keepFront,mappedOr,surveyed} from './plan.js';
 import {massing} from './classify.js';
 
@@ -62,4 +63,11 @@ test('the front of a shop of the main street hides its roof: it keeps the map up
   assert.equal(of(6.7,5.8,5.8,'retail'),5.8);
   assert.equal(of(4.8,4,4,'pad','papajohns'),4.8,'a chain has its sign up there');
   assert.equal(of(undefined,5.8,5.8),5.8);
+});
+
+test('a block no neighbour touches is of one brick all round, one in a row keeps its party brick',()=>{
+  const of=(contacts,look='pier')=>{const p={contacts,finish:{pal:{code:1,wall:'party'},main:{fronts:[{look,code:2,colour:'front'}],side:{code:1,colour:'party'}}}};freeBlock(p);return p.finish;};
+  assert.deepEqual([of({}).main.side.colour,of({0:[]}).pal.wall,of(undefined).main.free],['front','front',true]);
+  assert.equal(of({1:[[0,8]]}).main.side.colour,'party');
+  assert.equal(of({},'stucco').main.side.colour,'party');
 });

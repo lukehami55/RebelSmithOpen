@@ -244,7 +244,8 @@ function blank(sink,p,e,side,{floor,top,storeys,rows=storeys,random,seed,grade,o
   // Painted near the street end, where it is read from the walk.
   const t=p.biz?.anchor,ends=[e.b,e.a].map(([x,z])=>{const [u,v]=p.reg.frame.local(x,z);return [u,v,-u,-v][p.front];}),art=t && e.role==='side' && side.code===WALL.brick && open>4 && e.len>9 && p.seed%5<2 && !p.contacts?.[e.i]?.length?
     paintedWall(sink,e,t,{y0:floor,top,seed,at:ends[0]>ends[1]?0:e.len}):null;
-  const rear=e.role==='rear',fh=(top-1.2-floor)/storeys,step=(top-1.2-floor)/rows,n=Math.max(1,Math.round(e.len/3.6));
+  // The side of a block that stands free is a wall with rooms behind it: a window to each.
+  const rear=e.role==='rear',rooms=p.finish.main.free && open>4,fh=(top-1.2-floor)/storeys,step=(top-1.2-floor)/rows,n=Math.max(1,Math.round(e.len/3.6));
   for (let k=rear?0:1;k<storeys;k++) for (let i=0;i<n;i++) {
     const s=e.len*(i+.5)/n;
     if (touchesWall(p,e,s-.85,s+.85) || art && s>art[0] && s<art[1] && floor+k*fh+2.6>art[2]) continue;
@@ -260,7 +261,7 @@ function blank(sink,p,e,side,{floor,top,storeys,rows=storeys,random,seed,grade,o
     // Masonry openings line up over one another. A staggered load-bearing
     // wall reads as scattered holes even if the count is plausible.
     const sample=random();
-    if (exposed?((i*3+seed)%7<(rear?2:4)):sample<(rear?.25:.55)) continue;
+    if (!rooms && (exposed?((i*3+seed)%7<(rear?2:4)):sample<(rear?.25:.55))) continue;
     const y=floor+k*step+.9;
     if (k>=rows || art && s>art[0] && s<art[1] && y+1.7>art[2]) continue;
     pane(sink,e.F,s,y,.95,1.6,OPEN.hung,[.2,.19,.17],(seed+i*7+k*31)&255,.12);
