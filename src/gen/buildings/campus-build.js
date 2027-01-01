@@ -12,7 +12,7 @@ import {rng} from '../../core/rng.js';
 import {WALLS} from './palette.js';
 import {segmentDistance} from './poly.js';
 import {pane,OPEN} from './openings.js';
-import {heightAt,ridgeLine,solid,within} from './roof.js';
+import {heightAt,ridgeLine,ridgeOf,solid,within} from './roof.js';
 
 /** Walls of a hall under a pitched roof, or null where the survey gives it none. */
 const laid=new WeakMap();
@@ -35,7 +35,8 @@ function layPitched(p,tile) {
   // A long front with no window or gable in its roof has a middle that stands forward under a gable: with them one in eight of such halls, and 21 of 57 have one on photographs.
   // None where the roof already ends in a gable of its own over the middle of that front.
   const own=()=>{const [u,v]=p.reg.frame.local(...front.at(front.len/2,-.6));return Math.max(0,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v)))>top(front)+1.2;};
-  const middle=front && !pitch.deck && !under.has(front.i) && !own()?Math.max(.2,pitch.solids[0].slope):0;
+  // Under a deck it needs the height: its gable ends 3.6 m over the eaves, in the slope.
+  const middle=front && !(pitch.deck && ridgeOf(pitch.solids[0])<top(front)+3.6) && !under.has(front.i) && !own()?Math.max(.2,pitch.solids[0].slope):0;
   return {g,edges,find,floor,pitch,dormers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,middle:e===front?middle:0,bay:e===front && p.campus.bay?.i===e.i && p.campus.bay.deep,glassAt:glassEnd(look,e,0,e.len)})};
 }
 /** A wall in pieces where the eaves over it step by more than half a storey: rise(s) is their height at s. A short dip or a short peak starts no piece of its own. */
@@ -94,17 +95,17 @@ export function drawDormers(sink,p,floor,dormers) {
  */
 export function attic(p,pitch) {
   const main=pitch.solids[0],{age,use}=p.campus,out=[];
-  if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || pitch.partial || pitch.deck || main.rot || main.type!=='gable' || main.slope<.4) return out;
+  if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || pitch.partial || main.rot || main.type!=='gable' || (pitch.slope ?? main.slope)<.4) return out;
   const long=main.axis==='u'?0:1,[lo,hi]=[main.span[long],main.span[long+2]],deep=(main.span[3-long]-main.span[1-long])/2,w=1.9,set=.9,eave=main.eave+main.slope*set+1.45,slope=main.hipped?.55:.85;
-  const sides=long?[0,2]:[1,3],ridge=main.eave+main.slope*deep,put=(s,c,w,set,eave,slope,hip,front,extra)=>{
+  const sides=long?[0,2]:[1,3],ridge=pitch.deck?ridgeOf(main):main.eave+main.slope*deep,tilt=Math.max(pitch.deck?Math.min(main.slope,.85):main.slope,.62),put=(s,c,w,set,eave,slope,hip,front,extra)=>{
     const edge=s===0?main.span[2]:s===1?main.span[3]:s===2?-main.span[0]:-main.span[1],near=edge-set,mid=edge-deep,o=s<2?[mid,near]:[-near,-mid],over=[.2,.2,.2,.2];
     over[(s+2)%4]=0;over[s]=front;
     if (p.campus.tower) {const [u,v]=p.reg.frame.local(p.campus.tower.x,p.campus.tower.z);if (Math.abs((long?v:u)-c)<p.campus.tower.w/2+w/2+.65) return;}
     out.push({c,near,s,eave,w,...extra,solid:solid({rect:long?[o[0],c-w/2,o[1],c+w/2]:[c-w/2,o[0],c+w/2,o[1]],eave,slope,axis:long?'u':'v',type:'gable',rise:null,hip:hip?[s>1,s<2]:[false,false],hipped:Boolean(hip),over,storeys:main.storeys,decor:true,dormer:true,parent:0,side:s,walls:true})});
   };
   // Half of the longer ones break the eaves with a gable over the middle of both long walls, or one towards each end, on a cornice of stone.
-  const gw=Math.min(9,(hi-lo)*.24,(ridge-main.eave)*2/Math.max(main.slope,.62)-1.2),middle=(lo+hi)/2;
-  if (hi-lo>24 && gw>4.4 && deep>4.5 && (p.seed>>>4)%10<5) for (const s of sides) for (const k of hi-lo>52 && !main.hipped?[-1,1]:[0]) put(s,middle+k*(hi-lo)*.3,gw,-.3,main.eave+.06,Math.max(main.slope,.62),false,.35,{gable:true});
+  const gw=Math.min(9,(hi-lo)*.24,(ridge-main.eave)*2/tilt-1.2),middle=(lo+hi)/2;
+  if (hi-lo>24 && gw>4.4 && deep>4.5 && (p.seed>>>4)%10<5) for (const s of sides) for (const k of hi-lo>52 && !main.hipped?[-1,1]:[0]) put(s,middle+k*(hi-lo)*.3,gw,-.3,main.eave+.06,tilt,false,.35,{gable:true});
   const gables=out.slice();
   if (p.seed%10>5 || main.slope<.5 || deep<4.5 || eave+slope*w/2>ridge-.5) return out;
   const reach=(hi-lo)/2-(main.hipped?deep*.55:2.4),n=Math.max(0,Math.min(5,Math.floor(reach*2/6.5)));
@@ -124,14 +125,14 @@ export function chimneys(p,pitch) {
   if (age!=='old' || !/^(class|hall|main|lab|library|union|museum)$/.test(use) || m.type!=='gable' || m.slope<.3 || rng((p.f.seed^0x2b47)>>>0)()>=(lat>39 && lon>-80.5?.6:.26)) return out;
   const a=m.axis==='u'?0:1,long=m.span[a+2]-m.span[a],deep=(m.span[3-a]-m.span[1-a])/2,over=ridgeLine(m),roofs=pitch.solids.filter(s=>s.walls && !s.decor);
   if (long<11 || deep<3.5) return out;
-  // At the ends of the ridge: just inside the gables, or where the hips meet.
-  const reach=Math.max(0,long/2-(m.hipped?deep+.4:1.1)),n=reach<3?1:long>46?4:2,w=.42,l=long>24?.85:.62;
+  // At the ends of the ridge: just inside the gables, or where the hips meet. On a deck by its edge, one on this side and one on that, where they are seen from the ground.
+  const run=pitch.deck?Math.min(deep,(ridgeOf(m)-m.eave)/m.slope):deep,aside=Math.max(0,deep-run-.7),reach=Math.max(0,long/2-(m.hipped?run+(aside?.9:.4):1.1)),n=reach<3?1:long>46?4:2,w=.42,l=long>24?.85:.62;
   for (let i=0;i<n;i++) {
-    const s=(m.span[a]+m.span[a+2])/2+(n>1?reach*(2*i/(n-1)-1):reach*.6),q=a?[over,s]:[s,over],u=q[0]*m.cos-q[1]*m.sin,v=q[0]*m.sin+q[1]*m.cos;
+    const s=(m.span[a]+m.span[a+2])/2+(n>1?reach*(2*i/(n-1)-1):reach*.6),o=over+(i%2?-aside:aside),q=a?[o,s]:[s,o],u=q[0]*m.cos-q[1]*m.sin,v=q[0]*m.sin+q[1]*m.cos;
     if (tower) {const [x,y]=p.reg.frame.local(tower.x,tower.z);if (Math.hypot(u-x,v-y)<tower.w/2+1.2) continue;}
     // Out of the roof as it is there, not where the figures of the main one put its ridge.
     const top=Math.max(...roofs.filter(r=>within(r,u,v)).map(r=>heightAt(r,u,v)));
-    if (top>m.eave+1) out.push([u,v,a?l:w,a?w:l,top-1.2,top+1.5]);
+    if (top>m.eave+1) out.push([u,v,a?l:w,a?w:l,top-1.2,top+(aside?2:1.5)]);
   }
   return out;
 }
