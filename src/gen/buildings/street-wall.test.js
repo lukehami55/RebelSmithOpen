@@ -114,3 +114,17 @@ test('the low bank with its lanes is not made of a tall one, nor of one among sh
   assert.equal(bank({},12),'');
   assert.equal(bank({kind:'mainstreet'}),'');
 });
+
+test('one business that fills a building by itself keeps it; close beside another or wall to wall it is a front of the row',()=>{
+  const biz=(category,n=1,o={})=>{const t={text:'x',brand:'',place:{id:'x',name:'First of Somewhere',category,kinds:[],confidence:.95},...o};return {anchor:null,tenants:Array(n).fill(t)};};
+  const at=(b,gap,kind='pad')=>among({kind,biz:b},{near:{gap,houses:0}});
+  for (const c of ['bank','credit_union','dentist','medical_clinic','post_office']) {
+    assert.equal(at(biz(c),12),'pad',c);
+    assert.equal(at(biz(c),0),'mainstreet',c+' wall to wall');
+    assert.equal(at(biz(c),2),'mainstreet',c+' close beside another');
+  }
+  assert.equal(at(biz('bank',2),12),'mainstreet','two firms in it');
+  for (const c of ['gift_shop','cafe','restaurant','hair_salon']) assert.equal(at(biz(c),12),'mainstreet',c);
+  const weak=biz('dentist');weak.tenants[0].place.confidence=.5;
+  assert.equal(at(weak,12),'mainstreet','an unsure record');
+});

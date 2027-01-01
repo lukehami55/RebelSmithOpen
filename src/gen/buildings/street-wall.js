@@ -2,6 +2,7 @@
 // much of that lining trades. Walls on one line with shops in them are a shopping street whatever the zone, a gap in the drawn outlines, a car
 // park next door or the shade of the trees says of a single building. Pure: records with their faces in, shares and kinds out.
 import {recipeById} from '../brands/catalogue.js';
+import {premisesTrade} from './premises.js';
 
 const HALF=60,CELL=50;
 const CONVERTS=/^(house|rowhouse|townhouse|tripledecker|apartment|civic|pad|retail|strip|office|warehouse|midrise)$/;
@@ -89,6 +90,17 @@ export function flush(r,s) {
   }
   return sum/Math.max(1,s.width);
 }
+const CARE=/(^|_)(clinic|dentist|doctor|dental|medical_center|urgent_care|post_office)(_|$)/;
+/**
+ * Whether a building that stands by itself is filled by the one business in it, of a trade that has a building of its own (a bank, a clinic, a post
+ * office, a chain's eating house): no row of shop fronts then. Close beside a neighbour or wall to wall it is a front of the street like any other.
+ */
+export function ownHouse(r) {
+  const t=r.biz?.tenants?.length===1?r.biz.tenants[0]:null,q=t?.place;
+  if (!q || !(r.f.near.gap>3) || r.face?.run>1) return false;
+  const chain=t.brand?recipeById(t.brand):null;
+  return Boolean(premisesTrade(q) || q.confidence>=.75 && (CARE.test(q.category ?? '') || chain?.match && chain.food));
+}
 /** The side on which a building that was taken for something else belongs to the shops of its street, or -1. */
 export function wallFront(r) {
   const {f,face:F}=r;
@@ -98,6 +110,7 @@ export function wallFront(r) {
   const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null,sure=F.trade>=.75;
   // A lane to a window, or bays, need room beside the building.
   if (brand && (brand.fuel || (brand.drive || brand.bays) && f.near.gap>3)) return -1;
+  if (ownHouse(r)) return -1;
   // A home among shops stays a home: under a pitched roof, in a zone of homes, or by itself with nothing known to be sold there.
   if (!sure && (f.zone.residential || HOMES.test(f.kind) || f.seen?.good && !f.seen.flat || F.trade<.3 && f.near.gap>4)) return -1;
   // Among homes the wall alone says little: a terrace stands at the walk as shops do, wall to wall. There must be a counter in it, or it is one flat
