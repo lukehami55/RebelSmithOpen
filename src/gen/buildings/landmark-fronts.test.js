@@ -6,7 +6,7 @@ import {soleCounter} from './street-wall.js';
 const at=(w,d)=>({ring:[[0,0],[w,0],[w,d],[0,d]],box:[0,0,w,d]});
 const hall=(b={},o={})=>({kind:'mainstreet',seed:5,b:{name:'Bijou Theatre',kind:'entertainment',area:700,...b},reg:at(20,35),massing:{height:10,storeys:1},biz:null,...o});
 const bank=(b={},o={})=>({kind:'mainstreet',seed:5,b:{name:'Farmers Bank',kind:'',area:360,...b},reg:at(15,24),corner:[1],f:{year:0,lot:{parking:0},region:{biome:'midwest'}},massing:{height:10,storeys:2},biz:null,...o});
-const tenant=(text,category,confidence=.9)=>({text,place:{category,confidence}});
+const tenant=(text,category,confidence=.9)=>({text,place:{name:text,category,confidence}});
 
 test('a marquee is for a building with the name and the size of a hall',()=>{
   assert.equal(theatreName(hall()),'Bijou Theatre');
