@@ -328,7 +328,8 @@ export function fallRock(falls,bounds,origin,beside=()=>NaN,under=.9) {
     for (const [u,t,level] of face) for (const c of columns) {
       const p=fixedOf(f.x+f.dx*c.k*f.l/2,f.z+f.dz*c.k*f.l/2,origin),d=c.top-c.foot,at=(size,salt)=>noise([p[0]+t*d*.7,p[1]-t*d*.7],size,salt),rough=at(2.6,11)*.6+at(1.1,12)*.4;
       // Where next to no water runs the rock stands up through the edge.
-      const out=level!==undefined?Math.max(CUT+.02,u-.45*rough*(t%1?1:.4)):u ?? Math.max(CUT+.02,outAt(f,c,t)-.14-(.1+.75*rough)*Math.min(1,d/4)*(t<.02?.4:1)),q=spot(f,c,out),high=c.top-.1-.12*rough+(c.much<.1?.55*(1-c.much*10)*Math.min(1,d/5):0),by=t===1 || c.tail?beside(...q):NaN,y=level!==undefined && t<1?level-.25*rough:t<0?mix(...f.tops,(c.k+1)/2)-under-.05:t===1?Math.min(c.foot,Number.isFinite(by)?by:c.foot)-under-.3:high-(high-c.foot)*t*t;
+      const stands=level!==undefined?Math.max(CUT+.02,u-.45*rough*(t%1?1:.4)):u ?? Math.max(CUT+.02,outAt(f,c,t)-.14-(.1+.75*rough)*Math.min(1,d/4)*(t<.02?.4:1)),out=c.tail && u!==-.34 && u!==-.28 && !f.wet?.[c.k<0?0:1]?CUT+.02+(stands-CUT-.02)*.3:stands, // (into the bank, where there is one)
+        q=spot(f,c,out),high=c.top-.1-.12*rough+(c.much<.1?.55*(1-c.much*10)*Math.min(1,d/5):0),by=t===1 || c.tail?beside(...q):NaN,y=level!==undefined && t<1?level-.25*rough:t<0?mix(...f.tops,(c.k+1)/2)-under-.05:t===1?Math.min(c.foot,Number.isFinite(by)?by:c.foot)-under-.3:high-(high-c.foot)*t*t;
       position.push(q[0],c.tail && Number.isFinite(by)?Math.min(y,Math.max(c.foot,by)-.4):y,q[1]);
     }
     // Lit as it is shaped.
