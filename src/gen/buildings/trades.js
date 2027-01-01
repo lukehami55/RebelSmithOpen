@@ -63,10 +63,21 @@ export function tradeTop(p,floor) {
 const motelLevels=(p,seen)=>Math.max(1,Math.min(2,Math.round((seen-.8)/2.9)));
 const storeLevels=seen=>Math.max(1,Math.min(8,Math.round((seen-1.1)/3.2)));
 const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0],CONC=[FINISH.concrete,0];
+/** Whether the footprint suits the trade after all: the kit that builds it and the one that asks for its roof must agree. */
+export function tradeStands(p,edges,front=mainFront(edges)) {
+  if (!front) return false;
+  const long=Math.max(...edges.map(e=>e.len));
+  if (p.trade==='carwash') return tunnel(p,edges,long) || edges.some(e=>washFace(e,long));
+  if (p.trade==='autoshop') return front.len>=7.2;
+  if (p.trade==='motel') return edges.some(e=>e.len>=16);
+  if (p.trade==='storage') return front.len>=11;
+  return p.trade!=='fire' || Boolean(p.station ?? planStation(p));
+}
+const tunnel=(p,edges,long)=>p.f.area>=300 && long>=22 && edges.some(e=>washDoor(e,long)),washDoor=(e,long)=>e.len<long*.6 && e.len>3.6,washFace=(e,long)=>e.len>Math.max(8,long*.6);
 /** Builds one; false when the footprint does not suit the trade after all. */
 export function buildTrade(sink,p,tile,ctx) {
   const ring=p.reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=groundAtFront(tile,edges,g)+.06,front=mainFront(edges);
-  if (!front) return false;
+  if (!tradeStands(p,edges,front)) return false;
   const make={carwash,dealer,autoshop,fire,motel,bank,storage}[p.trade];
   return make(sink,p,tile,{ring,g,edges,floor,front,ctx});
 }
@@ -85,8 +96,8 @@ const pal=p=>{const q=p.finish.pal ?? {};return {code:q.code ?? p.finish.code ??
 function carwash(sink,p,tile,o) {
   const {edges,floor,front}=o,c=pal(p),top=tradeTop(p,floor),long=edges.reduce((m,e)=>Math.max(m,e.len),0);
   // The tunnel runs along the long axis: its doors are in the short walls.
-  const doors=edges.filter(e=>e.len<long*.6 && e.len>3.6);
-  if (p.f.area<300 || long<22 || !doors.length) return washBays(sink,p,tile,o,c,top);
+  const doors=edges.filter(e=>washDoor(e,long));
+  if (!tunnel(p,edges,long)) return washBays(sink,p,tile,o,c,top);
   shell(sink,p,tile,o,top,c);
   const accent=HUES[p.seed%HUES.length],T=sink.buf('bldgTrim'),steel=rgb('#aeb3b6'),id=`b:${p.id}`;
   const entry=doors.slice().sort((a,b)=>(b===front)-(a===front) || (p.lots?.[b.side] ?? 0)-(p.lots?.[a.side] ?? 0) || b.len-a.len)[0];
@@ -142,7 +153,7 @@ function carwash(sink,p,tile,o) {
 /** Self-service wash: a row of open bays between block piers, driven through from side to side, the pump room among them, a deep band of colour over all. */
 function washBays(sink,p,tile,o,c,top) {
   const {edges,floor}=o,T=sink.buf('bldgTrim'),accent=mix(HUES[p.seed%HUES.length],[.3,.3,.3],.3),lot=e=>p.lots?.[e.side] ?? 0,long=edges.reduce((m,e)=>Math.max(m,e.len),0);
-  const face=edges.filter(e=>e.len>Math.max(8,long*.6)).sort((a,b)=>lot(b)-lot(a) || (b===o.front)-(a===o.front) || b.len-a.len)[0];
+  const face=edges.filter(e=>washFace(e,long)).sort((a,b)=>lot(b)-lot(a) || (b===o.front)-(a===o.front) || b.len-a.len)[0];
   if (!face) return false;
   const back=edges.filter(e=>e!==face && e.nx*face.nx+e.nz*face.nz<-.9 && e.len>face.len*.6).sort((a,b)=>b.len-a.len)[0];
   shell(sink,p,tile,o,top,c);

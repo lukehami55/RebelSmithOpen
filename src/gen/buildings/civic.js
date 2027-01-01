@@ -562,7 +562,7 @@ export function buildBarn(sink,p,tile) {
 /** Open roofs: fuel canopies, carports, shelters. Posts and islands come from covers.js, as the ground knows them. */
 export function buildCanopy(sink,p,tile,plan) {
   const {reg}=p,ring=reg.ring,g=gradeAlong(tile,ring),A=Math.abs(area(ring)),fuel=p.fuel,look=p.finish.fuel,kind=fuel?'fuel':A>60?'shelter':'carport';
-  const y0=g.hi+coverHeight(p),y1=y0+(fuel?.95:.32);
+  const y0=g.hi+coverHeight(p,g.hi),y1=y0+(fuel?.95:.32);
   const plain=rgb('#8a8378'),colour=fuel?look?.fascia ?? rgb('#e4e2dc'):plain,band=fuel?look?.stripe ?? p.finish.band:plain;
   const b=sink.buf('bldgTrim'),x=[FINISH.metal,0],thin=sink.buf('bldgTrim','all',false),edges=ringEdges(ring);
   cap(sink.buf('bldgRoof'),ring,[],fuel?y1-.14:y1,p.finish.roof.colour,[p.finish.roof.code*256+p.seed],true,reg.frame);
@@ -575,7 +575,7 @@ export function buildCanopy(sink,p,tile,plan) {
     box(thin,e.F,0,e.len,y0+.04,y0+.34,0,.025,band,[FINISH.sign,0],'b');
     if (look?.second) box(thin,e.F,0,e.len,y0+.36,y0+.48,0,.025,look.second,[FINISH.sign,0],'b');
   }
-  const {o,f,posts,islands}=coverFrame(p),t=fuel?.22:.07;
+  const {o,f,posts,islands}=coverFrame(p),t=fuel?.22:Math.max(.07,Math.min(.24,(y0-g.hi)*.018));
   for (const [px,pz] of posts) {
     const [u,v]=f.local(px,pz),gy=tile.height(px,pz),F=(s,y,q)=>{const [X,Z]=f.world(u+s,v+q);return [X,y,Z];};
     box(b,F,-t,t,gy-.3,y0,-t,t,fuel?rgb('#d5d3cc'):plain,x,'ud');

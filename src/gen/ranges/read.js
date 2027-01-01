@@ -8,6 +8,8 @@ import {corridor} from '../ground/clip.js';
 import {shapes} from '../recreation/geometry.js';
 
 const VENUE=/top ?golf|drive ?shack|big ?shots/i;
+// The same names stand on rooms of golf simulators inside hotels and arenas: no bays, no outfield.
+const ROOM=/swing suite|simulator|indoor|lounge/i,HOST=/^(hotel|motel|lodging|resort|casino|stadium|arena|airport|cruise)/,LIVED=/^(hotel|motel|apartments|residential|dormitory|university|college|school|hospital|office|stadium|arena|house)$/;
 export const YARD=.9144;
 const cache=new WeakMap();
 
@@ -18,13 +20,13 @@ export function readRanges(tile) {
   const places=(v.golfPlaces ?? []).filter(p=>VENUE.test(`${p.name} ${p.brand}`) || /golf_entertainment/.test(p.category) || p.category==='driving_range');
   const venues=[],used=new Set();
   for (const pl of places) {
-    if (!VENUE.test(`${pl.name} ${pl.brand}`) && !/golf_entertainment/.test(pl.category)) continue;
+    if (!VENUE.test(`${pl.name} ${pl.brand}`) && !/golf_entertainment/.test(pl.category) || ROOM.test(pl.name) || HOST.test(pl.category ?? '')) continue;
     // The outfield is decided from what reaches every tile it covers (the place and the mapped range); the building, known only
     // nearer, adds the bays. A tile at the far end of the outfield makes the same turf, targets and nets as one beside the bays.
     const near=golf.filter(g=>ringDistance(pl.x,pl.z,g.outer)<160).sort((a,c)=>areaOf(c)-areaOf(a))[0];
     if (near && used.has(`range ${near.id}`)) continue;
     // The venue's building: the largest roof within a short walk of the place point.
-    const b=built.filter(q=>q.outer && Math.hypot((q.box[0]+q.box[2])/2-pl.x,(q.box[1]+q.box[3])/2-pl.z)<140 && areaOf({outer:q.outer,holes:[]})>1800)
+    const b=built.filter(q=>q.outer && Math.hypot((q.box[0]+q.box[2])/2-pl.x,(q.box[1]+q.box[3])/2-pl.z)<140 && !LIVED.test(q.kind ?? '') && areaOf({outer:q.outer,holes:[]})>1800)
       .sort((a,c)=>Math.hypot((a.box[0]+a.box[2])/2-pl.x,(a.box[1]+a.box[3])/2-pl.z)-Math.hypot((c.box[0]+c.box[2])/2-pl.x,(c.box[1]+c.box[3])/2-pl.z))[0];
     if (!near && !b || b && used.has(String(b.id))) continue;
     if (b) used.add(String(b.id));
