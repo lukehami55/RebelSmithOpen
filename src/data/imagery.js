@@ -6,7 +6,7 @@ import {geoBounds} from './geography.js';
 import {surveyKey} from './frame.js';
 import {sharedRead} from './requests.js';
 import {hurried} from './hurry.js';
-import {netFetch,RANK,tileGeo} from './net.js';
+import {netFetch,netSpoke,RANK,tileGeo} from './net.js';
 import {UNKNOWN,agreedMosaic,agreedPair,agreedPhoto,currentVisit,heldPair,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
 import {decoded} from './decode-log.js';
@@ -155,20 +155,26 @@ async function inOrder(list,rgbQuery,cirQuery,signal,again,bounds) {
 function attempt(server,rgbQuery,cirQuery,signal,again,bounds) {
   const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again),job={bounds,pair:null,colour:null,error:null,none:false};
   const first=server.name===PREFERRED,begun=performance.now();
-  let timer=null,tell,left=0;
+  let timer=null,tell,left=0,asking=false;
   job.slow=new Promise(done=>{tell=()=>{quiet.waiting.delete(job);done();};});
   job.tell=()=>tell();
   // Of the first service: has it gone quiet? Asked again whenever that may have changed.
-  const look=()=>{
+  const look=(certain=false)=>{
     clearTimeout(timer);
     const now=performance.now(),after=besideFirst(),last=left?left+BACKUP:Infinity;
     // A service that says nothing keeps its line full: what stands in that line goes elsewhere too, later.
     const due=Math.max(left?left+after:begun+3*after,quiet.at+after);
     if (quiet.sure || now>=last) tell();
-    else if (now<due) timer=setTimeout(look,Math.min(due,last)-now);
+    else if (now<due) timer=setTimeout(()=>look(),Math.min(due,last)-now);
     else {
-      if (left) timer=setTimeout(look,last-now);
-      if (quiet.scout) return;
+      if (left) timer=setTimeout(()=>look(),last-now);
+      if (quiet.scout || asking) return;
+      // Is it the service that is silent, or this worker that was too busy to hear it?
+      if (!certain) {
+        asking=true;
+        netSpoke(server.url).then(ago=>{asking=false;quiet.at=Math.max(quiet.at,performance.now()-ago);if (quiet.waiting.has(job)) look(true);});
+        return;
+      }
       // The farthest of them: should the first answer a moment later after all, the ground at the player's feet stays on one service.
       quiet.scout=[...quiet.waiting.keys()].reduce((a,b)=>etaOf(b.bounds,focus)>etaOf(a.bounds,focus)?b:a,job);
       quiet.since=now;quiet.scout.tell();

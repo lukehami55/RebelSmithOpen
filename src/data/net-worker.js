@@ -65,6 +65,7 @@ function bring(job,lane) {
       stops.push(stop);open++;
       try {
         const response=await fetch(byName(job.url),{signal:AbortSignal.any([job.controller.signal,stop.signal,AbortSignal.timeout(job.limit)]),headers:job.range?{range:job.range}:{},cache});
+        if (response.ok) lane.spoke=performance.now();
         const got={status:response.status,ok:response.ok,headers:[...response.headers],body:await response.arrayBuffer()};
         open--;
         if (refused(got.status) && open) poor=got;
@@ -163,6 +164,10 @@ async function ask(port,{id,url,range,geo,rank,limit,keep,cache,whole,elsewhere}
   mine.set(id,{job,want});
   if (job.sent) port.postMessage({id,sent:true});
 }
+/** See netSpoke: answered a moment later, when what has already come in is read. */
+function spoke(port,{id,spoke:url}) {
+  setTimeout(()=>port.postMessage({id,ago:performance.now()-(queue.lane(laneOf(url)).spoke ?? -Infinity)}),100);
+}
 function cancel(port,id) {
   const mine=clients.get(port),entry=mine?.get(id);
   if (!entry) return;
@@ -191,7 +196,7 @@ self.onmessage=({data})=>{
       slots.set(data.slot,data.port);
     }
     clients.set(data.port,new Map());
-    data.port.onmessage=event=>{if (event.data.hint) queue.hint(event.data.hint,event.data.forGeo);else if (event.data.cancel) cancel(data.port,event.data.cancel);else ask(data.port,event.data);};
+    data.port.onmessage=event=>{if (event.data.hint) queue.hint(event.data.hint,event.data.forGeo);else if (event.data.spoke) spoke(data.port,event.data);else if (event.data.cancel) cancel(data.port,event.data.cancel);else ask(data.port,event.data);};
   } else if (data.type==='player') queue.tell(data.player);
   else if (data.type==='open') {
     for (const job of jobs.values()) if (!job.wants.length) job.controller.abort();

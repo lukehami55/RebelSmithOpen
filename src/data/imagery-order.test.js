@@ -528,3 +528,28 @@ test('a far patch reads the photograph of its tiles: two pictures of one service
   await setVisit('wide after');answer=()=>({status:200,ms:0});
   assert.ok(await widePhoto([4096,1024,5120,2048],origin,signal));
 });
+
+// The last test here: from now on everything is asked through a network worker.
+test('a service is not called silent because this worker was too busy to hear it',async t=>{
+  const {attachNet}=await import('./net.js');
+  let heldBack=0,spoke=null,began=0;
+  const port={postMessage(m) {
+    const say=data=>{const late=Math.max(0,began+heldBack-performance.now());setTimeout(()=>port.onmessage({data:{id:m.id,...data}}),late);};
+    if (m.cancel) return;
+    // The network worker knows when the service last spoke, whoever is late in hearing it.
+    if (m.spoke) {setTimeout(()=>port.onmessage({data:{id:m.id,ago:spoke===null?Infinity:performance.now()-spoke}}),100);return;}
+    port.onmessage({data:{id:m.id,sent:true}});
+    fetch(m.url).then(async r=>{if (/geoplatform/.test(m.url)) spoke=performance.now();say({status:r.status,headers:[...r.headers],body:await r.arrayBuffer()});});
+  }};
+  attachNet(port);
+  const one=async (name,x,geo,late)=>{
+    await setVisit(name);asked=[];spoke=null;heldBack=late;answer=who=>({status:200,ms:who==='geo'?geo:2000});
+    const source=await worker(),got=await slowly(t,()=>{began=performance.now();return source.block(x,11,origin,signal);});
+    return {...got,others:asked.filter(a=>a.startsWith('nm')).length};
+  };
+  const busy=await one('busy',61,6000,11000);
+  assert.equal(busy.value.survey,'GeoPlatformNAIP');assert.equal(busy.others,0,'it spoke after six seconds; this worker heard it after eleven');
+  const mute=await one('mute',63,900000,0);
+  assert.equal(mute.value.survey,'USGSNAIPImagery');assert.equal(mute.others,2);
+  assert.ok(mute.ms>=10000 && mute.ms<=12000,`${mute.ms}`);
+});
