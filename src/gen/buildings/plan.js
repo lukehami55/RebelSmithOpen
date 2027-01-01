@@ -215,7 +215,7 @@ export function planBuildings(tile) {
     if (r.obs) {
       // A flat roof is as high as its main deck; what stands on it is added as pieces.
       const deck=r.obs.levels?.find(l=>l.area>b.area*.18);
-      r.f.height=mappedOr(b,r.obs.ridge,deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5));r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good};
+      r.f.height=mappedOr(b,r.obs.ridge,deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5));r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good,deck:deck?.area>b.area*.5?deck.y+.5:0};
       // Storeys counted on a mast or a spire are worthless (far more than any roof here could hold); a mapped count the roof only
       // undershoots (an older or lower survey part, a parapet missed) is kept: num_floors outranks a LiDAR guess at storeys.
       if (r.f.levels && r.f.levels*3.3>r.obs.ridge*2.5+3) r.f.levels=0;
@@ -296,7 +296,7 @@ export function planBuildings(tile) {
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.
-  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
+  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside,0,Boolean(r.campus));
   for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';

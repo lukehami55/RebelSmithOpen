@@ -26,7 +26,7 @@ import {towerFinish} from './finishes.js';
 import {roofSample,deckTone,FINISH,ROOF,WALL,mix,scale,rgb} from './style.js';
 import {WALLS} from './palette.js';
 import {box} from './mesh.js';
-import {archEnd,campusBelow,campusLetters,drawCampusWall,campusRoof} from './campus-kit.js';
+import {archEnd,campusBelow,campusLetters,commonStorey,drawCampusWall,campusRoof} from './campus-kit.js';
 import {kindWall,lookOf,portal,shopRow,skinOf,useOf} from './parts-kinds.js';
 import {storeysBelow} from './ground-storeys.js';
 import {formalApproach,portico,porticoWall} from './parts-portico.js';
@@ -299,8 +299,9 @@ function frontSpan(p,list,walls) {
 /**
  * The stretches of one side of a mass share its storeys: each is told how far the whole side runs. Where the roof rises over a wall, as an arch or
  * a gable, the pieces its slope cuts that wall into are one stretch up to the eave; caps: what stands over it, plain wall.
+ * look, body: with them the storeys are of one height all round the hall where its parts allow it (side.storey).
  */
-export function campusSides(list,walls) {
+export function campusSides(list,walls,look=null,body=0) {
   const sides=new Map();
   for (const w of walls) {
     const s=list[w.solid],{eave}=s.top,{nx,nz}=w.edge;
@@ -337,11 +338,14 @@ export function campusSides(list,walls) {
       side.y0=Math.min(side.y0,y0);side.y1=Math.max(side.y1,y1);side.ground||=q.ground;side.len+=q.s1-q.s0;q.side=side;
     }
   }
+  const storey=look?commonStorey(look,body,[...sides.values()]):0;
+  for (const side of sides.values()) side.storey=storey;
+  return storey;
 }
 const campusDecks=(list,floor,style)=>list.flatMap((s,i)=>s.top.kind!=='flat' || s.finial || s.column || s.seating?[]:openDeck(list,i).map(q=>({...q,area:s.area,y:floor+s.y1-deckRim(s,style)})));
 export function buildParts(sink,p,tile,ctx) {
   const {floor,base,g,parts}=partFloor(p,tile),{seed}=p,{finish:fin,style}=parts,list=settled(parts,tile,floor),walls=exposedWalls(list),frame=makeFrame(p.reg.cx,p.reg.cz,parts.angle);
-  if (parts.use==='campus') campusSides(list,walls);
+  if (parts.use==='campus') campusSides(list,walls,p.campus,parts.body);
   const doors=doorsOf(p,list,walls),budget={panes:1400,columns:170},stone=fin.brick?fin.trim:mix(fin.wall.colour,[.74,.72,.67],.25),slabs=[];
   if (parts.approach) formalGrounds(sink,p,walls,tile,stone,doors,floor);
   const crowned=s=>s.shape!=='skillion' && !s.steps;
@@ -386,7 +390,7 @@ export function buildParts(sink,p,tile,ctx) {
     for (const q of w.spans) {
       const level=Math.abs(q.b0-q.b1)<.06 && Math.abs(q.t0-q.t1)<.06,y0=floor+Math.max(q.b0,q.b1),y1=floor+Math.min(q.t0,q.t1),eave=floor+Math.min(s.top.eave,Math.min(q.t0,q.t1));
       // To the ground, however it falls. A row of shops lays its own foot.
-      if (q.ground && parts.masses && !rows.has(q)) storeysBelow(sink,e,q.s0,q.s1,{base,floor:floor+Math.min(q.b0,q.t0),grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},look:parts.use==='campus'?campusBelow(p.campus,parts.body):parts.use?parts.use==='school' || parts.use==='terminal'?lookOf(parts.use,skinOf(p),seed):null:{floorH:parts.tower.floorH,bay:parts.tower.bay,style:parts.tower.style+parts.tower.clad*16,colour:parts.tower.colour},
+      if (q.ground && parts.masses && !rows.has(q)) storeysBelow(sink,e,q.s0,q.s1,{base,floor:floor+Math.min(q.b0,q.t0),grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},look:parts.use==='campus'?campusBelow(p.campus,parts.body,q.side?.storey):parts.use?parts.use==='school' || parts.use==='terminal'?lookOf(parts.use,skinOf(p),seed):null:{floorH:parts.tower.floorH,bay:parts.tower.bay,style:parts.tower.style+parts.tower.clad*16,colour:parts.tower.colour},
         skin:parts.use?skinOf(p):{code:[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][parts.tower.clad],colour:parts.tower.style===3?scale(parts.tower.colour,.8):parts.tower.colour},seed,top:y1});
       else if (q.ground && !rows.has(q)) panel(sink,e,q.s0,q.s1,base,base,floor+Math.min(q.b0,q.t0),floor+Math.min(q.b1,q.t1),style==='tower' || style==='plain'?{code:WALL.concrete,colour:[.27,.26,.245]}:{code:STONE,colour:scale(fin.brick?fin.trim:wall.colour,.9)},{floor,seed});
       if (q===bay) {

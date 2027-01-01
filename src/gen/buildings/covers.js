@@ -10,7 +10,11 @@ import {planGallery} from './gallery.js';
 
 const CLEAR={fuel:4.6,carport:2.6,shelter:3.1};
 export const headroom=(kind,h)=>kind==='fuel'?Math.min(5,Math.max(4.5,(h || 5.5)-.9)):CLEAR[kind];
-export const coverHeight=p=>p.clearHeight ?? headroom(p.fuel?'fuel':p.f.area>60?'shelter':'carport',p.massing?.height);
+/** The underside of a cover over `hi`, the highest ground along it. One level deck the survey saw over most of it is how high it stands. */
+export function coverHeight(p,hi) {
+  const deck=p.obs?.good && !p.fuel?p.obs.levels?.find(q=>q.area>p.b.area*.5):null,seen=deck?p.obs.ground+deck.y-.32-hi:0;
+  return seen>=(p.clearHeight>4?4:2.4)?Math.min(16,seen):p.clearHeight ?? headroom(p.fuel?'fuel':p.f.area>60?'shelter':'carport',p.massing?.height);
+}
 
 // For mapped roofs, preserve their actual outlines and clearances.
 // A row of centre posts would otherwise stand in the middle of its path.
@@ -79,7 +83,7 @@ export function coversOf(plans,tile) {
     const kind=p.fuel?'fuel':p.f.area>60?'shelter':'carport',{posts,islands}=coverFrame(p,tile.vectors?.roads);
     let hi=-Infinity;
     for (const [x,z] of p.reg.ring) hi=Math.max(hi,tile.rawHeight?.(x,z) ?? 0);
-    out.push({id:p.id,outer:p.reg.ring.map(q=>q.slice()),kind,y:hi+coverHeight(p),posts,islands});
+    out.push({id:p.id,outer:p.reg.ring.map(q=>q.slice()),kind,y:hi+coverHeight(p,hi),posts,islands});
   }
   if (tile?.lidar?.roofs) for (const p of plans) if (p.kind==='mainstreet') planGallery(p,tile,out);
   return out;
