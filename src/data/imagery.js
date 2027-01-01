@@ -146,19 +146,33 @@ async function inOrder(list,rgbQuery,cirQuery,signal,again) {
     const partial=jobs.find(j=>j.colour);
     if (partial) return {rgb:partial.colour,cir:null,lost:partial.error};
     throw Object.assign(jobs.at(-1)?.error ?? new Error('NAIP service went down'),{none:none(jobs.length)});
-  } finally {for (const j of jobs) j.stop();}
+  } finally {
+    const won=jobs.find(j=>j.pair);
+    for (const j of jobs) j.stop(Boolean(won) && won!==j);
+  }
 }
 /** One server's colour and infrared, asked at once. over: it has said its last word; whole: resolves only when both are there; slow: it has owed an answer for so long that the next is asked beside it. */
 function attempt(server,rgbQuery,cirQuery,signal,again) {
   const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again),job={pair:null,colour:null,error:null,none:false};
-  const first=server.name===PREFERRED,after=first?besideFirst():BACKUP;
+  const first=server.name===PREFERRED,begun=performance.now();
   let timer=null,tell,left=0;
-  job.slow=new Promise(done=>{tell=done;});
-  const sent=()=>{left||=performance.now();timer??=setTimeout(tell,after);};
-  // A service that says nothing keeps its line full: what stands in that line goes elsewhere too, later.
-  const stuck=first?setTimeout(tell,3*after):null;
+  job.slow=new Promise(done=>{tell=()=>{quiet.waiting.delete(look);done();};});
+  // Of the first service: has it gone quiet? Asked again whenever that may have changed.
+  const look=()=>{
+    clearTimeout(timer);
+    const now=performance.now(),after=besideFirst(),last=left?left+BACKUP:Infinity;
+    // A service that says nothing keeps its line full: what stands in that line goes elsewhere too, later.
+    const due=Math.max(left?left+after:begun+3*after,quiet.at+after);
+    if (quiet.sure || now>=last) tell();
+    else if (now<due) timer=setTimeout(look,Math.min(due,last)-now);
+    else if (!quiet.scout) {quiet.scout=job;quiet.since=now;tell();}
+    else if (left) timer=setTimeout(look,last-now);
+  };
+  const sent=()=>{if (left) return;left=performance.now();if (!first) timer=setTimeout(tell,BACKUP);else if (!again) look();};
+  if (first && !again) {quiet.waiting.add(look);look();}
   // Without colour the infrared is no use: its wait is cut short.
   const rgb=ask(server,rgbQuery,until,limit,again,sent).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again,sent);
+  if (first) for (const one of [rgb,cir]) one.then(heard,error=>{if (error.none) heard();});
   job.over=Promise.allSettled([rgb,cir]).then(([colour,infrared])=>{
     if (first && infrared.status==='fulfilled') {took.push(performance.now()-left);if (took.length>8) took.shift();}
     if (colour.status==='fulfilled') job.colour=colour.value;
@@ -166,7 +180,19 @@ function attempt(server,rgbQuery,cirQuery,signal,again) {
     else {job.error=colour.reason ?? infrared.reason;job.none=Boolean(colour.reason?.none);}
   });
   job.whole=new Promise(done=>{job.over.then(()=>{if (job.pair) done();});});
-  job.stop=()=>{clearTimeout(timer);clearTimeout(stuck);controller.abort();};
+  job.stop=beaten=>{
+    clearTimeout(timer);quiet.waiting.delete(look);
+    const scout=quiet.scout===job;
+    if (scout) {
+      quiet.scout=null;
+      // The next one brought its pair and the first has still said nothing: nobody waits for it any more.
+      if (beaten && quiet.at<quiet.since) quiet.sure=true;
+    }
+    // One question to a silent service stays open: its answer is for no tile, but it tells that it is back, and how long it takes now.
+    if (first && beaten && quiet.sure && !quiet.ear) {quiet.ear=job;job.over.then(()=>{quiet.ear=null;});}
+    else controller.abort();
+    if (scout) wake();
+  };
   return job;
 }
 // How long one request may take, ms. A service that takes twenty seconds on a busy evening is not down, and what it has begun is not thrown
@@ -176,10 +202,15 @@ const PATIENCE=45000;
 // what is made on it is made again anyway (measured with the first one down, driving at 14 m/s: a third fewer tiles stood with 45 s).
 // So the next is asked beside it after BACKUP, and both are given up when that one has had as long.
 const BACKUP=19000,LAST=SERVERS.at(-1).name;
-// The first service answers in two seconds or so, ninety-eight times in a hundred within four. When it has said nothing for SILENT, or for twice
-// as long as it lately took (on a slow day it is not asked about everything twice), the next is asked beside it: the whole PATIENCE used to pass
-// before that, and with the first one silent the player stood before the loading screen for it.
-const SILENT=5000,took=[];
+// The first service answers in two seconds or so, ninety-eight times in a hundred within four. Once it has answered nothing at all for SILENT,
+// or for twice as long as it lately took, one block asks the next beside it; when that one has brought its pair and the first is still quiet,
+// the others do so too, until it is heard again. (A computer that stalls gets all its answers late and at once: that is no silence, and
+// nobody is asked twice for it.) The whole PATIENCE used to pass before that, and the player stood before the loading screen for it.
+const SILENT=6000,took=[];
+// at: the first service's last answer; sure: it is silent; scout: the block that tries the next, since when; ear: the one still listening
+const quiet={at:-Infinity,sure:false,scout:null,since:0,ear:null,waiting:new Set()};
+const wake=()=>{for (const look of [...quiet.waiting]) look();};
+const heard=()=>{quiet.at=performance.now();if (quiet.sure) {quiet.sure=false;wake();}};
 export const besideFirst=(list=took)=>Math.min(BACKUP,Math.max(SILENT,2*([...list].sort((a,b)=>a-b)[list.length>>1] ?? 0)));
 export const patienceWith=(server,again)=>again || server.name===PREFERRED?PATIENCE:server.name===LAST?BACKUP:2*BACKUP;
 // At speed a photograph that will not come in time is given up for now: the mosaic's answer now is worth more. The tile made of it is

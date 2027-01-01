@@ -20,14 +20,14 @@ globalThis.OffscreenCanvas=class {
   }};}
 };
 // The three servers, answering as each test says; every request is noted.
-let asked=[],waiting=0,answer=()=>({status:200,ms:0});
+let asked=[],waiting={n:0},answer=()=>({status:200,ms:0});
 const serverOf=url=>/basemap/.test(url)?'map':/geoplatform/.test(url)?'geo':/USGSNAIPImagery/.test(url)?'nmI':'nmP';
 globalThis.fetch=async (url,{signal}={})=>{
   const who=serverOf(String(url)),band=new URL(url).searchParams.get('bandIds')?'cir':'rgb';
   asked.push(`${who} ${band}`);
   const {status,ms,version=''}=answer(who,band);
-  waiting++;
-  try {await new Promise((done,fail)=>{const t=setTimeout(done,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});});} finally {waiting--;}
+  const open=waiting;open.n++;
+  try {await new Promise((done,fail)=>{const t=setTimeout(done,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});});} finally {open.n--;}
   return new Response(status===200?new Blob([`${who} ${band}${version}`],{type:'image/jpeg'}):'no',{status,headers:{'content-type':status===200?'image/jpeg':'text/plain'}});
 };
 const {frameOf,surveyKey}=await import('./frame.js');
@@ -403,13 +403,17 @@ const pause=setTimeout;
 const slowly=async (t,job)=>{
   t.mock.timers.enable({apis:['setTimeout']});
   t.mock.method(AbortSignal,'timeout',limit=>{const c=new AbortController();setTimeout(()=>c.abort(new DOMException('time is up','TimeoutError')),limit);return c.signal;});
+  waiting={n:0}; // what an earlier test left unanswered does not count
   let over=false,ms=0;
+  const start=performance.now();let at=0;
+  t.mock.method(performance,'now',()=>start+at);
   const done=job().then(value=>({value}),error=>({error})).finally(()=>{over=true;});
   for (;!over && ms<200000;ms+=500) {
-    t.mock.timers.tick(500);await new Promise(setImmediate);await new Promise(setImmediate);
-    for (let i=0;i<20 && !waiting && !over;i++) await new Promise(done=>pause(done,5));
+    at+=500;t.mock.timers.tick(500);await new Promise(setImmediate);await new Promise(setImmediate);
+    // Real time for the work between two answers, also while a service that never answers is being waited for.
+    for (let i=0;i<(waiting.n?2:20) && !over && (i<2 || !waiting.n);i++) await new Promise(done=>pause(done,5));
   }
-  t.mock.timers.reset();
+  t.mock.timers.reset();performance.now.mock?.restore();
   return {...await done,ms};
 };
 test('a slow service that stands in is kept waiting beside the next one, and the first whole pair is taken',async t=>{
@@ -428,13 +432,43 @@ test('a first service that says nothing is not waited for alone: the next is ask
   answer=who=>({status:200,ms:who==='geo'?900000:2000});
   const silent=await slowly(t,async()=>(await worker()).block(47,3,origin,signal));
   assert.equal(silent.value.survey,'USGSNAIPImagery');assert.equal(silent.value.source,'naip');assert.equal(silent.value.standin,true);
-  assert.ok(silent.ms>=7000 && silent.ms<=8500,`${silent.ms}`);
+  assert.ok(silent.ms>=8000 && silent.ms<=9500,`${silent.ms}`);
   assert.ok(!asked.some(a=>a.startsWith('nmP')));
   await setVisit('usual');asked=[];
   answer=who=>({status:200,ms:who==='geo'?3900:0});
   const usual=await slowly(t,async()=>(await worker()).block(49,3,origin,signal));
   assert.equal(usual.value.survey,'GeoPlatformNAIP');
   assert.deepEqual([...new Set(asked)].sort(),['geo cir','geo rgb'],'and nobody else');
+});
+test('one block tries the next service, and the others follow only when the first is still quiet then',async t=>{
+  const many=(source,at)=>Promise.all([0,1,2,3,4].map(i=>source.block(61+2*i,at,origin,signal)));
+  // It answers all at once after seven seconds (a computer that stalled): only the one block's pair was asked of the next.
+  await setVisit('stall');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?7000:2000});
+  const stall=await slowly(t,async()=>many(await worker(),3));
+  assert.ok(stall.value.every(b=>b.survey==='GeoPlatformNAIP'));
+  assert.equal(asked.filter(a=>a.startsWith('nm')).length,2,asked.join());
+  // It never answers: the others follow as soon as the one has its pair, and the blocks after them do not wait at all.
+  await setVisit('never');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?900000:2000});
+  const source=await worker(),never=await slowly(t,()=>many(source,7));
+  assert.deepEqual(never.value.map(b=>b.survey),Array(5).fill('USGSNAIPImagery'),`${never.ms} ${asked}`);
+  assert.ok(never.ms>=10000 && never.ms<=12500,`${never.ms}`);
+  const later=await slowly(t,()=>source.block(81,7,origin,signal));
+  assert.equal(later.value.survey,'USGSNAIPImagery');assert.ok(later.ms<=3000,`${later.ms}`);
+});
+test('a silent service that is heard again is waited for again, by nobody\'s being asked twice',async t=>{
+  await setVisit('back');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?12000:2000});
+  const source=await worker();
+  const {value}=await slowly(t,async()=>{
+    const first=await source.block(91,3,origin,signal);
+    await new Promise(done=>setTimeout(done,8000));
+    asked=[];answer=()=>({status:200,ms:3000});
+    return [first,await source.block(93,3,origin,signal)];
+  });
+  assert.deepEqual(value.map(b=>b.survey),['USGSNAIPImagery','GeoPlatformNAIP']);
+  assert.ok(!asked.some(a=>a.startsWith('nm')),asked.join());
 });
 test('what the first service sends after the next one has been taken is thrown away whole: colour and infrared are of one service',async t=>{
   // Its colour is in time, its infrared is not; the next one brings both.
@@ -448,8 +482,8 @@ test('what the first service sends after the next one has been taken is thrown a
 });
 test('how long the first service is waited for alone follows how long it lately took, within bounds',async()=>{
   const {besideFirst}=await import('./imagery.js');
-  assert.equal(besideFirst([]),5000);
-  assert.equal(besideFirst([900,1800,1200]),5000);
+  assert.equal(besideFirst([]),6000);
+  assert.equal(besideFirst([900,1800,1200]),6000);
   assert.equal(besideFirst([6000,7000,800]),12000);
   assert.equal(besideFirst([30000,40000]),19000);
 });
