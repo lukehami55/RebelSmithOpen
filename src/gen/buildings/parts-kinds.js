@@ -48,7 +48,7 @@ export function campusSpan(p,{e,s0,s1,y0,y1,floor,ground,crown,doors,q},{role,bo
   const on=d=>d.s>s0 && d.s<s1,d=doors?.find(d=>d.main && on(d)) ?? (p.campus.use==='hall' && p.campus.age==='new'?doors?.find(d=>d.grand && on(d)):null);
   // The gym of a school in a town stands higher than its classrooms: walls, and daylight under the roof.
   const hall=p.campus.town && s && p.kind!=='office' && schoolHall(p,s,body,role,s1-s0);
-  return campusWall(hall?{...p.campus,use:'rec',quiet:null}:p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,side:q?.side ?? null,gabled:Boolean(q?.caps),pitched:q?.roofed,arched:q?.arched,door:d?d.s-s0:null,ways:doors?.filter(q=>q!==d && on(q)).map(q=>q.s-s0),long:p.f.len,open:streetWall(p,e),bay:ground && crown && d?.main && Math.abs(s1-s0-p.campus.bay?.wide)<1.5 && p.campus.bay.deep,glassAt:glassEnd(p.campus,e,s0,s1)});
+  return campusWall(hall?{...p.campus,use:'rec',quiet:null}:p.campus,{len:s1-s0,y0:y0-floor,y1:y1-floor,body,role,ground,crown,main,side:q?.side ?? null,gabled:Boolean(q?.caps),pitched:q?.roofed,arched:q?.arched,door:d?d.s-s0:null,ways:doors?.filter(q=>q!==d && on(q)).map(q=>q.s-s0),long:p.f.len,open:streetWall(p,e),glassAt:glassEnd(p.campus,e,s0,s1)});
 }
 /** One span. v as the walls of parts.js; o: {p,s,use,skin,role,sub,body,main,floor,tile} */
 export function kindWall(sink,v,o) {

@@ -9,7 +9,7 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {archEnd,campusFront,campusLook,campusRows,campusWall,middleBay,portalAt,stockOf} from './campus-kit.js';
+import {archEnd,campusFront,campusLook,campusRows,campusWall,portalAt,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
@@ -539,22 +539,4 @@ test('the middle of a front under a hipped roof can stand forward under a gable 
   const plain=wall(0),low=wall(.3),steep=wall(.7);
   assert.ok(!plain.forward?.gable || plain.forward.arch);assert.ok(low.forward.gable>1 && low.forward.back>steep.forward.back);assert.ok(low.forward.back<=12 && steep.forward.back*.7>=1+steep.forward.gable-.1);assert.equal(low.letters ?? null,null);
   assert.ok(Math.abs(low.fields.filter(f=>!f.o).reduce((n,f)=>n+(f.b-f.a)*(f.hi-f.lo),0)-720)<.5,'one wall, not two');
-});
-test('the middle of an old hall that steps out as high as the hall has flat piers of stone and a gable, by the survey alone',()=>{
-  // Forty metres by sixteen, twelve of them four metres forward to the north.
-  const ring=[[0,0],[14,0],[14,-4],[26,-4],[26,0],[40,0],[40,16],[0,16]],cols=20,rows=10,hall=(high,o={})=>{
-    const y=Float32Array.from({length:cols*rows},(_,j)=>{const x=(j%cols+.5)*2,z=-4+(Math.floor(j/cols)+.5)*2;return z>0?112:x>14 && x<26?100+high:NaN;});
-    const r={reg:{ring,local:ring,box:[0,-4,40,16],frame:{local:(x,z)=>[x,z],localDir:(x,z)=>[x,z]}},obs:{ground:100,pitch:10,cells:{x0:0,z0:-4,step:2,cols,y}},front:0,campus:{age:'old',use:'class',sure:.8,h:12,way:{i:6,s:20,x:20,z:16,nx:0,nz:1,more:[{i:2,s:3,x:17,z:-4,nx:0,nz:-1}]},...o}};
-    middleBay(r);return r;
-  };
-  const r=hall(12);
-  assert.deepEqual(r.campus.bay,{i:2,deep:4,wide:12});assert.equal(r.front,3);assert.equal(r.campus.way.s,6);assert.equal(r.campus.way.x,20);assert.deepEqual(r.campus.way.more.map(d=>d.i),[6]);
-  for (const q of [hall(5),hall(15),hall(12,{age:'mid'}),hall(12,{use:'arts'}),hall(12,{sure:.3}),hall(12,{way:{i:6,s:20,x:20,z:16,nx:0,nz:1}})]) assert.equal(q.campus.bay,undefined);
-  for (const [len,h,pitched] of [[7,12,false],[8,9,false],[12,9,false],[12,13,true],[20,17,false]]) {
-    const look=oldHall(7919*4+3),at=bay=>campusWall(look,{len,y0:0,y1:h,body:h,role:'front',ground:true,crown:true,pitched,main:true,open:true,door:len/2,middle:.4,long:60,bay}),on=at(4),off=at(0),say=[len,h,pitched].join(),piers=on.trims.filter(t=>t.hi-t.lo>3);
-    assert.ok(piers.length>1 && piers.every(t=>t.a>=-.01 && t.b<=len+.01 && t.hi<h),say);assert.equal(piers.length%2,0,say);
-    assert.ok(piers.every(t=>len/2<t.a-.9 || len/2>t.b+.9),`${say}: the door stands between two piers`);
-    assert.ok(on.forward.gable>1 && on.forward.back>=4,say);
-    const wide=l=>l.fields.filter(f=>!f.o).reduce((n,f)=>n+(f.b-f.a)*(f.hi-f.lo),0);assert.ok(Math.abs(wide(on)-len*h)<.5 && Math.abs(wide(off)-len*h)<.5,say);
-  }
 });
