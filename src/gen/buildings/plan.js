@@ -45,6 +45,7 @@ import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from '.
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
 import {massParts,nearer,STOREY,oneMass} from './masses.js';
+import {towerUse} from './finishes.js';
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
 import {pitchRefused,roofLevels} from './massroof.js';
@@ -256,16 +257,17 @@ export function planBuildings(tile) {
     r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
     else {
-      if (!r.parts && r.obs?.good && !HOMELY.has(r.kind)) lowerTo(r,surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year));
+      const lower=!r.parts && !HOMELY.has(r.kind);
       if (letters.has(r)) r.b={...r.b,name:letters.get(r)};
       // What is no larger than a home stays one, with the letters on it.
       r.letters=r.kind==='house' && homeSized(r)?lettersOf(r.b.name):null;
       if (!r.letters) readCampus(r,tile,owned.has(key(r.b)),slopes);
+      if (lower && !r.campus && r.obs?.good) lowerTo(r,surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year));
     }
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
-      if (r.obs?.good && !HOMELY.has(r.kind)) lowerTo(r,surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year));
+      if (r.obs?.good && !HOMELY.has(r.kind) && !r.campus) lowerTo(r,surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year));
       r.parts=null;
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+(r.b.family ?? r.b.id))%MODELS;
@@ -312,7 +314,7 @@ export function planBuildings(tile) {
   joinStreet(records);
   roadPads(records);
   tallShops(records.filter(r=>!r.worship && !r.campus));
-  for (const r of records) keepFront(r);
+  for (const r of records) if (publicHall(r)) r.f.height=r.mapHeight ?? r.f.height;else keepFront(r);
   for (const r of records) streetBlock(r);
   historicRows(records,tile.housing);
   // A row must not change the use of its neighbour. Resolve it after
@@ -329,7 +331,7 @@ export function planBuildings(tile) {
   // Small flat roofs at two heights, once every use is settled: a house of the kit of masses, or a shop of a main street with its fronts. A chain keeps its own form, a small store its windows.
   for (const r of records) if (!r.parts && r.f.area>=NAMED && owned.has(key(r.b)) && r.obs?.good && r.obs.flat && !r.b.part && !r.wharf) {
     if (r.kind==='mainstreet') stepShop(r);
-    else if (r.f.area<=700 && MASSED.has(r.kind) && !/^(retail|strip|bigbox)$/.test(r.kind) && !r.campus?.vault && !recipeById(r.biz?.anchor?.brand)) {
+    else if (r.f.area<=700 && MASSED.has(r.kind) && !/^(retail|strip|bigbox)$/.test(r.kind) && !publicHall(r) && !recipeById(r.biz?.anchor?.brand)) {
       // Its own kit draws raised decks already: only what stands clearly nearer to the survey is worth the change.
       const cells=r.obs.cells ?? r.obs.low,m=massParts(r.b,r.reg,{...r.obs,cells},inside,STOREY),up=m && (roofLevels(r)?.raised ?? []);
       if (m && nearer(m,r.obs,cells,r.reg.frame,(u,v)=>up.find(q=>Math.abs(u-q.u)<q.w/2 && Math.abs(v-q.v)<q.d/2)?.y ?? r.f.height-.5,inside)) r.parts=m;
@@ -578,7 +580,9 @@ export function surveyed(b,obs,height,later=false) {
   return Math.min(height,flat && ridge-eave<3 && deck?deck.y+.5:ridge);
 }
 
-const lowerTo=(r,height)=>{if (height<r.f.height) r.mapHeight=r.f.height;r.f.height=height;};
+const lowerTo=(r,height)=>{r.mapHeight=r.f.height;r.f.height=height;};
+/** Halls, schools, club houses and offices keep the height the map gives them, and one roof where they are small. */
+const publicHall=r=>Boolean(r.campus) || /^(school|civic)$/.test(r.kind) || /^(office|midrise|tower)$/.test(r.kind) && !/^(residential|hotel)$/.test(towerUse(r));
 /**
  * The front of a shop of the main street, and of a chain's store with its sign on it, stands up before its roof: where the survey saw the roof less
  * than a storey under the map's height, the front keeps that.
