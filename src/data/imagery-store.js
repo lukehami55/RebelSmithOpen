@@ -95,7 +95,8 @@ export async function agreedPair(name,preferred,fetchPair,signal,giveUp,{again=f
       // none: every survey answered, and has nothing here.
       pair=held?{...held,sure:Boolean(error.none)}:{rgb:null,cir:null,sure:Boolean(error.none)};
     }
-    if (held && !pair.sure && !(pair.rgb && !held.rgb)) return remember(url0(id,name),{...held,at:Date.now()},id);
+    // Infrared that came after all is worth as much as a photograph where there was none: without it a lawn is told from asphalt by guess.
+    if (held && !pair.sure && !(pair.rgb && !held.rgb) && !(pair.cir && !held.cir)) return remember(url0(id,name),{...held,at:Date.now()},id);
     pair.at=Date.now();
     const {rgb,cir}=pair,lasting=Boolean(rgb?.from) && cir?.from===rgb.from;
     const body=new Blob(cir?[rgb,cir]:rgb?[rgb]:[]);
