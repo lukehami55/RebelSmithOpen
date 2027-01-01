@@ -307,7 +307,7 @@ export function campusWall(look,w) {
     return out;
   }
   if (age==='old') {
-    // One wall from the ground up: a ground floor of pale stone under brick is rare (4 of 103 photographed halls), and nothing we read tells which have one.
+    // One wall from the ground up: a ground floor of pale stone under brick is rare (4 of 95 photographed halls), and nothing we read tells which have one.
     const m=len>7?Math.min(1.1,len*.07):0,tall=(a,b,style=look.win,o=0)=>win(a,b,lo,hi,style,wall,o);
     flat(0,m,lo,hi);flat(len-m,len,lo,hi);
     // The middle of the front stands forward and rises over the cornice.
