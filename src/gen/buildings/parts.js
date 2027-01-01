@@ -324,7 +324,15 @@ function levelUnder(spans,eave) {
  * roofs of their own heights each stretch has the eave of the one over it, a storey or more above the lowest: a hall behind a porch keeps its windows.
  */
 export function campusSides(list,walls) {
-  const sides=new Map();
+  const sides=new Map(),huts=new Map();
+  // One low storey all alone on a roof two storeys up or more: the room for the machines. Every wall of it knows.
+  for (const w of walls) {
+    const s=list[w.solid];
+    if (s.top.kind!=='flat' || s.roofed || s.cap || s.seating || s.column || s.finial || !(s.area<600)) continue;
+    const h=huts.get(s) ?? [Infinity,0,[]];huts.set(s,h);
+    for (const q of w.spans) {h[0]=q.ground?0:Math.min(h[0],q.b0,q.b1,h[0]);h[1]=Math.max(h[1],q.t0,q.t1);h[2].push(q);}
+  }
+  for (const [lo,hi,spans] of huts.values()) if (lo>6 && hi-lo>2.2 && hi-lo<4.6) for (const q of spans) q.hut=true;
   for (const w of walls) {
     const s=list[w.solid],{eave}=s.top,{nx,nz}=w.edge;
     if (s.steps || s.seating || s.column || s.finial || s.skirt || s.cap?.whole) continue;

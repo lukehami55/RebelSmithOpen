@@ -18,6 +18,7 @@ const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
 // Facade grids by name (shaders/facade.js).
 const PAIR=1,RIBBON=2,CURTAIN=3,PIERS=4,LOFT=5,PANELLED=11,SASH=12,STRIP=13,TWIN=14,SLOTS=15;
 const PRECAST=['#d6cfc0','#c9c1b0','#bdb5a6','#cdc8bd'].map(rgb),METALS=['#8e9294','#5a5f64','#a9aca9','#6b5d50','#777b7c'].map(rgb),DARK=rgb('#3a3d40'),PALE=rgb('#d9d5ca');
+const PLANT=['#8f9496','#a9acaa','#c3c2bb','#b5aa97'].map(rgb),BRONZE=rgb('#5b5148');
 const OPENHALL=/^(rec|arts|plant|museum)$/,CLAY=['#6b3b30','#754537','#5f372e','#804f3e','#6f443a','#875c4a'].map(rgb),SILVER=['#7f8b91','#96a0a1','#6b767b','#a9b0ae','#59646a'].map(rgb);
 
 /** One university buys one brick for a hundred years: the family of its walls, by its region and its ground, 2.4 km at a time. */
@@ -248,6 +249,7 @@ export function campusWall(look,w) {
   // A long low wall between two roofs is a clerestory: one row of low windows, never fifty square metres of bare wall.
   else if (rows<1 && !w.ground && head-y0>=1.3 && S.len*tall>50 && len>=3.4) {lo=y0+.3;hi=head;R.fh=hi-lo;rows=1;}
   const all=to-from,out={fields,trims,lobby:null};
+  if (w.hut && age!=='old' && !look.town) return machineRoom(look,w,out,flat,band);
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
   if (w.crown && len>.6 && !look.chapter) {
     if (age==='old' && !w.pitched) {
@@ -527,6 +529,19 @@ export function campusWall(look,w) {
 }
 
 /**
+ * The room for the machines on the roof of a hall since the war has no windows: sheet metal or flat panels in a grey, a tan or the bronze
+ * of its age, banks of louvres in the longer walls; one in five is a plain box of the hall's own wall. No photographed
+ * one of five had a window, whatever the hall has below (four of panels, one of masonry).
+ */
+function machineRoom(look,w,out,flat,band) {
+  const {len,y0,y1}=w,H=y1-y0,k=look.seed%5,skin=k?{code:k<3?WALL.metal:WALL.panel,colour:k===4 && look.age==='mid'?BRONZE:PLANT[(look.seed>>>3)%PLANT.length]}:look.wall;
+  flat(0,len,y0,y1,skin);
+  if (w.crown && len>.3) band(y1-.14,y1+.03,.06,scale(k?skin.colour:look.metal,.8),0,len,true);
+  const n=H>2.2 && len>4?Math.max(1,Math.round(len/8)):0,d=len/n,half=Math.min(1.9,d/2-.7);
+  for (let i=0;i<n;i++) (out.louvres??=[]).push({a:d*(i+.5)-half,b:d*(i+.5)+half,lo:y0+H*.3,hi:y1-.5,colour:scale(k?skin.colour:look.metal,.72)});
+  return out;
+}
+/**
  * A wall with windows of a building of today, put together from what todayOf drew: a foot, windows in one of three orders, a way in that stands forward and
  * rises over the roof, a stair tower, and on long walls a part of a second stuff now and then. All that reads from afar is a field or a mass.
  */
@@ -726,6 +741,7 @@ export function drawCampusWall(sink,e,s0,floor,layout,seed) {
     panel(sink,{F:(t,y)=>e.F(b,y,f.o-t)},0,f.o,lo,lo,hi,hi,skin,{floor,seed});
     trim(sink,e,a,b,hi-.02,hi,0,f.o,scale(f.colour,.8),{skip:'bdflr'});
   }
+  for (const l of layout.louvres ?? []) pane(sink,e.F,s0+(l.a+l.b)/2,floor+l.lo,l.b-l.a,l.hi-l.lo,OPEN.louver,l.colour,seed,.1);
   for (const c of layout.coping ?? []) copingOf(sink.buf('bldgTrim'),e,s0,floor,c,c.colour,[FINISH.concrete,0]);
   for (const t of layout.trims) box(sink.buf('bldgTrim','all',t.o>.3),e.F,s0+t.a,s0+t.b,floor+t.lo,floor+t.hi,0,t.o,t.colour,[t.metal?FINISH.metal:t.brick?FINISH.brick:FINISH.concrete,0],'b');
   for (const r of layout.risers ?? []) riser(sink,e,s0,floor,r,(F,w,lo,hi)=>panel(sink,{F},0,w,lo,lo,hi,hi,r,{floor,seed}),c=>trim(sink,e,s0+r.a,s0+r.b,floor+r.hi-.05,floor+r.hi,-r.deep,r.o,c,{skip:'bdflr'}));
