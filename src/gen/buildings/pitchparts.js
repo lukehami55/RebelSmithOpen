@@ -1,11 +1,11 @@
 // A large building under sloped roofs at several heights: cut only where the survey's roof jumps by a storey, never along a slope,
 // and every part roofed by the rules for a whole building (measuredPitch). Plain data in the form massParts gives.
-import {area,clip,edgeDistance,inside} from './poly.js';
+import {area,cleanRing,clip,edgeDistance,inside} from './poly.js';
 import {eased,heightAt,ridgeOf,solid,within} from './roof.js';
 import {convexHull,segmentPlanes} from '../../data/lidar/roofs.js';
-import {polygonRegion} from '../ground/clip.js';
+import {fromRing,offset,polygonRegion,toPolygons,union} from '../ground/clip.js';
 import {measuredPitch} from './massroof.js';
-import {BAY,STOREY,massesOf,regionIn,roofLattice,shapeParts} from './masses.js';
+import {BAY,STOREY,massesOf,regionIn,roofLattice,shapeParts,wholeMass} from './masses.js';
 import {extentOf} from './regularize.js';
 import {heightOf} from './capparts.js';
 
@@ -182,6 +182,34 @@ export function pitchedParts(r,now,least=0,part=1,loss=1,worth=Infinity) {
   }
   return {parts:solids,was:was/count,is:is/count,kept,lost,slopes,thin,few,odd:()=>unbuilt(solids,frame),steep:steeps/list.reduce((n,q)=>n+sum(q.planes),1e-9),done:()=>massesOf(shut(solids,frame),frame.angle,ground)};
 }
+/** Flat parts side by side that are strips of one slope: together again under the one roof that fits them, where that is as near to the survey. m: what massParts gave. */
+export function unstepped(r,m) {
+  const {b,reg,obs}=r,{frame}=reg,{cells,ground}=obs,lattice=obs.good && roofLattice(cells,frame,b.outer,b.holes ?? []);
+  if (!lattice) return m;
+  const seen=lattice.filter(p=>p.seen).map(p=>({...p,y:cells.y[p.index]-ground,at:frame.world(p.u,p.v)})),met=s=>seen.filter(p=>inside(...p.at,s.ring) && !s.holes.some(h=>inside(...p.at,h)));
+  const strip=m.solids.filter(s=>{
+    const own=s.pitch || s.shape!=='flat'?[]:met(s),ys=own.map(p=>p.y).sort((p,q)=>p-q);
+    if (own.length<6 || ys[Math.floor(ys.length*.9)]-ys[Math.floor(ys.length*.1)]<1.2) return false;
+    const planes=seenOf(own,obs.planes,cells.step);
+    return steep(planes)>.6*sum(planes) && sum(planes)>.5*own.length*cells.step**2;
+  });
+  if (strip.length<2) return m;
+  const regionOf=s=>polygonRegion([{outer:s.ring,holes:s.holes}]);
+  let out=m.solids;
+  for (const q of toPolygons(offset(offset(union(...strip.map(regionOf)),.06,{round:false}),-.06,{round:false}))) {
+    const ring=cleanRing(fromRing(q.outer),.05),was=strip.filter(s=>inside(...middleOf(s),ring));
+    if (was.length<2 || q.holes.length || Math.max(...was.map(s=>s.y1))-Math.min(...was.map(s=>s.y1))>2*STOREY) continue;
+    const s=wholeMass(ring,[],0),own=met(s),core=own.filter(p=>edgeDistance(...p.at,b.outer)>=cells.step*.6),planes=seenOf(core.length<12?own:core,obs.planes,cells.step),found=planes[0] && steep(planes)?formOf(r,s,planes,own):null;
+    const off=f=>own.reduce((n,p)=>n+Math.min(FAR,Math.abs(f(p)-p.y)),0);
+    if (!found || off(p=>Math.max(found.eave,high(found.solids,p.u,p.v)))>off(p=>(was.find(s=>inside(...p.at,s.ring))?.y1 ?? p.y+.55)-.55)) continue;
+    const ridge=Math.max(...found.solids.map(ridgeOf));
+    Object.assign(s,{shape:'gabled',y1:ridge,rh:ridge-found.eave,pitch:{...found,frame:[frame.cx,frame.cz,frame.angle]},flatSaid:false,roofed:true});
+    out=[...out.filter(s=>!was.includes(s)),s];
+  }
+  return out===m.solids?m:massesOf(shut(out.sort((p,q)=>q.area-p.area).map((s,i)=>({...s,id:`m${i}`})),frame),frame.angle,ground);
+}
+/** A point well inside a part. */
+const middleOf=s=>{const n=s.ring.length,c=[s.ring.reduce((t,p)=>t+p[0],0)/n,s.ring.reduce((t,p)=>t+p[1],0)/n];return inside(...c,s.ring)?c:[(s.ring[0][0]*3+c[0])/4,(s.ring[0][1]*3+c[1])/4];};
 /**
  * An outline whose bays, cut corners, slight skews and small steps are drawn square, never smaller, so that one plain roof covers them; null
  * where that adds much, or leaves no outline.
@@ -206,7 +234,9 @@ function squared(ring) {
     if (p.k===w.k) return null;
     out.push(w.k?[p.v,w.v]:[w.v,p.v]);
   }
-  const all=out.filter((p,i)=>{const a=out[(i+out.length-1)%out.length],b=out[(i+1)%out.length];return !(a[0]===p[0] && p[0]===b[0] || a[1]===p[1] && p[1]===b[1]);}),size=Math.abs(area(ring));
+  // A corner cut off in two slants comes back as the same corner twice.
+  const once=out.filter((p,i)=>{const a=out[(i+out.length-1)%out.length];return p[0]!==a[0] || p[1]!==a[1];});
+  const all=once.filter((p,i)=>{const a=once[(i+once.length-1)%once.length],b=once[(i+1)%once.length];return !(a[0]===p[0] && p[0]===b[0] || a[1]===p[1] && p[1]===b[1]);}),size=Math.abs(area(ring));
   return all.length>3 && Math.abs(area(all))<size*1.15 && Math.abs(area(all))>size*.99?all:null;
 }
 /** A tall gable over the long side of a wing, or one slope down its whole length: on a part of a building a sign of a wrong reading. */

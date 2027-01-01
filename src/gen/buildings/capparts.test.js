@@ -19,6 +19,15 @@ test('a dome on a drum over a hall is found with its middle, its size and the ro
   assert.ok(Math.hypot(c.x-31,c.z-24)<1.1,`${c.x} ${c.z}`);
   assert.ok(Math.abs(c.r-7)<1.6 && Math.abs(c.base-12)<.4 && Math.abs(c.eave+c.rise-25.5)<1.5,JSON.stringify(c));
 });
+test('a dome is found wherever its top cell lies and whatever its height above the sea',()=>{
+  // Heights that a short float cannot hold made a top lower than itself.
+  const ring=box(0,0,60,50);
+  for (const g of [0,.1,.37,211.123,318.7]) for (const x of [29,31]) {const o=survey(dome(x,25,8,14,7,12));o.cells.y=o.cells.y.map(v=>v-G+g);o.ground=g;const c=capOf(o,ring);assert.ok(c?.k,`${g} ${x}`);}
+});
+test('a low hipped pavilion over a roof is no dome',()=>{
+  const ring=box(0,0,60,50),h=(x,z)=>{const d=Math.max(Math.abs(x-31),Math.abs(z-25));return d<7?15+(7-d)*.75:12;};
+  assert.equal(capOf(survey(h),ring),null);
+});
 test('a shell holds over a whole hall of any outline',()=>{
   const ring=[[5,5],[28,1],[55,6],[50,28],[30,46],[12,28]],S=40,h=(x,z)=>14-S+Math.sqrt(S*S-(x-30)**2-(z-20)**2),c=capOf(survey(h),ring);
   assert.ok(c?.whole && c.k<.9,JSON.stringify(c));

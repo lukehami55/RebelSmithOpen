@@ -101,7 +101,7 @@ function shaped(list,x,z,radii,step,ball) {
  * over the survey's ground, or null. What a square hip, a ridge or a step explains as well is none.
  */
 export function capOf({cells,ground},ring,holes=[]) {
-  const {x0,z0,step,cols,rows,y}=cells,H=new Float32Array(cols*rows).fill(NaN),all=[];
+  const {x0,z0,step,cols,rows,y}=cells,H=new Float64Array(cols*rows).fill(NaN),all=[];
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
     const h=y[j*cols+i]-ground,x=x0+(i+.5)*step,z=z0+(j+.5)*step;
     if (h>2 && inside(x,z,ring) && !holes.some(q=>inside(x,z,q))) {H[j*cols+i]=h;all.push([x,z,h,i,j]);}
@@ -140,11 +140,14 @@ export function capOf({cells,ground},ring,holes=[]) {
     const core=best.own.filter(q=>Math.hypot(q[0]-best.x,q[1]-best.z)<1.7).map(q=>q[2]),round=best.own.filter(q=>{const d=Math.hypot(q[0]-best.x,q[1]-best.z);return d>1.9 && d<3.8;}).map(q=>q[2]),lantern=core.length && round.length>3 && middle(core)-middle(round)>2.4?middle(core):0;
     const s=shaped(within(best.x,best.z,11).filter(q=>!lantern || Math.hypot(q[0]-best.x,q[1]-best.z)>1.9),best.x,best.z,[3,3.5,4,4.5,5,5.5,6,6.5,7,7.5,8,8.5,9],step,true);
     // Three times as high as its radius is a steeple.
-    if (!s || s.near>=Math.min(.9,.11*s.rise) || s.off>=.13*s.rise || s.rise>=3*s.r) continue;
+    // High over the roof about it, what that roof does is no matter; but then it has to be rounder than it is square.
+    const free=s?.eave-s?.base>3 && s.off>=.13*s.rise;
+    if (!s || s.near>=Math.min(.9,.11*s.rise) || s.off>=.13*s.rise && !free || s.rise>=3*s.r) continue;
     // Round or square is asked of the cap alone: cells on the cliff round it say nothing. Where it has no cliff it may be the top of a larger hip.
     const own=within(best.x,best.z,s.r-step*.3).filter(q=>!lantern || Math.hypot(q[0]-best.x,q[1]-best.z)>1.9);
-    const off=spread(own,best.x,best.z,step*.75,ball).off,hip=square(own,best.x,best.z,step*.75,[-.5,0,.5]);
-    if (s.n>19 && (s.eave-s.base>1.5 || s.rise>1.3*s.r?off<=Math.max(.045*s.rise,1.25*hip):off<=.9*hip)) found.push({...s,lantern});
+    const at=[-.5,0,.5],off=Math.min(...at.flatMap(u=>at.map(v=>spread(own,best.x+u*step,best.z+v*step,step*.75,ball).off))),hip=square(own,best.x,best.z,step*.75,at);
+    // A cap over a wall, or over a roof that says nothing: of made-up domes 19 in 20 lie under 1.1 of what a square explains, of square hips 19 in 20 over it. One steeper than a ball is a cupola either way, and its few cells do not tell.
+    if (s.n>19 && (s.rise>1.3*s.r?off<=Math.max(.045*s.rise,1.25*hip):free || s.eave-s.base>1.5?off<=1.1*hip:off<=.9*hip)) found.push({...s,lantern});
   }
   // Large: rings of cells about a middle, each of one height and lower than the last.
   const far=Math.ceil(40/step),rim=[];
