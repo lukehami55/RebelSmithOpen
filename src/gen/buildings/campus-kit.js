@@ -166,8 +166,6 @@ function cornerOf(p,way) {
   return best===null?null:p.reg.ring[best];
 }
 
-/** What a wall has to stand over a lower roof to have a row of windows there: 2.4 m clear and a foot. */
-export const FREE=2.65;
 /** Rows of a building whose main walls are H high: {n, fh, cap}. */
 /** No storey is lower than this, whatever the map counts. */
 const LOWEST=2.7,lowest=look=>look.chapter?2.2:LOWEST;
@@ -241,11 +239,7 @@ export function campusWall(look,w) {
   // The floors of one hall run on from mass to mass. Where that would leave a blank strip under a roof, or over the roof of a lower wing, that wall has rows of its own: one at least in a low wing or under low eaves.
   const free=high-S.y0-(S.ground?0:.3),want=free>=lowest(look)?Math.max(1,Math.floor(Math.min(free/R.fh+.4,free/lowest(look)))):S.ground && free>2.2?1:0,own=want>0 && (to-from<want || (w.side || w.crown) && high-to*R.fh>R.fh*.3);
   if (own) {R.fh=free/want;org=high-free;from=0;to=want;}
-  const k0=Math.max(from,Math.ceil((y0-.15-org)/R.fh)),k1=Math.min(to,Math.floor((top-org+.2)/R.fh));let lo=Math.min(top,Math.max(y0,org+k0*R.fh)),hi=Math.max(lo,Math.min(top,org+k1*R.fh)),rows=k1-k0;
-  // A wall that stands free over a lower roof by a storey, though no whole one of its side's fits: the row that roof cuts begins above it and ends where it does elsewhere.
-  const head=Math.min(top,org+k1*R.fh);
-  if (rows<1 && !w.ground && head-y0>=FREE) {lo=y0+FREE-2.4;hi=head;R.fh=hi-lo;rows=1;}
-  const all=to-from,out={fields,trims,lobby:null};
+  const k0=Math.max(from,Math.ceil((y0-.15-org)/R.fh)),k1=Math.min(to,Math.floor((top-org+.2)/R.fh)),lo=Math.min(top,Math.max(y0,org+k0*R.fh)),hi=Math.max(lo,Math.min(top,org+k1*R.fh)),rows=k1-k0,all=to-from,out={fields,trims,lobby:null};
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
   if (w.crown && len>.6 && !look.chapter) {
     if (age==='old' && !w.pitched) {
