@@ -4,7 +4,7 @@ import {frame} from './poly.js';
 import {heightAt,ridgeOf,solid,mappedProfile} from './roof.js';
 import {designHouse,designTownhouse} from './houseplan.js';
 import {apartmentSolids} from './apartment.js';
-import {blockPitch,deckLevel,measuredPitch} from './massroof.js';
+import {blockPitch,deckLevel,measuredPitch,withDeck} from './massroof.js';
 
 function house(b,extra={}) {
   const f=frame(32,-12,0),local=[[-8,-5],[8,-5],[8,5],[-8,5]];
@@ -75,6 +75,22 @@ test('towers, flat decks, courtyards, modelled parts and slopes that explain not
   // Said to be pitched, but the returns lie on one level.
   const deck=office();deck.obs.planes=deck.obs.planes.map(q=>({...q,b:0,c:14}));
   assert.equal(blockPitch(deck,0),null);
+});
+test('the roof of a hall is cut level at a wide deck the survey saw, and a plain gable is left as it is',()=>{
+  // k: rise of the slopes, which meet the deck d metres from the axis.
+  const hall=(k,d,top)=>{
+    const p=office(),band=(a,b)=>[[-15,a],[15,a],[15,b],[-15,b]];
+    p.obs.planes=[[-8,-d,k],[-d,0,0],[0,d,0],[d,8,-k]].filter(([a,b])=>b>a).map(([a,b,m])=>({poly:band(a,b),area:30*(b-a),n:99,a:0,b:m,c:top+Math.abs(m)*d}));
+    return p;
+  };
+  const gable=hall(.5,0,17),whole=measuredPitch(gable,0);
+  assert.equal(withDeck(gable,0,whole),whole);
+  // Two slopes of 30 degrees that are nearer to some cut roof than to the one drawn: no even piece seen, no deck.
+  const low=measuredPitch(hall(.3,0,15.4),0);
+  assert.equal(withDeck(gable,0,low),low);
+  const deck=hall(1.5,5,16),before=measuredPitch(hall(.5,0,17),0),after=withDeck(deck,0,before);
+  assert.ok(after.deck);
+  assert.ok(Math.max(...after.solids.map(ridgeOf))<16.3 && after.eave<=before.eave);
 });
 test('a wide deck up on a roof is told from slopes that run on to a ridge',()=>{
   const across=level=>Array.from({length:160},(_,k)=>{const v=(k+.5)/10-8;return [0,v,level(Math.abs(v)),1];});
