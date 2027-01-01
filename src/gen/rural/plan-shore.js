@@ -1,4 +1,4 @@
-import {area,at,clamp,put,recipe,rect,unit} from './layout.js';
+import {area,at,clamp,put,recipe,rect} from './layout.js';
 export function planShore(o,options={}) {
   const r=recipe(o.kind,o.id);
   if (o.kind==='jetty') {

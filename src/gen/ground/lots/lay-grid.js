@@ -92,7 +92,7 @@ export function layGrid(grid,lot,local) {
       if (i<0 || i>=cells.length || /^(stall|unknown|out|hatch)$/.test(cells[i].state)) return false;
       const p=slotOf(grid,h,k0+i);
       if (!local.claims(p.x,p.z)) return false;
-      let open=0,green=0,mulch=0;
+      let open=0,green=0;
       for (const f of [-.42,-.15,.15,.42]) for (const r of [-.36,0,.36]) {
         const x=p.x+p.fx*depth*f+p.ux*pitch*r,z=p.z+p.fz*depth*f+p.uz*pitch*r;
         if (local.open(x,z)) {open++;if (local.green(x,z)) green++;}

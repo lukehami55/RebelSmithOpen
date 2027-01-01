@@ -3,7 +3,6 @@
 // leaves no room for that, a flight along the wall. Kits that lay ground of their own (porch, deck, slab, balcony) are asked first. The door of an
 // upper floor gets no flight, and none is laid that would run into a door, a window, a porch or a floor overhead (claims.js: crosses).
 import {box,polygon} from './mesh.js';
-import {FADE} from './shell.js';
 import {FINISH,scale,rgb} from './style.js';
 import {flight,layFlight,RUN} from './stairs.js';
 import {neighbourClearance} from './site.js';

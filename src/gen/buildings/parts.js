@@ -530,17 +530,16 @@ function deckFinish(s,parts) {
     code:warm || fin.painted?ROOF.seam:parts.style==='tower' || parts.style==='plain'?ROOF.gravel:ROOF.membrane};
 }
 
-function towerCross(sink,p,s,floor,far) {
+function towerCross(sink,p,s,floor) {
   if (p.worship?.top!=='cross' || s.shape!=='pyramidal' || s.rh<=6) return;
   const [x,z]=centroid(s.ring);
-  cross(sink,(u,h,o)=>[x+u,h,z+o],floor+s.y1,far);
+  cross(sink,(u,h,o)=>[x+u,h,z+o],floor+s.y1);
 }
 
-function passageRoof(sink,p,s,floor,farRoof) {
+function passageRoof(sink,p,s,floor) {
   const y0=floor+s.foot+.22,y1=floor+s.y1,tint=p.finish.tint,deck=p.finish.roof.colour;
   mansard(sink,{ring:s.ring,y0,y1,roofY:y1-.55,over:.55,inset:Math.min(1.1,(y1-y0)*.72),
-    seed:p.seed,frame:p.reg.frame,trim:rgb('#e6e2d8'),far:Boolean(farRoof),
-    tint:farRoof?farRoof(ROOF.seam,tint):tint,deck:farRoof?farRoof(ROOF.membrane,deck):deck});
+    seed:p.seed,frame:p.reg.frame,trim:rgb('#e6e2d8'),tint,deck});
 }
 
 /** Height of the highest flat deck at a place, or null. */
@@ -550,7 +549,7 @@ function roofs(sink,p,list,walls,floor,frame,tile) {
   list.forEach((s,i)=>{
     if (s.skirt) return passageRoof(sink,p,s,floor);
     if (s.finial || s.column || s.steps) return;
-    if (s.seating) {seats.bowl(sink,s,floor,seed,'all',tile);return;}
+    if (s.seating) {seats.bowl(sink,s,floor,seed,tile);return;}
     if (s.top.kind==='loft') {
       loft(sink,s,s.top,floor,{...s.roofF,smoothStone:!s.roofF.metal},seed);
       if (s.round && s.round.r>4.5 && s.rh>s.round.r*.45 && s.shape!=='cone') ribs(sink,s,s.top,floor,mix(s.roofF.colour,[.8,.78,.72],.18),s.roofF.metal);
@@ -558,7 +557,7 @@ function roofs(sink,p,list,walls,floor,frame,tile) {
     } else if (s.pitch) pitchOver(sink,p,s,floor,list);
     else if (s.top.kind!=='flat') {
       facets(sink,s.top,floor,s.roofF,seed,frame);
-      towerCross(sink,p,s,floor,false);
+      towerCross(sink,p,s,floor);
     } else {
       const rim=deckRim(s,parts.style);
       const deck=deckFinish(s,parts),y=floor+s.y1-rim;
@@ -583,7 +582,7 @@ function roofs(sink,p,list,walls,floor,frame,tile) {
       }
     }
   });
-  if (parts.style==='stadium') seats.fittings(sink,p,list,floor,false,tile);
+  if (parts.style==='stadium') seats.fittings(sink,p,list,floor,tile);
   if (p.mall) p.roofGlass=skylit(sink,p,deckAt(list,floor,parts.style));
   let left=12;
   for (const d of plant.sort((a,b)=>b.y-a.y)) {

@@ -1,4 +1,4 @@
-// Roof and silhouette slots shared by the close shell, distant shell and horizon.
+// Roof and silhouette slots shared by the building and the horizon.
 import {edgeDistance,inside} from './poly.js';
 import {WALL} from './style.js';
 import {decompose} from './wings.js';

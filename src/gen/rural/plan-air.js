@@ -1,4 +1,4 @@
-import {at,clamp,owns,put,recipe,rect,touches,unit,unitAt} from './layout.js';
+import {at,clamp,owns,put,recipe,rect,touches,unitAt} from './layout.js';
 import {boundsOf,insideShape} from '../recreation/geometry.js';
 
 import {designationPaint,paintStrip} from './runway-paint.js';

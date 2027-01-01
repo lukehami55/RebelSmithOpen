@@ -1,7 +1,7 @@
 // Plan: running tracks, rinks, skate spots and the small games: cages, arenas, ranges, lawns.
 import {fixedOf} from '../../core/fixed.js';
 import {hashPoint,rng} from '../../core/rng.js';
-import {arc,areaOf,boxInside,boxesOverlap,cut,depthInside,grow,makeFrame,rectFrame,yawX,yawZ} from './geometry.js';
+import {arc,boxInside,boxesOverlap,cut,depthInside,makeFrame,rectFrame,yawX,yawZ} from './geometry.js';
 import {courtFinish} from './palette.js';
 import {planRink as rink} from './rink.js';
 import {rinkSolids} from './rink-build.js';

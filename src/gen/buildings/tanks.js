@@ -1,5 +1,5 @@
 // Round things: grain bins, concrete and glazed silos, water standpipes, oil tanks. What stands there is told by how slender it is and by
-// the land around it, so the near and the far shell agree. Silos mapped as points or works (../landmarks) are drawn by it too.
+// the land around it. Silos mapped as points or works (../landmarks) are drawn by it too.
 import {post,polygon} from './mesh.js';
 import {gradeAlong} from './site.js';
 import {centroid} from './poly.js';

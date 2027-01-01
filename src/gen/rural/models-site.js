@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {steel,wood,rubber,straw,tyre} from './models-field.js';
-const slab={c:'#ddd9cd',m:5},granite={c:'#bcb8ae',m:5},roof='#6f786e',paint={s:1,m:1};
+const slab={c:'#ddd9cd',m:5},granite={c:'#bcb8ae',m:5},paint={s:1,m:1};
 const base=(m,w=.78,d=.42)=>m.box(w,.20,d,0,.06,0,granite);
 const tablet=(m)=>{m.plate([[-.29,-.13],[.29,-.13],[.29,.78],[.25,.87],[.14,.92],[-.14,.92],[-.25,.87],[-.29,.78]],.17,0,0,0,slab);};
 const veteranTablet=m=>m.plate([[-.165,-.25],[.165,-.25],[.165,.54],[.13,.595],[0,.61],[-.13,.595],[-.165,.54]],.10,0,0,0,{c:'#f4f2e9',m:5});

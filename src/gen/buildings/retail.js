@@ -1,5 +1,5 @@
 // Strip centres, big boxes, pads. Main-street blocks are in mainstreet.js.
-import {ringEdges,wallQuad,facadeQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox} from './flat.js';
+import {ringEdges,wallQuad,courtyards,flatRoof,copingEdge,rooftopUnits,roofBox} from './flat.js';
 import {pane,OPEN,shopPane} from './openings.js';
 import {box,polygon,post} from './mesh.js';
 import {garden,gardenEnd} from './garden.js';
@@ -22,8 +22,7 @@ import {mainFront} from './frontage.js';
 import {promenadeFront} from './promenade-front.js';
 import {wharfWall} from './waterfront.js';
 
-// Both shells use the same eave, rise and setback. The skirt wraps a
-// recessed deck, including on sites with no measured pitched roof.
+// The skirt wraps a recessed deck, including on sites with no measured pitched roof.
 export function retailRoof(p,floor) {
   const form=p.brand?p.finish.form:'',full=wallTop(p,floor,3.6);
   if (form!=='mansard') {

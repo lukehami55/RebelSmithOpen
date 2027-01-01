@@ -1,5 +1,5 @@
 // Where the ground falls away under a long building its lower storeys come into view: windows follow the slope down, and
-// the wall reaches the finished ground everywhere. Shared by every large kind, near and far.
+// the wall reaches the finished ground everywhere. Shared by every large kind.
 import {facadeQuad,wallQuad} from './flat.js';
 import {WALL,rgb} from './style.js';
 

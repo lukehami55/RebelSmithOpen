@@ -1,6 +1,6 @@
 import {sitesOf} from '../../data/sites.js';
-import {insideShape,segmentDistance} from '../recreation/geometry.js';
-import {at,axis,clamp,inside,owns,sampleLight,touches} from './layout.js';
+import {insideShape} from '../recreation/geometry.js';
+import {at,axis,clamp,sampleLight,touches} from './layout.js';
 
 function nearestBank(water,x,z) {
   let best=null;

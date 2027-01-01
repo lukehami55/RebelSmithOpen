@@ -1,5 +1,5 @@
 // The long blank walls of warehouses and works, as they are painted and pierced: tilt-up panels under bands of colour with a row of high
-// windows and downpipes, ribbed sheds with a masonry foot and a trim colour. One scheme for a building, from its own seed, near and far.
+// windows and downpipes, ribbed sheds with a masonry foot and a trim colour. One scheme for a building, from its own seed.
 import {wallQuad} from './flat.js';
 import {pane,OPEN} from './openings.js';
 import {box} from './mesh.js';
@@ -23,7 +23,7 @@ export function shedScheme(p,{code,colour}=p.finish) {
 const worksHead=H=>Math.max(2.9,H-Math.max(1.35,Math.min(2.6,H*.28)));
 /** How high over the floor a name may reach on such a wall: under the bands of colour. */
 export const nameTop=(q,H)=>q.kind==='works'?worksHead(H)-.15:q.kind==='bands' && H>4.4?H-Math.min(1.5,H*.16)*1.75-(q.second && H>6?.85:.15):q.kind==='blocks' && H>5.5?H-1.9:H-.5;
-/** The painted fields of a wall len long and H high: [{a,b (along), lo,hi (up), colour, foot}]. The far shell draws the same ones. */
+/** The painted fields of a wall len long and H high: [{a,b (along), lo,hi (up), colour, foot}]. */
 export function shedFields(q,len,H,seed) {
   const out=[],put=(a,b,lo,hi,colour,foot=false)=>{if (hi-lo>.01) out.push({a,b,lo,hi,colour,foot});};
   if (q.kind==='ribbed') {

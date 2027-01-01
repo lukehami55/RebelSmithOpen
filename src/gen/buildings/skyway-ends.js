@@ -1,6 +1,6 @@
 // Where a skyway meets its buildings. Each end is carried along the walk to the first wall that stands across the whole
 // width of it at walking height (a podium, a set-back tower, a lower wing are all walls if they reach that high), and a
-// little into it. Read from the planned masses, the same ones the near and far buildings are drawn from.
+// little into it. Read from the planned masses, the same ones the buildings are drawn from.
 import {inside} from './poly.js';
 import {wallTop} from './massroof.js';
 

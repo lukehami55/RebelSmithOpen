@@ -258,4 +258,3 @@ export function marksAt({data,size,bounds},x,z) {
   }
   return {bed:bilinear(plane*3+3)/255*2*BED_REACH-BED_REACH,trunk,edge:(bilinear(plane*2+2)-128)/32};
 }
-export const EDGE_FADE=PAD_FADE;

@@ -1,4 +1,4 @@
-import {Model,METAL,PLASTIC,STONE,DARK} from '../recreation/model.js';
+import {Model,METAL,PLASTIC,DARK} from '../recreation/model.js';
 import {panel as face} from '../buildings/panels.js';
 import {TABLES,tableName} from './recipe.js';
 

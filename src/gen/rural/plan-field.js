@@ -2,7 +2,7 @@ import {grow,boundsOf} from '../recreation/geometry.js';
 import {fieldRuns} from './field-runs.js';
 import {hashString} from '../../core/rng.js';
 import {FORM_SIZE,treeHabitat} from '../vegetation/species.js';
-import {area,at,clamp,inside,lattice,put,recipe,rect,touches,unit,unitAt} from './layout.js';
+import {area,at,clamp,inside,lattice,put,recipe,rect,touches,unitAt} from './layout.js';
 import {HEIGHT,ROWS} from './read-field.js';
 
 export function planField(obs,tile,options={}) {

@@ -1,5 +1,5 @@
 import {sitesOf} from '../../data/sites.js';
-import {area,inside,put,rect,touches} from './layout.js';
+import {put,touches} from './layout.js';
 import {boundsOf,grow} from '../recreation/geometry.js';
 import {groundOf,readFields} from './read-field.js';
 import {planField,planPivot} from './plan-field.js';

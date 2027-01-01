@@ -1,5 +1,5 @@
 // What kind of apartment building this is, from its years, floors, outline and region, and how its walls are divided. Pure: the
-// near kit (apartment.js), the far shell, the door and the finishes all ask here.
+// kit (apartment.js), the door and the finishes all ask here.
 import {hashPoint,hashString,rng} from '../../core/rng.js';
 
 const span=(y,a,b,c,d)=>y<=a || y>=d?0:y<b?(y-a)/(b-a):y<=c?1:(d-y)/(d-c);

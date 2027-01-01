@@ -151,7 +151,7 @@ test('stadium rake shares survey samples but keeps its two deck edges distinct',
   const sink=new Sink(),s={ring:rect(100,78),area:28000,holes:[rect(54,35)],y1:32,
     seating:{field:rect(50,31),d0:4,d1:67,colour,low:1.4}};
   let reads=0;
-  seats.bowl(sink,s,1,9,'all',{height:()=>{reads++;return 0;}});
+  seats.bowl(sink,s,1,9,{height:()=>{reads++;return 0;}});
   const roof=sink.output().meshes.find(q=>q.material==='bldgRoof');
   assert.ok(roof.position.every(Number.isFinite));
   assert.ok(reads<roof.index.length/2);

@@ -242,7 +242,7 @@ function span(sink,F,t0,t1,W,floor,roof,long) {
     // The opposite bank of glass sits a corridor width behind this one.
     // Store the width in decimetres in the unused per-building seed.
     const base=sill-.94,storey=fascia-base,bays=Math.max(1,Math.round(len/1.6));
-    facadeQuad(sink,e,0,len,sill,head,{floorH:storey,bay:1.6,style:9,colour:GLASS,seed:Math.min(255,Math.round(W*20)),base},'all',storey);
+    facadeQuad(sink,e,0,len,sill,head,{floorH:storey,bay:1.6,style:9,colour:GLASS,seed:Math.min(255,Math.round(W*20)),base},storey);
     box(T,G,0,len,head,fascia,-.1,.02,FRAME,METAL,'bu');
     for (let i=0;i<=bays;i++) {
       const t=len*i/bays;

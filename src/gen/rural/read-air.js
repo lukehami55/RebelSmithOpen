@@ -2,7 +2,7 @@
 import {sitesOf} from '../../data/sites.js';
 import {airwayHalf} from '../ground/airfield.js';
 import {decide} from '../../world/feature-evidence.js';
-import {lengthOf,samples} from '../../core/line.js';
+import {lengthOf} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import {aircraft} from './read-aircraft.js';
 import {area,axis,inside,rect,touches} from './layout.js';
@@ -33,17 +33,6 @@ export function readAir(tile) {
       // A heliport's whole grounds are no pad, and a pad on a roof is the rooftop kit's.
       if (f && Math.max(f.width,f.length)<60 && f.width>4 && !(v.nearBuildings ?? []).some(q=>inside(q,f.x,f.z))) out.push({id:s.id,kind:'helipad',...f,points:[],shapes:[],confidence:1});
     } else if (kind==='apron' && s.outer && tile.imagery) out.push({id:s.id,kind,planes:aircraft(tile,s),shapes:[],points:[],confidence:1});
-  }
-  return out;
-}
-
-/** The strip a runway or taxiway keeps clear of plants, fences and everything else. */
-export function airStrip(o) {
-  const half=o.width/2+(o.kind==='runway'?22:8),out=[];
-  let last=null;
-  for (const q of samples(o.points,24)) {
-    if (last) out.push(area(rect((q.x+last.x)/2,(q.z+last.z)/2,Math.atan2(q.x-last.x,q.z-last.z),half*2,Math.hypot(q.x-last.x,q.z-last.z)+.5)));
-    last=q;
   }
   return out;
 }

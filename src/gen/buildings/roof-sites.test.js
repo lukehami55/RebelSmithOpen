@@ -81,7 +81,7 @@ test('surveyed roof boxes never bridge a light well or the open side of a U',()=
   const {raised}=roofLevels(p);assert.equal(raised.length,1);assert.equal(raised[0].u,36);
 });
 
-test('independent east and west roof reads agree on the seam regardless of far and near build order',()=>{
+test('independent east and west roof reads agree on the seam whichever is built first',()=>{
   const make=()=>{
     const p=building(rectangle(256,16,64,32),'tower');
     p.parts={masses:true,ground:100,top:40,body:20,style:'tower',solids:[level(rectangle(256,16,64,32),20,'base'),level(rectangle(256,16,20,14),40,'upper')]};

@@ -4,8 +4,6 @@ import {insideShape,makeFrame} from './geometry.js';
 import {patch} from './evidence.js';
 
 export const HOME=3.96;
-/** Bases a disc of this radius is laid out for. */
-export const baseOf=arc=>arc>25.4?27.43:arc>20.6?21.34:18.29;
 const SQ=Math.SQRT2;
 
 /** Cells about a corner: [u,v,soil,tone] with u along the bisector, the score standardised over the field. */

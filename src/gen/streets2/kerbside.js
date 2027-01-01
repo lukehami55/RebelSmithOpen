@@ -20,7 +20,6 @@ export function turnsOf(edge,spec) {
   }
   return out;
 }
-const turnOnly=(t,side)=>Boolean(t?.length) && !t.some(v=>/through|none/.test(v)) && t.every(v=>(side>0?/right/:/left|reverse/).test(v));
 
 /** Index of the outermost part of a side that is not a shoulder. */
 const kerbIndex=(parts,k)=>{let i=k>0?parts.length-1:0;while (parts[i]?.kind==='shoulder' && parts[i-k]) i-=k;return i;};

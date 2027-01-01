@@ -121,7 +121,6 @@ export const meet=(a,b)=>shapes(clip.intersect(region(a),region(b)));
 export const join=list=>shapes(clip.union(...list.map(region)));
 export const biggest=list=>list.reduce((best,p)=>!best || areaOf(p)>areaOf(best)?p:best,null);
 export const circleRing=(x,z,r,n=28)=>Array.from({length:n},(_,i)=>[x+Math.cos(i/n*Math.PI*2)*r,z+Math.sin(i/n*Math.PI*2)*r]);
-export function smoothShape(shape,r) {return shapes(clip.offset(clip.offset(clip.offset(region(shape),r),-2*r),r));}
 
 /** Arc points from angle a to b about (x,z). */
 export function arc(x,z,r,a,b,step=.9) {

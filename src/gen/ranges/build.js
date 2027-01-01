@@ -7,7 +7,7 @@ import {grow,insideShape,ringDistance} from '../recreation/geometry.js';
 import {DEPTH} from './read.js';
 
 const dim=c=>linear(c).map(v=>v*.62);
-const WALL=dim('#d8d5ce'),GLASS=dim('#2b3640'),STEEL=dim('#3a3f44'),SLAB=dim('#a9a59b'),ACCENT=dim('#1f4f8f'),PANEL=dim('#4a5056'),WHITE=dim('#eeeeea'),POLE=dim('#6c7276');
+const WALL=dim('#d8d5ce'),GLASS=dim('#2b3640'),STEEL=dim('#3a3f44'),SLAB=dim('#a9a59b'),ACCENT=dim('#1f4f8f'),PANEL=dim('#4a5056'),POLE=dim('#6c7276');
 const LIT=dim('#fff1d6'),HEAT=dim('#ff7a3c'),SIGN=dim('#f4f4ee');
 const LEVEL=4.6,ROOF=13.8;
 

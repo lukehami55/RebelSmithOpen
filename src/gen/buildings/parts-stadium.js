@@ -324,9 +324,9 @@ const split=(t,size,emit)=>{
   const a=t[k],b=t[(k+1)%3],c=t[(k+2)%3],m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
   split([a,m,c],size,emit);split([m,b,c],size,emit);
 };
-function bowl(sink,s,floor,seed,lod='all',tile=null) {
-  const far=lod==='far',b=far?sink.buf('bldgFar','far',false):sink.buf('bldgRoof'),{field,d0,colour,seen,roofed,cover}=s.seating;
-  if (seen || roofed || cover) surface(sink,s,floor,seed,far,tile);
+function bowl(sink,s,floor,seed,tile=null) {
+  const b=sink.buf('bldgRoof'),{field,d0,colour,seen,roofed,cover}=s.seating;
+  if (seen || roofed || cover) surface(sink,s,floor,seed,tile);
   if (seen || roofed) return;
   const cut=split2(s)?d0+(s.seating.d1-d0)*.5:0,F=polygonRegion([{outer:field}]),whole=polygonRegion([{outer:s.ring,holes:s.holes}]),rise=tiers(s);
   const boundary=cut?offset(F,cut):null,decks=cut?[intersect(whole,boundary),subtract(whole,boundary)]:[whole];
@@ -337,7 +337,7 @@ function bowl(sink,s,floor,seed,lod='all',tile=null) {
       const a=loop[i],c=loop[(i+1)%loop.length],mx=(a[0]+c[0])/2,mz=(a[1]+c[1])/2;
       if (!inside(mx,mz,s.ring) || s.holes.some(h=>inside(mx,mz,h))) continue;
       const y0=floor+rise(cut-d0-.01),y1=floor+rise(cut-d0+.01)+.9;
-      polygon(far?b:sink.buf('bldgTrim'),[[a[0],y0,a[1]],[c[0],y0,c[1]],[c[0],y1,c[1]],[a[0],y1,a[1]]],[.34,.33,.31],null,far?[0,0,0,0]:[FINISH.concrete,0]);
+      polygon(sink.buf('bldgTrim'),[[a[0],y0,a[1]],[c[0],y0,c[1]],[c[0],y1,c[1]],[a[0],y1,a[1]]],[.34,.33,.31],null,[FINISH.concrete,0]);
     }
   }
   const depth=(x,z)=>Math.max(0,(inside(x,z,field)?0:edgeDistance(x,z,field))-d0),mid=cut-d0,D=s.seating.d1-d0;
@@ -345,10 +345,10 @@ function bowl(sink,s,floor,seed,lod='all',tile=null) {
     const run=cut?k?Math.max(mid+.01,Math.min(D,d)):Math.min(mid-.01,d):Math.min(D,d);
     return Math.max(tile?groundAt(tile,x,z)+.25:-Infinity,floor+rise(run));
   };
-  if (!far) aisles(sink,s,height,cut,F);
+  aisles(sink,s,height,cut,F);
   // Each split shares its endpoints and midpoint. Sample grade and field
   // distance once per point, retaining separate lips at the two deck heights.
-  const extra=far?[0,0,0,2]:[ROOF.seam*256+seed],uv=far?null:p=>[p[3]*.5,(p[0]+p[2])*.707];
+  const extra=[ROOF.seam*256+seed],uv=p=>[p[3]*.5,(p[0]+p[2])*.707];
   for (const [k,deck] of decks.entries()) {
     const tone=k?scale(colour,.92):colour,points=new Map();
     const vertex=q=>{
@@ -360,15 +360,15 @@ function bowl(sink,s,floor,seed,lod='all',tile=null) {
       return p;
     };
     const emit=t=>polygon(b,(area(t)>0?t.reverse():t).map(vertex),tone,uv,extra);
-    for (const q of toPolygons(deck)) for (const t of triangles(fromRing(q.outer),q.holes.map(fromRing))) split(t,far?22:7,emit);
+    for (const q of toPolygons(deck)) for (const t of triangles(fromRing(q.outer),q.holes.map(fromRing))) split(t,7,emit);
   }
 }
 /**
  * The surveyed seats, or the roof of a hall, laid in bands between the breaks of the profile, so every deck, walk and wall
  * is a clean plane and a corner turns evenly. Seats wear their colour, walks and walls the concrete's.
  */
-function surface(sink,s,floor,seed,far,tile) {
-  const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgRoof'),{roofed,cover}=s.seating,seen=cover ?? s.seating.seen,colour=cover?COVER:s.seating.colour,at=cover?(x,z)=>height(cover,x,z):rakeOf(s).at,whole=polygonRegion([{outer:s.ring,holes:s.holes}]),concrete=[.4,.385,.36],f=seen?.frame;
+function surface(sink,s,floor,seed,tile) {
+  const b=sink.buf('bldgRoof'),{roofed,cover}=s.seating,seen=cover ?? s.seating.seen,colour=cover?COVER:s.seating.colour,at=cover?(x,z)=>height(cover,x,z):rakeOf(s).at,whole=polygonRegion([{outer:s.ring,holes:s.holes}]),concrete=[.4,.385,.36],f=seen?.frame;
   const F=f && polygonRegion([{outer:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,c])=>[f.cx+f.ux*a*f.hu-f.uz*c*f.hv,f.cz+f.uz*a*f.hu+f.ux*c*f.hv])}]);
   const cuts=[];
   for (const d of (roofed?[roofed]:seen.sides).flatMap(q=>q.map(v=>v[0])).sort((a,c)=>a-c)) if (d>.2 && !(d-cuts.at(-1)<.45)) cuts.push(d);
@@ -384,16 +384,16 @@ function surface(sink,s,floor,seed,far,tile) {
     const points=new Map(),vertex=q=>{let v=points.get(q);if (!v) {const [x,z]=q,y=floor+(own===null?at(x,z):cover?height(cover,x,z,own):Math.max(.4,height(seen,x,z,own)));points.set(q,v=[x,roofed || !tile?y:Math.max(groundAt(tile,x,z)+.25,y),z,roofed?0:Math.hypot(...depths(f,x,z))]);}return v;};
     const deep=depth(d0,d1),emit=t=>{
       const v=(area(t)>0?t.reverse():t).map(vertex),[a,c,e]=v,ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],wx=e[0]-a[0],wy=e[1]-a[1],wz=e[2]-a[2];
-      if (cover) polygon(b,[v[0],v[2],v[1]].map(q=>[q[0],q[1]-.5,q[2]]),[.3,.3,.3],null,far?[0,0,0,0]:[ROOF.membrane*256+seed]);
+      if (cover) polygon(b,[v[0],v[2],v[1]].map(q=>[q[0],q[1]-.5,q[2]]),[.3,.3,.3],null,[ROOF.membrane*256+seed]);
       const slope=Math.hypot(uy*wz-uz*wy,ux*wy-uy*wx)/Math.max(1e-6,Math.abs(uz*wx-ux*wz)),seat=!roofed && !cover && slope<1.15 && deep>2 && (slope>.13 || deep>9);
-      polygon(b,v,roofed || cover || seat?tint ?? colour:slope<.2?concrete:scale(concrete,.72),far?null:roofed || cover?q=>[q[0],q[2]]:q=>[q[3]*.5,(q[0]+q[2])*.707],far?[0,0,0,2]:[(seat?ROOF.seam:ROOF.membrane)*256+seed]);
+      polygon(b,v,roofed || cover || seat?tint ?? colour:slope<.2?concrete:scale(concrete,.72),roofed || cover?q=>[q[0],q[2]]:q=>[q[3]*.5,(q[0]+q[2])*.707],[(seat?ROOF.seam:ROOF.membrane)*256+seed]);
     };
     if (roofed && s.seating.wings && !tint) {
       // The flanks of a hall are often covered unlike its middle.
       for (const w of s.seating.wings) {tint=w.colour ?? colour;lay(intersect(region,polygonRegion([{outer:w.ring}])),d0,d1);}
       tint=null;return;
     }
-    for (const q of toPolygons(region)) for (const t of triangles(fromRing(q.outer),q.holes.map(fromRing))) split(t,far?60:roofed?40:26,emit);
+    for (const q of toPolygons(region)) for (const t of triangles(fromRing(q.outer),q.holes.map(fromRing))) split(t,roofed?40:26,emit);
   };
   if (s.seating.arch) {for (const q of archBands(s.seating.arch)) lay(intersect(whole,q),0,1);return;}
   let from=0;
@@ -411,9 +411,9 @@ function surface(sink,s,floor,seed,far,tile) {
     from=d;
   }
   own=null;
-  if (split4) sideWalls(b,s,seen,floor,cuts,far?[0,0,0,2]:[ROOF.membrane*256+seed],cover?COVER:scale(concrete,.8),tile);
-  if (cover) supports(sink,s,cover,floor,far);
-  if (!far && !roofed && !cover) aisles(sink,s,(x,z)=>Math.max(tile?groundAt(tile,x,z)+.25:-Infinity,floor+at(x,z)),0,F);
+  if (split4) sideWalls(b,s,seen,floor,cuts,[ROOF.membrane*256+seed],cover?COVER:scale(concrete,.8),tile);
+  if (cover) supports(sink,s,cover,floor);
+  if (!roofed && !cover) aisles(sink,s,(x,z)=>Math.max(tile?groundAt(tile,x,z)+.25:-Infinity,floor+at(x,z)),0,F);
 }
 /** The four sides of the ground round a field, parted where its corners point: end+, side+, end-, side-. */
 function wedges(f) {
@@ -438,8 +438,8 @@ function sideWalls(b,s,seen,floor,cuts,extra,colour,tile) {
   }
 }
 /** What carries a roof over the seats: raking posts from the head of the wall, a rafter under the sheeting, and its edge beam. */
-function supports(sink,s,cover,floor,far) {
-  const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),x=far?[0,0,0,0]:[FINISH.metal,0],STEEL=[.62,.63,.63],ring=area(s.ring)>0?s.ring:s.ring.slice().reverse(),y=(px,pz)=>floor+height(cover,px,pz)-.5,wall=rakeOf(s).at;
+function supports(sink,s,cover,floor) {
+  const b=sink.buf('bldgTrim'),x=[FINISH.metal,0],STEEL=[.62,.63,.63],ring=area(s.ring)>0?s.ring:s.ring.slice().reverse(),y=(px,pz)=>floor+height(cover,px,pz)-.5,wall=rakeOf(s).at;
   let run=0;
   for (let i=0;i<ring.length;i++) {
     const p=ring[i],q=ring[(i+1)%ring.length],l=Math.hypot(q[0]-p[0],q[1]-p[1]);
@@ -448,7 +448,7 @@ function supports(sink,s,cover,floor,far) {
     // The edge of the sheeting is a deep gutter beam, not a sheet of paper.
     const [A,B]=[at(0,.05),at(l,.05)],[C,D]=[at(0,-.3),at(l,-.3)],h=[y(...A),y(...B)];
     polygon(b,[[B[0],h[1]-.75,B[1]],[A[0],h[0]-.75,A[1]],[A[0],h[0]+.55,A[1]],[B[0],h[1]+.55,B[1]]],STEEL,null,x);
-    if (!far) polygon(b,[[C[0],h[0]-.75,C[1]],[D[0],h[1]-.75,D[1]],[D[0],h[1]-.2,D[1]],[C[0],h[0]-.2,C[1]]],STEEL,null,x);
+    polygon(b,[[C[0],h[0]-.75,C[1]],[D[0],h[1]-.75,D[1]],[D[0],h[1]-.2,D[1]],[C[0],h[0]-.2,C[1]]],STEEL,null,x);
     const back=depths(cover.frame,...at(l/2,2)),front=depths(cover.frame,...at(l/2,-2)),out=Math.hypot(...back)>Math.hypot(...front);
     if (out) for (let t=Math.ceil(run/14)*14-run;t<l;t+=14) {
       const foot=at(t,-1.1),head=at(t,-.5),deep=at(t,-13);
@@ -512,12 +512,12 @@ function fieldAxis(field) {
  * What rises over the seats and is known from afar: lamp masts round the rim, the boards over the ends, the press box along the
  * better side. All of it is placed on the stands that are there and sized by them; where a side is open the mast stands on the ground.
  */
-function fittings(sink,p,list,floor,far,tile) {
-  if (p.parts?.hall) {hallFittings(sink,p,p.parts.hall,floor,far,tile);return;}
+function fittings(sink,p,list,floor,tile) {
+  if (p.parts?.hall) {hallFittings(sink,p,p.parts.hall,floor,tile);return;}
   const stands=list.filter(s=>s.seating && !s.seating.roofed),A=stands.reduce((t,s)=>t+s.area,0);
   if (A<1500) return;
-  const f=fieldAxis(stands.reduce((a,b)=>b.area>a.area?b:a).seating.field),ground=(x,z)=>tile?groundAt(tile,x,z):floor,b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim');
-  const finish=k=>far?[0,0,0,0]:[k,0],METAL=finish(FINISH.metal),DARK=finish(FINISH.glass);
+  const f=fieldAxis(stands.reduce((a,b)=>b.area>a.area?b:a).seating.field),ground=(x,z)=>tile?groundAt(tile,x,z):floor,b=sink.buf('bldgTrim');
+  const finish=k=>[k,0],METAL=finish(FINISH.metal),DARK=finish(FINISH.glass);
   const tops=stands.map(s=>({s,at:s.top?.at ?? rakeOf(s).at})),on=(x,z)=>{let y=-Infinity;for (const {s,at} of tops) if (x>s.box[0] && x<s.box[2] && z>s.box[1] && z<s.box[3] && inside(x,z,s.ring) && !s.holes.some(h=>inside(x,z,h))) y=Math.max(y,at(x,z));return y;};
   /** The outermost seats along a ray from (u0,v0) of the field: how far out, and how high. */
   const rim=(u,v,du,dv)=>{let hit=null;for (let t=0;t<260;t+=2) {const [x,z]=f.at(u+du*t,v+dv*t),y=on(x,z);if (y>-1e3) hit={t,y};}return hit && {...hit,y:Math.max(...[0,3,6].map(k=>on(...f.at(u+du*(hit.t-k),v+dv*(hit.t-k)))))};};
@@ -534,15 +534,14 @@ function fittings(sink,p,list,floor,far,tile) {
       if (!r && !whole) continue;
       const edge=1/Math.max(Math.abs(du)/f.hu,Math.abs(dv)/f.hv),t=r && r.t>edge+4?r.t-1.2:edge+12,[x,z]=f.at(du*t,dv*t),high=r && r.t>edge+4 && r.y>2.5;
       const y0=high?floor+r.y-1:ground(x,z)-.4,top=Math.max(floor+30,high?floor+r.y+12:0),big=A>16000?1.35:1;
-      post(b,x,z,y0,top,.42*big,.26*big,far?5:9,[.5,.51,.52],METAL,false);
+      post(b,x,z,y0,top,.42*big,.26*big,9,[.5,.51,.52],METAL,false);
       const [cx,cz]=f.at(du*t*.1,dv*t*.1),m=Math.hypot(cx-x,cz-z),F=frameAt(x,z,(cx-x)/m,(cz-z)/m),w=3.1*big;
-      if (far) box(b,F,-w,w,top-2.6*big,top+1,.1,.5,[.62,.62,.6],METAL,'');
-      else for (let row=0;row<4;row++) {
+      for (let row=0;row<4;row++) {
         const y=top-2.3*big+row*.95*big;
         box(b,F,-w,w,y-.07,y+.07,.12,.3,[.32,.33,.34],METAL,'b');
         for (let i=0;i<7;i++) {const s=(i-3)*w/3.4;box(b,F,s-.3*big,s+.3*big,y+.06,y+.74*big,.3,.62,[.2,.2,.21],METAL,'b');polygon(b,[F(s-.25*big,y+.12,.63),F(s+.25*big,y+.12,.63),F(s+.25*big,y+.68*big,.63),F(s-.25*big,y+.68*big,.63)],[.86,.86,.82],null,DARK);}
       }
-      if (!high && !far) sink.colliders.push({type:'cylinder',x,z,r:.5,y0,y1:top,kind:'post'});
+      if (!high) sink.colliders.push({type:'cylinder',x,z,r:.5,y0,y1:top,kind:'post'});
     }
   }
   // Boards. The lower end carries the first; a large ground has one at each.
@@ -556,7 +555,6 @@ function fittings(sink,p,list,floor,far,tile) {
       box(b,F,-w/2,w/2,y+h,y+h*1.2,-.7,.2,stands[0].seating.colour,METAL,'d');
       const L=(q,a,c,e,col)=>polygon(b,[F(q-c/2,a,.28),F(q+c/2,a,.28),F(q+c/2,a+e,.28),F(q-c/2,a+e,.28)],col,null,DARK);
       L(0,y+h*.1,w*.5,h*.8,[.16,.26,.36]);
-      if (far) continue;
       L(-w*.38,y+h*.1,w*.2,h*.8,[.015,.017,.02]);L(w*.38,y+h*.1,w*.2,h*.8,[.015,.017,.02]);
       const amber=[.95,.62,.12],white=[.86,.85,.81],put=(text,q,a,k,col,wide)=>lettering(sink,F,q,a,k,text,col,wide,.31,.1);
       put(ownName(p) || 'HOME OF THE TEAM',0,y+h*1.035,h*.13,white,w*.9);
@@ -575,7 +573,7 @@ function fittings(sink,p,list,floor,far,tile) {
       box(b,F,-half-.5,half+.5,y1,y1+.35,-.8,deep+1.8,[.62,.62,.6],METAL,'');
       for (let y=y0+1.6,i=0;y<y1-1.6;y+=2.8,i++) {
         polygon(b,[F(-half+.4,y,deep+.03),F(half-.4,y,deep+.03),F(half-.4,y+1.75,deep+.03),F(-half+.4,y+1.75,deep+.03)],[.05,.065,.08],null,DARK);
-        if (!far) for (let s=-half+.4;s<=half-.4;s+=3.4) box(b,F,s-.06,s+.06,y,y+1.75,deep,deep+.1,[.6,.6,.58],METAL,'bud');
+        for (let s=-half+.4;s<=half-.4;s+=3.4) box(b,F,s-.06,s+.06,y,y+1.75,deep,deep+.1,[.6,.6,.58],METAL,'bud');
       }
     }
   }

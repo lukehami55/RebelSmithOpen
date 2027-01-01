@@ -42,7 +42,3 @@ export function sampleLight(photo) {
   const scratch=[0,0,0];
   return (x,z)=>{const p=photo?.color(x,z,scratch);return p?p[0]*.27+p[1]*.58+p[2]*.15:NaN;};
 }
-export function stableLimit(list,n,salt) {
-  if (list.length<=n) return list;
-  return list.sort((a,b)=>hashPoint(a.x,a.z,salt)-hashPoint(b.x,b.z,salt)).slice(0,n);
-}

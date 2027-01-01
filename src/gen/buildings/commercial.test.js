@@ -113,7 +113,7 @@ test('compact street walls and small-lot corners favour punched openings unless 
   assert.equal(towerFinish(p).style,2);
 });
 
-test('an older core tank reserves a clear roof square and has the same near and far silhouette',()=>{
+test('an older core tank reserves a clear roof square and stands on the deck',()=>{
   const p={kind:'midrise',b:{},f:{...base(),year:1925,downtown:true,area:600},massing:{storeys:8},
     reg:{ring:rectPoly([-15,-10,15,10]),frame:frame(0,0,0),box:[-15,-10,15,10]}};
   assert.ok(eligibleWaterTank(p));
@@ -121,9 +121,7 @@ test('an older core tank reserves a clear roof square and has the same near and 
   for (const storeys of [5,21]) assert.ok(!eligibleWaterTank({...p,massing:{storeys}}));
   p.waterTank=true;
   const plant=penthouse(p,30);assert.ok(plant.tank);
-  for (const far of [false,true]) {
-    const s=new Sink();drawWaterTank(s,p,plant,30,far);
-    const ys=s.output().meshes.flatMap(q=>Array.from(q.position).filter((_,i)=>i%3===1));
-    assert.equal(Math.min(...ys),30);assert.ok(Math.abs(Math.max(...ys)-36.71)<.001);
-  }
+  const s=new Sink();drawWaterTank(s,p,plant,30);
+  const ys=s.output().meshes.flatMap(q=>Array.from(q.position).filter((_,i)=>i%3===1));
+  assert.equal(Math.min(...ys),30);assert.ok(Math.abs(Math.max(...ys)-36.71)<.001);
 })

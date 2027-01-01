@@ -51,7 +51,7 @@ export function plainParts(p) {
 export const TRADE_KINDS=new Set(['pad','retail','strip','warehouse','civic','office','hotel','mainstreet','bigbox']);
 
 const HEIGHTS={carwash:[5.2,7],dealer:[5.6,8.5],autoshop:[4.6,6.5],fire:[6.2,9],bank:[4.6,7]};
-/** Top of the walls of a trade, the same near and far. */
+/** Top of the walls of a trade. */
 export function tradeTop(p,floor) {
   const seen=wallTop(p,floor,3.2)-floor;
   if (p.trade==='motel') return floor+motelLevels(p,seen)*2.9+.8;
@@ -308,7 +308,7 @@ export function planStation(p,sides,edges=ringEdges(p.reg.ring,p)) {
   return {edge:e.i,side:e.side,...e.part,count,step,start,office,apron,door:{x,z,dirX:e.nx,dirZ:e.nz}};
 }
 
-/** The bottom of the roof, shared by both shells. Only the clearance
+/** The bottom of the roof. Only the clearance
  * needed under a door limits the wall height on a surveyed station. */
 export function stationShell(p,floor) {
   // A hall with a mapped gable but no pitch is a shallow long span.

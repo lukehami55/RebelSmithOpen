@@ -6,7 +6,6 @@ import {overlaps} from '../../data/geography.js';
 import {heading,isMinor,partingAt} from './network.js';
 import {laneOffsets} from './offsets.js';
 import {designSpeed,sidesAt,taperLength} from './gores.js';
-import {corridor} from '../ground/clip.js';
 import {asPlanned} from '../streets2/section.js';
 import {specLines} from '../streets2/lines.js';
 import {bayOf} from './sides.js';
@@ -16,7 +15,7 @@ import {CHIPS,isOverlaid,roadFinish} from './surface.js';
 import {hashString} from '../../core/rng.js';
 export {sidesAt};
 
-const WHITE=[.86,.86,.83],YELLOW=[.87,.62,.11],ON=3.05,PERIOD=12.2,NARROW=.13;
+const WHITE=[.86,.86,.83],ON=3.05,PERIOD=12.2,NARROW=.13;
 const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
 
 /**
@@ -712,8 +711,6 @@ export {lengthOf,pointAt};
 export const pavementEdges=edge=>s=>sidesAt(edge,s);
 /** The larger half-width of an edge's pavement s metres along it. */
 export const halfAt=(edge,s)=>Math.max(...sidesAt(edge,s));
-/** The pavement of an edge as a clip region; where it widens toward a neighbour gores.js tapers() adds the strip. */
-export const edgeRibbon=(edge,options={cap:'round'})=>corridor(edge.points,edge.half,options);
 
 /**
  * The cross-section s metres along an edge, left to right in metres right of edge.points:

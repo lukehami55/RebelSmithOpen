@@ -95,7 +95,7 @@ function deckQuads(g) {
 const quadOf=(W,[ua,ub,va,vb,y0,y1])=>[W(ua,va,y0),W(ub,va,y1),W(ub,vb,y1),W(ua,vb,y0)];
 function shellOf(sink,lay,tile,colour) {
   const {g,f,W,floor}=lay;
-  const out=(du,dv)=>{const [x,z]=f.dir(du,dv);return [x,0,z];},UP=[0,1,0],DOWN=[0,-1,0];
+  const out=(du,dv)=>{const [x,z]=f.dir(du,dv);return [x,0,z];},DOWN=[0,-1,0];
   const random=rng(hashPoint(...fixedOf(f.cx,f.cz,tile.origin),191)),cable=random()<.3,id=sink.owner;
   const shell=sink.buf('bldgTrim'),inner=sink.near('bldgTrim',NEAR),concrete=[FINISH.concrete,0],dim=[FINISH.concrete,NEAR],lamp=[FINISH.lamp,NEAR];
   // Precast panels take the finish; slabs, columns and cores are bare concrete whatever the facade.

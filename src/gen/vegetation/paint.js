@@ -1,7 +1,6 @@
 // 2D painters for the vegetation texture arrays. `a` receives colour, `n` the
 // surface: red/green tilt of each leaf, blue transmission (leaf 1, wood 0).
 // Sprites grow from the bottom centre; y is down, as in a canvas.
-const TAU=Math.PI*2;
 const mix=(a,b,t)=>a+(b-a)*t;
 const css=([r,g,b],k=1)=>`rgb(${Math.round(Math.max(0,Math.min(255,r*k)))},${Math.round(Math.max(0,Math.min(255,g*k)))},${Math.round(Math.max(0,Math.min(255,b*k)))})`;
 const tilt=(x,y,t=230)=>`rgb(${Math.round(128+x*110)},${Math.round(128+y*110)},${t})`;

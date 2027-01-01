@@ -13,7 +13,7 @@ const CELL=32,EDGE=16,STEP=1;
 function cellOf(tile,ci,cj,outfield) {
   const f=makeFrame((ci+.5)*CELL,(cj+.5)*CELL,1,0),p=patch(tile,f,CELL/2+EDGE,CELL/2+EDGE,STEP);
   if (!p) return null;
-  const {cols,rows,rgb,lum,ndvi,n}=p,origin=[f.x-p.hu,f.z-p.hv],inside=new Uint8Array(n),greens=[];
+  const {cols,rows,rgb,lum,n}=p,origin=[f.x-p.hu,f.z-p.hv],inside=new Uint8Array(n),greens=[];
   for (let o=0;o<n;o++) {const x=origin[0]+(o%cols+.5)*STEP,z=origin[1]+(Math.floor(o/cols)+.5)*STEP;if (insideShape(x,z,outfield)) {inside[o]=1;if (rgb[o*3+1]>rgb[o*3]*1.06) greens.push(lum[o]);}}
   if (greens.length<200) return {targets:[],sand:[],light:[]};
   greens.sort((a,b)=>a-b);

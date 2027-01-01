@@ -59,7 +59,7 @@ export function plannedSection(road,base,lanes) {
     const k=list.findIndex((l,i)=>l.kind==='lane' && list[i+1]?.kind==='lane' && l.dir!==list[i+1].dir);
     if (k>=0) list.splice(k+1,0,{kind:'centre',dir:0,width:3.5});
   }
-  const freeway=base.freeway,rank=RANK[road.cls] ?? 1,W=laneWidthOf(road,freeway),h=road.facts?.hpms,tags=road.facts?.tags ?? {};
+  const freeway=base.freeway,rank=RANK[road.cls] ?? 1,W=laneWidthOf(road,freeway),h=road.facts?.hpms;
   const told=Boolean(road.facts?.lanes || road.facts?.fwd || road.facts?.back || road.facts?.turns);
   // An inventory count (no survey of lanes) on a curbed town street carrying fewer cars than its lanes hold: the kerb lanes park, as
   // American streets with that much room and that little traffic do (peak hour a tenth of the day, 55% one way, 800 an hour a lane).
