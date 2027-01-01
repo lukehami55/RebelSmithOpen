@@ -432,7 +432,7 @@ test('a first service that says nothing is not waited for alone: the next is ask
   answer=who=>({status:200,ms:who==='geo'?900000:2000});
   const silent=await slowly(t,async()=>(await worker()).block(47,3,origin,signal));
   assert.equal(silent.value.survey,'USGSNAIPImagery');assert.equal(silent.value.source,'naip');assert.equal(silent.value.standin,true);
-  assert.ok(silent.ms>=8000 && silent.ms<=9500,`${silent.ms}`);
+  assert.ok(silent.ms>=10000 && silent.ms<=11500,`${silent.ms}`);
   assert.ok(!asked.some(a=>a.startsWith('nmP')));
   await setVisit('usual');asked=[];
   answer=who=>({status:200,ms:who==='geo'?3900:0});
@@ -442,10 +442,14 @@ test('a first service that says nothing is not waited for alone: the next is ask
 });
 test('one block tries the next service, and the others follow only when the first is still quiet then',async t=>{
   const many=(source,at)=>Promise.all([0,1,2,3,4].map(i=>source.block(61+2*i,at,origin,signal)));
-  // It answers all at once after seven seconds (a computer that stalled): only the one block's pair was asked of the next.
+  // It answers all at once after nine seconds (a computer that stalled): only the one block's pair was asked of the next.
   await setVisit('stall');asked=[];
-  answer=who=>({status:200,ms:who==='geo'?7000:2000});
+  answer=who=>({status:200,ms:who==='geo'?9000:2000});
+  const west={geo:[],nm:[]},fetched=globalThis.fetch;
+  globalThis.fetch=(url,o)=>{const who=serverOf(String(url)).slice(0,2)==='nm'?'nm':'geo';west[who].push(Number(new URL(url).searchParams.get('bbox').split(',')[0]));return fetched(url,o);};
   const stall=await slowly(t,async()=>many(await worker(),3));
+  globalThis.fetch=fetched;
+  assert.deepEqual([...new Set(west.nm)],[Math.max(...west.geo)],'the block farthest from the player');
   assert.ok(stall.value.every(b=>b.survey==='GeoPlatformNAIP'));
   assert.equal(asked.filter(a=>a.startsWith('nm')).length,2,asked.join());
   // It never answers: the others follow as soon as the one has its pair, and the blocks after them do not wait at all.
@@ -453,7 +457,7 @@ test('one block tries the next service, and the others follow only when the firs
   answer=who=>({status:200,ms:who==='geo'?900000:2000});
   const source=await worker(),never=await slowly(t,()=>many(source,7));
   assert.deepEqual(never.value.map(b=>b.survey),Array(5).fill('USGSNAIPImagery'),`${never.ms} ${asked}`);
-  assert.ok(never.ms>=10000 && never.ms<=12500,`${never.ms}`);
+  assert.ok(never.ms>=12000 && never.ms<=14500,`${never.ms}`);
   const later=await slowly(t,()=>source.block(81,7,origin,signal));
   assert.equal(later.value.survey,'USGSNAIPImagery');assert.ok(later.ms<=3000,`${later.ms}`);
 });
@@ -482,8 +486,8 @@ test('what the first service sends after the next one has been taken is thrown a
 });
 test('how long the first service is waited for alone follows how long it lately took, within bounds',async()=>{
   const {besideFirst}=await import('./imagery.js');
-  assert.equal(besideFirst([]),6000);
-  assert.equal(besideFirst([900,1800,1200]),6000);
+  assert.equal(besideFirst([]),8000);
+  assert.equal(besideFirst([900,1800,1200]),8000);
   assert.equal(besideFirst([6000,7000,800]),12000);
   assert.equal(besideFirst([30000,40000]),19000);
 });

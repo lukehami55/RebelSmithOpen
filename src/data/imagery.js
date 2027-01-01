@@ -128,12 +128,12 @@ function blank(data) {
  * three seconds to forty, and what was thrown away after nineteen left every fourth place without infrared. The first of them that is
  * whole is taken; if that is the later one, the tile made again asks for the earlier (request, below), so a place ends on one picture.
  */
-async function inOrder(list,rgbQuery,cirQuery,signal,again) {
+async function inOrder(list,rgbQuery,cirQuery,signal,again,bounds) {
   const jobs=[];
   try {
     for (const server of list) {
       signal.throwIfAborted();
-      const job=attempt(server,rgbQuery,cirQuery,signal,again);
+      const job=attempt(server,rgbQuery,cirQuery,signal,again,bounds);
       jobs.push(job);
       await Promise.race([job.over,...jobs.map(j=>j.whole),...(again?[]:[job.slow])]);
       signal.throwIfAborted();
@@ -152,11 +152,12 @@ async function inOrder(list,rgbQuery,cirQuery,signal,again) {
   }
 }
 /** One server's colour and infrared, asked at once. over: it has said its last word; whole: resolves only when both are there; slow: it has owed an answer for so long that the next is asked beside it. */
-function attempt(server,rgbQuery,cirQuery,signal,again) {
-  const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again),job={pair:null,colour:null,error:null,none:false};
+function attempt(server,rgbQuery,cirQuery,signal,again,bounds) {
+  const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again),job={bounds,pair:null,colour:null,error:null,none:false};
   const first=server.name===PREFERRED,begun=performance.now();
   let timer=null,tell,left=0;
-  job.slow=new Promise(done=>{tell=()=>{quiet.waiting.delete(look);done();};});
+  job.slow=new Promise(done=>{tell=()=>{quiet.waiting.delete(job);done();};});
+  job.tell=()=>tell();
   // Of the first service: has it gone quiet? Asked again whenever that may have changed.
   const look=()=>{
     clearTimeout(timer);
@@ -165,11 +166,16 @@ function attempt(server,rgbQuery,cirQuery,signal,again) {
     const due=Math.max(left?left+after:begun+3*after,quiet.at+after);
     if (quiet.sure || now>=last) tell();
     else if (now<due) timer=setTimeout(look,Math.min(due,last)-now);
-    else if (!quiet.scout) {quiet.scout=job;quiet.since=now;tell();}
-    else if (left) timer=setTimeout(look,last-now);
+    else {
+      if (left) timer=setTimeout(look,last-now);
+      if (quiet.scout) return;
+      // The farthest of them: should the first answer a moment later after all, the ground at the player's feet stays on one service.
+      quiet.scout=[...quiet.waiting.keys()].reduce((a,b)=>etaOf(b.bounds,focus)>etaOf(a.bounds,focus)?b:a,job);
+      quiet.since=now;quiet.scout.tell();
+    }
   };
   const sent=()=>{if (left) return;left=performance.now();if (!first) timer=setTimeout(tell,BACKUP);else if (!again) look();};
-  if (first && !again) {quiet.waiting.add(look);look();}
+  if (first && !again) {quiet.waiting.set(job,look);look();}
   // Without colour the infrared is no use: its wait is cut short.
   const rgb=ask(server,rgbQuery,until,limit,again,sent).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again,sent);
   if (first) for (const one of [rgb,cir]) one.then(heard,error=>{if (error.none) heard();});
@@ -181,7 +187,7 @@ function attempt(server,rgbQuery,cirQuery,signal,again) {
   });
   job.whole=new Promise(done=>{job.over.then(()=>{if (job.pair) done();});});
   job.stop=beaten=>{
-    clearTimeout(timer);quiet.waiting.delete(look);
+    clearTimeout(timer);quiet.waiting.delete(job);
     const scout=quiet.scout===job;
     if (scout) {
       quiet.scout=null;
@@ -206,10 +212,10 @@ const BACKUP=19000,LAST=SERVERS.at(-1).name;
 // or for twice as long as it lately took, one block asks the next beside it; when that one has brought its pair and the first is still quiet,
 // the others do so too, until it is heard again. (A computer that stalls gets all its answers late and at once: that is no silence, and
 // nobody is asked twice for it.) The whole PATIENCE used to pass before that, and the player stood before the loading screen for it.
-const SILENT=6000,took=[];
+const SILENT=8000,took=[];
 // at: the first service's last answer; sure: it is silent; scout: the block that tries the next, since when; ear: the one still listening
-const quiet={at:-Infinity,sure:false,scout:null,since:0,ear:null,waiting:new Set()};
-const wake=()=>{for (const look of [...quiet.waiting]) look();};
+const quiet={at:-Infinity,sure:false,scout:null,since:0,ear:null,waiting:new Map()};
+const wake=()=>{for (const look of [...quiet.waiting.values()]) look();};
 const heard=()=>{quiet.at=performance.now();if (quiet.sure) {quiet.sure=false;wake();}};
 export const besideFirst=(list=took)=>Math.min(BACKUP,Math.max(SILENT,2*([...list].sort((a,b)=>a-b)[list.length>>1] ?? 0)));
 export const patienceWith=(server,again)=>again || server.name===PREFERRED?PATIENCE:server.name===LAST?BACKUP:2*BACKUP;
@@ -225,7 +231,7 @@ async function request(bounds,origin,size,signal,held=null) {
     const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
     // For a tile made again only the services that should have come before the one held: they have all the time they need.
     const list=held?.cir?SERVERS.slice(0,Math.max(1,SERVERS.findIndex(s=>s.name===held.rgb.from))):SERVERS;
-    return await turn(until.signal,bounds,()=>inOrder(list,rgb,cir,until.signal,Boolean(held)));
+    return await turn(until.signal,bounds,()=>inOrder(list,rgb,cir,until.signal,Boolean(held),bounds));
   }
   catch (error) {
     if (until.late) throw Object.assign(new Error('photograph too late'),{late:true});

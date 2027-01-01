@@ -28,6 +28,10 @@ const PHOTO=/^imagery\./,ALL=36;
 // How long an answer the player waits for may take before the same is asked once more, ms: which of the two is served first is chance.
 // A photograph is asked for a third time: its service answers one in five after twenty seconds or more, the same picture asked again in two.
 const SLOW=[[/^imagery\./,[4000,9000]],[DRAWN,[6000]],[/^tnmaccess/,[2500]]];
+// Who gives up sooner than this has learned nothing about the service: the photo services' catalogue, asked for a year and given 3.5 s, used to
+// count as a service that fails, and every photo waiting for it was sent elsewhere.
+const HASTY=5000;
+export const failed=(error,limit)=>!(error.name==='TimeoutError' && limit<HASTY);
 export const slowAfter=host=>SLOW.find(([test])=>test.test(host))?.[1] ?? [];
 
 // Longest a request waits for a resting service, ms.

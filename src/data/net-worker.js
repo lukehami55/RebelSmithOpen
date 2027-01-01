@@ -1,5 +1,5 @@
 // One worker talks to the services for all the others: see net.js.
-import {NetQueue,byName,laneOf,slowAfter} from './net-queue.js';
+import {NetQueue,byName,failed,laneOf,slowAfter} from './net-queue.js';
 
 import {DiskLRU} from './disk-lru.js';
 import {Keep} from './keep.js';
@@ -107,8 +107,7 @@ async function send(job) {
     }
   } catch (error) {
     if (job.controller.signal.aborted) {logged(job,'aborted');queue.done(job);if (jobs.get(job.key)===job) jobs.delete(job.key);return;}
-    lane.breaker.bad(performance.now());
-    lane.health.bad(performance.now(),began);
+    if (failed(error,job.limit)) {lane.breaker.bad(performance.now());lane.health.bad(performance.now(),began);}
     host.error=`${error.name} ${error.message}`;
     host.failed++;stats.failed++;
     if (again(job,error.name==='TimeoutError'?1:TRIES)) {logged(job,`retry ${error.name}`);queue.done(job);return;}

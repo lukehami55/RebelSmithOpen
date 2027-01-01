@@ -17,7 +17,7 @@ import {Stages} from './stages.js';
 import {Shelf} from './anchors.js';
 import {Horizon} from './horizon.js';
 import {lookOf} from './entry.js';
-import {Breaker,Health,NetQueue,laneOf} from '../data/net-queue.js';
+import {Breaker,Health,NetQueue,laneOf,failed} from '../data/net-queue.js';
 
 const still={x:128,z:128,vx:0,vz:0},east={x:128,z:128,vx:58,vz:0};
 const order=player=>wantedTiles(player,640,4).list.map(t=>t.key);
@@ -768,4 +768,10 @@ test('on the way down into the car a finished tile far off waits, one close by o
   assert.equal(put({hushed:true,fresh:null,queue:[far,near]}),false);
   assert.equal(put({hushed:true,fresh:{},queue:[far]}),false);
   assert.equal(put({hushed:false,fresh:null,queue:[far]}),false);
+});
+test('a question given up after a moment says nothing about its service; one that was given time does',()=>{
+  const late=new DOMException('late','TimeoutError');
+  assert.equal(failed(late,3500),false);
+  assert.equal(failed(late,12000),true);
+  assert.equal(failed(new TypeError('no line'),3500),true);
 });
