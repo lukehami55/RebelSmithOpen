@@ -310,6 +310,16 @@ export function massParts(b,reg,obs,isInside,storey=0,hall=false) {
       else if (q?.area>=12) solids.push(q);
     }
   }
+  // Trees hang over a roof at every height; what is built has a top. A small part that only the finer cut found is none without four cells within a metre of each other.
+  if (hall && obs.tree>.1) {
+    const foot=Math.min(...solids.map(s=>s.y1))+2.7,uneven=solids.filter(s=>{
+      if (s.area>LEAST*1.6 || s.y1<foot) return false;
+      const ys=lattice.filter(p=>p.seen && isInside(...frame.world(p.u,p.v),s.ring)).map(p=>cells.y[p.index]-obs.ground).filter(y=>y>foot).sort((p,q)=>p-q);
+      return !ys.some((y,i)=>ys[i+3]-y<1);
+    }),coarse=uneven.length?massParts(b,reg,obs,isInside,storey)?.solids ?? []:[];
+    for (const s of uneven) if (!coarse.some(q=>Math.abs(q.y1-s.y1)<.7)) {bits.push(s);solids.splice(solids.indexOf(s),1);}
+    if (!solids.length) return null;
+  }
   // What is no bay wide, or no part to the survey, goes to the part it lies along.
   const regionOf=s=>polygonRegion([{outer:s.ring,holes:s.holes}]);
   for (const bit of [...bits.map(regionOf),...loose]) {
