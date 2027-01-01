@@ -161,16 +161,16 @@ const uncovered=road=>road.facts?.pave?.stone===4 && !(road.facts.pave.year>2020
 const poured=(road,known)=>(unnamed(road) || uncovered(road) && known.light>EVEN && known.spread<15) && concreteOdds(known)>0;
 // Whoever maps or counts roads calls chip seal asphalt.
 const mayBeChips=road=>says(road,/^(paved|asphalt)$/);
-/** Concrete, gravel, earth and stone keep the whole scale: only asphalt is drawn in. */
 const isSlab=(road,known)=>roadFinish(road)===3 || !roadFinish(road) && poured(road,known);
-const levelOf=(road,known)=>{const finish=roadFinish(road);return (finish===0 || finish===CHIPS) && !isSlab(road,known)?asphaltLevel(known):weathered(known);};
+/** Concrete, gravel, earth and stone keep the whole scale: only asphalt is drawn in. What was laid on a way (choosePavement) says which it is. */
+const isTarred=(tile,road)=>!(road.osm && tile.network?.edges.some(edge=>edge.osm===road.osm && roadFinish(edge)===3)) && [0,CHIPS].includes(roadFinish(road));
 
 /** The level (0..1) of a mapped road, noted for the seams tool; null where nothing can be read of it. */
 export function pavementLevel(tile,road) {
-  const stretch=readingStretch(road.read ?? road.points),seen=reading(tile.imagery,stretch);
-  if (seen?.light==null) return null;
+  const stretch=readingStretch(road.read ?? road.points),light=reading(tile.imagery,stretch)?.light;
+  if (light==null) return null;
   return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,
-    levelOf(road,{...knownOf(tile.housing,road,middle(stretch)),...seen}));
+    (isTarred(tile,road)?asphaltLevel:weathered)({...knownOf(tile.housing,road,middle(stretch)),light}));
 }
 
 /** Linear colour of a street seen from afar, as render/ground-materials.js mixes it close up. */
