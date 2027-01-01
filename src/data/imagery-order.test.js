@@ -423,6 +423,26 @@ test('a slow service that stands in is kept waiting beside the next one, and the
   assert.ok(asked.includes('nmP cir'),'the next was asked meanwhile');
   assert.equal(value.standin,true);
 });
+test('a first service that says nothing is not waited for alone: the next is asked beside it; one that answers in its usual time is asked alone',async t=>{
+  await setVisit('silent');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?900000:2000});
+  const silent=await slowly(t,async()=>(await worker()).block(47,3,origin,signal));
+  assert.equal(silent.value.survey,'USGSNAIPImagery');assert.equal(silent.value.source,'naip');assert.equal(silent.value.standin,true);
+  assert.ok(silent.ms>=7000 && silent.ms<=8500,`${silent.ms}`);
+  assert.ok(!asked.some(a=>a.startsWith('nmP')));
+  await setVisit('usual');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?3900:0});
+  const usual=await slowly(t,async()=>(await worker()).block(49,3,origin,signal));
+  assert.equal(usual.value.survey,'GeoPlatformNAIP');
+  assert.deepEqual([...new Set(asked)].sort(),['geo cir','geo rgb'],'and nobody else');
+});
+test('how long the first service is waited for alone follows how long it lately took, within bounds',async()=>{
+  const {besideFirst}=await import('./imagery.js');
+  assert.equal(besideFirst([]),5000);
+  assert.equal(besideFirst([900,1800,1200]),5000);
+  assert.equal(besideFirst([6000,7000,800]),12000);
+  assert.equal(besideFirst([30000,40000]),19000);
+});
 test('where the later one is there first it is taken for now, and the tile made again ends on the earlier one',async t=>{
   await setVisit('later-first');
   answer=who=>who==='geo'?{status:403,ms:0}:{status:200,ms:who==='nmI'?36000:3000};

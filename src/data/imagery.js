@@ -135,7 +135,7 @@ async function inOrder(list,rgbQuery,cirQuery,signal,again) {
       signal.throwIfAborted();
       const job=attempt(server,rgbQuery,cirQuery,signal,again);
       jobs.push(job);
-      await Promise.race([job.over,...jobs.map(j=>j.whole),...(again || server.name===PREFERRED?[]:[job.slow])]);
+      await Promise.race([job.over,...jobs.map(j=>j.whole),...(again?[]:[job.slow])]);
       signal.throwIfAborted();
       if (jobs.some(j=>j.pair)) break;
     }
@@ -148,21 +148,25 @@ async function inOrder(list,rgbQuery,cirQuery,signal,again) {
     throw Object.assign(jobs.at(-1)?.error ?? new Error('NAIP service went down'),{none:none(jobs.length)});
   } finally {for (const j of jobs) j.stop();}
 }
-/** One server's colour and infrared, asked at once. over: it has said its last word; whole: resolves only when both are there; slow: BACKUP has passed since it was asked. */
+/** One server's colour and infrared, asked at once. over: it has said its last word; whole: resolves only when both are there; slow: it has owed an answer for so long that the next is asked beside it. */
 function attempt(server,rgbQuery,cirQuery,signal,again) {
   const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again),job={pair:null,colour:null,error:null,none:false};
-  let timer=null,tell;
+  const first=server.name===PREFERRED,after=first?besideFirst():BACKUP;
+  let timer=null,tell,left=0;
   job.slow=new Promise(done=>{tell=done;});
-  const sent=()=>{timer??=setTimeout(tell,BACKUP);};
+  const sent=()=>{left||=performance.now();timer??=setTimeout(tell,after);};
+  // A service that says nothing keeps its line full: what stands in that line goes elsewhere too, later.
+  const stuck=first?setTimeout(tell,3*after):null;
   // Without colour the infrared is no use: its wait is cut short.
   const rgb=ask(server,rgbQuery,until,limit,again,sent).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again,sent);
   job.over=Promise.allSettled([rgb,cir]).then(([colour,infrared])=>{
+    if (first && infrared.status==='fulfilled') {took.push(performance.now()-left);if (took.length>8) took.shift();}
     if (colour.status==='fulfilled') job.colour=colour.value;
     if (colour.status==='fulfilled' && infrared.status==='fulfilled') job.pair={rgb:colour.value,cir:infrared.value};
     else {job.error=colour.reason ?? infrared.reason;job.none=Boolean(colour.reason?.none);}
   });
   job.whole=new Promise(done=>{job.over.then(()=>{if (job.pair) done();});});
-  job.stop=()=>{clearTimeout(timer);controller.abort();};
+  job.stop=()=>{clearTimeout(timer);clearTimeout(stuck);controller.abort();};
   return job;
 }
 // How long one request may take, ms. A service that takes twenty seconds on a busy evening is not down, and what it has begun is not thrown
@@ -172,6 +176,11 @@ const PATIENCE=45000;
 // what is made on it is made again anyway (measured with the first one down, driving at 14 m/s: a third fewer tiles stood with 45 s).
 // So the next is asked beside it after BACKUP, and both are given up when that one has had as long.
 const BACKUP=19000,LAST=SERVERS.at(-1).name;
+// The first service answers in two seconds or so, ninety-eight times in a hundred within four. When it has said nothing for SILENT, or for twice
+// as long as it lately took (on a slow day it is not asked about everything twice), the next is asked beside it: the whole PATIENCE used to pass
+// before that, and with the first one silent the player stood before the loading screen for it.
+const SILENT=5000,took=[];
+export const besideFirst=(list=took)=>Math.min(BACKUP,Math.max(SILENT,2*([...list].sort((a,b)=>a-b)[list.length>>1] ?? 0)));
 export const patienceWith=(server,again)=>again || server.name===PREFERRED?PATIENCE:server.name===LAST?BACKUP:2*BACKUP;
 // At speed a photograph that will not come in time is given up for now: the mosaic's answer now is worth more. The tile made of it is
 // made again when there is time (tile-source.js), so what stands here does not depend on how fast one first came by.
