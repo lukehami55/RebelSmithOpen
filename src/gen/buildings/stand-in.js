@@ -12,7 +12,7 @@ export function tonesOf(p) {
   const {finish={},style}=p;
   if (p.parts?.solids?.length) {
     const main=p.parts.solids.reduce((a,b)=>!a || Math.abs(area(b.ring))>Math.abs(area(a.ring))?b:a,null),w=main.wallF ?? p.parts.finish?.wall;
-    if (w?.colour) return {wall:farWall(w.code,w.colour),roof:main.pitch?farRoof(style.roofCode,style.roof):main.roofF?farRoof(main.roofF.code,main.roofF.colour):farRoof(ROOF.membrane,main.deckColour ?? finish.painted ?? p.parts.finish?.flat ?? finish.roof?.colour ?? [.3,.29,.27])};
+    if (w?.colour) return {wall:farWall(w.code,w.colour),roof:main.roofF?farRoof(main.roofF.code,main.roofF.colour):farRoof(ROOF.membrane,main.deckColour ?? finish.painted ?? p.parts.finish?.flat ?? finish.roof?.colour ?? [.3,.29,.27])};
   }
   if (p.design || HOMES.test(p.kind) && !finish.colour) {
     const wall=farWall(style.code,style.wall),{accent,wainscot}=style,tall=(p.design?.solids[0]?.eave ?? 0)>3.6;

@@ -15,10 +15,7 @@ import {emitPlant} from '../rooftop/plant.js';
 import {gradeAlong,groundAt,neighbourClearance} from './site.js';
 import {pane,OPEN} from './openings.js';
 import {polygon,post} from './mesh.js';
-import {FADE,emitRoof,placement} from './shell.js';
-import {ridgeOf,solid} from './roof.js';
-import {gableWalls,pitchStyle} from './massroof.js';
-import {attic,drawDormers,roofTops} from './campus-build.js';
+import {FADE} from './shell.js';
 import {against,lettering,ownName} from './signs.js';
 import {crownSign} from './crown-sign.js';
 import {nameBoard} from './civic.js';
@@ -89,7 +86,7 @@ export function planParts(p,read,tile,mine) {
     const shaped=s.shape!=='flat' && s.rh>0;
     // Twins are roofed alike.
     const twin=shaped && solids.find(q=>q!==s && q.roofF && q.shape===s.shape && Math.abs(q.area-s.area)<s.area*.15 && Math.abs(q.y1-s.y1)<1.5 && q.roof===s.roof);
-    s.roofF=s.pitch?null:twin?twin.roofF:shaped?roofFinish(s,fin,mine?roofSample(tile,s.ring,(x,z)=>inside(x,z,s.ring) && !solids.some(q=>q!==s && q.y0>s.y0+1 && inside(x,z,q.ring)),s.box):null):null;
+    s.roofF=twin?twin.roofF:shaped?roofFinish(s,fin,mine?roofSample(tile,s.ring,(x,z)=>inside(x,z,s.ring) && !solids.some(q=>q!==s && q.y0>s.y0+1 && inside(x,z,q.ring)),s.box):null):null;
     if (shaped && style==='plain' && p.brand && p.finish.tint && !s.roof && !s.roofMat)
       s.roofF={colour:p.finish.tint,code:ROOF.seam,metal:true};
     if (!shaped && s.roof) s.deckColour=roofFinish(s,fin).colour;
@@ -174,14 +171,9 @@ export function partFloor(p,tile) {
   if (parts.masses) {
     const d=parts.ground==null?0:parts.ground-floor;
     parts={...parts,body:Math.max(2.9,parts.body+d),top:parts.top+d,
-      solids:parts.solids.map(s=>s.pitch?lifted(s,d):{...s,surveyHeight:s.y1,y1:Math.max(2.9,s.y1+d)})};
+      solids:parts.solids.map(s=>({...s,surveyHeight:s.y1,y1:Math.max(2.9,s.y1+d)}))};
   }
   return {floor,base:g.lo-.9,g,parts};
-}
-/** A part under its own sloped roof, d higher over the floor; no eave comes lower than a door. */
-function lifted(s,d) {
-  const solids=s.pitch.solids.map(w=>solid({...w,eave:Math.max(2.4,w.eave+d)})),eave=Math.min(...solids.map(w=>w.eave)),y1=Math.max(...solids.map(ridgeOf));
-  return {...s,surveyHeight:s.y1,y1,rh:y1-eave,pitch:{...s.pitch,solids,eave}};
 }
 function entryGrade(p,tile) {
   return p.door?Math.min(tile.height(p.door.x+p.door.dirX*1.5,p.door.z+p.door.dirZ*1.5),Infinity):null;
@@ -554,8 +546,7 @@ function roofs(sink,p,list,walls,floor,frame,tile) {
       loft(sink,s,s.top,floor,{...s.roofF,smoothStone:!s.roofF.metal},seed);
       if (s.round && s.round.r>4.5 && s.rh>s.round.r*.45 && s.shape!=='cone') ribs(sink,s,s.top,floor,mix(s.roofF.colour,[.8,.78,.72],.18),s.roofF.metal);
       if (parts.style!=='tower' && !list.some(q=>q!==s && q.y0>s.y1-3 && within(q,...s.top.centre))) finial(sink,...s.top.centre,floor+s.y1-.2,floor+s.y1+Math.max(1.2,Math.min(4,s.span*.18)),Math.max(.09,s.span*.012),s.roofF.colour);
-    } else if (s.pitch) pitchOver(sink,p,s,floor,list);
-    else if (s.top.kind!=='flat') {
+    } else if (s.top.kind!=='flat') {
       facets(sink,s.top,floor,s.roofF,seed,frame);
       towerCross(sink,p,s,floor);
     } else {
@@ -597,18 +588,6 @@ function roofs(sink,p,list,walls,floor,frame,tile) {
   void tile;
 }
 
-/** The roof of a part that has one by the rules for whole buildings, with its boards and gutters; what its wings leave open of the outline is a low deck. */
-function pitchOver(sink,p,s,floor,list) {
-  const {solids,eave}=s.pitch,{frame}=s.top,place=placement(frame,floor),seed=p.seed,main=!list.some(q=>q.pitch && q.area>s.area);
-  // The small gables of an old hall, over the largest of its roofs, where no taller part stands before them.
-  const dormers=main && p.parts.use==='campus'?attic(p,{solids}).filter(d=>{const o=(d.near+1)*(d.s<2?1:-1),[x,z]=frame.world(...(d.s%2?[d.c,o]:[o,d.c]));return !list.some(q=>q!==s && within(q,x,z) && q.top.at(x,z)>d.eave-1.6);}):[],all=[...solids,...dormers.map(d=>d.solid)];
-  if (s.area-solids.reduce((n,w)=>n+(w.rect[2]-w.rect[0])*(w.rect[3]-w.rect[1]),0)>.5) cap(sink.buf('bldgRoof'),s.ring,s.holes,floor+eave-.04,[.4,.39,.37],[ROOF.membrane*256+p.seed],true,frame);
-  emitRoof(sink,{place,solids:all,style:p.campus?p.style:pitchStyle(p),seed,fascia:.22});
-  // The walls of the outline are drawn with the parts; here only those where one of its own roofs stands over the next, and under small gables.
-  if (all.length>1) gableWalls(sink,place,{solids:all,eave},{code:s.wallF.code,colour:s.wallF.colour,seed},(k,u,v)=>k>=solids.length || inside(...frame.world(u,v),s.ring));
-  if (dormers.length) drawDormers(sink,p,floor,dormers);
-  if (main && p.campus) roofTops(sink,p,floor,{solids,eave},frame,(x,z,y)=>!list.some(q=>q!==s && within(q,x,z) && q.top.at(x,z)>y));
-}
 function supportPost(sink,s,floor,tile,fin,style,stone) {
   const [x,z]=centroid(s.ring),r=s.round?.r ?? Math.sqrt(s.area/Math.PI)*.9,y0=Math.min(floor+s.foot,tile.height(x,z))-.2;
   if (style==='classical' && s.span<2.2) column(sink,x,z,y0,floor+s.y1,Math.max(.22,r*.82),s.wall?s.wallF.colour:stone,12);

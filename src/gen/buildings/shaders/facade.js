@@ -7,7 +7,7 @@
 // 4 vertical piers with glass, 5 loft (big industrial sash), 6 parking deck, 7 hotel with grille,
 // 8 balcony door, 9 glazed walkway, 10 stadium concourse, 11 classroom window wall over a coloured panel,
 // 12 groups of tall sashes under a stone lintel, 13 strips of windows and panels between piers, 14 narrow windows in twos,
-// 15 narrow strips of one window and dark panels. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS), 64 for round heads (12 only).
+// 15 narrow strips of one window and dark panels. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
 import {BRICK,LAPS,MOTTLE,surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
@@ -17,14 +17,11 @@ ${SUN_LOCAL}
 ${REVEAL}
 ${WEATHERING}${MOTTLE}${LAPS?BRICK:''}
 ${WINDOW_LIGHT}
-// How far outside a window with a round head a point lies, metres; r: left, right, sill, top.
-float bArch(vec2 q,vec4 r) {float w=(r.y-r.x)*.5;return length(vec2(q.x-r.x-w,max(0.,q.y-r.w+w)))-w;}
 `;
 const SURFACE=/* glsl */`
 {
   float floorH=vFac.x,height=vFac.y,bay=vFac.z;
   float pk=floor(vFac.w+.5),code=floor(pk/256.),sid=pk-code*256.,seed=sid/255.;
-  bool arched=code>63.5;if (arched) code-=64.;
   float clad=floor(code/16.),style=code-clad*16.;
   float u=vUV2.x,v=vUV2.y;
   // Two windows to a bay, drawn close together: each has half of it.
@@ -109,8 +106,8 @@ ${LAPS?`    float mj,sunk;
     diffuseColor.rgb=mix(diffuseColor.rgb,fill*(.9+.1*tone),strip);
   } else if (style>11.5 && !twin) {
     // A flat arch of dressed stone over the group, a sill under it.
-    float span=bBand(pm.x,r.x-.16,r.y+.16,fw.x)*valid,stone=(arched?0.:bBand(pm.y,r.w,r.w+.27,fw.y))+bBand(pm.y,r.z-.17,r.z,fw.y);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.465,.4)*(.6+.4*tone),clamp(stone*span+(arched && pm.y>r.w-(r.y-r.x)*.5?bBand(bArch(pm,r),0.,.27,px)*valid:0.),0.,1.)*.9);
+    float span=bBand(pm.x,r.x-.16,r.y+.16,fw.x)*valid,stone=bBand(pm.y,r.w,r.w+.27,fw.y)+bBand(pm.y,r.z-.17,r.z,fw.y);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.465,.4)*(.6+.4*tone),clamp(stone,0.,1.)*span*.9);
   } else if (style>.5 && style<2.5 && clad>.5 && fract(seed*2.9)<.62) {
     // A pale course of cast stone at every floor, a second one under the sills where the windows run in bands.
     float belt=bBand(pm.y,0.,.26,fw.y)+(ribbon?bBand(pm.y,r.z-.2,r.z,fw.y):0.);
@@ -134,7 +131,6 @@ ${LAPS?`    float mj,sunk;
   // Pixel filtered coverage of the opening.
   float inside=bBand(pm.x,r.x,r.y,fw.x)*bBand(pm.y,r.z,r.w,fw.y)*valid;
   if (ribbon) inside=bBand(pm.y,r.z,r.w,fw.y)*valid;
-  if (arched) inside*=clamp(.5-bArch(pm,r)/px,0.,1.);
   if (glassSpandrel) inside=(style>3.5?bBand(pm.x,r.x,r.y,fw.x):1.)*valid;
   float far=smoothstep(.12,.45,px/min(bay,floorH)*1.6);
   vec3 V=normalize(vWPos-cameraPosition);
@@ -188,7 +184,7 @@ ${LAPS?`    float mj,sunk;
     vec2 p=pm+rd.xy/(-rd.z)*d;
     vec2 lo=r.xz,hi=r.yw;
     if (ribbon) {lo.x=-1e3;hi.x=1e3;}
-    bool jamb=d>.001 && (p.x<lo.x || p.x>hi.x || (!glassSpandrel && (p.y<lo.y || p.y>hi.y)) || arched && bArch(p,r)>0.);
+    bool jamb=d>.001 && (p.x<lo.x || p.x>hi.x || (!glassSpandrel && (p.y<lo.y || p.y>hi.y)));
     float gsun=1.;
     if (reveal>.01 && sun.z>.02) {
       vec2 s=pm+rd.xy/(-rd.z)*d+sun.xy/sun.z*reveal;
@@ -212,7 +208,6 @@ ${LAPS?`    float mj,sunk;
       } else {
         float e=min(p.y-lo.y,hi.y-p.y);
         if (!ribbon) e=min(e,min(p.x-lo.x,hi.x-p.x));
-        if (arched) e=min(e,-bArch(p,r));
         frame=1.-clamp((e-(sash?.08:.055))/max(px,1e-4)+.5,0.,1.);
         float bar=bLine(mx,ft*2.*mullions/span.x,fw.x*mullions/span.x);
         frame=max(frame,ribbon?bar:bar*step(.4,mx)*step(mx,mullions-.4));

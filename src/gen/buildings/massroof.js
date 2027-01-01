@@ -260,18 +260,12 @@ export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   const place=placement(p.reg.frame,floor);
   if (pitch.solids.partial || pitch.partial) cap(sink.buf('bldgRoof'),p.reg.ring,p.b.holes ?? [],floor+pitch.eave-.04,[.4,.39,.37],[ROOF.membrane*256+seed],true,p.reg.frame);
   emitRoof(sink,{place,solids:pitch.solids,style,seed,fascia:.22});
-  gableWalls(sink,place,pitch,{code,colour,seed});
-}
-/** The walls above `eave` under a set of roof solids. wanted(solid, u, v): whether that of a solid is, by a spot just outside its middle. */
-export function gableWalls(sink,place,pitch,{code,colour,seed},wanted=null) {
   for (const face of wallFaces(pitch.solids)) {
-    // A gable that stands out over the wall ends on top of it, however low another roof of the building begins.
-    const F=place.face(face.line),foot=pitch.solids[face.solid].foot ?? pitch.eave;
+    const F=place.face(face.line);
     for (const q of face.spans) {
-      if (wanted) {const {line:l}=face,s=(q.s0+q.s1)/2;if (!wanted(face.solid,l.u+l.ru*s+l.nu*.2,l.v+l.rv*s+l.nv*.2)) continue;}
-      const b0=q.ground?foot-.03:Math.max(q.b0-.05,foot-.03),b1=q.ground?foot-.03:Math.max(q.b1-.05,foot-.03);
+      const b0=q.ground?pitch.eave-.03:Math.max(q.b0-.05,pitch.eave-.03),b1=q.ground?pitch.eave-.03:Math.max(q.b1-.05,pitch.eave-.03);
       let pts=[[q.s0,b0],[q.s1,b1],[q.s1,q.t1-.015],[q.s0,q.t0-.015]];
-      pts=clip(pts,0,1,-(foot-.03));
+      pts=clip(pts,0,1,-(pitch.eave-.03));
       if (pts.length>2) wallPolygon(sink,F,pts,t=>q.t0+(q.t1-q.t0)*(t-q.s0)/Math.max(1e-6,q.s1-q.s0),[{code,colour}],seed,0);
     }
   }
