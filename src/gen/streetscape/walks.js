@@ -14,6 +14,7 @@ import {branchHalf,walkRoute} from './walk-links.js';
 import {wayAcross} from './crossings.js';
 import {layWidths} from './walk-widths.js';
 import {groundsOf} from '../ground/tended.js';
+import {besidePath,byBusiness,pavedStations} from './kerb-strip.js';
 
 const STEP=2,FAR=10,THIN=.7,EASE=8,HOLD=12;
 export const PATH_HALF={footway:.8,cycleway:1.4,path:1.1,pedestrian:2.2,steps:1,bridleway:1.1};
@@ -301,21 +302,34 @@ export function planWalks(tile,network) {
     // The verge is paved to the kerb (tree pits, furniture zone) only where the frontage stands at the walk: shopfronts and other
     // buildings within a few metres behind it on a dense street. Elsewhere it is turf, before every home that stands by itself too: of the
     // old streets in the photographs whose porches come to within a few steps of the walk not one had a paved verge.
-    // A row of shops has paving from its doors to the kerb however wide that is, and in a small town as well.
+    // A row of shops has paving from its doors to the kerb however wide that is, and in a small town as well. At its corners and gaps, and by
+    // other businesses, the photograph says whether it goes on.
     const fronts=(tile.vectors.built ?? []).filter(f=>f.solid!==false && f.outer && overlaps(f.box,path.box,FAR+10) && !ALONE.has(tile.buildingPlan?.byId?.get(f.id)?.kind));
     const shops=fronts.filter(f=>tile.buildingPlan?.byId?.get(f.id)?.kind==='mainstreet'),NEAR=[.6,2,3.5],SHOPS=[.6,2,3.5,5,6.5];
     const frontage=(q,side,d,list=fronts,reach=NEAR)=>list.some(f=>reach.some(k=>{const x=q.x-q.dz*side*(d+k),z=q.z+q.dx*side*(d+k);return x>f.box[0] && x<f.box[2] && z>f.box[1] && z<f.box[3] && insidePolygon(x,z,{outer:f.outer,holes:[]});}));
     const close=()=>{if (inner.length>2) (paved?pavedVerges:verges).push([...inner,...outer.reverse()]);inner=[];outer=[];};
+    const beside=besidePath(tile,path.box);
+    let strip=[];
+    const lay=()=>{
+      const hard=beside.length?pavedStations(tile.imagery,strip):strip.map(t=>t.dense);
+      strip.forEach((t,i)=>{
+        // The next piece begins where the last one ends.
+        if (inner.length && hard[i]!==paved) {const last=[inner.at(-1),outer.at(-1)];close();inner.push(last[0]);outer.push(last[1]);}
+        paved=hard[i];
+        inner.push(t.a);outer.push(t.b);
+      });
+      close();strip=[];
+    };
     list.forEach((p,i)=>{
       const b=offset[i];
-      if (!b || b.o-half<.3) {close();return;}
-      const q=pointAt(b.edge.points,at[i].s),d0=(at[i].kerb+.1)*b.side,d1=(at[i].kerb+b.o-half-.05)*b.side;
-      const back=at[i].kerb+b.o+half,dense=b.edge.curbed && !b.edge.rural && ((b.edge.density ?? 0)>=9 && frontage(q,b.side,back) || frontage(q,b.side,back,shops,SHOPS));
-      if (inner.length && dense!==paved) close();
-      paved=dense;
-      inner.push([q.x-q.dz*d0,q.z+q.dx*d0]);outer.push([q.x-q.dz*d1,q.z+q.dx*d1]);
+      if (!b || b.o-half<.3) {lay();return;}
+      const q=pointAt(b.edge.points,at[i].s),d0=(at[i].kerb+.1)*b.side,d1=(at[i].kerb+b.o-half-.05)*b.side,lined=b.edge.curbed && !b.edge.rural;
+      const back=at[i].kerb+b.o+half,dense=lined && ((b.edge.density ?? 0)>=9 && frontage(q,b.side,back) || frontage(q,b.side,back,shops,SHOPS));
+      const t={a:[q.x-q.dz*d0,q.z+q.dx*d0],b:[q.x-q.dz*d1,q.z+q.dx*d1],dense,asked:false};
+      t.asked=Boolean(lined && !dense && beside.length && byBusiness(t.b[0],t.b[1],beside));
+      strip.push(t);
     });
-    close();
+    lay();
     // Where the line leaves its street (a corner, a path turning away) it eases back to where it was drawn. Its ends do not: a walk that
     // meets the next one at a node meets it on the same piece; a path that meets it from elsewhere is brought to it (below).
     const weight=list.map((p,i)=>{

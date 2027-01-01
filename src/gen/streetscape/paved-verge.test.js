@@ -28,3 +28,38 @@ test('a road without kerbs keeps its grass before shops as well',()=>{
   assert.equal(strip('mainstreet',{curbed:false}),'turf');
   assert.equal(strip('mainstreet',{rural:true}),'turf');
 });
+
+// A picture in which asphalt is .0 and lawn .3 in infrared; `green(x,z)` says which.
+const picture=green=>({color:(x,z,c=[])=>{const g=green(x,z);c[0]=g?88:120;c[1]=g?112:120;c[2]=g?70:118;return c;},ndvi:(x,z)=>green(x,z)?.3:0});
+function along(kinds,green,edge={}) {
+  const points=[[-60,0],[60,0]],node=()=>({edges:[]}),line=[[-60,9],[60,9]];
+  const e={id:'e',cls:'secondary',points,box:extent(points),length:120,half:5,curbed:true,rural:false,density:3,a:node(),b:node(),...edge};
+  const built=kinds.map(([kind,x,back,w=14],i)=>{const z=10+back,outer=[[x-w/2,z],[x+w/2,z],[x+w/2,z+14],[x-w/2,z+14]];return {id:`b${i}`,outer,box:extent(outer),kind};});
+  return planWalks({vectors:{paths:[{id:'w',cls:'footway',sidewalk:true,points:line,box:extent(line)}],built},padded:[-90,-90,90,90],
+    imagery:green && picture(green),buildingPlan:{byId:new Map(built.map(b=>[b.id,{kind:b.kind}]))}},{edges:[e]});
+}
+const lengthOf=list=>list.reduce((n,p)=>n+Math.max(...p.map(q=>q[0]))-Math.min(...p.map(q=>q[0])),0);
+const lawnBehind=(x,z)=>z>40 || z<-20,lawn=(x,z)=>Math.abs(z)>6;
+test('beside shops and other businesses the photograph says whether the strip is paved',()=>{
+  for (const kind of ['mainstreet','pad','office']) {
+    const grey=along([[kind,0,12]],lawnBehind),green=along([[kind,0,12]],lawn);
+    assert.ok(lengthOf(grey.pavedVerges)>50,`${kind} ${lengthOf(grey.pavedVerges)}`);
+    assert.equal(green.pavedVerges.length,0,kind);
+    assert.ok(lengthOf(green.verges)>110);
+  }
+  assert.equal(along([['pad',0,12]],null).pavedVerges.length,0,'no photograph, no answer');
+});
+test('before homes it stays turf, however grey, and so it does without kerbs',()=>{
+  assert.equal(along([['house',0,5]],lawnBehind).pavedVerges.length,0);
+  assert.equal(along([['house',0,5],['pad',0,24]],lawnBehind).pavedVerges.length,0,'a shop behind a home');
+  assert.equal(along([['pad',0,12]],lawnBehind,{curbed:false}).pavedVerges.length,0);
+  assert.equal(along([['pad',0,12]],lawnBehind,{rural:true}).pavedVerges.length,0);
+});
+test('paving and turf meet without a hole, and a crown or a car makes no bed',()=>{
+  const half=along([['mainstreet',0,12]],(x,z)=>lawnBehind(x,z) || x>4 && z>5),whole=along([['mainstreet',0,12]],(x,z)=>lawnBehind(x,z) || x>2 && x<7 && z>5);
+  assert.ok(half.pavedVerges.length===1 && half.verges.length>=1);
+  const end=Math.max(...half.pavedVerges[0].map(q=>q[0]));
+  assert.ok(half.verges.some(p=>Math.abs(Math.min(...p.map(q=>q[0]))-end)<1e-6));
+  assert.ok(Math.abs(end-4)<4,`ends at ${end}`);
+  assert.equal(whole.pavedVerges.length,1);
+});
