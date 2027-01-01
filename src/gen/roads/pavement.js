@@ -162,8 +162,16 @@ const poured=(road,known)=>(unnamed(road) || uncovered(road) && known.light>EVEN
 // Whoever maps or counts roads calls chip seal asphalt.
 const mayBeChips=road=>says(road,/^(paved|asphalt)$/);
 const isSlab=(road,known)=>roadFinish(road)===3 || !roadFinish(road) && poured(road,known);
+const slabWays=new WeakMap(),noSlabs=new Set();
+/** The mapped ways of a network that were laid in concrete, by their number (0 where it is not known). */
+const slabsOf=network=>{
+  if (!network) return noSlabs;
+  let ways=slabWays.get(network);
+  if (!ways) slabWays.set(network,ways=new Set(network.edges.filter(edge=>edge.osm && roadFinish(edge)===3).map(edge=>edge.osm)));
+  return ways;
+};
 /** Concrete, gravel, earth and stone keep the whole scale: only asphalt is drawn in. What was laid on a way (choosePavement) says which it is. */
-const isTarred=(tile,road)=>!(road.osm && tile.network?.edges.some(edge=>edge.osm===road.osm && roadFinish(edge)===3)) && [0,CHIPS].includes(roadFinish(road));
+const isTarred=({network},road)=>!slabsOf(network).has(road.osm) && (roadFinish(road)===0 || roadFinish(road)===CHIPS);
 
 /** The level (0..1) of a mapped road, noted for the seams tool; null where nothing can be read of it. */
 export function pavementLevel(tile,road) {
