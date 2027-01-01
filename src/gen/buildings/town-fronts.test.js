@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {publicRows,raisedEntry} from './town-fronts.js';
 import {site,road,rectangle} from '../../catalogue/existing/sample-site.js';
-import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
+import {planBuildings,generateBuildings} from './index.js';
 
 test('tall single rooms respect explicit floors and other uses',()=>{
   const p={kind:'civic',f:{},b:{kind:'library'}};
@@ -53,12 +53,10 @@ test('the raised volume follows the near and far building and leaves the door op
   const p=t.buildingPlan.buildings[0];
   assert.ok(p.entryTower);
   assert.ok(!p.obs.dots);
-  for (const generate of [generateBuildings,generateFarBuildings]) {
-    const packet=generate(t);
-    assert.deepEqual(packet.meta?.errors ?? [],[]);
-    const tower=packet.meshes.find(m=>m.position.some((y,i)=>i%3===1 && Math.abs(y-p.entryTower.peak)<.001));
-    assert.ok(tower);
-    if (generate===generateBuildings) assert.ok(tower.parts.some(part=>part.id==='b:'+b.id));
-    assert.ok(tower.position.every(Number.isFinite));
-  }
+  const packet=generateBuildings(t);
+  assert.deepEqual(packet.meta?.errors ?? [],[]);
+  const tower=packet.meshes.find(m=>m.position.some((y,i)=>i%3===1 && Math.abs(y-p.entryTower.peak)<.001));
+  assert.ok(tower);
+  assert.ok(tower.parts.some(part=>part.id==='b:'+b.id));
+  assert.ok(tower.position.every(Number.isFinite));
 });

@@ -22,7 +22,7 @@ import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './housep
 import {readRoof} from './read.js';
 import {roofUnder} from './roofmasses.js';
 import {decompose} from './wings.js';
-import {mappedForm,SIDE} from './roof.js';
+import {heightAt,mappedForm,SIDE,within} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
 import {assignPlaces,isFuel,recipeFor,tenant} from '../brands/match.js';
@@ -44,8 +44,11 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {massParts,oneMass} from './masses.js';
-import {pitchRefused} from './massroof.js';
+import {massParts,nearer,STOREY,oneMass} from './masses.js';
+import {stepShop} from './shop-steps.js';
+import {NAMED} from '../../data/lidar/cells.js';
+import {measuredPitch,pitchRefused,roofLevels} from './massroof.js';
+import {pitchedParts} from './pitchparts.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -290,7 +293,9 @@ export function planBuildings(tile) {
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.
-  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside);
+  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) {r.parts=massParts(r.b,r.reg,r.obs,inside);if (r.parts) r.parts.cut=true;}
+  // Under slopes, only where the survey's roof jumps by a storey, and never at the price of a slope (pitchparts.js).
+  for (const r of records) if ((!r.parts || r.parts.cut) && MASSED.has(r.kind) && !r.campus?.vault && !r.b.part && owned.has(key(r.b)) && r.obs?.good) r.parts=stepped(r) ?? r.parts;
   for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
@@ -321,6 +326,15 @@ export function planBuildings(tile) {
     }
     r.kind='strip';
     r.biz=biz;
+  }
+  // Small flat roofs at two heights, once every use is settled: a house of the kit of masses, or a shop of a main street with its fronts. A chain keeps its own form, a small store its windows.
+  for (const r of records) if (!r.parts && r.f.area>=NAMED && owned.has(key(r.b)) && r.obs?.good && r.obs.flat && !r.b.part && !r.wharf) {
+    if (r.kind==='mainstreet') stepShop(r);
+    else if (r.f.area<=700 && MASSED.has(r.kind) && !/^(retail|strip|bigbox)$/.test(r.kind) && !r.campus?.vault && !recipeById(r.biz?.anchor?.brand)) {
+      // Its own kit draws raised decks already: only what stands clearly nearer to the survey is worth the change.
+      const cells=r.obs.cells ?? r.obs.low,m=massParts(r.b,r.reg,{...r.obs,cells},inside,STOREY),up=m && (roofLevels(r)?.raised ?? []);
+      if (m && nearer(m,r.obs,cells,r.reg.frame,(u,v)=>up.find(q=>Math.abs(u-q.u)<q.w/2 && Math.abs(v-q.v)<q.d/2)?.y ?? r.f.height-.5,inside)) r.parts=m;
+    }
   }
   houseForms(records,tile);
   // Houses with a measured roof come first: the rest are roofed like them.
@@ -739,6 +753,22 @@ function readCampus(r,tile,mine,slopes) {
   if (!obs || r.b.parts?.length) return;
   if (!obs.flat) c.tower=towerOver(obs,r.reg);
 }
+/** Parts under roofs of their own, where that is clearly nearer to the survey than what stands now and leaves no slope behind; else null. */
+function stepped(r) {
+  const {obs,reg}=r;
+  if (!obs.cells || obs.planes.every(p=>p.pitch<9)) return null;
+  let roof=null;
+  const flat=obs.flat || pitchRefused(r),now=(u,v)=>{
+    if (r.parts) {const [x,z]=reg.frame.world(u,v);return (r.parts.solids.find(s=>inside(x,z,s.ring) && !s.holes?.some(h=>inside(x,z,h)))?.y1 ?? r.f.height)-.55;}
+    if (flat) return r.f.height-.55;
+    roof??=measuredPitch({...r,finish:{},massing:{storeys:2}},obs.ground) ?? {solids:[],eave:obs.eave};
+    let h=roof.eave;
+    for (const s of roof.solids) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));
+    return h;
+  };
+  const [g,k,loss]=flat?[.3,.75,1]:[.5,.6,.15],m=pitchedParts(r,now,g,loss);
+  return m && m.slopes && m.was-m.is>g && m.is<m.was*k && m.lost<=loss*(m.kept+m.lost)?m.done():null;
+}
 function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
   // Homes of five to seven floors are built like the lower ones, not like offices.
@@ -758,6 +788,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
   if (raise) p.raise=raise;
+  if (r.steps && kind==='mainstreet') p.steps=r.steps;
   if (kind==='rowhouse' && built?.year<1946) p.porchSeen=porchSeen(tile.lidar?.vehicles,reg,side);
   if (eligibleWaterTank(p) && !r.parts) p.waterTank=true;
   if (kind==='church') p.worship=r.worship;
@@ -802,7 +833,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   if (r.campus) {
     p.campus=r.campus.age?campusLook(p,r.campus):r.campus;
     if (p.campus.wall) Object.assign(p.finish,{painted:null,...p.campus.wall,trim:p.campus.stone});
-    const roof=!r.parts && campusRoofing(p.tint);
+    const roof=!r.parts?.solids.every(s=>!s.pitch) && campusRoofing(p.tint);
     if (roof) p.style={...p.style,roofCode:roof.code,roof:roof.colour};
     p.massing.storeys=r.campus.n ?? p.massing.storeys;
     if (!p.massing.seen && r.campus.h) p.massing.height=r.campus.h;
@@ -1056,7 +1087,7 @@ function strip(p) {
   const {cx,cz,angle}=p.reg.frame;
   p.reg={ring:p.reg.ring,local:p.reg.local,box:p.reg.box,orthogonal:p.reg.orthogonal,moved:p.reg.moved,cx,cz,angle};
   delete p.random;
-  if (p.obs?.dots) p.obs={...p.obs,dots:null};
+  if (p.obs?.dots || p.obs?.low) p.obs={...p.obs,dots:null,low:null};
 }
 /** A recipe ready for assembly. */
 export function hydrate(p) {

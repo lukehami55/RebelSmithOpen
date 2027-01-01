@@ -1,6 +1,6 @@
 import {join} from '../recreation/geometry.js';
 import {STOREY} from '../buildings/houseplan.js';
-import {area} from '../buildings/poly.js';
+import {area,centroid,inside} from '../buildings/poly.js';
 import {schoolGym} from '../buildings/civic.js';
 import {rng} from '../../core/rng.js';
 import {gradeAlong,houseFloor} from '../buildings/site.js';
@@ -73,6 +73,7 @@ export function decksOf(p,tile) {
     return [deck(y,ring,[...holes,...voids])];
   }
   const front=groundAtFront(tile,ringEdges(ring,p),g),raised=roofLevels(p)?.raised ?? [];
+  const over=y=>raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
   let y;
   if (p.kind==='canopy' && !p.fuel) return [deck(g.hi+(p.f.area>60?3.1:2.6)+.32)];
   if (tower) {
@@ -107,9 +108,13 @@ export function decksOf(p,tile) {
     if (p.finish.form==='mansard') return [];
     const pitch=p.kind!=='mainstreet' && measuredPitch(p,floor);
     if (pitch) return surfacePlanes(pitch.solids,floor);
-    y=p.kind==='mainstreet'?mainstreetMass(p,tile).roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
+    if (p.steps) return mainstreetMass(p,tile).parts.flatMap(q=>{
+      const up=over(q.roofY).filter(d=>inside(...centroid(d.outer),q.ring));
+      return [deck(q.roofY,q.ring,[...q.holes,...up.map(d=>d.outer)]),...up];
+    });
+    y=p.kind==='mainstreet'?mainstreetMass(p,tile).parts[0].roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
   } else return [];
-  const upper=p.b.part?[]:raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
+  const upper=p.b.part?[]:over(y);
   return [deck(y,ring,[...holes,...upper.map(q=>q.outer)]),...upper];
 }
 export const level=(deck,x,z)=>deck.y+(deck.gx ?? 0)*(x-(deck.cx ?? 0))+(deck.gz ?? 0)*(z-(deck.cz ?? 0));

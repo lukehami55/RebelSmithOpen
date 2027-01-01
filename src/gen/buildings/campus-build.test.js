@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
-import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
+import {planBuildings,generateBuildings} from './index.js';
 import {belowRidge,blockPitch,measuredPitch,outbuildingSolids} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
 import {pitchedCampus} from './campus-build.js';
 import {hydrate} from './plan.js';
-import {pitched} from './far.js';
-import {Sink} from './mesh.js';
 
 function hall(name,width,depth,height,levels,year,o={}) {
   const t=site(),b={...rectangle(width,depth),kind:'university',height,levels,minHeight:0,year_built:year,start_date:String(year),name,...o};
@@ -19,15 +17,16 @@ function hall(name,width,depth,height,levels,year,o={}) {
 const top=out=>{let y=-Infinity;for (const m of out.meshes) if (m) for (let i=1;i<m.position.length;i+=3) y=Math.max(y,m.position[i]);return y;};
 const NAMES=['Old Main','Baker Hall','Life Sciences Building','Hill Library','Student Union','West Residence Hall','Performing Arts Center','Recreation Center','Heating Plant','Museum of Art','Sigma Nu'];
 
-test('every kind of university building stands, near and far alike, at every age, and twice the same',()=>{
+test('every kind of university building stands at its mapped height, at every age, and twice the same',()=>{
   for (const name of NAMES) for (const year of [1912,1966,2012]) {
     const t=hall(name,name==='Sigma Nu'?30:58,name==='Sigma Nu'?16:20,name==='Sigma Nu'?9.5:13.5,3,year),p=t.buildingPlan.buildings[0];
     assert.ok(p.campus,`${name} ${year}`);
     const out=generateBuildings(t);
     assert.deepEqual(out.meta.errors,[],`${name} ${year}`);
     for (const m of out.meshes) if (m) for (const v of m.position) if (!Number.isFinite(v)) assert.fail(`${name} ${year} ${m.material}`);
-    const near=top(out),far=top(generateFarBuildings(t));
-    assert.ok(far>0 && Math.abs(near-far)<4.5,`${name} ${year}: near ${near.toFixed(1)}, far ${far.toFixed(1)}`);
+    const y=top(out),h=name==='Sigma Nu'?9.5:13.5;
+    // A pitched roof and its stacks stand over the mapped wall; an old heating plant has its chimney.
+    assert.ok(y>h-1 && y<h+(name==='Heating Plant'?22:8),`${name} ${year}: ${y.toFixed(1)}`);
     const again=generateBuildings(hall(name,name==='Sigma Nu'?30:58,name==='Sigma Nu'?16:20,name==='Sigma Nu'?9.5:13.5,3,year)),n=o=>o.meshes.reduce((s,m)=>s+(m?.index.length ?? 0),0);
     assert.equal(n(again),n(out));
   }
@@ -43,8 +42,7 @@ test('the door stands where the mapped walk ends',()=>{
 test('a bell tower is a tower and a greenhouse is of glass',()=>{
   const bell=hall('Memorial Campanile',9,9,48,0,1929),out=generateBuildings(bell);
   assert.deepEqual(out.meta.errors,[]);
-  const tops=[top(out),top(generateFarBuildings(bell))];
-  assert.ok(tops.every(y=>Math.abs(y-48)<2),tops.join());
+  assert.ok(Math.abs(top(out)-48)<2,`${top(out)}`);
   const house=generateBuildings(hall('Botany Greenhouse',30,16,5,1,1990));
   assert.deepEqual(house.meta.errors,[]);
 });
@@ -79,17 +77,6 @@ test('gables and dormers of old halls stay under the ridge and clear of each oth
     assert.equal(pitchedCampus(hydrate(late.buildingPlan.buildings[0]),late)?.dormers.length ?? 0,0);
   }
   assert.ok(gables>8 && dormers>20,`${gables} ${dormers}`);
-});
-const roofed=(rect,eave,axis,slope)=>solid({rect,eave,slope,axis,type:'gable',hip:[false,false],over:[.4,.4,.4,.4]});
-test('the distant shell closes the wall over a lower wing',()=>{
-  const sink=new Sink();
-  pitched(sink,{reg:{frame:{local:(x,z)=>[x,z],world:(u,v)=>[u,v],angle:0,c:1,s:0}}},0,{eave:6,solids:[roofed([0,0,60,18],12,'u',.5),roofed([24,14,36,30],6,'v',.5)]},{roofCode:0,roof:[.3,.3,.3]},[.5,.3,.2]);
-  let area=0;
-  for (const m of sink.output().meshes) for (let i=0;i<m.index.length;i+=3) {
-    const [a,b,c]=[0,1,2].map(k=>{const j=m.index[i+k]*3;return [m.position[j],m.position[j+1],m.position[j+2]];});
-    if ([a,b,c].every(q=>Math.abs(q[2]-18)<.05 && q[0]>23.9 && q[0]<36.1)) area+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]))/2;
-  }
-  assert.ok(area>45,`${area}`);
 });
 test('a slope closed against the wall beside it does not stand up as a gable over the whole long side',()=>{
   // A low hall with a wing across each end, as one survey had it: the long roof was turned round into a gable forty metres wide and twice as high.

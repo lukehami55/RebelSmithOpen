@@ -1,7 +1,7 @@
 import {numberParam} from '../src/core/query.js';
 import {benchPoint} from './query.js';
 // Buildings kit on real tiles under the game's own sky, sun cascades, probe and ground.
-// ?at=lat,lon&r=1 (tile radius)&lidar=0&lod=all|far&night=0..1&quality=balanced&frontage
+// ?at=lat,lon&r=1 (tile radius)&lidar=0&night=0..1&quality=balanced&frontage
 // Scripts drive it through window.bench.
 import * as THREE from 'three';
 import {settle} from '../src/gen/buildings/house.js';
@@ -41,7 +41,7 @@ const lawn=plain([.085,.12,.045]),GROUND={ground:lawn,street:plain([.055,.056,.0
 const arid=plain([.24,.19,.13]);
 
 const source=new TileSource(),lidar=new LidarSource({assetBase:'/assets/'}),origin=computeWorldOrigin(...at),registry=new Map();
-const tiles=[],plans=[],groups=[],stats={all:0,near:0,far:0,draws:0,classes:{},errors:[],instances:0,lidar:0,timing:{}};
+const tiles=[],plans=[],groups=[],stats={all:0,near:0,draws:0,classes:{},errors:[],instances:0,lidar:0,timing:{}};
 const heightAt=(x,z)=>{
   const t=tiles.find(v=>x>=v.bounds[0] && x<v.bounds[2] && z>=v.bounds[1] && z<v.bounds[3]) ?? tiles[0];
   return t?t.height(x,z):0;
@@ -93,7 +93,7 @@ function install(out,kind,tile) {
   groups.push(group);
   return group;
 }
-const jobs=[],far=q.get('lod')==='far';
+const jobs=[];
 for (let tz=-R;tz<(q.has('odd')?R+1:R);tz++) for (let tx=-R;tx<(q.has('odd')?R+1:R);tx++) jobs.push([tx,tz]);
 let done=0,genMs=0;
 const marks=[];
@@ -119,15 +119,7 @@ async function one([tx,tz]) {
     for (const [k,v] of Object.entries(out.meta.classes)) {const c=stats.classes[k] ??= {count:0,all:0,near:0};for (const x in v) c[x]+=v[x];}
     stats.errors.push(...out.meta.errors);
     marks.push(...out.meta.landmarks);
-    const near=install(out,'near',tile);
-    near.visible=!far;
-    if (kit.generateFarBuildings) {
-      const f=time('far',()=>kit.generateFarBuildings(tile));
-      stats.errors.push(...(f.meta.errors ?? []));
-      stats.farClasses ??= {};
-      for (const [k,v] of Object.entries(f.meta.classes ?? {})) {const c=stats.farClasses[k] ??= {count:0,far:0};c.count+=v.count;c.far+=v.far;}
-      install(f,'far',tile).visible=far;
-    }
+    install(out,'near',tile);
     hud.textContent=`${++done}/${jobs.length}`;
     return;
   } catch (error) {if (attempt===2) stats.errors.push(`${tx},${tz} ${error.stack}`);}
@@ -147,7 +139,7 @@ function frame(shadows=true) {
   // A near packet is dropped beyond its fade, as the game may do: the shader has dithered it away by then.
   for (const g of groups) for (const m of g.children) {
     const fade=m.userData.packet?.fade,s=m.geometry.boundingSphere;
-    m.visible=(!fade || g.userData.kind==='far' || m.isInstancedMesh || near.copy(m.geometry.boundingBox.min).max(near.copy(camera.position).min(m.geometry.boundingBox.max)).distanceTo(camera.position)<fade[1] || s.distanceToPoint(camera.position)<fade[1]) && !(only.kind==='nonear' && m.userData.lod==='near');
+    m.visible=(!fade || m.isInstancedMesh || near.copy(m.geometry.boundingBox.min).max(near.copy(camera.position).min(m.geometry.boundingBox.max)).distanceTo(camera.position)<fade[1] || s.distanceToPoint(camera.position)<fade[1]) && !(only.kind==='nonear' && m.userData.lod==='near');
   }
   camera.updateMatrixWorld();
   camera.getWorldDirection(forward);forward.y=0;forward.normalize();
