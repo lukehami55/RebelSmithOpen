@@ -192,7 +192,7 @@ export function whiteAt(falls,x,z,[w,n,e,s]=[-1e9,-1e9,1e9,1e9]) {
     const px=x-f.x,pz=z-f.z,u=(pz*f.dx-px*f.dz)*f.o,a=px*f.dx+pz*f.dz,q=Math.abs(a)-f.l/2-(a>0?f.turn[1]:-f.turn[0])*Math.max(0,u),end=carries(f),soft=1.5+(f.wild?Math.max(0,u)*SPREAD:0);
     if (u<f.half || u>end || q>soft) continue;
     const boil=f.wild?3*Math.min(1,(f.high-f.low)/5)*(1-ease(.5,2.5+(f.high-f.low)*.13,Math.abs(u-f.half-f.run))):0; // where it strikes all is foam
-    const v=Math.max(boil,2.6*(1-(u-f.half)/(end-f.half))**(f.wild?1.5:1)*Math.min(1,.5+(f.high-f.low)*.4)+boil*.9)*(1-Math.max(0,q)/soft);
+    const v=Math.max(boil,2.6*(1-(u-f.half)/(end-f.half))**(f.wild?1.5:1)*Math.min(1,.5+(f.high-f.low)*.4)+boil*.9)*(1-Math.max(0,q)/soft)*(f.slim?.5:1); // (a brook has not the weight to churn its bed white)
     if (v>most) most=Math.max(most,f.wild?v*shared(x,f.x,w,e)*shared(z,f.z,n,s):v);
   }
   return most;
@@ -307,7 +307,7 @@ export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
       // What falls over rock is drawn by the shader (render/water.js): where its crest is, the seconds since it left that, how full it is there, and
       // the seconds to its foot. Nothing where that is NaN.
       const dry=c.tail && !f.wet?.[c.k<0?0:1];
-      if (f.wild) pour.push(f.x+f.dx*(c.k*f.l/2+Math.sign(c.k)*c.tail),f.z+f.dz*(c.k*f.l/2+Math.sign(c.k)*c.tail),r.tau,dry?-.35:c.full+(c.raw-.5)*.8*(1-.7*c.full)-(c.edge ?? 0)*1.6*(1-.8*Math.max(0,t)),last);
+      if (f.wild) pour.push(f.x+f.dx*(c.k*f.l/2+Math.sign(c.k)*c.tail),f.z+f.dz*(c.k*f.l/2+Math.sign(c.k)*c.tail),r.tau,dry?-.35:(c.tail?Math.min(.3,c.full):c.full)+(c.raw-.5)*.8*(1-.7*c.full)-(c.edge ?? 0)*1.6*(1-.8*Math.max(0,t)),last);
       else pour.push(NaN,0,0,0,0);
       flow.push(-f.dz*f.o*(1+t),f.dx*f.o*(1+t));
     }
