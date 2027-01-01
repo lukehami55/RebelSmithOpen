@@ -62,7 +62,7 @@ export function hallWall(sink,p,e,f,{floor,top,grade,open,seed}) {
   }
 }
 
-const TUBES=['#a02a24','#1f3f6a','#2a5a44','#6a2a3a','#3a3134'].map(rgb),BOARD=[.86,.83,.74];
+const TUBES=['#a02a24','#1f3f6a','#2a5a44','#6a2a3a','#3a3134'].map(rgb),BOARD=[.7,.67,.58];
 /** The canopy over the walk with a lit board on its three faces, bulbs under it, and the upright sign that is read from down the street. */
 export function marquee(sink,p,e,{s,w,y,depth,top,name,seed}) {
   const T=sink.buf('bldgTrim','all',false),colour=TUBES[seed%TUBES.length],y1=y+1.25,F=e.F;
@@ -86,8 +86,8 @@ function upright(sink,p,e,{s,y0,y1,name,colour}) {
   if (n<3 || n>10 || y1-y0<3.4) return;
   const pitch=Math.min(.86,(y1-y0-.7)/n),k=Math.min(.6,pitch*.74),hi=y0+n*pitch+.7,T=sink.buf('bldgTrim','all',false),F=e.F,o0=.22,o1=o0+Math.max(.8,k*1.7),half=.17;
   if (k<.26) return;
-  box(T,F,s-half,s+half,y0,hi,o0,o1,colour,SIGN,'');
-  box(T,F,s-half-.03,s+half+.03,y0+.06,hi-.06,o1,o1+.06,WARM,LAMP,'b');
+  box(T,F,s-half,s+half,y0,hi,o0,o1,colour,PAINT,'');
+  box(T,F,s-.045,s+.045,y0+.16,hi-.16,o1,o1+.05,WARM,LAMP,'b');   // one tube down the narrow edge, the rest of it painted metal
   for (const v of [y0+.5,hi-.5]) box(T,F,s-.05,s+.05,v-.05,v+.05,0,o0,[.05,.05,.05],[FINISH.metal,0],'fb');
   const pale=against(colour,[.94,.88,.68]);
   for (const side of [1,-1]) {

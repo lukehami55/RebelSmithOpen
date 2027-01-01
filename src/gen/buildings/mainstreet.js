@@ -316,6 +316,8 @@ function facade(sink,p,e,s0,s1,f,o) {
   // Shops: one or two to a front, each with its own door.
   const {stair,shops}=o.unit,low=Math.min(y0,floor),old=oldLook(f),open=[];
   if (!adobe && !o.gallery && !o.walk) for (const q of shops) if (!hall(p,e,q,o) && !touchesWall(p,e,q.s0+.42,q.s1-.42)) q.opening=(q.pieces ?? []).reduce((v,c)=>openToCorner(v,q.s0,q.s1,c),shopOpening(q,{seed,old}));
+  // Who has the building alone has one shopfront in it, of one make and colour.
+  if (soleCounter(p)) for (const q of shops) if (q.opening) q.opening.k=p.seed>>>0;
   // A bay beside the one door of a bank is a window.
   for (const q of shops) if (q.mute && q.opening) Object.assign(q.opening,{d:q.opening.in1,m0:0,m1:0,depth:0,plain:true});
   for (const q of shops) if (q.opening) open.push((q.pieces ?? []).reduce(([a,b],c)=>{const [l,r]=cutTo(q.opening,q.s0,q.s1,c);return [Math.min(a,l),Math.max(b,r)];},[q.opening.in0,q.opening.in1]));
