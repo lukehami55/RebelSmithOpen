@@ -3,7 +3,7 @@
 import {edgeDistance,inside,segmentDistance} from './poly.js';
 import {commercialType,recipeById} from '../brands/catalogue.js';
 import {unfit} from '../brands/names.js';
-import {joinWall,leaveRows} from './street-wall.js';
+import {joinWall,leaveRows,ownHouse} from './street-wall.js';
 
 const REACH=45,CELL=32;
 const STREET={motorway:0,trunk:1.05,primary:1.15,secondary:1.15,tertiary:1.1,unclassified:1,residential:.92,living_street:.95,pedestrian:1,unknown:.5,service:.22,track:.2};
@@ -280,7 +280,7 @@ export function joinStreet(records) {
     if (!/^(pad|retail|strip|office)$/.test(r.kind) || r.b.part || r.parts || r.wharf || !F || r.biz?.fuel || TAGGED.test(f.kind) || f.area<60 || f.area>2600 ||
         (f.levels || Math.round((f.height || 0)/3.9))>4 || f.lot.parking>.45 || f.year>1975) continue;
     const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null;
-    if (brand && (brand.drive || brand.bays || brand.fuel)) continue;
+    if (brand && (brand.drive || brand.bays || brand.fuel) || ownHouse(r)) continue;
     const i=faceFront(r),s=F.sides[i];
     if (!s?.street || s.street.weight<=.5 || s.lot || s.street.d>19 || s.width<4.5) continue;
     let near=0;

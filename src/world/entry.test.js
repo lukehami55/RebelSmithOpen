@@ -80,6 +80,39 @@ test('a tile that came late takes its place only where nobody can tell, near onl
   assert.equal(r.rushed,true); // in the air
 });
 
+test('a late tile in full view of someone who stands still goes in after ten seconds; on the move it goes on waiting',()=>{
+  const r=new Reveal({player:{vx:0,vz:0}}),tile={},other={plainAt:1000};
+  assert.equal(r.long(tile,1000),false);
+  assert.equal(r.long(tile,10900),false);
+  assert.equal(r.long(tile,11100),true);
+  assert.equal(r.long(other,11200),false,'one at a time');
+  assert.equal(r.long(other,13200),true);
+  r.world.player.vx=14;
+  assert.equal(r.long(tile,12000),false);
+  r.world.player.vx=0;
+  assert.equal(r.long(tile,13000),false,'and counts anew');
+  assert.equal(r.long(tile,23100),true);
+});
+
+test('the one that waited goes in by a fade, no nearer than before, and at once when the eye turns away',t=>{
+  const make=()=>{
+    const world={late:new Set(['0,1']),tiles:new Map(),radius:768,quick:false,view:eye,player:{vx:0,vz:0},groundAt:()=>({y:0}),mend:{hidden:()=>true}},r=new Reveal(world);
+    const tile={key:'0,1',tx:0,tz:1,bounds:box(0,1),sent1:true,instances:[],group:{children:[]},packets:[{bounds:[0,0,0,0,7,0]}]};
+    world.tiles.set(tile.key,tile);return {r,world,tile};
+  };
+  let now=5000;t.mock.method(performance,'now',()=>now);
+  const {r,tile}=make(),z=1*256-250; // 250 m before its edge
+  for (;now<14900;now+=200) r.update(128,z);
+  assert.ok(!tile.shown);
+  for (;now<16000;now+=200) r.update(128,z);
+  assert.ok(tile.shown && tile.melting>0);
+  const turned=make();
+  now=20000;turned.r.update(128,z);assert.ok(!turned.tile.shown);
+  turned.world.view=eye.clone();turned.world.view.rotation.y+=Math.PI;turned.world.view.updateMatrixWorld();
+  now+=200;turned.r.update(128,z);
+  assert.ok(turned.tile.shown && !turned.tile.melting);
+});
+
 test('a tile that has to go in in full view has what stood for it melt away; one nobody sees goes in at once',()=>{
   const world={late:new Set(['0,1','0,-2']),tiles:new Map(),radius:768,quick:false,view:eye,player:{vx:0,vz:0},groundAt:()=>({y:0}),mend:{hidden:()=>true}},r=new Reveal(world);
   const tile=(x,z)=>({key:`${x},${z}`,bounds:box(x,z),instances:[],group:{children:[]},packets:[{bounds:[0,0,0,0,7,0]}]}),seen=tile(0,1),unseen=tile(0,-2);

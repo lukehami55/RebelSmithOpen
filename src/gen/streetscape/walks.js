@@ -310,13 +310,15 @@ export function planWalks(tile,network) {
     const close=()=>{if (inner.length>2) (paved?pavedVerges:verges).push([...inner,...outer.reverse()]);inner=[];outer=[];};
     const beside=besidePath(tile,path.box);
     let strip=[];
+    const under=[];
     const lay=()=>{
+      if (!strip.length) return;
       const hard=beside.length?pavedStations(tile.imagery,strip):strip.map(t=>t.dense);
       strip.forEach((t,i)=>{
         // The next piece begins where the last one ends.
-        if (inner.length && hard[i]!==paved) {const last=[inner.at(-1),outer.at(-1)];close();inner.push(last[0]);outer.push(last[1]);}
+        if (inner.length && hard[i]!==paved) {const last=strip[i-1];close();inner.push(last.a);outer.push(hard[i]?last.c:last.b);}
         paved=hard[i];
-        inner.push(t.a);outer.push(t.b);
+        inner.push(t.a);outer.push(paved?t.c:t.b);
       });
       close();strip=[];
     };
@@ -325,7 +327,10 @@ export function planWalks(tile,network) {
       if (!b || b.o-half<.3) {lay();return;}
       const q=pointAt(b.edge.points,at[i].s),d0=(at[i].kerb+.1)*b.side,d1=(at[i].kerb+b.o-half-.05)*b.side,lined=b.edge.curbed && !b.edge.rural;
       const back=at[i].kerb+b.o+half,dense=lined && ((b.edge.density ?? 0)>=9 && frontage(q,b.side,back) || frontage(q,b.side,back,shops,SHOPS));
-      const t={a:[q.x-q.dz*d0,q.z+q.dx*d0],b:[q.x-q.dz*d1,q.z+q.dx*d1],dense,asked:false};
+      // Paving is poured in one with the walk: it reaches in under the walk, so that no seam is left where the walk is fitted afterwards.
+      const d2=d1+Math.min(half,.6)*b.side,c=[q.x-q.dz*d2,q.z+q.dx*d2];
+      under.push({i,c,nx:-q.dz*b.side,nz:q.dx*b.side});
+      const t={a:[q.x-q.dz*d0,q.z+q.dx*d0],b:[q.x-q.dz*d1,q.z+q.dx*d1],c,dense,asked:false};
       t.asked=Boolean(lined && !dense && beside.length && byBusiness(t.b[0],t.b[1],beside));
       strip.push(t);
     });
@@ -340,7 +345,15 @@ export function planWalks(tile,network) {
       return t<=0?0:t*t*(3-2*t);
     });
     item.shift=list.map((p,i)=>weight[i]?[(placed[i][0]-p.x)*weight[i],(placed[i][1]-p.z)*weight[i]]:null);
-    if (outline && held.length) fitKitWidth(outline,item);
+    if (outline && held.length) {
+      const first=item.shift.slice();
+      fitKitWidth(outline,item);
+      // A walk moved out from a wider kerb takes the paving beside it along.
+      for (const {i,c,nx,nz} of under) {
+        const d=((item.shift[i]?.[0] ?? 0)-(first[i]?.[0] ?? 0))*nx+((item.shift[i]?.[1] ?? 0)-(first[i]?.[1] ?? 0))*nz;
+        if (d>0) {c[0]+=nx*d;c[1]+=nz*d;}
+      }
+    }
     if (inside.length && path.cls==='cycleway' && inside.reduce((n,r)=>n+r.to-r.from,0)>list.length*.6) item.skip=true;
   }
   // Where a path meets a placed walk at a node of its own (an end, or a walk's vertex), the path's end is brought to the walk's place:
