@@ -3,7 +3,7 @@
 import {edgeDistance,inside,segmentDistance} from './poly.js';
 import {commercialType,recipeById} from '../brands/catalogue.js';
 import {unfit} from '../brands/names.js';
-import {joinWall} from './street-wall.js';
+import {joinWall,leaveRows} from './street-wall.js';
 
 const REACH=45,CELL=32;
 const STREET={motorway:0,trunk:1.05,primary:1.15,secondary:1.15,tertiary:1.1,unclassified:1,residential:.92,living_street:.95,pedestrian:1,unknown:.5,service:.22,track:.2};
@@ -218,7 +218,7 @@ export function keepUpperFloors(r) {
 
 /** Settles the kinds (and fronts) of rows after every building was judged alone. */
 export function settleFaces(records) {
-  const verdict=new Map();
+  const verdict=new Map(),was=new Map(records.map(r=>[r,r.kind]));
   for (const r of records) if (!r.b.part && r.f.area>=40 && r.face.run>0) {
     const q=shopScore(r);
     if (!q.zero && shaded(r,q.v,q.front)) q.zero=true;
@@ -251,6 +251,7 @@ export function settleFaces(records) {
     }
   }
   fillGaps(verdict);
+  leaveRows(records,was);
   // Party-wall neighbours along the same street are much stronger evidence
   // than a neighbourhood median. Never propagate an inferred value.
   for (const r of records) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {joinWall,readStreetWall,shopSide} from './street-wall.js';
+import {joinWall,leaveRows,readStreetWall,shopSide} from './street-wall.js';
 import {joinStreet} from './blockface.js';
 import {markStorage} from './special.js';
 import {goesRound} from './corner-shop.js';
@@ -44,6 +44,32 @@ test('a building that touches nothing joins under a flat roof and without its ow
   assert.equal(among({kind:'retail'},{seen:null}),'retail');
   assert.equal(among({kind:'office'},{lot:{parking:.4}}),'office');
   assert.equal(among({kind:'retail'},{...roof(false),near:{gap:0,houses:0}}),'mainstreet');
+});
+
+test('a low business by itself is no row of shops; an old block, one in a row or in a shopping street is',()=>{
+  const alone=(o,f,was='pad',others=[],run=1)=>{const r=lot(0,{weight:.92,...o},{height:5,near:{gap:40,houses:0},...f});r.face.run=run;leaveRows([r,...others],new Map([[r,was]]));return r;};
+  assert.equal(alone().kind,'pad');
+  assert.equal(alone().front,null);
+  assert.equal(alone({},{height:9.5}).kind,'mainstreet','two storeys at the walk');
+  assert.equal(alone({},{height:0,levels:2}).kind,'mainstreet');
+  assert.equal(alone({},{height:0}).kind,'mainstreet','nobody measured it');
+  assert.equal(alone({d:19},{height:9.5}).kind,'pad','set back');
+  assert.equal(alone({},{height:9.5,seen:{good:true,flat:false}},'office').kind,'office','pitched');
+  assert.equal(alone({},{},'pad',[],2).kind,'mainstreet','it touches another');
+  assert.equal(alone({},{near:{gap:2,houses:0}}).kind,'mainstreet','close beside another');
+  const back=n=>Array.from({length:n},(_,i)=>lot(i*12,{way:-1,d:26}));
+  assert.equal(alone({},{},'pad',back(2)).kind,'pad');
+  assert.equal(alone({},{},'pad',back(3)).kind,'mainstreet','shops round the corner');
+  assert.equal(alone({},{},'pad',street(5)).kind,'mainstreet','among shops');
+  assert.equal(alone({weight:1.15}).kind,'mainstreet','at the walk of a main road');
+  assert.equal(alone({weight:1.15,d:18}).kind,'pad','a forecourt before it');
+  assert.equal(alone({weight:1.15,w:7}).kind,'pad','the end of a shed');
+  // What it was before the rows were settled comes back; a kind that only rows have becomes a shop on its lot, a large one a store.
+  assert.equal(alone({},{},'office').kind,'office');
+  assert.equal(alone({},{},'mainstreet').kind,'pad');
+  assert.equal(alone({w:30},{},'mainstreet').kind,'retail');
+  assert.equal(alone({},{},'house').kind,'pad');
+  assert.equal(alone({},{seen:{good:true,flat:false}},'house').kind,'house');
 });
 
 test('a street of homes with a shop or two is no shopping street, on either side of it',()=>{
