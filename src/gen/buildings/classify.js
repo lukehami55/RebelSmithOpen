@@ -106,8 +106,10 @@ export function classify(f) {
     }
     return 'house';
   }
-  if (zone.industrial) return area<110?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
-  if (zone.education) return area<110?'shed':'school';
+  // Walls of two floors are no shed's, however small the footprint: a home of the campus, a stair tower, a wing of the hall beside it.
+  const low=area<110 && !(f.seen?.good && f.seen.eave>4.6);
+  if (zone.industrial) return low?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
+  if (zone.education) return low?'shed':'school';
   if (zone.commercial || zone.retail || lot.parking>.08 || lot.aisles) {
     if (area<55) return 'shed';
     return retail(f,ratio);
@@ -179,19 +181,19 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
     // One level deck over most of the footprint is how high it is: a tall hall on one floor, or more floors than the map counts.
     if (seen?.good && seen.flat && seen.deck) {
       const h=seen.deck,n=s===1 && h<14 || h<s*6.2+1.5?s:Math.min(12,Math.round((h-.6)/3.9));
-      // Rows of windows: what the map counted where that holds, else the count on photographs, which goes up to 22 m.
-      if (h>n*3) return {storeys:n,floors:levels && n===levels || h>22?n:Math.min(n,floorsIn(h,floorHeight(kind))),mapped,height:h,seen:true};
+      // Rows of windows: what the map counted where that holds, else the count on photographs, which goes by h and up to 22 m.
+      if (h>n*3) return {storeys:n,floors:levels && n===levels || h>22?n:Math.min(n,floorsIn(h,floorHeight(kind))),mapped,height:h+.45,seen:true}; // the wall stands .95 over the roof, and h is .5 over it
     }
-    // floors: the rows of windows drawn behind a height nobody counted, by the count on photographs; under a pitched roof the height is the ridge and
-    // tells nothing new. All else (the height, the look, the signs, the glass round a corner) goes by storeys.
-    const floors=f.height && !levels && !(seen?.good && !seen.flat)?floorsIn(f.height,floorHeight(kind),{cap:5}):s;
     // Older attached shops can have a high sales floor plus a parapet.
     // Keep their measured cornice instead of shortening an entire block
     // at the 5.5 m per floor cutoff.
     const limit=levels>=2 && f.near?.touching && seen && seen.ridge>=tall*.75?s*6.2+1.5:s===1 && seen?.good && seen.flat?6.5:s*5.5;
     // Under a pitched roof the walls end at the eave, whatever the ridge or a mapped height says.
-    const high=f.height>=limit && seen?.good && !seen.flat?seen.eave+.5:f.height;
-    return {storeys:s,floors,mapped,height:high>3 && high<limit && high>s*3?high:s*3.8+.9};
+    const high=f.height>=limit && seen?.good && !seen.flat?seen.eave+.5:f.height,height=high>3 && high<limit && high>s*3?high:s*3.8+.9;
+    // floors: the rows of windows drawn behind a wall whose floors nobody counted, by the count on photographs; under a pitched roof the height is the
+    // ridge and tells nothing new. All else (the height, the look, the signs, the glass round a corner) goes by storeys.
+    const floors=f.height && !levels && !(seen?.good && !seen.flat)?Math.min(s,floorsIn(height,floorHeight(kind),{cap:5})):s;
+    return {storeys:s,floors,mapped,height};
   }
   const base={strip:5.4,retail:5.4,bigbox:8.2,pad:4.9,warehouse:area>2500?9.5:6.2,barn:6,school:area>2500?6.2:4.8,civic:5.6,church:7,canopy:5.2}[kind] ?? 5;
   // A level count describes the occupied floors, not the height of the

@@ -650,11 +650,11 @@ const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(
 /** Detached garages, sheds, long garage rows. */
 export function buildOutbuilding(sink,p,tile) {
   const {reg,random,seed,style,kind}=p;
-  const solids=outbuildingSolids(p),g=gradeAlong(tile,reg.ring);
+  const g=gradeAlong(tile,reg.ring),floor=outbuildingFloor(p,tile,g),solids=outbuildingSolids(p,floor);
   if (!solids) return false;
-  const floor=outbuildingFloor(p,tile,g),place=placement(reg.frame,floor),shed=kind==='shed',row=kind==='strip-garage',{front}=p,h=solids[0].eave;
+  const place=placement(reg.frame,floor),shed=kind==='shed',row=kind==='strip-garage',{front}=p,h=solids[0].eave;
   const code=style.code===WALL.brick && shed?WALL.lap:style.code;
-  const {faces}=emitShell(sink,{place,solids,style,seed,base:g.lo-floor-.4,fascia:shed?.1:.15,gutters:!shed,
+  const {faces}=emitShell(sink,{place,solids,style:solids[0].type==='flat'?{...style,roofCode:ROOF.membrane}:style,seed,base:g.lo-floor-.4,fascia:shed?.1:.15,gutters:!shed,
     bandsFor:()=>[{to:.02,code:WALL.concrete,colour:style.foundation},{code,colour:style.wall}]});
   for (const f of faces) {
     const q=f.spans.filter(v=>v.ground),F=place.face(f.line);

@@ -6,7 +6,7 @@ import {gradeAlong,houseFloor} from '../buildings/site.js';
 import {isSlab} from '../buildings/plan.js';
 import {settle} from '../buildings/house.js';
 import {coverHeight} from '../buildings/covers.js';
-import {flatTop} from '../buildings/residential.js';
+import {flatTop,flatParapet} from '../buildings/residential.js';
 import {envelope} from '../buildings/roof.js';
 import {apartmentSolids} from '../buildings/apartment.js';
 import {roofSpots,ringEdges} from '../buildings/flat.js';
@@ -62,9 +62,12 @@ export function decksOf(p,tile) {
         slope,angle:slope?Math.atan2(gx,-gz):f.angle,y:floor+k,cx:f.cx,cz:f.cz,gx,gz}));
     });
   }
+  const raised=roofLevels(p)?.raised ?? [];
+  const over=y=>raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
+  const stepped=y=>{const upper=p.b.part?[]:over(y);return [deck(y,ring,[...holes,...upper.map(q=>q.outer)]),...upper];};
   if (p.flat && p.kind==='house') {
     const {floor}=houseFloor(tile,ring,p.door,isSlab(tile.region),p.raise);
-    return [deck(floor+flatTop(p,floor)-.5)];
+    return stepped(floor+flatTop(p,floor)-flatParapet(p));
   }
   const tower=['tower','midrise','office','hotel'].includes(p.kind),g=tower?baseGround(p,tile,tile.buildingPlan):gradeAlong(tile,ring);
   if (p.kind==='parking') {
@@ -74,8 +77,7 @@ export function decksOf(p,tile) {
     for (const other of tile.buildingPlan?.buildings ?? []) if (other.id!==p.id && other.b.box[0]<p.b.box[2] && other.b.box[2]>p.b.box[0] && other.b.box[1]<p.b.box[3] && other.b.box[3]>p.b.box[1] && other.f.height>p.f.height+1) voids.push(other.reg.ring);
     return [deck(y,ring,[...holes,...voids])];
   }
-  const edges=ringEdges(ring,p),front=groundAtFront(tile,edges,g),raised=roofLevels(p)?.raised ?? [];
-  const over=y=>raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
+  const edges=ringEdges(ring,p),front=groundAtFront(tile,edges,g);
   let y;
   // The low kits of a trade have a height of their own and one deck: what the survey saw above it is not built, and nothing stands there.
   if (p.trade && tradeStands(p,edges)) {
@@ -93,7 +95,7 @@ export function decksOf(p,tile) {
     if (plant?.tank) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))])];
     if (plant) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))]),{...deck(top+plant.rise,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q)),[]),plantRoom:true}];
   } else if (p.kind==='apartment') {
-    const floor=Math.max(front+.16,g.hi-.9),{solids,eave}=apartmentSolids(p);
+    const floor=Math.max(front+.16,g.hi-.9),{solids,eave}=apartmentSolids(p,floor);
     if (solids) return surfacePlanes(solids,floor);
     y=floor+eave;
   } else if (p.kind==='warehouse') {
@@ -122,8 +124,7 @@ export function decksOf(p,tile) {
     });
     y=p.kind==='mainstreet'?mainstreetMass(p,tile).parts[0].roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
   } else return [];
-  const upper=p.b.part?[]:over(y);
-  return [deck(y,ring,[...holes,...upper.map(q=>q.outer)]),...upper];
+  return stepped(y);
 }
 export const level=(deck,x,z)=>deck.y+(deck.gx ?? 0)*(x-(deck.cx ?? 0))+(deck.gz ?? 0)*(z-(deck.cz ?? 0));
 export const onDeck=(p,d,margin=.8)=>fits(p.x,p.z,p.w,p.d,p.angle,d.outer,d.holes,margin);

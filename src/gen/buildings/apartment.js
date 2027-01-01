@@ -2,7 +2,7 @@
 // lobby or shops (flats.js says which, and how a wall is divided). Pitched or flat roofs.
 import {courtyards,ringEdges,flatRoof,copingEdge,rooftopUnits} from './flat.js';
 import {emitRoof,placement,wallPolygon,FADE,cornerBoards} from './shell.js';
-import {pitchedSolids,raisedDecks} from './massroof.js';
+import {pitchedSolids,raisedDecks,flatMeasured} from './massroof.js';
 import {mappedForm} from './roof.js';
 import {wallFaces,runs} from './faces.js';
 import {pane,casing,dripTrim,OPEN,MUNTIN} from './openings.js';
@@ -34,10 +34,10 @@ function pitched(p,eave) {
   return pitchedSolids(p,{eave:obs?.good?Math.max(2.5,obs.eave-p.lift+s*.2):eave,slope:s,hip:finish.hip,maxRise:obs?.good?9:3.4});
 }
 
-/** Massing of an apartment house. */
-export function apartmentSolids(p) {
-  const storeys=p.massing.storeys,ST=p.obs?.good?Math.max(2.6,Math.min(3.5,(p.obs.eave-p.lift-.1)/storeys)):STOREY,H=storeys*ST;
-  const eave=p.obs?.good && p.obs.flat?Math.max(2.8,p.obs.eave-p.lift):H+.15,solids=pitched(p,eave);
+/** Massing of an apartment house that stands on `floor`. */
+export function apartmentSolids(p,floor) {
+  const good=p.obs?.good,wall=good?p.obs.flat?flatMeasured(p,floor):p.obs.eave-p.lift:0,storeys=p.massing.storeys,ST=good?Math.max(2.6,Math.min(3.5,(wall-.1)/storeys)):STOREY,H=storeys*ST;
+  const eave=good && p.obs.flat?Math.max(2.8,wall):H+.15,solids=pitched(p,eave);
   return {solids,eave,ST,H,storeys,top:solids?eave:eave+.55};
 }
 
@@ -59,7 +59,7 @@ const toRight=(F,s)=>(t,y,e=0)=>F(s+e,y,-t),toLeft=(F,s,d)=>(t,y,e=0)=>F(s-e,y,t
 
 export function buildApartment(sink,p,tile,ctx) {
   const {reg,style,random,seed,flats:look}=p,ring=reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p);
-  const floor=Math.max(groundAtFront(tile,edges,g)+.16,g.hi-.9),{solids,eave,ST,storeys}=apartmentSolids(p),base=g.lo-.5;
+  const floor=Math.max(groundAtFront(tile,edges,g)+.16,g.hi-.9),{solids,eave,ST,storeys}=apartmentSolids(p,floor),base=g.lo-.5;
   const {pal,roof}=p.finish,place=placement(reg.frame,floor),st={...style,roofCode:solids?style.roofCode:ROOF.membrane};
   const parapet=.55,top=solids?eave:eave+parapet,cut=lowerFloors(look,storeys),split=pal.lower===pal.upper?undefined:ST*cut-.08;
   const bands=(k=1)=>[{to:-.1,code:WALL.concrete,colour:style.foundation},{to:split,code:pal.lower.code,colour:scale(pal.lower.colour,k)},{code:pal.upper.code,colour:scale(pal.upper.colour,k)}];
