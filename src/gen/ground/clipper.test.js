@@ -85,7 +85,32 @@ test('local cuts hundreds of miles away match wide coordinates, including holes 
 test('regions joined into one never come to less than a part or more than all of them, where Clipper loses an outline',()=>{
   const parts=[[[[0,0],[109125,213384],[109882,227061]]],[[[173269,197288],[109882,227061],[109882,227056]]],
     [[[183912,197946],[108644,205651],[109125,213385],[109126,213385],[109127,213421],[109125,213384],[107801,192083]]]].map(r=>r.map(q=>q.map(([X,Y])=>({X,Y}))));
-  const sizes=parts.map(clip.areaOf),all=sizes.reduce((a,b)=>a+b,0),raw=clip.areaOf(clip.union(...parts)),out=clip.areaOf(clip.joined(...parts));
-  assert.ok(raw<Math.max(...sizes)-1 || raw>all+1,'the case no longer breaks a plain union: joined may not be needed');
+  const sizes=parts.map(clip.areaOf),all=sizes.reduce((a,b)=>a+b,0),raw=clip.areaOf(wide.run(1,parts.flat(),null)),out=clip.areaOf(clip.joined(...parts));
+  assert.ok(raw<Math.max(...sizes)-1 || raw>all+1,'the library no longer fails here: joined may not be needed');
   assert.ok(out>=Math.max(...sizes)-1 && out<=all+1,`${out} of ${all}`);
+});
+
+test('a region never comes out inside-out, where Clipper loses the outline round its holes',()=>{
+  const rings=[[[8393,37153],[8163,37191],[4793,33136]],[[6716,35282],[4793,33136],[4820,33447],[177,27985]],[[54020,33301],[54067,33295],[54339,33254]],
+    [[5543,33973],[0,27786],[2033,0]],[[261821,34886],[261995,34302],[262045,33786]]].map(r=>r.map(([X,Y])=>({X,Y})));
+  assert.ok(wide.run(1,rings,null).reduce((a,r)=>a+clip.areaOf([r]),0)<0,'the library no longer fails here: the second look may not be needed');
+  // 84.54 m2 by counting points of a fine lattice inside the rings.
+  for (const out of [clip.union(rings),clip.union(...rings.map(r=>[r])),clip.joined(...rings.map(r=>[r]))]) assert.ok(Math.abs(clip.areaOf(out)-84.5)<.3,`${clip.areaOf(out)} m2`);
+  // What is cut away from open ground is the rings, not all but the rings.
+  const window=clip.rectRegion([-10,-10,300,50]);
+  assert.ok(Math.abs(clip.areaOf(clip.subtract(window,clip.union(rings)))-(18600-84.5))<.5);
+});
+
+test('a region wrong from one side is met from the others, then part by part, and one left wrong is told',()=>{
+  const square=clip.rectRegion([2,3,12,8]),lost=[square[0].slice().reverse()],cutter=(fails,seen=[])=>region=>{seen.push(region);return seen.length<=fails?lost:region;};
+  const told=(fails,parts)=>{const was={...clip.faults},seen=[],out=clip.sound(cutter(fails,seen),square,null,parts);return [clip.areaOf(out),seen.length,clip.faults.mended-was.mended,clip.faults.left-was.left,out];};
+  assert.deepEqual(told(0).slice(0,4),[50,1,0,0]);
+  for (const fails of [1,2,3]) {
+    const [area,looks,mended,left,out]=told(fails);
+    assert.deepEqual([area,looks,mended,left],[50,fails+1,1,0]);
+    assert.deepEqual(plain(out),plain(square),'back where it was');
+  }
+  assert.deepEqual(told(4,()=>square).slice(0,4),[50,4,1,0]);
+  assert.deepEqual(told(4,()=>lost).slice(0,4),[-50,4,0,1]);
+  assert.deepEqual(told(4).slice(0,4),[-50,4,0,1]);
 });

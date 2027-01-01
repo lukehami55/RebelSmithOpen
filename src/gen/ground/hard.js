@@ -94,7 +94,7 @@ export function readHardGround(tile,{taken,paved,built=[],lots=[],streets=[],tur
   const out={score:{...step,data:p},make:{...step,data:make}};
   // Planted islands stay.
   const leafy=ring=>{let g=0;for (const [x,z] of ring) {const c=Math.floor((x-w)/LATTICE),r=Math.floor((z-n)/LATTICE);if (c>=0 && r>=0 && c<C && r<R && green[r*C+c]) g++;}return g>ring.length*.4;};
-  const everything=clip.clean(clip.union(...taken.filter(q=>q?.length)),.02);
+  const everything=clip.clean(clip.joined(...taken.filter(q=>q?.length)),.02); // checked: one that comes out wrong would wipe out all that was seen
   MAKES.forEach((name,k)=>{
     const part=where(o=>make[o]===k+1);
     if (!part.includes(1)) {out[name]=known[name] ?? [];return;}
