@@ -10,7 +10,8 @@ import {evidenceOf} from '../../world/feature-evidence.js';
 import {bodyFields} from './bodies.js';
 import {S} from './shore.js';
 import {CUT} from './steps.js';
-import {around,fallRock,fallSheets,fallsOf,landings,whiteAt,whites} from './falls.js';
+import {around,fallRock,fallSheets,fallsOf,landings,sprayAt,whiteAt,whites} from './falls.js';
+import {brokenWater,churnOf} from './white.js';
 
 const BAND=9,DEEP=30,TUCK=.9,SWASH=9;
 const BED_TONE={sand:248,gravel:185,soil:101};
@@ -24,7 +25,7 @@ export function waterMeshes(tile,plan,field) {
   // Nothing spans a step: bed and surface are cut along it, under what stands there and behind what falls.
   const falls=fallsOf(tile,plan),edges=[...(plan.mapped?.lines ?? []).flatMap(l=>clip.corridor(l,CUT)),...falls.flatMap(f=>clip.corridor([-1,1].map(k=>[f.x+f.dx*k*(f.l/2+.05),f.z+f.dz*k*(f.l/2+.05)]),Math.min(f.half,CUT)))];
   const beside=(x,z)=>plan.distance(x,z)<0?plan.level(x,z):field.height(x,z,true);
-  if (falls.length) field=Object.create(field,{height:{value:underFalls(plan,field)}});
+  if (falls.length) field=Object.create(field,{height:{value:underFalls(plan,field,falls)}});
   if (wet.length) {
     const bed=(x,z)=>plan.bed(x,z,field.height(x,z,true));
     const beds=[[clip.subtract(regions.all,inner),4],[middle,8]].map(([r,cell])=>surfacePacket(meshRegion(within(edges.length?clip.subtract(r,edges):r),bounds,cell),'bed',field,{heightAt:bed})).filter(Boolean);
@@ -52,10 +53,22 @@ export function waterMeshes(tile,plan,field) {
 }
 
 // The finished ground is held on a lattice and runs down from the upper bed to the lower one: at a fall it would stand in the lower water.
-const underFalls=(plan,field)=>(x,z,...more)=>{
-  const y=field.height(x,z,...more);
-  return plan.distance(x,z)<-1.5?Math.min(y,plan.level(x,z)-.9):y;
+// Past the end of a fall over rock the water itself comes down in a few metres, its triangles and the bed's not the same ones: there the bed
+// lies as much lower as the water falls across one of them, or it would stand out in splinters.
+const underFalls=(plan,field,falls)=>{
+  const wild=falls.filter(f=>f.wild),box=boxOf(wild,30);
+  return (x,z,...more)=>{
+    const y=field.height(x,z,...more),d=plan.distance(x,z);
+    if (d>=-1.5) return y;
+    let low=plan.level(x,z)-.9;
+    if (x>box[0] && x<box[2] && z>box[1] && z<box[3]) {
+      const fall=Math.hypot(...plan.steep(x,z));
+      if (fall>.3) low-=Math.min(30,fall*7)*Math.min(1,(-d-1.5)/4);
+    }
+    return Math.min(y,low);
+  };
 };
+const boxOf=(falls,by)=>falls.reduce((b,f)=>[Math.min(b[0],f.x-by),Math.min(b[1],f.z-by),Math.max(b[2],f.x+by),Math.max(b[3],f.z+by)],[Infinity,Infinity,-Infinity,-Infinity]);
 
 const fieldsOf=new WeakMap();
 function toneField(tile) {
@@ -65,7 +78,7 @@ function toneField(tile) {
 function surface(tile,plan,field,parts,material,falls=[]) {
   const count=parts.reduce((n,p)=>n+p.p.length/2,0),indices=parts.reduce((n,p)=>n+p.i.length,0);
   if (!indices) return null;
-  const position=new Float32Array(count*3),normal=new Int16Array(count*3),body=new Float32Array(count*4),motion=new Float32Array(count*4),rimA=new Uint8Array(count*4),rimB=new Uint8Array(count*4),tone=new Uint8Array(count*4),tint=toneField(tile),fields=bodyFields(tile),q2=[0,0];
+  const position=new Float32Array(count*3),normal=new Int16Array(count*3),body=new Float32Array(count*4),motion=new Float32Array(count*4),rimA=new Uint8Array(count*4),rimB=new Uint8Array(count*4),tone=new Uint8Array(count*4),tint=toneField(tile),fields=bodyFields(tile),q2=[0,0],way=[0,0,0],broken=brokenWater(tile,plan),seen=[0,0];
   const index=count>65535?new Uint32Array(indices):new Uint16Array(indices),rim=plan.rim(),r=new Float32Array(9),f=[0,0];
   let v=0,at=0;
   for (const part of parts) {
@@ -81,9 +94,9 @@ function surface(tile,plan,field,parts,material,falls=[]) {
       position[v*3]=x;position[v*3+1]=y;position[v*3+2]=z;
       normal[v*3+1]=32767;
       body.set([depth,d,code,0],v*4);
-      if (part.flow) {f[0]=part.flow[k];f[1]=part.flow[k+1];} else plan.flow(x,z,f);
-      const [gx,gz]=code===CODE.river || code===CODE.stream?plan.steep(x,z):[0,0],fall=Math.hypot(gx,gz);
-      const churn=Math.min(1,Math.max(0,fall-.014)*20)*Math.max(0,Math.min(1,(-d-1)/4));
+      if (part.flow) {f[0]=part.flow[k];f[1]=part.flow[k+1];} else {plan.flow(x,z,way);f[0]=way[0];f[1]=way[1];}
+      let churn=0;
+      if (!part.white && (code===CODE.river || code===CODE.stream)) {if (code===CODE.river) broken(x,z,d,seen,way[2]>.014);else seen[0]=seen[1]=0;churn=churnOf(way[2],d,...seen);}
       motion.set([f[0],f[1],part.white?.[k/2] ?? (falls.length?Math.max(churn,whiteAt(falls,x,z,tile.bounds)):churn),beach],v*4);
       const own=fields.body(x,z)?.tone;
       if (own) {q2[0]=own[0];q2[1]=own[1];} else tint(x,z,KINDS[code],q2);
@@ -137,5 +150,7 @@ export function waterMeta(tile,plan) {
     flow[o*2]=Math.round(f[0]*40);flow[o*2+1]=Math.round(f[1]*40);
   }
   if (any) Object.assign(meta,{step:STEP,size,level,shore,kind,flow,names:KINDS});
+  const spray=sprayAt(fallsOf(tile,plan),tile.bounds);
+  if (spray.length) meta.spray=spray;
   return meta;
 }

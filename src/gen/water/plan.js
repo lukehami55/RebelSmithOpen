@@ -63,7 +63,7 @@ export function planWater(tile,ground={}) {
   const shore=readShores(tile,{distance,kindAt:(x,z)=>KINDS[kindAt(x,z)],hard:ground.hard,surf,fetch,level:levels.sample});
   const lines=flowLines(tile),moving=new Set([...MOVING].map(k=>CODE[k]));
   const flow=(x,z,out)=>{
-    out[0]=out[1]=0;
+    out.fill(0);
     const code=kindAt(x,z);
     if (!moving.has(code)) return out;
     const [gx,gz]=levels.steep(x,z),fall=Math.hypot(gx,gz),dir=lines?.(x,z) ?? (fall>.002?[-gx/fall,-gz/fall]:null);
@@ -71,6 +71,8 @@ export function planWater(tile,ground={}) {
     // Slack along the banks, quicker down the middle and where the bed falls.
     const speed=(code===CODE.canal?.12:code===CODE.stream?.45:.6+Math.min(2,fall*70))*smooth(0,code===CODE.stream?.8:7,-distance(x,z));
     out[0]=dir[0]*speed;out[1]=dir[1]*speed;
+    // How steeply it runs down along its course, for who has room for it: across it the survey holds bars and banks.
+    if (out.length>2) out[2]=Math.abs(gx*dir[0]+gz*dir[1]);
     return out;
   };
   // The land's own height some metres behind the edge: the survey rounds the edge off.
