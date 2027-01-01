@@ -15,6 +15,7 @@ import {planSites,glassBays,nurseryRoof} from './sites.js';
 import {assembleRooftop,groundPieces} from './assemble.js';
 import {greenhouse,piece} from './recipe.js';
 import {spaceOf} from '../../world/clearance.js';
+import {claimedByRanges} from '../ranges/read.js';
 
 const photoCache=new WeakMap(),blockIds=new WeakMap();
 let serial=0;
@@ -115,7 +116,8 @@ export function planRooftop(tile) {
   const sites=planSites(tile),buildings=tile.buildingPlan?.buildings ?? [];
   const farms=[...sitesOf(tile,'nursery','farm').filter(q=>q.outer),...(tile.vectors.farmland ?? [])];
   for (const p of buildings) {
-    if (p.owned===false) continue;
+    // A building another kit puts up (gen/ranges) has a roof of that kit's.
+    if (p.owned===false || claimedByRanges(tile,p.id)) continue;
     if (p.kind==='greenhouse' || p.b.kind==='greenhouse' || nurseryRoof(tile,p,farms,buildings)) {
       p.glassBays=glassBays(p,tile.imagery);
       if (p.glassBays.length && p.kind!=='greenhouse') {

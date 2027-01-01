@@ -2,7 +2,7 @@
 // lobby or shops (flats.js says which, and how a wall is divided). Pitched or flat roofs.
 import {courtyards,ringEdges,flatRoof,copingEdge,rooftopUnits} from './flat.js';
 import {emitRoof,placement,wallPolygon,FADE,cornerBoards} from './shell.js';
-import {pitchedSolids} from './massroof.js';
+import {pitchedSolids,raisedDecks} from './massroof.js';
 import {mappedForm} from './roof.js';
 import {wallFaces,runs} from './faces.js';
 import {pane,casing,dripTrim,OPEN,MUNTIN} from './openings.js';
@@ -85,7 +85,7 @@ export function buildApartment(sink,p,tile,ctx) {
   } else {
     flatRoof(sink,{ring,holes:p.b.holes ?? [],y:floor+eave,parapet,code:roof.code,colour:roof.colour,coping:rgb('#55504a'),seed,frame:reg.frame,inner:scale(pal.upper.colour,.8)});
     courtyards(sink,p.b.holes,{y0:base,floor,top:floor+eave,code:pal.upper.code,colour:pal.upper.colour,seed,facade:{floorH:ST,bay:3.2,style:0+(pal.upper.code===WALL.brick?16:0)}});
-    rooftopUnits(sink,p,ring,floor+eave,random,{per:190,max:12,size:.75});
+    rooftopUnits(sink,p,ring,floor+eave,random,{per:190,max:12,size:.75,avoid:p.b.part?[]:raisedDecks(sink,p,{y0:floor+eave,code:pal.upper.code,colour:pal.upper.colour,roof})});
     for (const r of runsList) {
       for (const part of around([[0,base-floor],[r.s1,base-floor],[r.s1,top],[0,top]],r.holes)) wallPolygon(sink,r.F,part,()=>top,bands(),seed,0);
       if (look.head==='cornice') cornice(sink,r.e,floor+top,r.role==='front',look.pattern?rgb('#6f6a5c'):style.trim,r.role!=='front');
