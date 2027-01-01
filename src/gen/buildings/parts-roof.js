@@ -77,7 +77,6 @@ function square(local) {
  */
 export function roofOf(s) {
   const eave=s.y1-s.rh;
-  if (s.pitch) return wingsRoof(s.pitch.solids,makeFrame(...s.pitch.frame),eave);
   if (s.shape==='flat' || s.rh<=0) return {kind:'flat',eave:s.y1,at:()=>s.y1,planes:null};
   if (PROFILE[s.shape] || s.shape==='pyramidal' && s.round) {
     const profile=PROFILE[s.shape==='pyramidal'?'cone':s.shape],[cx,cz]=s.round?[s.round.x,s.round.z]:centroid(s.ring);
@@ -134,7 +133,9 @@ export function roofOf(s) {
         const r=w.rect,u=r[2]-r[0],v=r[3]-r[1];
         return solid({rect:r.slice(),eave,slope:Math.min(slope,h/(Math.min(u,v)/2)),axis:u>=v?'u':'v',type:'gable',hip:s.shape==='hipped'?[true,true]:[false,false]});
       });
-      return wingsRoof(wings,f,eave);
+      return {kind:'wings',eave,planes:null,wings,frame:f,at:(x,z)=>{const [u,v]=f.local(x,z),t=topAt(wings,u,v);return t>-Infinity?t:eave;},
+        pieces:()=>envelope(wings).map(q=>({poly:q.poly.map(p=>f.world(...p)),at:(x,z)=>planeAt(q.plane,...f.local(x,z))})),
+        creases:wings.flatMap(w=>[...w.planes,...w.wall].map(p=>p))};
     }
   }
   if (!planes.length) {
@@ -155,9 +156,6 @@ export function roofOf(s) {
   const at=(x,z)=>{let y=Infinity;for (const p of planes) y=Math.min(y,p[0]*x+p[1]*z+p[2]);return Math.max(eave-.01,y);};
   return {kind:'planes',eave,planes,at,pieces:()=>pieces(s,planes)};
 }
-/** The roof over a set of solids (roof.js), heights over the floor. */
-const wingsRoof=(wings,f,eave)=>({kind:'wings',eave,planes:null,wings,frame:f,at:(x,z)=>{const [u,v]=f.local(x,z),t=topAt(wings,u,v);return t>-Infinity?t:eave;},
-  pieces:()=>envelope(wings).map(q=>({poly:q.poly.map(p=>f.world(...p)),at:(x,z)=>planeAt(q.plane,...f.local(x,z))}))});
 /** One slope from every side of the hull: a low roof over an outline no simpler form fits. */
 function skirt(s,eave,k) {
   return s.ring.map((a,i)=>{

@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {freeBlock} from './mainstreet-style.js';
-import {attachedHeight,keepFront,mappedOr,surveyed} from './plan.js';
+import {attachedHeight,keepFront,mappedOr,planBuildings,surveyed} from './plan.js';
+import {rectangle,site} from '../../catalogue/existing/sample-site.js';
 import {massing} from './classify.js';
 
 test('a weak ridge across a party wall cannot turn a mapped shop into a tower',()=>{
@@ -70,4 +71,15 @@ test('a block no neighbour touches is of one brick all round, one in a row keeps
   assert.deepEqual([of({}).main.side.colour,of({0:[]}).pal.wall,of(undefined).main.free],['front','front',true]);
   assert.equal(of({1:[[0,8]]}).main.side.colour,'party');
   assert.equal(of({},'stucco').main.side.colour,'party');
+});
+
+test('halls, schools, club houses and offices keep the map\'s height where the survey saw less; a warehouse takes the survey\'s',()=>{
+  const built=(kind,name='')=>{
+    const t=site(),b={...rectangle(40,20),kind,height:12,levels:0,minHeight:0,year_built:1965,start_date:'1965',name};
+    t.vectors.buildings=t.vectors.nearBuildings=[b];
+    t.lidar={year:2020,roofs:{sample:{shape:'flat',flat:true,ground:0,eave:9.3,ridge:9.8,p95:9.8,pitch:0,confidence:.95,treeCover:0,points:3000,planes:[{pitch:0,a:0,b:0,c:9.4,area:700,polygon:[[-20,-10],[20,-10],[20,10],[-20,10]]}]}}};
+    const p=planBuildings(t).buildings[0];return [p.kind,p.f.height];
+  };
+  for (const [kind,name] of [['university','Baker Hall'],['school','Oak School'],['office',''],['public','']]) {const [k,h]=built(kind,name);assert.equal(h,12,`${kind} (${k}) ${h}`);}
+  const [k,h]=built('warehouse');assert.ok(h<10.2,`${k} ${h}`);
 });

@@ -79,7 +79,7 @@ function measure(M,text,place) {
     }
     if (hall) {
       const front=walls.filter(([look,w])=>look.wall===p.campus.wall && w.main && w.ground),long=front.reduce((n,[,w])=>n+w.len,0);
-      if (long>20 && !front.some(([,,v])=>v.fields.some(f=>f.bay && (f.hi-f.lo)/f.fh>.98))) l.blind=Math.round(long);
+      if (long>20 && !front.some(([,,v])=>v.fields.some(f=>f.bay))) l.blind=Math.round(long);
       if (p.campus.vault && !p.campus.town && p.campus.use!=='rec' && !GYM.test(l.name) && (l.name || p.f.wid<=24)) l.arch=1;
       try {
         // Metres of a front with bare wall between the top of its windows and the eave over them.
