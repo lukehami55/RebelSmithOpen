@@ -66,7 +66,7 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null,spread=
  * of the last works moves it where the inventory has one; the rest is each street's own. How great the road is does not come in here: the
  * shader says that, and a way may change its class where its pavement runs on.
  */
-function weathered({state=0,name='',light=null,pave=null,rural=false}) {
+export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false}) {
   const stone=DARK.has(state)?-.08:DUSKY.has(state)?-.04:PALE.has(state)?.06:SUN.has(state)?.02:0,open=rural?.2:0;
   // Not in open country: a road there is laid anew half as often, and black between pale fields it is the first thing one sees when luck is wrong.
   if (name && !rural && !pave?.year && luck(name,'seal')<.04) return .03+.1*luck(name,'sealed');
@@ -78,17 +78,8 @@ function weathered({state=0,name='',light=null,pave=null,rural=false}) {
   const level=.48+stone+open+known+seen+(name?(since==null?.17:.12)*bell(name,'year'):0);
   return clamp(level,since!=null && since<.3?.02:.2,.88);
 }
-/**
- * The same of asphalt as it is seen. On the whole scale one street in four was as pale as concrete; of 15 asphalt roads in photographs none gave back
- * half of what its white paint does, the quarters a fifth, a quarter and .29. So the darkest stay and the rest is drawn in evenly, the palest to .56: no
- * street changes places with another. How cracked and how bare of paint a street is was counted on the whole scale and stays there.
- */
-export function asphaltLevel(known) {
-  const level=weathered(known);
-  return level>.2?.2+.53*(level-.2):level;
-}
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
-export const asphaltTone=level=>.045+.32*level**1.3;
+export const asphaltTone=level=>.045+.32*Math.min(level,.094+.53*level)**1.3;
 
 /** How a street has broken up (the lane sheet draws it, render/lane-sheet.js): not at all to speak of, a crack here and there, everywhere and
  *  left open, everywhere and filled with tar. */
@@ -107,7 +98,7 @@ const COLD=new Set([8,9,16,17,18,19,23,25,26,27,30,31,33,34,36,38,39,42,44,46,49
  * {cracked: STATE, patched, faded: how much of its paint is gone, 0..1, worn: its level}. The same from every tile: no picture is asked.
  */
 export function pavementState({state=0,cls,name='',way='',pave=null,rural=false,aadt=0}) {
-  const level=weathered({state,name,pave,rural}),great=CLASS[cls]<2,job=name || (way?`way ${way}`:'');
+  const level=asphaltLevel({state,name,pave,rural}),great=CLASS[cls]<2,job=name || (way?`way ${way}`:'');
   const any=pave?.worn?1:clamp(.95*level-.12,0,.62)*(pave?.year>2020?.2:1),worst=pave?.worn?.5:.1; // half as many as counted where nobody says so: cracks on a smooth road strike the eye, missing ones do not
   const at=job?luck(job,'cracks'):.5,bad=at<any*worst;
   // What has become of the cracks of a street in a bad way.
@@ -136,7 +127,7 @@ export function choosePavement(tile,edges) {
   // Nor does each tile count the same houses along a street: whether it runs through open country (ditches.js) is told by its people.
   for (const edge of edges) edge.open=country(tile.housing,middle(edge.reading ?? edge.points),edge.rural);
   for (const edge of edges) if (CLASS[edge.cls]!==undefined) Object.assign(edge,pavementState(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points))));
-  for (const edge of edges) if (edge.bridge) edge.deckAge=(roadFinish(edge)===3?weathered:asphaltLevel)(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points)));
+  for (const edge of edges) if (edge.bridge) edge.deckAge=asphaltLevel(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points)));
   if (!imagery?.color) return;
   for (const edge of edges) {
     if (CLASS[edge.cls]===undefined || edge.bridge || roadFinish(edge) || edge.likelySurface) continue;
@@ -161,29 +152,19 @@ const uncovered=road=>road.facts?.pave?.stone===4 && !(road.facts.pave.year>2020
 const poured=(road,known)=>(unnamed(road) || uncovered(road) && known.light>EVEN && known.spread<15) && concreteOdds(known)>0;
 // Whoever maps or counts roads calls chip seal asphalt.
 const mayBeChips=road=>says(road,/^(paved|asphalt)$/);
-const isSlab=(road,known)=>roadFinish(road)===3 || !roadFinish(road) && poured(road,known);
-const slabWays=new WeakMap(),noSlabs=new Set();
-/** The mapped ways of a network that were laid in concrete, by their number (0 where it is not known). */
-const slabsOf=network=>{
-  if (!network) return noSlabs;
-  let ways=slabWays.get(network);
-  if (!ways) slabWays.set(network,ways=new Set(network.edges.filter(edge=>edge.osm && roadFinish(edge)===3).map(edge=>edge.osm)));
-  return ways;
-};
-/** Concrete, gravel, earth and stone keep the whole scale: only asphalt is drawn in. What was laid on a way (choosePavement) says which it is. */
-const isTarred=({network},road)=>!slabsOf(network).has(road.osm) && (roadFinish(road)===0 || roadFinish(road)===CHIPS);
 
 /** The level (0..1) of a mapped road, noted for the seams tool; null where nothing can be read of it. */
 export function pavementLevel(tile,road) {
   const stretch=readingStretch(road.read ?? road.points),light=reading(tile.imagery,stretch)?.light;
   if (light==null) return null;
   return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,
-    (isTarred(tile,road)?asphaltLevel:weathered)({...knownOf(tile.housing,road,middle(stretch)),light}));
+    asphaltLevel({...knownOf(tile.housing,road,middle(stretch)),light}));
 }
 
 /** Linear colour of a street seen from afar, as render/ground-materials.js mixes it close up. */
 export function farPavement(housing,road,light,spread=null) {
-  const p=middle(road.points),known={...knownOf(housing,road,p),light,spread};
-  const slab=CLASS[road.cls]!==undefined && isSlab(road,known),level=(slab?weathered:asphaltLevel)(known),great=CLASS[road.cls]<2?.87:1,tone=slab?.215+.06*level:asphaltTone(level)*great;
+  const p=middle(road.points),known={...knownOf(housing,road,p),light,spread},finish=roadFinish(road);
+  const slab=CLASS[road.cls]!==undefined && (finish===3 || !finish && poured(road,known));
+  const level=asphaltLevel(known),great=CLASS[road.cls]<2?.87:1,tone=slab?.215+.06*level:asphaltTone(level)*great;
   return slab?[tone,tone*.965,tone*.89]:[tone*.967,tone*.992,tone*(.968-.06*level)];
 }

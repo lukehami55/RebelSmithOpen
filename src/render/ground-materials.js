@@ -491,9 +491,9 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
     // were seen at once beside photographs of 16 places. Age runs on smoothly from street to street (gen/ground/age.js).
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
-    // than the aerial (gen/roads/pavement.js), and the scale is as wide as 319 streets seen from the ground, against their paint: the middle
-    // one gives back three tenths of what its paint does, a new one an eighth, one in four half of it and more.
-    float tone=.045+.32*pow(age,1.3);
+    // than the aerial (gen/roads/pavement.js). Of 15 asphalt roads beside white paint in the same light the middle one gives back a quarter of
+    // what its paint does, the quarters .20 and .29, the palest .44: from .2 on the scale is drawn in, or old asphalt passes for concrete.
+    float tone=.045+.32*pow(min(age,.094+.53*age),1.3);
     // A paver lays an even mat: what varies in it runs with the lanes (lane-sheet.js), and no damp cloud lies across them.
     flatColor=uneven(vec3(.967,.992,.968-.06*age)*tone,n,max(length(gDx),length(gDy)),.05);
     // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
