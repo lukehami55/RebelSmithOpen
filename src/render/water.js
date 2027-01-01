@@ -333,6 +333,11 @@ const FINISH=/* glsl */`
     float cosine=saturate(dot(geometryNormal,geometryViewDir)),fresnel=.02+.98*pow(1.-cosine,5.)/(1.+wSpread*3.);
     if (!gl_FrontFacing) fresnel=.12;
     fresnel*=(1.-wFoam)*(1.-wMat*.85);
+    #ifndef FAR_WATER
+    // Water that falls stands upright, though it is lit as if it lay: it mirrors no sky.
+    vec3 upright=cross(dFdx(vGround),dFdy(vGround));
+    fresnel*=smoothstep(.3,.7,abs(upright.y)/max(length(upright),1e-9));
+    #endif
     vec3 gleam=radiance*fresnel+reflectedLight.directSpecular*(1.-wFoam);
     vec3 scatter=reflectedLight.directDiffuse+amb*diffuseColor.rgb;
     float haze=1.;

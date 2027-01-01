@@ -197,3 +197,12 @@ test('the spray cone below a high fall is not water: the pool lies level at its 
   assert.ok(Math.abs(l.sample(60,128)-150)<.5,`upper river ${l.sample(60,128)}`);
   assert.ok(l.sample(128,128)<heights[96*side+96]-5,`foot ${l.sample(128,128)}, survey ${heights[96*side+96]}`);
 });
+
+test('a ledge in the pool below a mapped weir, and a rock in it, are not the upper river',()=>{
+  // Upper river at 118 m west of the weir at x=100, pool at 103; a ledge at 115 along its foot and a rock at 114 further out.
+  const side=193,heights=new Float32Array(side*side),mask=new Uint8Array(side*side).fill(3);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) {const x=-64+i*2,z=-64+j*2;heights[j*side+i]=x<100?118:x<124 || Math.hypot(x-168,z-128)<5?115:103;}
+  const l=waterLevels({bounds:[-64,-64],side,step:2,heights},mask,mask,{bars:barriers([[[100,-70],[100,330]]]),rivers:new Set([3]),falls:new Set([3])});
+  for (let z=40;z<=220;z+=4) for (let x=104;x<=200;x+=4) assert.ok(l.sample(x,z)<106,`${x},${z} ${l.sample(x,z)}`);
+  assert.ok(Math.abs(l.sample(90,128)-118)<.5);
+});
