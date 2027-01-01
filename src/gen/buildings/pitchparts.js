@@ -127,10 +127,10 @@ export function pitchedParts(r,now,least=0,loss=1) {
   let groups=cutAt(seen,walls,reg.box,step,lines);
   if (!groups) return null;
   const inRects=(p,rects)=>rects.some(q=>p.u>=q[0] && p.u<=q[2] && p.v>=q[1] && p.v<=q[3]);
-  // A hut, a lift house or a tower stands on the roof, or is drawn by itself: no part. Nor is what rises over the roof and lies on no plane: a tree.
+  // A hut, a lift house or a tower stands on the roof, or is drawn by itself: no part.
   const tower=r.campus?.tower,spot=tower && frame.local(tower.x,tower.z),crowned=l=>tower && l.n*step*step<tower.w**2*2.2 && inRects({u:spot[0],v:spot[1]},l.rects);
-  const levels=groups.map(rects=>{const own=seen.filter(p=>inRects(p,rects));return {rects,own,n:own.length,y:own.length?middle(own.map(p=>p.y)):0};}).filter(l=>l.n);
-  const under=levels.slice().sort((p,q)=>q.n-p.n)[0],small=l=>l!==under && (crowned(l) || l.y>under.y+STOREY && sum(seenOf(l.own,obs.planes,step))<.4*l.n*step*step || l.y>under.y && under.y>8.5 && l.y-under.y<6 && l.n<seen.length*.12);
+  const levels=groups.map(rects=>{const own=seen.filter(p=>inRects(p,rects));return {rects,n:own.length,y:own.length?middle(own.map(p=>p.y)):0};}).filter(l=>l.n);
+  const under=levels.slice().sort((p,q)=>q.n-p.n)[0],small=l=>l!==under && (crowned(l) || l.y>under.y && under.y>8.5 && l.y-under.y<6 && l.n<seen.length*.12);
   for (const l of levels.filter(small)) under.rects=[...under.rects,...l.rects];
   groups=levels.filter(l=>!small(l));
   if (groups.length<2) return null;

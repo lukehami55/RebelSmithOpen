@@ -60,10 +60,3 @@ test('a strip whose roof runs down along the tall wall gets no wedge along its w
   assert.ok(strip,'the strip is a part');
   assert.ok(!strip.pitch);
 });
-test('a tree that leans over the back of a roof is no tower',()=>{
-  const ring=[[0,0],[60,0],[60,14],[24,14],[24,40],[0,40]],low=(x,z)=>x<24 && z>14?5:gable(11,.5,7,7)(z),crown=(x,z)=>x>40 && x<50 && z<8?17+9*Math.abs(Math.sin(Math.floor(x/2)*12.9+Math.floor(z/2)*78.2)*43758.5%1):0;
-  const bare=pitchedParts(record(ring,low),()=>11),treed=pitchedParts(record(ring,(x,z)=>Math.max(low(x,z),crown(x,z))),()=>11),top=m=>Math.max(...m.done().solids.map(s=>s.y1));
-  assert.ok(bare && treed);
-  assert.equal(treed.parts.length,bare.parts.length);
-  assert.ok(top(treed)<16,`${top(treed)}`);
-});
