@@ -7,10 +7,11 @@ import {oneMass} from './masses.js';
 import {area,frame,inside} from './poly.js';
 import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
-import {campusSides} from './parts.js';
+import {campusSides,pitchOver} from './parts.js';
+import {Sink} from './mesh.js';
 import {heightAt,ridgeOf,solid,within} from './roof.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {archEnd,campusFront,campusLook,campusRows,campusWall,middleBay,portalAt,stockOf} from './campus-kit.js';
+import {FREE,archEnd,campusFront,campusLook,campusRows,campusWall,middleBay,portalAt,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
@@ -119,11 +120,12 @@ test('one side of a mass has one set of storeys, and none over the eave of an ar
         ends+=Boolean(q.caps);
         for (const f of l.fields) if (f.style!=null) assert.ok(f.hi<=s.top.eave+.01,`${roofShape} ${height}: window up to ${f.hi} over ${s.top.eave}`);
         if (!sides.has(k)) sides.set(k,[]);
-        sides.get(k).push(l.fields.filter(f=>f.style!=null && f.style!==3 && f.hi-f.lo>1.4).map(f=>{const n=Math.max(1,Math.round((f.hi-f.lo)/f.fh));return {lo:f.lo,hi:f.hi,lines:Array.from({length:n+1},(_,i)=>f.lo+(f.hi-f.lo)*i/n)};}));
+        sides.get(k).push(l.fields.filter(f=>f.style!=null && f.style!==3 && f.hi-f.lo>1.4).map(f=>{const n=Math.max(1,Math.round((f.hi-f.lo)/f.fh));return {lo:f.lo,hi:f.hi,cut:y0>.1 && Math.abs(f.lo-y0-FREE+2.4)<.01,lines:Array.from({length:n+1},(_,i)=>f.lo+(f.hi-f.lo)*i/n)};}));
       }
       for (const all of sides.values()) {
         split+=all.length>1;const fs=all.flat();
-        for (const a of fs) for (const b of fs) for (const y of a.lines) if (y>b.lo+.25 && y<b.hi-.25) assert.ok(b.lines.some(z=>Math.abs(z-y)<.16),`${look.use} ${look.age} ${roofShape} ${height} ${wing}: ${y} not in ${b.lines}`);
+        // A row that a lower roof cuts begins above that roof, where the side has no line.
+        for (const a of fs) for (const b of fs) for (const y of a.lines) if (y>b.lo+.25 && y<b.hi-.25 && !(a.cut && y===a.lo)) assert.ok(b.lines.some(z=>Math.abs(z-y)<.16),`${look.use} ${look.age} ${roofShape} ${height} ${wing}: ${y} not in ${b.lines}`);
       }
     }
   }
@@ -152,6 +154,43 @@ test('a part under several roofs has windows up to the eave of the roof over eac
       assert.ok(up.porch>2 && up.wing>2,`${up.porch} ${up.wing}`);
     }
   }
+});
+
+test('a wall that stands free over a lower roof has windows from above that roof up to its own eave',()=>{
+  const triangles=(g,name)=>g.meshes.filter(m=>m.material===name).flatMap(m=>{const at=i=>Array.from(m.position.slice(i*3,i*3+3));return Array.from({length:m.index.length/3},(_,k)=>[0,1,2].map(j=>at(m.index[k*3+j])));});
+  const size=([a,b,c])=>{const e=b.map((x,i)=>x-a[i]),f=c.map((x,i)=>x-a[i]);return Math.hypot(e[1]*f[2]-e[2]*f[1],e[2]*f[0]-e[0]*f[2],e[0]*f[1]-e[1]*f[0])/2;};
+  const gable=(rect,eave,axis)=>solid({rect,eave,slope:.5,axis,type:'gable',hip:[false,false],over:[.5,.5,.5,.5]}),look=looks.find(l=>l.use==='class' && l.age==='new');
+  // One part with two roofs: a hall with its eave at 17 and a porch 11 m wide, of one storey, before the middle of its long side.
+  const ring=[[0,0],[14,0],[14,-5],[25,-5],[25,0],[40,0],[40,16],[0,16]],solids=[gable([0,0,40,16],17,'u'),gable([14,-5,25,0],3.6,'v')],y1=Math.max(...solids.map(ridgeOf));
+  const s=settleParts(raise([{id:'hall',ring,holes:[],y0:0,y1,shape:'gabled',rh:y1-3.6,roofed:true,area:700,pitch:{solids,eave:3.6,frame:[0,0,0]},wallF:{code:WALL.brick,colour:[.5,.3,.2]},roofF:{}}]))[0],sink=new Sink(),F=frame(0,0,0);
+  pitchOver(sink,{seed:3,kind:'school',style:{roof:[.4,.4,.4],trim:[.8,.8,.8],roofCode:0},finish:{roof:{code:0,colour:[.4,.4,.4]}},parts:{use:'campus'},campus:{...look,corners:null},f:{seed:3,len:40},reg:{frame:F,cx:0,cz:0,box:[0,-5,40,16],ring,local:ring}},s,0,[s,{...s,pitch:{},area:1e9,ring:[[900,900],[901,900],[901,901]],box:[900,900,901,901]}],17);
+  const g=sink.output(),over=t=>t.every(([x,y,z])=>Math.abs(z)<.3 && x>13.9 && x<25.1 && y>3.5),win=triangles(g,'bldgFacade').filter(over),bare=triangles(g,'bldgWall').filter(over),ridge=ridgeOf(solids[1]);
+  const sum=l=>l.reduce((n,t)=>n+size(t),0);
+  assert.ok(sum(win)>70,`${sum(win)} m2 of windows over the porch`);
+  assert.ok(sum(bare)<45,`${sum(bare)} m2 of bare wall over the porch`);
+  for (const t of win) for (const [,y] of t) assert.ok(y>ridge && y<=17.01,`a window at ${y}: ridge of the porch ${ridge}, eave 17`);
+  assert.ok(Math.abs(sum(win)+sum(bare)-(11*17-11*3.6-11*(ridge-3.6)/2))<3,`no gap and nothing twice: ${sum(win)+sum(bare)}`);
+  // A level lower roof: a row whose head lies on the side's own line.
+  for (const l of looks.filter((l,i)=>/^(class|hall|library|lab)$/.test(l.use) && i%5===0)) for (const [y0,top] of [[6.2,10.2],[4,8.4],[6.9,15.2]]) {
+    const side={y0:0,y1:top,ground:true,len:60},o={len:21,body:top,role:'side',crown:true,main:false,door:null,long:60,glassAt:null,side,pitched:true},free=campusWall(l,{...o,y0,y1:top,ground:false}),whole=campusWall(l,{...o,y0:0,y1:top,ground:true}),heads=w=>Math.max(0,...w.fields.filter(f=>f.style!=null).map(f=>f.hi));
+    for (const f of free.fields) if (f.style!=null) assert.ok(f.lo>=y0-.01 && f.hi<=top+.01);
+    if (heads(whole)-y0>FREE+.05) assert.ok(Math.abs(heads(free)-heads(whole))<.02,`${l.use} ${l.age} ${y0}: windows up to ${heads(free)}, beside them up to ${heads(whole)}`);
+  }
+});
+
+test('the stone band of an old hall for the arts lies between rows of tall windows, not across them or the glass about its doors',()=>{
+  let bands=0;
+  for (const look of looks.filter(l=>l.use==='arts' && l.age==='old')) for (const body of [7,11,16,21]) for (const len of [4,12,30,52]) for (const open of [true,false]) for (const door of [null,len/2]) {
+    const l=campusWall(look,{len,y0:0,y1:body,body,role:'front',ground:true,crown:true,main:door!=null,door,long:60,glassAt:null,open});
+    for (const t of l.trims) if (t.hi-t.lo>.2 && t.hi-t.lo<.3 && Math.abs(t.o-.09)<.001) {
+      bands++;
+      for (const f of l.fields) if (f.style!=null && Math.min(t.b,f.b)-Math.max(t.a,f.a)>.1 && t.lo>f.lo+.1 && t.hi<f.hi-.1) {
+        const k=((t.lo+t.hi)/2-f.lo)/f.fh;
+        assert.ok(Math.abs(k-Math.round(k))*f.fh<.3,`${body} ${len} ${open} ${door}: a band at ${t.lo} across windows ${f.lo}-${f.hi}, a row ${f.fh} high`);
+      }
+    }
+  }
+  assert.ok(bands>8,`${bands} bands`);
 });
 
 test('a walk that ends at a wall marks the door; one that passes by does not',()=>{

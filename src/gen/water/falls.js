@@ -161,7 +161,7 @@ function strands(f,origin) {
   const drop=f.high-f.low,n=Math.max(3,Math.min(14,Math.round(f.l/Math.max(.7,Math.min(1.6,drop*.14))))),out=[];
   for (let i=0;i<=n;i++) {
     const t=i/n,k=t*2-1,p=fixedOf(f.x+f.dx*k*f.l/2,f.z+f.dz*k*f.l/2,origin),top=mix(f.tops[0],f.tops[1],t),foot=mix(f.feet[0],f.feet[1],t),d=Math.max(0,top-foot),size=Math.min(1,d/6);
-    const wide=noise(p,11,3),mid=noise(p,3.7,4),fine=noise(p,1.5,5),raw=wide*.25+mid*.45+fine*.3,much=ease(.24,.5,raw);
+    const wide=noise(p,11,3),mid=noise(p,3.7,4),fine=noise(p,1.5,5),raw=wide*.25+mid*.45+fine*.3,much=ease(.2,.47,raw);
     out.push({k,tail:0,much,raw,p,lip:size*(noise(p,5,6)*1.1+fine*.35),ledge:size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(1-much)*(.4+.6*mid)});
   }
   return f.strands=out;
@@ -169,7 +169,7 @@ function strands(f,origin) {
 // Metres a sheet stands out from its line at a share t of its fall.
 const outAt=(f,c,t)=>f.half-.12+(c.lip ?? 0)*(1-t)+.68*Math.sqrt(Math.max(0,c.top-c.foot))*t+(c.ledge?c.ledge*ease(c.at-.12,c.at,t)*(1-t):0);
 // Strands part and join on the way down.
-const muchAt=(c,t)=>{const d=t*(c.top-c.foot);return ease(.24,.5,c.raw+Math.min(1,t*3)*.5*(noise([c.p[0]+d*.4,c.p[1]-d*.3],3.1,9)-.5));};
+const muchAt=(c,t)=>{const d=t*(c.top-c.foot);return ease(.2,.47,c.raw+Math.min(1,t*3)*.5*(noise([c.p[0]+d*.4,c.p[1]-d*.3],3.1,9)-.5));};
 // Past an end that no other piece joins the sheet turns down into what lies beside it, water or bank, so that nobody looks in behind it.
 function columnsOf(f,origin) {
   const own=f.wild?strands(f,origin):[-1,1].map((k,i)=>({k,tail:0,top:f.tops[i],foot:f.feet[i]})),tail=(c,d)=>({...c,tail:d}),free=f.free ?? [];
