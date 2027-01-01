@@ -102,8 +102,9 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     let lo=Infinity,hi=-Infinity;
     for (let r=0;r<size;r++) for (let c=0;c<size;c++) if (weight[r*size+c]>.5 && falls.has(mask[Math.min(side-1,r*ratio)*side+Math.min(side-1,c*ratio)])) {const y=raw[r*size+c];use[r*size+c]=1;if (y<lo) lo=y;if (y>hi) hi=y;}
     if (hi-lo>1) found=fallsInSurvey({raw,use,size,at:(c,r)=>[w+c*LATTICE,n+r*LATTICE],near:(x,z)=>Boolean(bars?.near(x,z,36)),dry:(c,r)=>{const o=Math.min(side-1,r*ratio)*side+Math.min(side-1,c*ratio);return mask[o]?NaN:heights[o];}});
+    // No further off than a neighbour may see too: what it finds reaches some 31 m past its edge.
     // (One piece alone is no answer: at the rim of what is in sight here it may be a boulder to the neighbour, who sees round it.)
-    const seen=found.map(([a,b])=>[(a[0]+b[0])/2,(a[1]+b[1])/2]),shown=([[[x,z]]])=>seen.filter(p=>Math.hypot(p[0]-x,p[1]-z)<40).length>1;
+    const seen=found.map(([a,b])=>[(a[0]+b[0])/2,(a[1]+b[1])/2]),shown=([[[x,z]]])=>seen.filter(p=>Math.hypot(p[0]-x,p[1]-z)<32).length>1;
     found.push(...spare.filter(l=>!shown(l.slice(l.length>>1))).flat());
     if (found.length) {weld(found);own=barriers(found);bars=barriers([...(mapped?.lines ?? []),...found]);}
   }
