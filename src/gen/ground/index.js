@@ -46,7 +46,7 @@ import {levelWalks} from './level-walks.js';
 import {drapeSheet} from '../roads/sheet-drape.js';
 import {meshRegion,mergePackets,rimPacket,shareCorners,skirtPacket,stepped,surfacePacket} from './mesh.js';
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
-import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
+import {cragsOf,planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
 import {CLASS,MOWN_ROW,readCover,weightMaps,shoulders} from './cover.js';
 import {readVerge} from './verge.js';
@@ -483,7 +483,7 @@ export function* groundSteps(tile) {
   sheetAge(sheet,cover);
   tile.cover=cover; // plants add trunk rings, beds and edges to it
   yield;
-  const crag=buildRock(tile,rock,field.base);
+  const crag=buildRock(tile,rock,field.base,water && cragsOf(tile,water));
   meshes.push(...crag.meshes);
   tile.groundSolids=[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders];
   return {cover,meshes,instances:[...cars.instances,...track.instances,...crag.instances,...held.instances],colliders:[...decks.colliders,...barriers.colliders,...track.colliders,...retaining.colliders,...crag.colliders,...cars.colliders],

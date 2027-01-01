@@ -21,7 +21,7 @@ const CELL=4; // the ground's mesh (gen/ground/index.js)
 const DROP=1.6; // metres the ground's own mesh is held under the lowest ground near a face
 export const BOULDERS=4;
 const BIG=/^(motorway|trunk|primary)$/;
-const NAMES=Object.values(ROCKS);
+const NAMES=Object.values(ROCKS),WET=.52; // wet rock is half as light as dry
 
 /** Before the ground is meshed. keepOff: see find.js. -> null | {kind(x,z), bare(x,z), height(x,z), drop(x,z), tone(x,z,rock)} ; tile.rock */
 export function planRock(tile,keepOff) {
@@ -112,10 +112,16 @@ function toneReader(tile,{bare,side,step,bounds:[w,n]}) {
   };
 }
 
-/** The faces of a tile and the stones about them: {meshes, instances, colliders}. height: the finished ground before the rock. */
-export function buildRock(tile,plan,height) {
-  const out={meshes:[],instances:[],colliders:[]};
-  if (plan) faces(tile,plan,plan.height,out);
+/**
+ * The faces of a tile and the stones about them: {meshes, instances, colliders}. height: the finished ground before the rock.
+ * crag: the rock behind water that falls (water/crag.js), or null.
+ */
+export function buildRock(tile,plan,height,crag=null) {
+  const out={meshes:[],instances:[],colliders:[]},skin={mesh:{position:[],index:[]},pieces:[],color:[],mark:[],lie:[]};
+  const read=plan && faces(tile,plan,plan.height,skin),dry=skin.mesh.index.length;
+  if (crag) wetFaces(tile,plan,crag,skin);
+  finish(skin,out);
+  if (dry) solid(tile,{bare:read.bare,area:plan.area},read.height,out);
   stones(tile,plan,height,out);
   if (tile.talus) layTalus(tile,plan,tile.talus,height,out);
   fieldWalls(tile,plan,height,out);
@@ -133,7 +139,30 @@ function latticed(field,[w,n,e,s]) {
   };
 }
 
-function faces(tile,plan,surface,out) {
+/** The rock behind falling water: the same blocks, all of it wet and none of it grown over. */
+function wetFaces(tile,plan,crag,{mesh,pieces,color,mark,lie}) {
+  const [w,n,e,s]=tile.bounds,height=latticed(crag.height,tile.bounds),bare=latticed(crag.bare,tile.bounds),cell=crag.area<500?.8:crag.area<6000?1.28:2,tone=[0,0,0],kind=plan?.kind ?? ((x,z)=>kindAt(tile.origin,x,z));
+  const masses=new Map();
+  for (let z=n;z<s;z+=CHUNK) for (let x=w;x<e;x+=CHUNK) {
+    if (!crag.boxes.some(b=>overlaps(b,[x,z,x+CHUNK,z+CHUNK],2))) continue;
+    const rock=ROCKS[kind(x+CHUNK/2,z+CHUNK/2)];
+    if (!rock) continue;
+    if (!masses.has(rock)) {const lay=layOf(rock,tile.origin,(w+e)/2,(n+s)/2);masses.set(rock,{lay,mass:massOf(rock,lay,height,bare,{cell,lift:0})});}
+    const {lay,mass}=masses.get(rock),{depth,at}=mass,first=mesh.index.length,from=mesh.position.length,way=[lay.cs,lay.sn,lay.cd,lay.sd].map(v=>Math.round(v*127));
+    contour(mass,[x,z,x+CHUNK,z+CHUNK],cell,(a,b,c)=>crag.near(a,b,c),mesh,(a,y,b)=>{
+      at.block=null;
+      depth(a,y-.06,b);
+      const q=at.block ?? {tone:0,pack:.5,age:.8},over=depth(a,y+.8,b)>.05?1:0;
+      if (plan) plan.tone(a,b,rock,tone);else for (let k=0;k<3;k++) tone[k]=rock.tones[1][k];
+      for (let k=0;k<3;k++) color.push(Math.round(255*Math.max(0,Math.min(1,tone[k]*(1+q.tone)*WET))));
+      lie.push(...way);mark.push(0,Math.round(255*(1-.35*over)),Math.round(Math.max(.5,q.age)*255),rock.scan*51);
+    },crag.hidden);
+    for (let k=from;k<mesh.position.length;k+=3) {const p=crag.hold(mesh.position.slice(k,k+3));for (let a=0;a<3;a++) mesh.position[k+a]=p[a];}
+    if (mesh.index.length>first) pieces.push([first,mesh.index.length,cell]);
+  }
+}
+
+function faces(tile,plan,surface,{mesh,pieces,color,mark,lie}) {
   const [w,n,e,s]=tile.bounds,height=latticed(surface,tile.bounds),bare=latticed(plan.bare,tile.bounds);
   // One solid for each kind of rock the tile has; almost always one.
   const masses=new Map(),lays=new Map();
@@ -142,7 +171,7 @@ function faces(tile,plan,surface,out) {
   let rock=null,mass=null,drilled=0,way=null;
   const ways=[...(tile.network?.edges ?? []).filter(q=>!q.tunnel),...(tile.vectors?.paths ?? [])].filter(q=>q.points?.length>1);
   const cuts=(tile.network?.edges ?? []).filter(q=>BIG.test(q.cls) && !q.tunnel && q.points?.length>1); // blasted for, along drilled holes
-  const mesh={position:[],index:[]},pieces=[],color=[],mark=[],lie=[],tone=[0,0,0],growth=tile.region.arid?.12:.8;
+  const tone=[0,0,0],growth=tile.region.arid?.12:.8;
   const paint=(x,y,z)=>{
     const {depth,at}=mass;
     // Which block this corner belongs to: the one just within.
@@ -187,6 +216,10 @@ function faces(tile,plan,surface,out) {
     contour(mass,[x,z,x+CHUNK,z+CHUNK],cell,wanted,mesh,paint,buried);
     if (mesh.index.length>first) pieces.push([first,mesh.index.length,cell]);
   }
+  return {bare,height};
+}
+
+function finish({mesh,pieces,color,mark,lie},out) {
   if (!mesh.index.length) return;
   // Each piece as fine as how near it may be seen from needs; and all of it again, for FAR metres off and more.
   const count=mesh.position.length/3,full=Uint32Array.from(mesh.index),look=new Float32Array(count*5),whole={position:Float32Array.from(mesh.position),look};
@@ -197,7 +230,6 @@ function faces(tile,plan,surface,out) {
   const [index,far]=compact(count,[close,thin(whole,close,COARSE)],lists),[position,...skin]=lists.map(l=>l.array),bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];
   for (let k=0;k<position.length;k+=3) for (let a=0;a<3;a++) {bounds[a]=Math.min(bounds[a],position[k+a]);bounds[a+3]=Math.max(bounds[a+3],position[k+a]);}
   out.meshes.push({material:'rock',position,color:skin[0],extra:{aRock:{array:skin[1],itemSize:4,normalized:true},aLie:{array:skin[2],itemSize:4,normalized:true}},index,far,castShadow:true,receiveShadow:true,lod:'all',bounds});
-  solid(tile,{bare,area:plan.area},height,out);
 }
 
 // What tells a car or a walker that a face is near: wherever it climbs faster than a wheel or a leg can, a pillar up to the lower of its two
