@@ -6,7 +6,7 @@ import {exposedWalls,raise} from './parts-walls.js';
 import {loft} from './parts-emit.js';
 import {campusSides} from './parts.js';
 import {area,frame,inside} from './poly.js';
-import {domeTop} from './plan.js';
+import {domeTop,toldRight} from './plan.js';
 
 const box=(x0,z0,x1,z1)=>[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],G=100;
 // A survey of a roof at 2 m with the noise of one: h(x, z) over the ground.
@@ -103,5 +103,15 @@ test('a mapped dome goes up to where the survey met it, but never stands on a po
   assert.equal(domeTop(small,27,[hall,small]),21,'the map leaves its tower out');
   assert.equal(domeTop(small,27,[{...hall,y1:22},small]),27,'and here it is');
   assert.equal(domeTop(small,18.5,[hall,small]),18.5,'down is no pole');
+  assert.equal(domeTop(small,16,[hall,small]),18,'but not into the roof');
+  assert.equal(domeTop({...small,y1:17},15,[hall,small]),17,'nor up for that');
+  assert.equal(domeTop(small,18.5,[hall,small],()=>true),21,'the map is right');
   assert.equal(domeTop(big,0,[hall,big]),20,'nothing seen');
+});
+
+test('a small dome the survey has a few metres beside the map keeps its height',()=>{
+  const ring=box(28,8,32,12),near=survey(dome(26,10,2.5,18,3,15)),off=survey(dome(12,10,2.5,18,3,15));
+  assert.ok(toldRight(near,{ring,y1:21}),'four metres off');
+  assert.ok(!toldRight(near,{ring,y1:26}),'another height');
+  assert.ok(!toldRight(off,{ring,y1:21}),'another dome');
 });

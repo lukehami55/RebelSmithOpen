@@ -307,7 +307,7 @@ export function planBuildings(tile) {
   }
   // A dome the map draws gets its top from the survey where that met one.
   for (const r of records) if (r.b.parts?.length && owned.has(key(r.b)) && r.obs?.cells && r.parts?.solids.some(s=>s.shape==='dome' || s.shape==='onion')) {
-    for (const s of r.parts.solids) if (s.shape==='dome' || s.shape==='onion') s.y1=domeTop(s,topSeen(r.obs,s),r.parts.solids);
+    for (const s of r.parts.solids) if (s.shape==='dome' || s.shape==='onion') s.y1=domeTop(s,topSeen(r.obs,s),r.parts.solids,()=>toldRight(r.obs,s));
     r.parts.top=Math.max(...r.parts.solids.map(s=>s.y1));
   }
   // Only what this tile draws is cut into masses.
@@ -843,11 +843,22 @@ function topSeen({cells,ground},{ring}) {
   // Of many cells the highest may be a mast or a cross.
   return seen.length>2?seen[Math.floor(seen.length*.1)]:0;
 }
-/** Where a dome the map draws ends: at the top the survey met, unless that makes it a pole, as on a tower the map leaves out. */
-export function domeTop(s,top,solids) {
+/** Whether the survey bears out the height the map gives a dome: map and survey may lie a few metres apart, and then the cells under a small one are its foot. */
+export function toldRight({cells,ground},{ring,y1}) {
+  const [x,z]=centroid(ring),far=ring.reduce((m,p)=>Math.max(m,Math.hypot(p[0]-x,p[1]-z)),0)+Math.max(4,cells.step*2);
+  let n=0;
+  for (let j=0;j<cells.rows;j++) for (let i=0;i<cells.cols;i++) if (Math.abs(cells.y[j*cells.cols+i]-ground-y1)<1.5 && Math.hypot(cells.x0+(i+.5)*cells.step-x,cells.z0+(j+.5)*cells.step-z)<far) n++;
+  return n>1;
+}
+/**
+ * Where a dome the map draws ends: at the top the survey met, unless that makes it a pole, as on a tower the map leaves out. It comes down only where nothing
+ * near bears the map out, and never into the roof it stands on.
+ */
+export function domeTop(s,top,solids,told=()=>false) {
   if (!top || Math.abs(s.y1-top)<=1.5 || top-s.rh<=s.y0) return s.y1;
   const [x,z]=centroid(s.ring),under=Math.max(0,...solids.filter(o=>o!==s && !/dome|onion/.test(o.shape) && inside(x,z,o.ring)).map(o=>o.y1));
-  return top>s.y1 && under && top-s.rh-under>2.5*Math.sqrt(s.area/Math.PI)?s.y1:top;
+  if (top>s.y1) return under && top-s.rh-under>2.5*Math.sqrt(s.area/Math.PI)?s.y1:top;
+  return told()?s.y1:Math.min(s.y1,Math.max(top,under+s.rh));
 }
 /** Whether a level roof at the height the hall is given is nearer to the survey than the slopes of one whose eave is low for that height. */
 function boxNearer(r) {
