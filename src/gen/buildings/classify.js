@@ -105,8 +105,10 @@ export function classify(f) {
     }
     return 'house';
   }
-  if (zone.industrial) return area<110?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
-  if (zone.education) return area<110?'shed':'school';
+  // Walls of two floors are no shed's, however small the footprint: a home of the campus, a stair tower, a wing of the hall beside it.
+  const low=area<110 && !(f.seen?.good && f.seen.eave>4.6);
+  if (zone.industrial) return low?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
+  if (zone.education) return low?'shed':'school';
   if (zone.commercial || zone.retail || lot.parking>.08 || lot.aisles) {
     if (area<55) return 'shed';
     return retail(f,ratio);
@@ -178,7 +180,7 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
     // One level deck over most of the footprint is how high it is: a tall hall on one floor, or more floors than the map counts.
     if (seen?.good && seen.flat && seen.deck) {
       const h=seen.deck,n=s===1 && h<14 || h<s*6.2+1.5?s:Math.min(12,Math.round((h-.6)/3.9));
-      if (h>n*3) return {storeys:n,mapped,height:h,seen:true};
+      if (h>n*3) return {storeys:n,mapped,height:h+.45,seen:true}; // the wall stands .95 over the roof, and h is .5 over it
     }
     // Older attached shops can have a high sales floor plus a parapet.
     // Keep their measured cornice instead of shortening an entire block
