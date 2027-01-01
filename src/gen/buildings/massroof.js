@@ -143,8 +143,17 @@ export function pitchRefused({b,f,reg,obs,kind}) {
   if (obs.flat || obs.pitch<9) return true;
   // Planes the returns call a roof, under an eave far below what the map says of the building, are not its roof (a sloped deck, a
   // setback, equipment): a five-storey block is not one storey under a gable. Spires make church heights say nothing.
-  const mapped=b?.height>0?b.height:f?.levels>0?f.levels*3.4:0;
-  return kind!=='church' && mapped>8 && obs.eave<mapped*.55;
+  // But a map's height goes to the ridge: slopes that cover most of the roof and come up to half of it and more are the roof, however low their eave.
+  return kind!=='church' && lowEave(b,f,obs) && slopesTop(obs)<=saidHeight(b,f)*.5;
+}
+const saidHeight=(b,f)=>b?.height>0?b.height:f?.levels>0?f.levels*3.4:0;
+/** Whether the map makes a building so tall that its surveyed eave is hardly half way up. */
+export const lowEave=(b,f,obs)=>saidHeight(b,f)>8 && obs.eave<saidHeight(b,f)*.55;
+/** How high the slopes go that most of a roof lies under, or 0. */
+export function slopesTop({planes}) {
+  let up=0,all=0,top=0;
+  for (const p of planes) {all+=p.area;if (p.pitch>=9) {up+=p.area;if (p.area>4) for (const [u,v] of p.poly) top=Math.max(top,p.a*u+p.b*v+p.c);}}
+  return up>all*.5?top:0;
 }
 /** Measured pitched roof over commercial or civic walls: {solids, eave} relative to the floor, or null. */
 export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
@@ -164,7 +173,8 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
   }
   const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
-  const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
+  // A tower is no part of the slopes under it.
+  const limit=obs.ground+(p.campus?.tower && slopesTop(obs) || obs.ridge)-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
   return {solids:tall,partial:solids.partial,eave:Math.min(...tall.map(s=>s.eave))};
 }
 /**
