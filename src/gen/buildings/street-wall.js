@@ -10,6 +10,9 @@ const CONVERTS=/^(house|rowhouse|townhouse|tripledecker|apartment|civic|pad|reta
 const OWN_USE=/^(house|detached|bungalow|cabin|villa|farm|static_caravan|church|cathedral|chapel|mosque|synagogue|temple|religious|school|university|college|kindergarten|education|hospital|government|public|civic|post_office|courthouse|townhall|fire_station|museum|library|stadium|grandstand|parking|garage|garages|carport|shed|shelter|pavilion|kiosk|hut|roof|canopy|hangar|barn|silo|storage_tank|dormitory|transportation|train_station|bus_station|station|terminal|industrial|warehouse|factory)$/;
 const HOMES=/^(semidetached_house|semi|terrace|duplex|residential)$/;
 const HOUSES=/^(house|rowhouse|townhouse|tripledecker|apartment|midrise)$/;
+const HALL=/\b(theat(?:er|re)|cinema|playhouse)\b/i;
+/** A theatre or cinema by its own name, and large, long and high enough to have a hall in it. A height nobody knows is not enough. */
+export const isHall=(name,area,long,height)=>HALL.test(name ?? '') && area>=330 && area<=2600 && long>=26 && height>=6.6;
 /** Shops for certain, or a counter in something that is no home. */
 const trades=r=>r.kind==='mainstreet' || !/^(church|school)$/.test(r.kind) && r.face.trade>=(r.kind==='house'?.75:.45);
 
@@ -107,7 +110,8 @@ export function wallFront(r) {
   if (!F || !CONVERTS.test(r.kind) || r.b.part || r.campus || r.worship || r.wharf || r.storage || r.salesOffice || r.biz?.fuel || OWN_USE.test(f.kind)) return -1;
   if (f.area<60 || f.area>(r.kind==='strip'?2600:4200) || f.parts && f.area>1500 || f.year>1975) return -1;
   if ((f.levels || Math.round((f.height || 0)/3.7))>5) return -1;
-  const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null,sure=F.trade>=.75;
+  // A theatre belongs to its street as a shop does, whatever roof its hall has.
+  const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null,sure=F.trade>=.75 || isHall(r.b.name,f.area,f.len,f.height);
   // A lane to a window, or bays, need room beside the building.
   if (brand && (brand.fuel || (brand.drive || brand.bays) && f.near.gap>3)) return -1;
   if (ownHouse(r)) return -1;

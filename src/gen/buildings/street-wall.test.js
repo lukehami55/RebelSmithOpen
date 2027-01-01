@@ -37,6 +37,15 @@ test('homes, set back or pitched or in their own zone, and buildings of a use of
   assert.equal(among({kind:'office'},{height:30}),'office');
 });
 
+test('a theatre among shops is one of them under any roof, a small or low room of that name is not',()=>{
+  const hall=(f,b='Bijou Theatre',near={gap:0})=>among({kind:'civic',b:{part:false,id:'h',kind:'entertainment',name:b}},{kind:'entertainment',area:600,len:40,height:12,seen:{good:true,flat:false},near,...f},0);
+  assert.equal(hall({}),'mainstreet');
+  assert.equal(hall({area:200,len:20}),'civic');
+  assert.equal(hall({height:5}),'civic');
+  assert.equal(hall({},'Bijou Hall'),'civic');
+  assert.equal(hall({},'Bijou Theatre',{gap:12}),'civic','by itself under a gable');
+});
+
 test('a building that touches nothing joins under a flat roof and without its own car park; one wall to wall joins as it is',()=>{
   const roof=flat=>({seen:{good:true,flat}});
   assert.equal(among({kind:'pad'},roof(true)),'mainstreet');

@@ -22,6 +22,7 @@ import {coveredAt} from './covers.js';
 import {buildGallery} from './gallery.js';
 import {wharfWall} from './waterfront.js';
 import {touchesWall} from './public-wall.js';
+import {hallWall} from './landmark-fronts.js';
 import {fireEscape,windowUnit} from './upstairs.js';
 import {cutFace,cornerPiece,roundCorner,openToCorner,cutTo,drawCorner,returnWall,onWalk,oldLook,shut} from './corner-shop.js';
 import {longCover,drawLongCover} from './long-cover.js';
@@ -222,55 +223,6 @@ export function nameWalls(p,walls,cornerShop,n) {
     const q=w.row[0].shops[0],v=walls.find(o=>o.e===w.slant);
     q.t=v?.row.flatMap(r=>r.shops).at(v.e.i===(w.e.i+1)%n?-1:0).t ?? null;
     q.quiet=Boolean(q.t);
-  }
-}
-
-// A single lobby and marquee serve the volume of the auditorium. Keep
-// its dark room closed, even where a sidewalk continues along the wall.
-function hallWall(sink,p,e,f,{floor,top,grade,open,seed}) {
-  const T=sink.buf('bldgTrim'),ink=scale(f.shop,.7),header=Math.min(top-.46,floor+3.62);
-  wallQuad(sink,e,0,e.len,floor,top,f.code,f.colour,seed,{top,floor});
-  copingEdge(sink,e,top,f.trim);
-  if (open<1.25 || e.len<3 || p.frontUses?.[e.i]==='closed') return;
-  blindBays(sink,p,e,f,{from:header+.55,top});
-  if (e.i!==p.auditorium.edge) {
-    if (e.len>8 && !touchesWall(p,e,e.len/2-1,e.len/2+1)) {
-      const s=e.len/2,y=Math.max(floor-.5,grade(s)+.04);
-      pane(sink,e.F,s,y,1.65,2.28,OPEN.service,ink,seed,.13);
-      box(T,e.F,s-1.04,s+1.04,y+2.36,y+2.49,0,.85,f.trim,PAINT,'b');
-    }
-    return;
-  }
-  const s=p.auditorium.s,w=Math.min(s-.28,e.len-s-.28,4.6),y=Math.max(floor-.48,grade(s)+.04);
-  pane(sink,e.F,s,y,2.4,2.7,OPEN.entrance,ink,seed,.19);
-  for (const dir of [-1,1]) if (w>2) pane(sink,e.F,s+dir*(w+1.28)/2,y+.3,w-1.36,2.4,OPEN.lobby,ink,seed,.19);
-  if (p.entryCovers?.length || header-y<3.1) return;
-  const depth=Math.min(open-.3,2.2);
-  box(T,e.F,s-w,s+w,header-.55,header,0,depth,ink,PAINT,'b');
-  box(T,e.F,s-w,s+w,header,header+.11,0,depth+.06,f.trim,STONE,'bd');
-  const title=ownName({b:p.b}).split(/\s+\/\s+/)[0] || p.biz?.tenants?.find(t=>/theat|cinema/.test(t.place?.category))?.text;
-  if (title) {
-    const q=new Face(e).place(title,[region(s-w+.12,s+w-.12,header-.52,header-.02,{o:depth+.018})],{h:.36,min:.13});
-    if (q) drawSign(sink,e.F,q,{ink:[.94,.88,.68]});
-  }
-}
-
-/** The closed wall of a hall over its lobby, as such halls were built: piers, a course over the lobby, and blind windows on their sills between. */
-function blindBays(sink,p,e,f,{from,top}) {
-  const T=sink.buf('bldgTrim'),high=top-.75-from;
-  if (high<2.4 || e.len<6) return;
-  const n=Math.max(1,Math.round((e.len-.8)/5.2)),bay=(e.len-.8)/n,rows=Math.max(1,Math.round(high/4.3)),tall=high/rows,pier=scale(f.colour,.9),deep=scale(f.colour,.62),clear=(a,b)=>!touchesWall(p,e,a,b);
-  if (clear(0,e.len)) box(T,e.F,0,e.len,from-.3,from-.05,0,.12,f.trim,STONE,'bd');
-  for (let i=0;i<=n;i++) {const s=.4+i*bay;if (clear(s-.34,s+.34)) box(T,e.F,s-.34,s+.34,from-.05,top-.55,0,.14,pier,PAINT,'b');}
-  for (let i=0;i<n;i++) {
-    const s=.4+(i+.5)*bay,w=Math.min(1.05,bay*.24);
-    if (!clear(s-w-.2,s+w+.2)) continue;
-    for (let k=0;k<rows;k++) {
-      const y=from+k*tall+tall*.24,h=tall*.56;
-      box(T,e.F,s-w,s+w,y,y+h,0,.025,deep,PAINT,'b');
-      box(T,e.F,s-w-.16,s+w+.16,y-.17,y,0,.13,f.trim,STONE,'b');
-      box(T,e.F,s-w-.16,s+w+.16,y+h,y+h+.24,0,.09,f.trim,STONE,'b');
-    }
   }
 }
 
