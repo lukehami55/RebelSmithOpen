@@ -45,10 +45,10 @@ export function paveScore(f) {
   return p;
 }
 /**
- * Is this lit ground that lives? Where a picture shows little pavement in the sun, the grey it is measured against is half grass, and thin lawns
- * pass for paving. So where that grey looks green itself, the ground's own infrared decides; in shade it says nothing, nor where it is guessed. Pure.
+ * Is this lit ground that lives? Where a picture shows little pavement in the sun its grey is read off thin lawns, as green in infrared as its
+ * turf, and such lawns pass for paving. There the ground's own infrared decides; in shade it says nothing, nor where it is guessed. Pure.
  */
-export const sunlitTurf=f=>!f[18] && f[28]>.03 && f[27]>LIVE && f[5]>LIT;
+export const sunlitTurf=f=>!f[18] && f[28]<ALIKE && f[27]>LIVE && f[5]>LIT;
 /**
  * 0..1: is this turf that is dormant or worn, or straw? Warm, as gravel and pavement hardly are, and green for its red: as green as the
  * turf of this picture, or greener than soil ever is. Pure.
@@ -57,7 +57,7 @@ export function dryTurf(f) {
   return ramp(f[2],.12,.18)*(1-Math.min(ramp((f[25] ?? 0)-f[9],.07,.11),ramp(-f[9],STRAW,STRAW+.04)));
 }
 // Ninety metres from anything paved or built.
-const FAR=Math.exp(-90/12),STRAW=.09,LIVE=.10,LIT=Math.log(.85);
+const FAR=Math.exp(-90/12),STRAW=.09,LIVE=.10,ALIKE=.10,LIT=Math.log(.85);
 const ramp=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
 /** Weights of MAKES from tone and lightness. Pure. */
 export function makeScores(f) {
