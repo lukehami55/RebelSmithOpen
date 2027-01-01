@@ -772,7 +772,7 @@ function stepped(r) {
   if (!obs.cells || obs.planes.every(p=>p.pitch<9)) return null;
   let roof=null;
   const flat=obs.flat || pitchRefused(r),now=(u,v)=>{
-    if (r.parts) {const [x,z]=reg.frame.world(u,v);return (r.parts.solids.find(s=>inside(x,z,s.ring) && !s.holes?.some(h=>inside(x,z,h)))?.y1 ?? r.f.height)-.55;}
+    if (r.parts) {const [x,z]=reg.frame.world(u,v);return (r.parts.solids.find(s=>inside(x,z,s.ring))?.y1 ?? r.f.height)-.55;}
     if (flat) return r.f.height-.55;
     roof??=measuredPitch({...r,finish:{},massing:{storeys:2}},obs.ground) ?? {solids:[],eave:obs.eave};
     let h=roof.eave;
