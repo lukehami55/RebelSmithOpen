@@ -280,14 +280,19 @@ function sectionFor(road,imagery,buildings,roads=[]) {
 // Every tile that meets a short street holds all the walls along it; of a long one each may know a different stretch.
 const known=road=>(!road.read || road.read===road.points) && lengthOf(road.points)<=200;
 
+const READ=40; // m past the window: streets this near are read
 /** Roads a window reads widths for: those over it, and those a deck over it carries on from. */
 export function readRoads(roads,box) {
   if (!box) return new Set(roads);
-  const near=r=>r.box[0]<box[2]+40 && r.box[2]>box[0]-40 && r.box[1]<box[3]+40 && r.box[3]>box[1]-40,out=new Set(roads.filter(near)),spans=new Set();
-  const queue=[...out].filter(r=>r.bridge);
-  if (!queue.length) return out;
-  const at=new Map();
+  const near=r=>r.box[0]<box[2]+READ && r.box[2]>box[0]-READ && r.box[1]<box[3]+READ && r.box[3]>box[1]-READ,out=new Set(roads.filter(near)),spans=new Set();
+  const queue=[...out].filter(r=>r.bridge),at=new Map();
   for (const r of roads) for (const j of r.joints ?? []) {if (!at.has(j.key)) at.set(j.key,[]);at.get(j.key).push(r);}
+  // A short piece takes the section of the street it continues (evenWidths): that one is read too, or this tile would copy a guess where the next copies a reading.
+  for (const r of [...out]) if (RANK[r.cls]>=3 && !r.bridge) for (let k=1;k<(r.joints?.length ?? 0);k++) {
+    const a=r.joints[k-1],b=r.joints[k],piece=r.points.slice(a.i,b.i+1);
+    if (piece.length>1 && near({box:boxOf(piece)}) && lengthOf(piece)<=SHORT) for (const end of [a,b]) for (const o of at.get(end.key)) if (o.cls===r.cls && o.link===r.link && o.oneway===r.oneway && !o.bridge) out.add(o);
+  }
+  if (!queue.length) return out;
   // A deck mapped in several pieces is followed to the streets at both its ends.
   while (queue.length) {
     const e=queue.pop();
@@ -333,7 +338,7 @@ const nameAt=(road,i,origin)=>road.joints?.find(j=>j.i===i)?.key ?? (road.joints
 
 const namesOf=(road,origin)=>road.points.map((p,i)=>road.joints?.length && i && i<road.points.length-1 && !road.joints.some(j=>j.i===i)?null:nameAt(road,i,origin));
 
-const SHOULDER=.5,KNOWN=180; // buildings are held to 240 m past the window (data/vectors.js) and count within 60 m of a street
+const SHOULDER=.5,TILE=256,EDGE=48,KNOWN=180; // buildings are held to 240 m past the window (data/vectors.js) and count within 60 m of a street
 /** Says of each street read here whether it has a kerb (section.curbed) and what stands at its edges (section.edging). */
 function readKerbs(roads,read,buildings,edging,box) {
   const speaks=road=>KERBABLE.test(road.cls) && !road.section.freeway && !isLoose(road);
@@ -343,8 +348,18 @@ function readKerbs(roads,read,buildings,edging,box) {
     if (!read.has(road) && box && (w<box[0]-KNOWN || n<box[1]-KNOWN || e>box[2]+KNOWN || s>box[3]+KNOWN)) return null;
     return edging(road,stretch,read.has(road)?road.section:{...road.section,density:densityAlong(stretch,buildings)},read.has(road));
   };
+  // Tiles stand side by side: a street listens only to what every tile that draws it (its own 256 m and 16 round them) knows, or its kerb would end at the line between two.
+  const reach=new Map(),common=road=>{
+    if (!reach.has(road)) reach.set(road,[0,1].map(k=>[box[k]+TILE*Math.floor((road.box[k+2]-EDGE-box[k])/TILE)-KNOWN,box[k+2]+TILE*Math.ceil((road.box[k]+EDGE-box[k+2])/TILE)+KNOWN]));
+    return reach.get(road);
+  };
+  const hears=(road,other)=>{
+    if (!box) return true;
+    const b=boxOf(readingStretch(other.read ?? other.points));
+    return common(road).every(([from,to],k)=>b[k]>=from && b[k+2]<=to);
+  };
   const found=new Map(),kept=road=>{if (!found.has(road)) found.set(road,one(road));return found.get(road);};
-  const settled=streetKerbs(roads,{read:kept,names:road=>road.names,may:road=>speaks(road) && !road.link});
+  const settled=streetKerbs(roads,{read:kept,names:road=>road.names,hears,may:road=>speaks(road) && !road.link});
   for (const road of roads) if (read.has(road) && speaks(road)) {
     const edge={...kept(road),...settled(road)};
     Object.assign(road.section,{edging:edge,curbed:edge.kerb>.5 && (!road.link || road.section.curbed)});
