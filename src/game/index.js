@@ -43,6 +43,7 @@ import {createGear} from './water/oars.js';
 import {paddleOf} from './character/seated.js';
 import {createActors} from './core/actors.js';
 import {waterKit} from './core/water-kit.js';
+import {createMist} from './water/mist.js';
 import {tierOf} from './settings.js';
 import {isPaved,surfaceOf} from './physics/surfaces.js';
 import {discOverlap} from './physics/shapes.js';
@@ -90,7 +91,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     world.damage=hit=>!world.kidsMode && !zombies && destruct.damage(hit);
     world.blast=(...args)=>!world.kidsMode && destruct.blast(...args);
   }
-  const waterFx=waterKit.createWaterFx?.({scene,world}) ?? null,swim=waterKit.createSwim?.(world) ?? null;
+  const waterFx=waterKit.createWaterFx?.({scene,world}) ?? null,mist=createMist({world,particles:effects.particles}),swim=waterKit.createSwim?.(world) ?? null;
   const walker=createWalker(world),character=createCharacter(scene,assets,{ground:(x,z,y)=>walker.standAt(x,z,y)}),drone=createDrone({scene,world,assets});
   walker.external=Boolean(swim);
   const traffic=createTraffic({world,fleet,effects,events,camera,burner,density:tier.traffic,hour:options.hour,lanes:options.lanes});
@@ -648,6 +649,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
     effects.update(dt,camera);
     if (haze?.pass) haze.update(haze.pass,camera,effects.glow.hot,effects.glow.blasts);
     waterFx?.update(dt,camera);
+    mist.update(dt,camera);
     underwater.update(dt);
     beneath.update(dt,underwater.on);
     prompt=found?`{enter}${found.moving?'Wait for it to stop':found.vehicle?.drowned?'Take the car back to the road':found.boat?found.boat.life?'Take the boat':`Board the ${BOAT_NAMES[found.name] ?? 'boat'}`:found.name?`Drive ${CAR_NAMES[found.name] ?? found.name}`:'Drive'}`:'';
