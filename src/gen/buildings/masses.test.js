@@ -29,3 +29,29 @@ test('cuts prefer the walls of the outline',()=>{
   const cuts=cutMasses(list,[0,0,60,40],2,{u:[30.4],v:[]});
   assert.ok(cuts.some(c=>Math.abs(c.rect[2]-30.4)<.1));
 });
+test('a narrow raised middle of a public hall is a part of its own',()=>{
+  const cells=()=>hall((x,z)=>x>55 && x<64?118:110),parts=massParts(b,reg,{ground:100,tree:.5,cells:cells()},inside,0,true);
+  assert.equal(massParts(b,reg,{ground:100,tree:.5,cells:cells()},inside),null);
+  const top=parts.solids.filter(s=>s.y1>17);
+  assert.ok(top.length===1 && top[0].area>350 && top[0].area<800,JSON.stringify(parts.solids.map(s=>[s.y1,s.area])));
+});
+test('a hall that is its own mirror image in outline and survey is cut so, one with a single high wing is not',()=>{
+  // The survey of the right wing ends a cell early on a third of its depth.
+  const even=massParts(b,reg,{ground:100,cells:hall((x,z)=>x<32 || x>(z<24?90:87)?118+(x<32?.4:0):108)},inside,0,true).solids;
+  const span=s=>[Math.min(...s.ring.map(p=>p[0])),Math.max(...s.ring.map(p=>p[0]))];
+  assert.equal(even.length,3);
+  for (const s of even) {
+    const [x0,x1]=span(s);
+    assert.ok(even.some(q=>{const [a,b]=span(q);return Math.abs(a-(120-x1))<.15 && Math.abs(b-(120-x0))<.15 && Math.abs(q.y1-s.y1)<.01;}),`${x0} ${x1} ${s.y1}`);
+  }
+  const one=massParts(b,reg,{ground:100,cells:hall(x=>x<30?118:108)},inside,0,true).solids;
+  assert.equal(one.length,2);
+  assert.ok(one.find(s=>s.y1>17).area<2100);
+});
+test('a tower in the front wall of a hall stands, one a cell wide or in the middle of the roof is no tower',()=>{
+  const cut=tall=>massParts(b,reg,{ground:100,tree:.1,cells:hall((x,z)=>tall(x,z)?124:112)},inside,0,true);
+  const parts=cut((x,z)=>x>54 && x<63 && z>51).solids.filter(s=>s.y1>20);
+  assert.ok(parts.length===1 && parts[0].area>40 && parts[0].area<110,JSON.stringify(parts.map(s=>s.area)));
+  assert.equal(cut((x,z)=>x>57 && x<60 && z>51),null);
+  assert.equal(cut((x,z)=>x>54 && x<63 && z>30 && z<39),null);
+});

@@ -9,7 +9,7 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {archEnd,campusFront,campusLook,campusRows,campusWall,portalAt,stockOf} from './campus-kit.js';
+import {archEnd,campusFront,campusLook,campusRows,campusWall,commonStorey,portalAt,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
@@ -516,4 +516,14 @@ test('the main door stands where halls have it: at a walk that many see, in the 
   assert.equal(both.i,2);assert.ok(both.more.some(d=>d.i===5));
   // A walk to the end alone is worth more than the shape.
   assert.equal(walkEnd(ring,[to(60,10,90,10)],true).i,5);
+});
+
+test('the parts of a hall share one height of a storey where it fits them all',()=>{
+  const look={age:'old',use:'class',floors:3,fh:4.3},side=(y1,len=20)=>({y0:0,y1,ground:true,len}),left=(H,fh)=>{const h=H-Math.min(1.15,H*.2);return h-Math.floor((h+.2)/fh)*fh;};
+  const fh=commonStorey(look,13.6,[side(13.6),side(12.4)]);
+  assert.ok(fh>3.3 && fh<5,`${fh}`);
+  for (const H of [13.6,12.4]) assert.ok(left(H,fh)<=fh*.3+1e-6,`${H} ${fh}`);
+  // Nothing to agree on: one height, or a part that does not reach the ground.
+  assert.equal(commonStorey(look,13.6,[side(13.6),side(13.6)]),0);
+  assert.equal(commonStorey(look,13.6,[side(13.6),{...side(18),ground:false}]),0);
 });

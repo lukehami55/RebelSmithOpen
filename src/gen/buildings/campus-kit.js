@@ -175,18 +175,41 @@ export function archEnd(look,caps,eave) {
   return out;
 }
 /** The window grid that goes on down a slope below the floor. */
-export const campusBelow=(look,H)=>({floorH:campusRows(look,H).fh,bay:look.win.bay,style:look.win.style+(CLAD[look.wall.code] ?? 0),colour:look.wall.colour});
+export const campusBelow=(look,H,fh=0)=>({floorH:fh || campusRows(look,H).fh,bay:look.win.bay,style:look.win.style+(CLAD[look.wall.code] ?? 0),colour:look.wall.colour});
 
+/** Of a side so high (free) in storeys of fh: the storeys that fit, and whether a blank strip would be left that calls for rows of its own. */
+const fits=(look,fh,free,got,left)=>{const want=free>=lowest(look)?Math.max(1,Math.floor(Math.min(free/fh+.4,free/lowest(look)))):0;return {want,own:want>0 && (got<want || left>fh*.3)};};
+/**
+ * One height of a storey for all parts of a hall, which are of several heights: the nearest to the one its main walls ask for, by .7 m at the most,
+ * that leaves the least of its walls with rows of their own. sides: {y1, ground, len} of every side of every part. 0: what each works out by itself.
+ */
+export function commonStorey(look,body,sides) {
+  const R=campusRows(look,body),walls=sides.filter(s=>s.ground && s.y0<.5 && s.len>=4);
+  if (new Set(walls.map(s=>Math.round(s.y1*2))).size<2) return 0;
+  let best=null;
+  for (let k=0;k<=28;k++) {
+    const fh=R.fh+(k&1?-1:1)*Math.ceil(k/2)*.05;
+    if (fh<Math.max(lowest(look),3) || fh>6.2) continue;
+    let odd=0;
+    for (const s of walls) {
+      const free=s.y1-s.y0-Math.min(R.cap,(s.y1-s.y0)*.4),n=Math.floor((free+.2)/fh);
+      if (fits(look,fh,free,n,free-n*fh).own) odd+=s.len;
+    }
+    if (!best || odd<best.odd-.1) best={fh,odd};
+  }
+  return best && best.fh!==R.fh?best.fh:0;
+}
 /**
  * One stretch of wall, heights over the floor. w: {len, y0, y1, body (height of the main walls), role, ground, crown (the roof's edge is its
  * top), main, open (a street runs along it), door (s of the way in, or null), glassAt (0 | 1 | null: the end that turns the glass corner), pitched}
+ * storey: the height of a storey in all parts of the hall, where they agreed on one (commonStorey).
  * side: {y0, y1, ground, len} of all the stretches of one side of a mass, or null: they share the lines of their storeys. gabled: the roof rises over
  * this wall, y1 is its eave and nothing stands over that.
  * -> {fields:[{a,b,lo,hi,o,code,colour,style?,bay,fh}], trims:[{a,b,lo,hi,o,colour,metal}], lobby:{a,b,hi}|null}
  * The fields at o=0 tile the stretch exactly.
  */
 export function campusWall(look,w) {
-  const {len,y0,y1,role}=w,{use,age,wall,stone,metal}=look,R=campusRows(look,w.body,w.pitched),fields=[],trims=[],H=y1-y0;
+  const {len,y0,y1,role}=w,{use,age,wall,stone,metal}=look,R={...campusRows(look,w.body,w.pitched),...(w.storey && {fh:w.storey})},fields=[],trims=[],H=y1-y0;
   const alt={code:WALL.panel,colour:metal},base={code:WALL.stone,colour:stone};
   const flat=(a,b,lo,hi,skin=wall,o=0)=>{if (b-a>.02 && hi-lo>.02) fields.push({a,b,lo,hi,o,...skin});};
   const win=(a,b,lo,hi,{style,bay}=look.win,skin=wall,o=0)=>{if (b-a<1.1) flat(a,b,lo,hi,skin,o);else if (hi-lo>.02) {
@@ -205,7 +228,7 @@ export function campusWall(look,w) {
   const S=w.side ?? {y0,y1,ground:w.ground,len},cap=w.crown?Math.min(R.cap,(S.y1-S.y0)*.4):0,top=y1-cap,high=w.side?S.y1-Math.min(R.cap,(S.y1-S.y0)*.4):top;
   let org=0,from=Math.max(0,Math.ceil((S.y0-.15)/R.fh)),to=Math.floor((high+.2)/R.fh);
   // The floors of one hall run on from mass to mass. Where that would leave a blank strip under a roof, or over the roof of a lower wing, that wall has rows of its own.
-  const free=high-S.y0-(S.ground?0:.3),want=free>=lowest(look)?Math.max(1,Math.floor(Math.min(free/R.fh+.4,free/lowest(look)))):0,own=want>0 && (to-from<want || (w.side || w.crown) && high-to*R.fh>R.fh*.3);
+  const free=high-S.y0-(S.ground?0:.3),{want,own}=fits(look,R.fh,free,to-from,w.side || w.crown?high-to*R.fh:0);
   if (own) {R.fh=free/want;org=high-free;from=0;to=want;}
   const k0=Math.max(from,Math.ceil((y0-.15-org)/R.fh)),k1=Math.min(to,Math.floor((top-org+.2)/R.fh)),lo=Math.min(top,Math.max(y0,org+k0*R.fh)),hi=Math.max(lo,Math.min(top,org+k1*R.fh)),rows=k1-k0,all=to-from,out={fields,trims,lobby:null};
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
@@ -284,9 +307,8 @@ export function campusWall(look,w) {
     return out;
   }
   if (age==='old') {
-    // A ground floor of stone carries the brick, on the larger ones.
-    const m=len>7?Math.min(1.1,len*.07):0,under=street && all>2 && wall.code===WALL.brick && (/^(main|library|museum)$/.test(use) || look.scheme>.62)?floorY(1):0;
-    const tall=(a,b,style=look.win,o=0)=>{if (under) win(a,b,lo,under,style,base,o);win(a,b,under || lo,hi,style,wall,o);};
+    // One wall from the ground up: a ground floor of pale stone under brick is rare (4 of 103 photographed halls), and nothing we read tells which have one.
+    const m=len>7?Math.min(1.1,len*.07):0,tall=(a,b,style=look.win,o=0)=>win(a,b,lo,hi,style,wall,o);
     flat(0,m,lo,hi);flat(len-m,len,lo,hi);
     // The middle of the front stands forward and rises over the cornice.
     const pw=L && len>26 && rows>1 && !w.pitched && !w.gabled?Math.max(9.6,Math.min(16,len*.27)):0,pa=D-pw/2,pb=D+pw/2,mid=pw>0 && pa>m+3 && pb<len-m-3;
@@ -320,7 +342,7 @@ export function campusWall(look,w) {
         for (let i=0;i<=n;i++) {const s=m+(len-2*m)*i/n;trims.push({a:s-.25,b:s+.25,lo:floorY(1)+.16,hi:y1-1.22,o:.2,colour:stone});}
       }
     }
-    if (street) {band(y0,y0+.78,.07);if (all>2) band(floorY(1)-(under?.3:.12),floorY(1)+.16,.09);}
+    if (street) {band(y0,y0+.78,.07);if (all>2) band(floorY(1)-.12,floorY(1)+.16,.09);}
     if (top0 && all>2 && look.scheme>.3) band(floorY(rows-1)-.1,floorY(rows-1)+.1,.06);
     return out;
   }
