@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pitchedParts,unbuilt} from './pitchparts.js';
+import {pitchedParts,unbuilt,HALF} from './pitchparts.js';
 import {frame as makeFrame,inside,area} from './poly.js';
 import {measureRoof} from '../../data/lidar/roofs.js';
 import {readRoof} from './read.js';
@@ -70,13 +70,13 @@ test('a tree that leans over the back of a roof is no tower',()=>{
 test('a cut that loses slopes is still offered where it may gain a metre, but only in few parts of some size',()=>{
   // A level block of three storeys with a low wing under a lean roof too small a share to keep: its slope goes.
   const ring=[[0,0],[40,0],[40,30],[64,30],[64,44],[0,44]],h=(x,z)=>x<40?14:z<37?4+.25*(z-30):5.75-.25*(z-37),r=record(ring,h),none=()=>9;
-  const all=pitchedParts(r,none,.5,.15,1);
+  const all=pitchedParts(r,none,.5,.6,.15,1);
   assert.ok(all && all.few && all.was-all.is>=1);
-  assert.equal(pitchedParts(r,()=>14,.5,.15,1)?.was>=1,false,'no such cut where less than a metre is to be won');
+  assert.equal(pitchedParts(r,()=>14,.5,.6,.15,1)?.was>=1,false,'no such cut where less than a metre is to be won');
   // Without that word a cut which leaves every part level is not weighed at all.
   const flat=record(ring,(x,z)=>x<40?14:4);
-  assert.equal(pitchedParts(flat,none,.5,.15),null);
-  const bare=pitchedParts(flat,none,.5,.15,1);
+  assert.equal(pitchedParts(flat,none,.5,.6,.15),null);
+  const bare=pitchedParts(flat,none,.5,.6,.15,1);
   assert.ok(bare.thin && bare.few && bare.is<.3);
 });
 test('no cut leaves what nobody builds: a long bare strip, or two roofs side by side at odds',()=>{
@@ -89,4 +89,22 @@ test('no cut leaves what nobody builds: a long bare strip, or two roofs side by 
   assert.equal(unbuilt([sloped(part(0,20,0,15,18),11),sloped(part(20,40,0,15,15),10.5)],frame),'torn');
   assert.equal(unbuilt([sloped(part(0,20,0,15,18),11),sloped(part(20,40,0,15,18),11)],frame),'');
   assert.equal(unbuilt([sloped(part(0,20,0,15,18),11),sloped(part(20,40,0,15,11),6)],frame),'');
+});
+test('weighing stops early only where no cut could have won, and changes nothing where one does',()=>{
+  const ring=[[0,0],[40,0],[40,30],[64,30],[64,44],[0,44]],L=[[0,0],[40,0],[40,16],[66,16],[66,28],[40,28],[40,40],[0,40]],tall=gable(12,.5,20,20),low=gable(4,.5,6,22);
+  // Plant and gravel leave a deck uneven: what no cut can mend, so that the limits are met from both sides.
+  const rough=h=>(x,z)=>h(x,z)+(x>3 && x<37 && Math.abs(Math.sin(x*12.9+z*78.2)*43758.5)%1<.47?2.3:0),box=(x,z)=>x<40?14:4;
+  const halls=[[ring,(x,z)=>x<40?14:z<37?4+.25*(z-30):5.75-.25*(z-37)],[ring,box],[ring,rough(box)],[L,(x,z)=>x<40?tall(z):low(z)],[L,rough((x,z)=>x<40?tall(z):low(z))],[L,(x,z)=>x<40?tall(z):5]];
+  let won=0,dropped=0;
+  for (const hall of halls.map(h=>record(...h))) for (const now of [4,9,12,14,16]) for (const [least,part,loss] of [[.3,.75,1],[0,1,1],[.5,.6,.15]]) for (const worth of [1,Infinity]) {
+    const wins=m=>Boolean(m && (!m.thin && m.was-m.is>least && m.is<m.was*part && m.lost<=loss*(m.kept+m.lost) || worth<9 && m.few && m.was-m.is>=worth && m.is<=m.was*HALF));
+    const all=pitchedParts(hall,()=>now,0,Infinity,1,worth<9?0:Infinity),got=pitchedParts(hall,()=>now,least,part,loss,worth);
+    if (!got) {dropped++;assert.ok(!wins(all),`${now} ${least} ${worth}`);continue;}
+    if (wins(got)) {won++;assert.deepEqual(JSON.parse(JSON.stringify(got.done())),JSON.parse(JSON.stringify(all.done())));}
+  }
+  assert.ok(won>8 && dropped>8,`${won} ${dropped}`);
+  // All level, 0.8 m off at best: offered where that gains 1.2 m, dropped where it gains 0.8.
+  const level=now=>pitchedParts(record(ring,rough(box)),()=>now,.5,.6,.15,1);
+  assert.ok(level(14)?.thin);
+  assert.equal(level(16),null);
 });

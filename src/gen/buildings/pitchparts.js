@@ -10,6 +10,7 @@ import {extentOf} from './regularize.js';
 import {heightOf} from './capparts.js';
 
 const WINDOW=2.3,CLERESTORY=1.3,COPING=.8,BARE=60,STEEP=9,PIECES=14,FAR=6,PLAIN=6;
+export const HALF=.5;
 const yOf=(p,u,v)=>p.a*u+p.b*v+p.c;
 
 /**
@@ -37,11 +38,14 @@ function jumps(lattice,{cols,rows,step},planes) {
   return out;
 }
 
-/** How much of a cut at `key`=q between lo and hi lies in the building, and along how much of that its roof jumps: [metres, metres, closeness]. */
-function along(points,walls,key,other,q,lo,hi,step) {
-  const n=Math.max(1,Math.ceil((hi-lo)/step)),side=[new Uint8Array(n),new Uint8Array(n)],wall=new Float64Array(n),at=v=>Math.floor((v-lo)/step);
-  for (const p of points) {const d=p[key]-q,k=at(p[other]);if (k>=0 && k<n && Math.abs(d)<1.6*step) side[d<0?0:1][k]=1;}
-  for (const w of walls) {const d=Math.abs(w[key]-q),k=at(w[other]);if (k>=0 && k<n && d<step) wall[k]=Math.max(wall[k],1-d/step*.5);}
+/** How much of a cut at `key`=q between lo and hi lies in the building, and along how much of that its roof jumps: [metres, metres, closeness]; nothing where fewer than `least` metres of wall stand near it. */
+function along(points,walls,key,other,q,lo,hi,step,least=0) {
+  const n=Math.max(1,Math.ceil((hi-lo)/step)),wall=new Float64Array(n),at=v=>Math.floor((v-lo)/step);
+  let met=0;
+  for (const w of walls) {const d=Math.abs(w[key]-q),k=at(w[other]);if (k>=0 && k<n && d<step) {if (!wall[k]) met++;wall[k]=Math.max(wall[k],1-d/step*.5);}}
+  if (met*step<least) return [0,0,0];
+  const side=[new Uint8Array(n),new Uint8Array(n)];
+  for (const p of points) {const d=p[key]-q;if (Math.abs(d)>=1.6*step) continue;const k=at(p[other]);if (k>=0 && k<n) side[d<0?0:1][k]=1;}
   let inn=0,jump=0,close=0;
   for (let k=0;k<n;k++) if (side[0][k] && side[1][k]) {inn++;if (wall[k]) {jump++;close+=wall[k];}}
   return [inn*step,jump*step,close*step];
@@ -56,7 +60,7 @@ function cutAt(points,walls,box,step,lines) {
       const key=k?'v':'u',other=k?'u':'v',lo=r[k]+BAY,hi=r[k+2]-BAY,drawn=lines[key].filter(q=>q>lo && q<hi);
       const at=[...drawn.map(q=>[q,true]),...[...new Set(own.map(w=>Math.round(w[key]*2)/2))].filter(q=>q>lo && q<hi && !drawn.some(d=>Math.abs(d-q)<step*.8)).map(q=>[q,false])];
       for (const [q,wall] of at) {
-        const [inn,jump,close]=along(mine,own,key,other,q,r[1-k],r[3-k],step),score=close*(wall?1.2:1);
+        const [inn,jump,close]=along(mine,own,key,other,q,r[1-k],r[3-k],step,Math.max(BAY,2*step)),score=close*(wall?1.2:1);
         if (jump>=Math.max(BAY,2*step) && jump>inn*.3 && (!best || score>best.score)) best={score,k,q};
       }
     }
@@ -108,8 +112,8 @@ const steep=planes=>planes.reduce((n,p)=>n+(p.pitch>=STEEP?p.area:0),0),sum=plan
 const middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
 const high=(solids,u,v)=>{let h=-Infinity;for (const s of solids) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));return h;};
 
-/** r: a building's record. -> parts as massParts gives them, some with `pitch` {solids, eave, frame: [cx, cz, angle]} (a finished plan is plain data), or null where it stays as it is. now(u,v): height over the ground of what would be built else. least, loss: how far off that is at the least, and what share of the slopes may go, for any cut to be worth its making. worth: what a cut that loses more of them has to gain (m), with PLAIN parts at most. */
-export function pitchedParts(r,now,least=0,loss=1,worth=Infinity) {
+/** r: a building's record. -> parts as massParts gives them, some with `pitch` {solids, eave, frame: [cx, cz, angle]} (a finished plan is plain data), or null where it stays as it is. now(u,v): height over the ground of what would be built else. least, part, loss: by how much (m) and to what share of itself the error must come down, and what share of the slopes may go, for any cut to be worth its making. worth: what a cut that loses more of them has to gain (m), to HALF of the error and with PLAIN parts at most. */
+export function pitchedParts(r,now,least=0,part=1,loss=1,worth=Infinity) {
   const {b,reg,obs}=r,{frame}=reg,{cells,ground}=obs ?? {};
   if (!cells || !obs.good) return null;
   const lattice=roofLattice(cells,frame,b.outer,b.holes ?? []);
@@ -135,7 +139,7 @@ export function pitchedParts(r,now,least=0,loss=1,worth=Infinity) {
   for (const l of levels.filter(small)) under.rects=[...under.rects,...l.rects];
   groups=levels.filter(l=>!small(l));
   if (groups.length<2) return null;
-  const all=polygonRegion([{outer:reg.ring,holes:b.holes ?? []}]),met=(ring,list)=>list.filter(p=>inside(...frame.world(p.u,p.v),ring));
+  const all=polygonRegion([{outer:reg.ring,holes:b.holes ?? []}]),met=(ring,list)=>{const [a,c,d,e]=boxOf(ring.map(p=>frame.local(...p)));return list.filter(p=>p.u>a-.01 && p.u<d+.01 && p.v>c-.01 && p.v<e+.01 && inside(...frame.world(p.u,p.v),ring));};
   const solids=shapeParts(groups.map(l=>({y:l.y+ground,region:regionIn(all,frame,l.rects)})),ground,STOREY,q=>met(q.ring,seen).length>=met(q.ring,lattice).length*.5);
   if (!solids) return null;
   let was=0,is=0,count=0,kept=0,lost=0,slopes=0,steeps=0,gone=0;
@@ -154,7 +158,10 @@ export function pitchedParts(r,now,least=0,loss=1,worth=Infinity) {
   if (thin && !(few && worth<Infinity)) return null;
   for (const {own} of list) for (const p of own) {count++;was+=Math.min(FAR,Math.abs(now(p.u,p.v)-p.y));}
   if (was<=(thin?worth:least)*count) return null;
-  for (const {s,own,planes,up,sloped:may} of list) {
+  // What stays level first: it costs nothing, and what it leaves wrong may settle the matter. Errors and lost slopes only grow.
+  const most=thin?-1:Math.min(was-least*count,was*part),bold=few?Math.min(was-worth*count,was*HALF):-1;
+  for (const {s,own,planes,up,sloped:may} of [...list.filter(q=>!q.sloped),...list.filter(q=>q.sloped)]) {
+    if ((is>=most || lost>loss*steeps+1e-6) && is>bold+1e-6) return null;
     const deck=middle(own.map(p=>p.y));
     s.y1=Math.max(3,deck+.55);
     let top=()=>deck;
@@ -173,7 +180,7 @@ export function pitchedParts(r,now,least=0,loss=1,worth=Infinity) {
     if (s.pitch) kept+=up;else lost+=up;
     for (const p of own) is+=Math.min(FAR,Math.abs(top(p.u,p.v)-p.y));
   }
-  return {parts:solids,was:was/count,is:is/count,kept,lost,slopes,thin,few,odd:unbuilt(solids,frame),steep:steeps/list.reduce((n,q)=>n+sum(q.planes),1e-9),done:()=>massesOf(shut(solids,frame),frame.angle,ground)};
+  return {parts:solids,was:was/count,is:is/count,kept,lost,slopes,thin,few,odd:()=>unbuilt(solids,frame),steep:steeps/list.reduce((n,q)=>n+sum(q.planes),1e-9),done:()=>massesOf(shut(solids,frame),frame.angle,ground)};
 }
 /**
  * An outline whose bays, cut corners, slight skews and small steps are drawn square, never smaller, so that one plain roof covers them; null

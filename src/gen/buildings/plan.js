@@ -49,7 +49,7 @@ import {massesOf,massParts,nearer,STOREY,oneMass,roofLattice} from './masses.js'
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
 import {lowEave,measuredPitch,pitchRefused,roofLevels,withDeck} from './massroof.js';
-import {pitchedParts,topOf} from './pitchparts.js';
+import {pitchedParts,topOf,HALF} from './pitchparts.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -848,13 +848,16 @@ function stepped(r) {
     return flat?r.f.height-.55:(roof??=under(ownRoof(r) ?? {solids:[],eave:obs.eave}))(u,v);
   };
   // Where the eave is that low three are weighed: one box, one roof and parts. The nearest stands.
-  const [g,k,loss]=flat?[.3,.75,1]:lowEave(r.b,r.f,obs)?[0,1,1]:[.5,.6,.15],m=pitchedParts(r,now,g,loss,1);
-  // A ridge that goes on stays one roof, where the building can have one; what stands in parts already is no worse for slopes.
-  if (!m || m.odd==='torn' && !r.parts && !flat && ownRoof(r)) return null;
-  if (!m.thin && m.slopes && m.was-m.is>g && m.is<m.was*k && m.lost<=loss*(m.kept+m.lost)) return m.done();
+  const [g,k,loss]=flat?[.3,.75,1]:lowEave(r.b,r.f,obs)?[0,1,1]:[.5,.6,.15],m=pitchedParts(r,now,g,k,loss,r.campus?.age?1:Infinity);
+  if (!m) return null;
+  const sloped=!m.thin && m.slopes && m.was-m.is>g && m.is<m.was*k && m.lost<=loss*(m.kept+m.lost);
   // Or what it gains speaks for itself: a metre, and half of the miss. A hall under slopes does not become a heap of boxes for it.
   // Only halls: their kit goes round every part, where a shop or a block of flats would lose its fronts.
-  return r.campus?.age && !m.odd && m.few && m.was-m.is>=1 && m.is<=m.was*.5 && (m.slopes || flat || r.parts || m.steep<=.5)?m.done():null;
+  if (!sloped && !(r.campus?.age && m.few && m.was-m.is>=1 && m.is<=m.was*HALF && (m.slopes || flat || r.parts || m.steep<=.5))) return null;
+  const odd=m.odd();
+  // A ridge that goes on stays one roof, where the building can have one; what stands in parts already is no worse for slopes.
+  if (odd==='torn' && !r.parts && !flat && ownRoof(r)) return null;
+  return sloped || !odd?m.done():null;
 }
 function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);

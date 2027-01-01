@@ -15,6 +15,13 @@ import {scale,ROOF} from './style.js';
 import {fits,overlapsRect} from '../rooftop/geometry.js';
 import {FREE} from './campus-kit.js';
 
+// The wings of an outline are asked for when a hall is planned and again when it is drawn: found once. Nobody writes to them.
+const wings=new WeakMap();
+const wingsOf=(ring,o,find)=>{
+  const key=o.maxWings+'/'+(o.cell ?? ''),had=wings.get(ring) ?? new Map();
+  if (!had.has(key)) {had.set(key,find(ring,o));wings.set(ring,had);}
+  return had.get(key);
+};
 /**
  * Pitched solids over a rectilinear plan, floor-relative, or null.
  * o: {eave, slope, hip, over, maxWings, maxSpan, cover}
@@ -22,7 +29,7 @@ import {FREE} from './campus-kit.js';
 export function pitchedSolids(p,{eave,slope,hip=false,over=.45,maxWings=10,cover=.97,maxRise=4.2}) {
   const {reg,obs}=p;
   if (!reg.orthogonal) return turnedSolids(p,{eave,slope,hip,over,maxRise});
-  const dec=decompose(reg.local,{maxWings});
+  const dec=wingsOf(reg.local,{maxWings},decompose);
   if (!dec || dec.coverage<cover) return null;
   const form=!obs?.good && p.kind!=='barn' && mappedForm(p.b);
   if (form==='flat') return null;
@@ -289,7 +296,7 @@ export const pitchStyle=p=>p.finish.roof.code===ROOF.seam?{...p.style,roof:p.fin
 function turnedSolids(p,{eave,slope,hip,over,maxRise}) {
   const {reg,obs}=p,A=Math.abs(area(reg.ring));
   if (A<500 || A>14000 || !(p.finish.painted || obs?.good && !obs.flat)) return null;
-  const dec=decomposeSkew(reg.local,{cell:Math.max(.6,Math.sqrt(A)/70),maxWings:8}),gaps=(p.b.holes ?? []).map(h=>h.map(q=>reg.frame.local(...q)));
+  const dec=wingsOf(reg.local,{cell:Math.max(.6,Math.sqrt(A)/70),maxWings:8},decomposeSkew),gaps=(p.b.holes ?? []).map(h=>h.map(q=>reg.frame.local(...q)));
   if (!dec || dec.coverage<.88) return null;
   const solids=[];
   for (const w of dec.wings) {
