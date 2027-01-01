@@ -15,6 +15,8 @@ const nameOf=e=>String(e.name || e.osm || e.id);
 const carries=e=>!e.freeway && !e.bridge && !e.link && !e.tunnel && (e.service==='alley' || !isMinor(e));
 /** Metres between poles: on town streets, down alleys, through open country. */
 const TOWN=40,ALLEY=34,COUNTRY=60;
+/** How far past the curve of the kerb a corner's pole or lamp stands, m. */
+const PAST=3;
 /** The longest span strung, m, but in the country. */
 const LONGEST=76;
 /** Heights above the ground of the crossarm's insulators, of a single phase's pin, and of the house supply with the cables under it. */
@@ -50,6 +52,30 @@ export function streets(edges) {
   return out;
 }
 
+/** The usual side of a street at p, h its hashed name: one compass direction for all of its length, the same from every tile. */
+export const usual=(p,h)=>{const a=(h&1?22.5:202.5)*Math.PI/180;return -p.dz*Math.sin(a)+p.dx*Math.cos(a)>=0?1:-1;};
+
+/** Where other streets meet a line: [{s,node,through,at}]; at: metres along it to the corner's pole or lamp, just past the curve of the kerb on
+ *  the longer side of the junction; through: the line goes on past it. legs: node -> the streets there. */
+export function cornersOf(line,legs) {
+  const {pieces}=line,own=new Set(pieces.map(p=>p.edge)),last=pieces.at(-1),out=[];
+  const ends=[...pieces.map(({edge,turned,s})=>[s,turned?edge.b:edge.a]),[line.length,last.turned?last.edge.a:last.edge.b]];
+  for (const [i,[s,node]] of ends.entries()) {
+    if (![...legs.get(node) ?? []].some(e=>!own.has(e))) continue;
+    // ahead: the piece that starts here; back: the one that ends here.
+    const ahead=pieces[i],back=pieces[i-1],on=!back || ahead && (ahead.edge.length>back.edge.length+.1 || Math.abs(ahead.edge.length-back.edge.length)<=.1 && ahead.edge.id<back.edge.id)?ahead:back;
+    const trim=(on.edge.a===node?on.edge.trimA:on.edge.trimB) || 0,step=Math.min(on.edge.length/2,trim+PAST);
+    out.push({s,node,through:s>1 && s<line.length-1,at:s+(on===ahead?step:-step)});
+  }
+  return out;
+}
+/** node -> the edges that meet there. */
+export function legsOf(edges) {
+  const legs=new Map();
+  for (const e of edges) for (const n of [e.a,e.b]) if (n) {if (!legs.has(n)) legs.set(n,new Set());legs.get(n).add(e);}
+  return legs;
+}
+
 /** The stretches of a line inside a box: [{from,to,enters,leaves}], in metres along it; enters, leaves: it goes on beyond the border. */
 export function inside(points,[w,n,e,s]) {
   const out=[],within=(x,z)=>x>=w && x<e && z>=n && z<s;
@@ -72,8 +98,11 @@ export function inside(points,[w,n,e,s]) {
   return out.filter(r=>r.to-r.from>4);
 }
 
-export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnder,lit}) {
+/** wants: where the side streets' lamps belong, [{edge,p}]; each hangs on the nearest pole of its own street that is close enough.
+ *  -> {lamps: names of the main streets lit so, hung: the wants that hang on a pole} */
+export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnder,lit,wants=[]}) {
   const {rows}=put,{vectors,network}=tile,setting=streetSettings(tile),near=network.edges.filter(e=>overlaps(e.box,tile.bounds,66));
+  const legs=legsOf(near.filter(e=>carries(e) && e.service!=='alley'));
   const lines=streets(near),wires=tile.lidar?.wires ?? [],mapped=vectors.utilityLines ?? [],drawn=[],lamps=new Set();
   const stamp=(x,z,salt)=>{const [u,v]=fixedOf(x,z,tile.origin);return hashPoint(Math.round(u),Math.round(v),salt);};
   const told=new Map(),odds=edge=>{if (!told.has(edge)) told.set(edge,overheadShare(edge,setting(edge)));return told.get(edge);};
@@ -95,8 +124,6 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
     const side=score('1')>=score('-1')?1:-1;
     return score(side)>=2?{side,poles:poles[side]}:null;
   }
-  // The usual side of a street: one compass direction for all of its length, the same from every tile.
-  const usual=(p,h)=>{const a=(h&1?22.5:202.5)*Math.PI/180;return -p.dz*Math.sin(a)+p.dx*Math.cos(a)>=0?1:-1;};
   /** The other carriageways of the same street: the line then stands on the outer side of one of the two. */
   const twins=line=>line.pieces[0].edge.oneway?lines.filter(o=>{
     if (o===line || o.name!==line.name || !o.pieces[0].edge.oneway) return false;
@@ -147,7 +174,10 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
       const lead=e=>Math.max(4,e+3),head=pieceAt(line,part.from),tail=pieceAt(line,part.to-.1);
       const start=known[0]?.s<part.from+24?null:enters?border(part.from):stand(part.from+lead(head.turned?head.edge.trimB:head.edge.trimA),[0,3,6,9],sideAt(mid));
       const finish=known.at(-1)?.s>part.to-24?null:leaves?border(part.to):stand(part.to-lead(tail.turned?tail.edge.trimA:tail.edge.trimB),[0,-3,-6,-9],sideAt(mid));
-      const fixed=[start,...known,finish].filter(Boolean).filter((q,i,all)=>!i || q.s-all[i-1].s>6);
+      // In town a pole stands at every corner: of 2,487 corners on streets with a line 92 in 100 had one within 14 m.
+      const held=[start,...known,finish].filter(Boolean).map(q=>q.s),corner=lane || country?[]:cornersOf(line,legs).filter(c=>c.at>part.from+CLOSE && c.at<part.to-CLOSE && !held.some(s=>Math.abs(s-c.at)<CLOSE))
+        .map(c=>stand(c.at,[0,2,4,6].map(d=>c.at<c.s?-d:d),sideAt(mid))).filter(Boolean);
+      const fixed=[start,...[...known,...corner].sort((a,b)=>a.s-b.s),finish].filter(Boolean).filter((q,i,all)=>!i || q.s-all[i-1].s>6);
       const between=side=>{
         const poles=[];
         let missed=0;
@@ -219,6 +249,16 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
     if (best) string(a,best.b,{three:a.set.three && best.b.set.three,step:40});
   }
 
+  // A side street's lamp hangs on the pole nearest to where it belongs.
+  const arms=new Map(),hung=new Set();
+  for (const want of wants) {
+    let best=null;
+    for (const set of drawn) if (!set.lane && !set.country && set.line.name===nameOf(want.edge)) for (const q of set.poles) {
+      const d=Math.hypot(q.spot[0]-want.p.x,q.spot[1]-want.p.z)-q.edge.half;
+      if (q.pull && !arms.has(q) && d<ARM_REACH && (!best || d<best.d)) best={q,d};
+    }
+    if (best) arms.set(best.q,want);
+  }
   const supports=new Map();
   for (const set of drawn) set.poles.forEach((q,i)=>{
     if (!q.pull || supports.has(q.spot.join())) return;
@@ -233,14 +273,20 @@ export function poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnde
     // A pole pulled one way is held from the other.
     const gx=-q.pull.reduce((n,p)=>n+p[0],0),gz=-q.pull.reduce((n,p)=>n+p[1],0),g=Math.hypot(gx,gz);
     if (g>.3 && !q.border && tile.surfaceAt(x+gx/g*3.9,z+gz/g*3.9)==='ground' && put.clear(x+gx/g*3.9,z+gz/g*3.9,1)) rows.add('pole.guy',x,y,z,Math.atan2(gx/g,gz/g));
-    if (!set.lane && !set.country && (set.three?h3(set.h):true) && (set.poles[0].edge.rank>=5 || i%2===0) && lit(q.edge,q.p,q.spot)) {
+    if (set.lane || set.country) return;
+    const main=q.edge.rank>=5,want=main?null:arms.get(q);
+    if ((main?!set.three || h3(set.h):want) && lit(q.edge,q.p,q.spot)) {
       rows.add('pole.arm',x,y,z,Math.atan2(-q.rx,-q.rz));
-      lamps.add(set.line.name);
+      if (main) lamps.add(set.line.name); else hung.add(want);
     }
   });
   serviceDrops(tile,rows,[...supports.values()],roofs);
-  return {lamps,drawn,strung};
+  return {lamps,hung,drawn,strung};
 }
+/** A corner has no pole of its own where another stands this near, m. */
+const CLOSE=16;
+/** How far along the street from where a lamp belongs its pole may stand, m: half a span and a little. */
+const ARM_REACH=24;
 const h3=h=>(h>>>4)%5<3;
 // Tens of metres with wire beside a stretch before the point cloud is believed: at least this many, and this share of its length.
 const LEAST=4,SHARE=.25;

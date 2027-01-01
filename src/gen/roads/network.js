@@ -389,7 +389,7 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   const nodes=new Map();
   const node=k=>{
     const [x,z]=places.get(k).p;
-    if (!nodes.has(k)) nodes.set(k,{key:k,x,z,edges:[]});
+    if (!nodes.has(k)) nodes.set(k,{key:k,x,z,mapped:mapped.get(k),edges:[]});
     return nodes.get(k);
   };
   // Split at every place another road also uses.
@@ -411,6 +411,8 @@ export function buildNetwork(roads,imagery,buildings=[],box=null,origin=null,pla
   }
   // Each street followed straight on through its pieces is one smooth curve (curves.js); nodes it passes move onto it.
   for (const piece of pieces) piece.asMapped=piece.points;
+  // Far off, where a street is known to a different length, tiles may smooth it a little differently: what is counted asks for the mapped spot.
+  const mapped=new Map([...places].map(([k,{p}])=>[k,p]));
   smoothPieces(pieces,places);
   const edges=[],named=new Set();
   for (const piece of pieces) {

@@ -17,6 +17,7 @@ import {isMinor} from '../roads/network.js';
 import {signalSpan,walkSignals,signalSite,medianMarker,splitterMarker,stopSite} from './signals.js';
 import {Sink} from '../buildings/mesh.js';
 import {poleLines} from './pole-lines.js';
+import {sideLamps} from './side-lamps.js';
 import {distributionPoles,relayCabinet,transformer} from './distribution.js';
 import {contactLines} from './contact.js';
 import {warningSigns} from './warnings.js';
@@ -340,23 +341,41 @@ export function generateProps(tile) {
   contactLines(tile,put,edges.filter(e=>overlaps(e.box,tile.bounds,40)));
   const shopWalk=shopStreet(put);
   // The lines before the lamps: a street with poles hangs its lamps on them.
-  const {lamps:onPoles}=poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnder,
+  const lampStreet=edge=>edge.density>=.6 || edge.facts?.tags?.lit==='yes';
+  const wants=sideLamps(edges,(x,z)=>tile.housing?.at?.(x,z)?.year ?? null,vectors.built).filter(q=>overlaps([q.p.x,q.p.z,q.p.x,q.p.z],tile.bounds,40) && lampStreet(q.edge));
+  // One tile hangs and draws a lamp: the one that holds its place on the street. Its neighbour only keeps the spot free.
+  const mine=wants.filter(q=>own(q.p.x,q.p.z)),theirs=wants.filter(q=>!own(q.p.x,q.p.z));
+  const {lamps:onPoles,hung}=poleLines(tile,put,{names,mappedPoles,roofs,throughRoof,tallUnder,wants:mine,
     lit:(edge,p,spot)=>edge.density>=.6 && lampFrontage(edge,p,fields,roofs) && !illuminated(...spot,30)});
+  // Side streets: at the corners first, before the main street spaces its own past them.
+  for (const want of [...mine,...theirs]) {
+    if (hung.has(want)) continue;
+    const {edge,d,p,side}=want;
+    if (!lampFrontage(edge,p,fields,roofs,nearMast(p.x,p.z,28))) continue;
+    for (const move of [0,3,-3,6,-6]) {
+      const q=pointAt(edge.points,Math.max(1,Math.min(edge.length-1,d+move))),rx=-q.dz*side,rz=q.dx*side;
+      const spot=put.settle('lamp.residential',q.x+rx*(edge.half+.75),q.z+rz*(edge.half+.75),rx,rz,{max:2.6});
+      if (!spot || !clear(...spot,1.5) || nearMast(...spot,8)) continue;
+      if (!own(p.x,p.z)) put.reserve('lamp.residential',spot);
+      else if (!illuminated(...spot,30)) put.stand('lamp.residential',spot,Math.atan2(-rx,-rz),{},.1,8);
+      break;
+    }
+  }
   for (const edge of edges) {
     if (edge.bridge || edge.link || !overlaps(edge.box,tile.bounds,20)) continue;
     if (isMinor(edge)) continue;
     const urban=edge.density>=.6,major=edge.rank>=5;
     const seed=hashPoint(...fixedOf(edge.a.x,edge.a.z,tile.origin),5);
     const along=(every,phase,f)=>{for (let d=every*phase;d<edge.length-6;d+=every) if (d>edge.trimA+7 && d<edge.length-edge.trimB-7) f(pointAt(edge.points,d),d);};
-    // Lamps: staggered on arterials, sparse on residential streets. Skip where the map already has them.
+    // Lamps of the main streets, staggered. Skip where the map already has them.
     const lit=edge.facts?.tags?.lit==='yes';
-    if ((urban || lit) && !edge.freeway && !onPoles.has(String(edge.name || edge.osm || edge.id))) {
-      const gap=major?44:edge.density>2.5?52:78;
+    if (major && (urban || lit) && !edge.freeway && !onPoles.has(String(edge.name || edge.osm || edge.id))) {
+      const gap=44;
       let k=0;
       along(gap,.5,(p,d)=>{
-        const side=major && !edge.oneway?(k%2?1:-1):seed%2?1:-1;
+        const side=!edge.oneway?(k%2?1:-1):seed%2?1:-1;
         k++;
-        const kind=major?'lamp.street':'lamp.residential',off=edge.half+.75;
+        const kind='lamp.street',off=edge.half+.75;
         const served=nearMast(p.x,p.z,28);
         if (!lampFrontage(edge,p,fields,roofs,served)) return;
         // Move an inferred post clear of the signal shoe without

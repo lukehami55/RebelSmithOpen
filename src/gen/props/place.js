@@ -71,10 +71,16 @@ export class Placer {
   /** Records the piece; emits it where this tile owns the spot. */
   place(kind,at,yaw,options,r=.09,h=3) {
     if (!at || !this.space.known(...at)) return false;
+    if (this.own(...at)) return this.stand(kind,at,yaw,options,r,h);
+    this.space.claim(footOf(kind)[0],shapeOf(kind,...at,yaw),{id:kind,y1:footOf(kind)[2]*(options?.sy ?? 1)});
+    this.taken.push(at);
+    return false;
+  }
+  /** Records and emits the piece, whoever owns the spot: for one that another rule gives to this tile. */
+  stand(kind,at,yaw,options,r=.09,h=3) {
     const {tile}=this,[cls,,tall]=footOf(kind),[x,z]=at;
     this.space.claim(cls,shapeOf(kind,x,z,yaw),{id:kind,y1:tall*(options?.sy ?? 1)});
     this.taken.push(at);
-    if (!this.own(x,z)) return false;
     const y=tile.height(x,z),palette=finishes[kind];
     if (palette && !options?.tint) {
       const [u,v]=fixedOf(x,z,tile.origin),index=hashPoint(Math.floor(u/240),Math.floor(v/240),53)%palette.length;
