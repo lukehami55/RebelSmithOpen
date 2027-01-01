@@ -19,14 +19,14 @@ function distance(x,z,ring) {
 }
 const middle=list=>{list.sort((a,b)=>a-b);return list[list.length>>1];};
 
-/** What stands along a path: {kind,box,outer} of every building that counts. */
+/** What stands along a path: {kind,box,outer,holes} of every building that counts. */
 export function besidePath(tile,box) {
   const out=[];
   if (!tile.imagery?.ndvi || !tile.buildingPlan) return out;
   for (const f of tile.vectors.built ?? []) {
     if (f.solid===false || !f.outer || !overlaps(f.box,box,SHOPS+12)) continue;
     const kind=tile.buildingPlan.byId.get(f.id)?.kind;
-    if (kind==='mainstreet' || TRADE.has(kind) || HOMES.has(kind)) out.push({kind,box:f.box,outer:f.outer});
+    if (kind==='mainstreet' || TRADE.has(kind) || HOMES.has(kind)) out.push({kind,box:f.box,outer:f.outer,holes:[]});
   }
   return out.some(f=>!HOMES.has(f.kind))?out:[];
 }

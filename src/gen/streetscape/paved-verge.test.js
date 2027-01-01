@@ -63,3 +63,6 @@ test('paving and turf meet without a hole, and a crown or a car makes no bed',()
   assert.ok(Math.abs(end-4)<4,`ends at ${end}`);
   assert.equal(whole.pavedVerges.length,1);
 });
+test('a walk that runs under a building is beside it',()=>{
+  assert.ok(along([['office',0,-3]],lawnBehind).pavedVerges.length>0);
+});
