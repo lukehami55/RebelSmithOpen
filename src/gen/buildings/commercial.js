@@ -1,7 +1,6 @@
 import {hashString} from '../../core/rng.js';
 import {commercialType,recipeById} from '../brands/catalogue.js';
 import {inside} from './poly.js';
-import {floorHeight,floorsIn} from './floors.js';
 
 export function constructionYear(b) {
   // sourceYear is the date of the map observation, never construction.
@@ -140,6 +139,6 @@ export function historicRows(records,housing) {
     const levels=row.map(n=>n.f.levels || (n.f.height?floors(n.f.height):0)).filter(Boolean).sort((a,b)=>a-b);
     const typical=levels[(levels.length-1)>>1] || 2;
     const storeys=f.levels || (f.height?floors(f.height):typical),line=storeys*3.8+.9;
-    f.cornice={storeys,floors:f.levels || !f.height?storeys:floorsIn(f.height,floorHeight('mainstreet'),{cap:3}),height:f.height>3?f.height:line+[0,.35,-.3,.6,0,-.45,.2][hashString(String(r.b.id ?? ''))%7]};
+    f.cornice={storeys,height:f.height>3?f.height:line+[0,.35,-.3,.6,0,-.45,.2][hashString(String(r.b.id ?? ''))%7]};
   }
 }

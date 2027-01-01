@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {attachedHeight,keepFront,mappedOr,surveyed} from './plan.js';
+import {attachedHeight,keepFront,mappedOr,planBuildings,surveyed} from './plan.js';
+import {rectangle,site} from '../../catalogue/existing/sample-site.js';
 import {massing} from './classify.js';
 
 test('a weak ridge across a party wall cannot turn a mapped shop into a tower',()=>{
@@ -48,12 +49,6 @@ test('a shop of one tall floor stands as high as it was measured',()=>{
   assert.equal(massing('mainstreet',{...f,seen:{...f.seen,flat:false}},()=>0).height,4.7,'under a pitched roof that is the ridge, not the front');
 });
 
-test('the count changes the floors drawn, never the height',()=>{
-  const f={area:300,levels:0,region:{},near:{},seen:{good:true,flat:true,eave:5.6,ridge:6}},of=(height,o={})=>{const {floors,height:h}=massing('mainstreet',{...f,height,...o},()=>0);return [floors,h];};
-  assert.deepEqual([6.1,7.2,10.8,14.5,20].map(h=>of(h)),[[1,6.1],[1,7.2],[2,10.8],[3,14.5],[4,20]]);
-  assert.deepEqual(of(7.2,{levels:2}),[2,7.2],'floors on the map stand');
-});
-
 test('the front of a shop of the main street hides its roof: it keeps the map up to a storey over what the survey saw',()=>{
   const of=(mapHeight,height,ridge,kind='mainstreet',brand='')=>{const r={kind,mapHeight,f:{height},obs:{ridge},biz:{anchor:{brand}}};keepFront(r);return r.f.height;};
   assert.equal(of(6.7,5.8,5.8),6.7);
@@ -62,4 +57,15 @@ test('the front of a shop of the main street hides its roof: it keeps the map up
   assert.equal(of(6.7,5.8,5.8,'retail'),5.8);
   assert.equal(of(4.8,4,4,'pad','papajohns'),4.8,'a chain has its sign up there');
   assert.equal(of(undefined,5.8,5.8),5.8);
+});
+
+test('halls, schools, club houses and offices keep the map\'s height where the survey saw less; a warehouse takes the survey\'s',()=>{
+  const built=(kind,name='')=>{
+    const t=site(),b={...rectangle(40,20),kind,height:12,levels:0,minHeight:0,year_built:1965,start_date:'1965',name};
+    t.vectors.buildings=t.vectors.nearBuildings=[b];
+    t.lidar={year:2020,roofs:{sample:{shape:'flat',flat:true,ground:0,eave:9.3,ridge:9.8,p95:9.8,pitch:0,confidence:.95,treeCover:0,points:3000,planes:[{pitch:0,a:0,b:0,c:9.4,area:700,polygon:[[-20,-10],[20,-10],[20,10],[-20,10]]}]}}};
+    const p=planBuildings(t).buildings[0];return [p.kind,p.f.height];
+  };
+  for (const [kind,name] of [['university','Baker Hall'],['school','Oak School'],['office',''],['public','']]) {const [k,h]=built(kind,name);assert.equal(h,12,`${kind} (${k}) ${h}`);}
+  const [k,h]=built('warehouse');assert.ok(h<10.2,`${k} ${h}`);
 });

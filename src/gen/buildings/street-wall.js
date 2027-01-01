@@ -3,7 +3,6 @@
 // park next door or the shade of the trees says of a single building. Pure: records with their faces in, shares and kinds out.
 import {recipeById} from '../brands/catalogue.js';
 import {premisesTrade} from './premises.js';
-import {floorHeight,floorsIn} from './floors.js';
 
 const HALF=60,CELL=50;
 /** Outlines this near are drawn of walls that touch, m. */
@@ -123,8 +122,6 @@ export function wallFront(r) {
   // A chain looks like itself, in a row as on its own lot; and what touches no neighbour is left what it was taken for alone: of the buildings judged
   // by eye nearly every one wrongly made a shop of the row stood free.
   if (brand?.match || ownHouse(r) || !(F.run>1 || f.near.gap<=TOUCH)) return -1;
-  // A large or high block that shares no wall is no shop of the row because one stands close by: something must be sold there for certain.
-  if (!sure && F.run<2 && (f.area>900 || (f.levels || floorsIn(f.height || 0,floorHeight('mainstreet')))>2)) return -1;
   // A home among shops stays a home: under a pitched roof, in a zone of homes, or by itself with nothing known to be sold there.
   if (!sure && (f.zone.residential || HOMES.test(f.kind) || f.seen?.good && !f.seen.flat || F.trade<.3 && f.near.gap>4)) return -1;
   // Among homes the wall alone says little: a terrace stands at the walk as shops do, wall to wall. There must be a counter in it, or it is one flat
