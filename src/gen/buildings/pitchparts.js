@@ -8,7 +8,7 @@ import {measuredPitch} from './massroof.js';
 import {BAY,STOREY,massesOf,regionIn,roofLattice,shapeParts} from './masses.js';
 import {extentOf} from './regularize.js';
 
-const STEEP=9,PIECES=14,FAR=6;
+const STEEP=9,PIECES=14,FAR=6,PLAIN=6;
 const yOf=(p,u,v)=>p.a*u+p.b*v+p.c;
 
 /**
@@ -107,8 +107,8 @@ const steep=planes=>planes.reduce((n,p)=>n+(p.pitch>=STEEP?p.area:0),0),sum=plan
 const middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
 const high=(solids,u,v)=>{let h=-Infinity;for (const s of solids) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));return h;};
 
-/** r: a building's record. -> parts as massParts gives them, some with `pitch` {solids, eave, frame: [cx, cz, angle]} (a finished plan is plain data), or null where it stays as it is. now(u,v): height over the ground of what would be built else. least, loss: how far off that is at the least, and what share of the slopes may go, for any cut to be worth its making. */
-export function pitchedParts(r,now,least=0,loss=1) {
+/** r: a building's record. -> parts as massParts gives them, some with `pitch` {solids, eave, frame: [cx, cz, angle]} (a finished plan is plain data), or null where it stays as it is. now(u,v): height over the ground of what would be built else. least, loss: how far off that is at the least, and what share of the slopes may go, for any cut to be worth its making. worth: what a cut that loses more of them has to gain (m), with PLAIN parts at most. */
+export function pitchedParts(r,now,least=0,loss=1,worth=Infinity) {
   const {b,reg,obs}=r,{frame}=reg,{cells,ground}=obs ?? {};
   if (!cells || !obs.good) return null;
   const lattice=roofLattice(cells,frame,b.outer,b.holes ?? []);
@@ -148,9 +148,11 @@ export function pitchedParts(r,now,least=0,loss=1) {
     steeps+=up;if (!sloped) gone+=up;
   }
   // Roofs are dear to fit: first whether there is anything to win.
-  if (gone>loss*steeps || list.every(q=>!q.sloped)) return null;
+  const thin=gone>loss*steeps || list.every(q=>!q.sloped),whole=list.reduce((n,q)=>n+q.s.area,0);
+  const few=list.length<=PLAIN && list.every(q=>q.s.area>=.05*whole) && seen.length>=Math.max(60,.6*lattice.length);
+  if (thin && !(few && worth<Infinity)) return null;
   for (const {own} of list) for (const p of own) {count++;was+=Math.min(FAR,Math.abs(now(p.u,p.v)-p.y));}
-  if (was<=least*count) return null;
+  if (was<=(thin?worth:least)*count) return null;
   for (const {s,own,planes,up,sloped:may} of list) {
     const deck=middle(own.map(p=>p.y));
     s.y1=Math.max(3,deck+.55);
@@ -159,7 +161,8 @@ export function pitchedParts(r,now,least=0,loss=1) {
       const found=formOf(r,s,planes,own);
       if (found) {
         const off=f=>own.reduce((n,p)=>n+Math.min(FAR,Math.abs(f(p.u,p.v)-p.y)),0),sloped=(u,v)=>Math.max(found.eave,high(found.solids,u,v));
-        if (off(sloped)<off(top)*.8) {
+        // A part all but wholly under slopes keeps them where a flat top is no nearer.
+        if (off(sloped)<off(top)*(up>.6*sum(planes)?1:.8)) {
           top=sloped;slopes++;
           const ridge=Math.max(...found.solids.map(ridgeOf));
           Object.assign(s,{shape:'gabled',y1:ridge,rh:ridge-found.eave,pitch:{...found,frame:[frame.cx,frame.cz,frame.angle]},flatSaid:false,roofed:true});
@@ -169,7 +172,7 @@ export function pitchedParts(r,now,least=0,loss=1) {
     if (s.pitch) kept+=up;else lost+=up;
     for (const p of own) is+=Math.min(FAR,Math.abs(top(p.u,p.v)-p.y));
   }
-  return {parts:solids,was:was/count,is:is/count,kept,lost,slopes,done:()=>massesOf(shut(solids,frame),frame.angle,ground)};
+  return {parts:solids,was:was/count,is:is/count,kept,lost,slopes,thin,few,steep:steeps/list.reduce((n,q)=>n+sum(q.planes),1e-9),done:()=>massesOf(shut(solids,frame),frame.angle,ground)};
 }
 /**
  * An outline whose bays, cut corners, slight skews and small steps are drawn square, never smaller, so that one plain roof covers them; null

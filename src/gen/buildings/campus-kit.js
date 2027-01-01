@@ -294,7 +294,7 @@ export function campusWall(look,w) {
       const m=Math.min(1.4,len*.12);
       flat(0,m,lo,hi);flat(len-m,len,lo,hi);
       // Tall sashes one above the other in the boiler hall, bare brick at the back.
-      if (role==='rear' && !w.open || len<7) flat(m,len-m,lo,hi);else win(m,len-m,lo,hi);
+      if (role==='rear' && !w.open || S.len<7 || len<3.4) flat(m,len-m,lo,hi);else win(m,len-m,lo,hi);
     } else if (use==='rec') {
       const sill=Math.max(lo,hi-Math.min(3,H*.3));
       if (look.foot) {

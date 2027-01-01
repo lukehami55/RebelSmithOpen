@@ -784,8 +784,11 @@ function stepped(r) {
     return flat?r.f.height-.55:(roof??=under(ownRoof(r) ?? {solids:[],eave:obs.eave}))(u,v);
   };
   // Where the eave is that low three are weighed: one box, one roof and parts. The nearest stands.
-  const [g,k,loss]=flat?[.3,.75,1]:lowEave(r.b,r.f,obs)?[0,1,1]:[.5,.6,.15],m=pitchedParts(r,now,g,loss);
-  return m && m.slopes && m.was-m.is>g && m.is<m.was*k && m.lost<=loss*(m.kept+m.lost)?m.done():null;
+  const [g,k,loss]=flat?[.3,.75,1]:lowEave(r.b,r.f,obs)?[0,1,1]:[.5,.6,.15],m=pitchedParts(r,now,g,loss,1);
+  if (!m) return null;
+  if (!m.thin && m.slopes && m.was-m.is>g && m.is<m.was*k && m.lost<=loss*(m.kept+m.lost)) return m.done();
+  // Or what it gains speaks for itself: a metre, and half of the miss. A hall under slopes does not become a heap of boxes for it.
+  return m.few && m.was-m.is>=1 && m.is<=m.was*.5 && (m.slopes || flat || r.parts || m.steep<=.5)?m.done():null;
 }
 function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
