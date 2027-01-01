@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {attachedHeight,mappedOr,surveyed} from './plan.js';
+import {attachedHeight,keepFront,mappedOr,surveyed} from './plan.js';
 import {massing} from './classify.js';
 
 test('a weak ridge across a party wall cannot turn a mapped shop into a tower',()=>{
@@ -45,4 +45,15 @@ test('a shop of one tall floor stands as high as it was measured',()=>{
   assert.equal(massing('mainstreet',f,()=>0).height,6.1);
   assert.equal(massing('mainstreet',{...f,seen:{...f.seen,good:false}},()=>0).height,4.7);
   assert.equal(massing('mainstreet',{...f,height:7.2},()=>0).storeys,2);
+  assert.equal(massing('mainstreet',{...f,seen:{...f.seen,flat:false}},()=>0).height,4.7,'under a pitched roof that is the ridge, not the front');
+});
+
+test('the front of a shop of the main street hides its roof: it keeps the map up to a storey over what the survey saw',()=>{
+  const of=(mapHeight,height,ridge,kind='mainstreet',brand='')=>{const r={kind,mapHeight,f:{height},obs:{ridge},biz:{anchor:{brand}}};keepFront(r);return r.f.height;};
+  assert.equal(of(6.7,5.8,5.8),6.7);
+  assert.equal(of(8.4,5.5,9.1),8.4);
+  assert.equal(of(16.2,5.2,11.4),5.2,'a storey and more');
+  assert.equal(of(6.7,5.8,5.8,'retail'),5.8);
+  assert.equal(of(4.8,4,4,'pad','papajohns'),4.8,'a chain has its sign up there');
+  assert.equal(of(undefined,5.8,5.8),5.8);
 });

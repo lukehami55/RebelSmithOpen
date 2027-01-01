@@ -6,8 +6,8 @@ import {WALL,mix,scale} from './style.js';
 
 const ADOBE=['#c9a27a','#bd9468','#d0ad88','#b98a63','#c4a283','#a97f5c'].map(rgb),TRIMS=['#e6e1d6','#d8cfbd','#4d4a45','#2f3b36','#3a3f52','#6a3b33','#7b6b55'].map(rgb);
 // What the fronts of a place are coloured where its large buildings are of red brick, tan brick, stone, or plaster and concrete (wall-stock.js): by
-// eye on open street photos of 449 fronts in 56 towns. Families: red, brown, buff, white, grey, dark, painted.
-const MIX=[[53,15,9,14,3,2,4],[13,31,26,9,7,7,7],[10,8,47,9,4,5,17],[6,4,41,23,10,3,14]];
+// eye on open street photos of 188 fronts in 21 towns. Families: red, brown, buff, white, grey, dark, painted.
+const MIX=[[54,13,10,20,2,1,1],[12,32,27,11,8,9,5],[8,7,48,11,5,5,13],[6,4,42,22,14,3,6]];
 const AWNINGS=['#6a2e2a','#2f4a3c','#2b3f5c','#8a6a3a','#3a3a3c','#7a3f2a','#d8d2c4'].map(rgb),SHOP=['#2d2f31','#3d4a3f','#2d3d52','#5a2f2b','#6a5a44','#e4dfd3','#7a7f80','#42342a'].map(rgb);
 /** How common each kind of front is. */
 const LOOKS={

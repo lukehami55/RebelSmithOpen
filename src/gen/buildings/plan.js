@@ -257,7 +257,7 @@ export function planBuildings(tile) {
     r.kind=sites.has(r.b)?'church':kindOf(r.f,r.b.height || 0);
     if (r.kind==='church') r.worship=sites.get(r.b) ?? worshipStyle(r.b);
     else {
-      if (!r.parts && r.obs?.good && !HOMELY.has(r.kind)) r.f.height=surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year);
+      if (!r.parts && r.obs?.good && !HOMELY.has(r.kind)) lowerTo(r,surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year));
       if (letters.has(r)) r.b={...r.b,name:letters.get(r)};
       // What is no larger than a home stays one, with the letters on it.
       r.letters=r.kind==='house' && homeSized(r)?lettersOf(r.b.name):null;
@@ -266,7 +266,7 @@ export function planBuildings(tile) {
     if (r.parts && !wantsParts(r.parts,r.b,r.kind)) {
       // One mass: its height is the building's, unless the survey saw it.
       if (r.obs) r.f.height=mappedOr(r.b,r.obs.ridge,r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,4.5));
-      if (r.obs?.good && !HOMELY.has(r.kind)) r.f.height=surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year);
+      if (r.obs?.good && !HOMELY.has(r.kind)) lowerTo(r,surveyed(r.b,r.obs,r.f.height,r.f.year>tile.lidar?.year));
       r.parts=null;
     } else if (r.parts && ['house','mobilehome','townhouse','rowhouse','tripledecker','garage','shed','strip-garage','barn'].includes(r.kind)) r.kind='civic';
     r.raw=hashString('m'+(r.b.family ?? r.b.id))%MODELS;
@@ -319,6 +319,7 @@ export function planBuildings(tile) {
   joinStreet(records);
   roadPads(records);
   tallShops(records.filter(r=>!r.worship && !r.campus));
+  for (const r of records) keepFront(r);
   for (const r of records) streetBlock(r);
   historicRows(records,tile.housing);
   // A row must not change the use of its neighbour. Resolve it after
@@ -582,6 +583,15 @@ export function surveyed(b,obs,height,later=false) {
   if (height!==b.height) return height;
   const deck=obs.levels?.find(l=>l.area>b.area*.18);
   return Math.min(height,flat && ridge-eave<3 && deck?deck.y+.5:ridge);
+}
+
+const lowerTo=(r,height)=>{if (height<r.f.height) r.mapHeight=r.f.height;r.f.height=height;};
+/**
+ * The front of a shop of the main street, and of a chain's store with its sign on it, stands up before its roof: where the survey saw the roof less
+ * than a storey under the map's height, the front keeps that.
+ */
+export function keepFront(r) {
+  if ((r.kind==='mainstreet' || recipeById(r.biz?.anchor?.brand)?.match) && r.mapHeight>r.f.height && r.mapHeight-Math.max(r.f.height,r.obs?.ridge ?? 0)<3) r.f.height=r.mapHeight;
 }
 
 // Across a party wall the return from a tall neighbour can make a
