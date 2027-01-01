@@ -156,6 +156,15 @@ test('over rock the sheet is broken: thick and thin, one edge where two pieces m
   }
 });
 
+test('a brook falls in threads no wider than itself and a little fan, its sides thinned out to rock',()=>{
+  const make=slim=>{const plan={found:[Object.assign([[0,-1.2],[0,1.2]],{slim})],distance:()=>-1,level:x=>x<0?108:100},falls=fallsOf({vectors:{},padded:[-99,-99,99,99]},plan),s=fallSheets(falls,[-50,-50,50,50],{beside:()=>100});return {s,rock:fallRock(falls,[-50,-50,50,50],null)};};
+  const wide=({p},keep=()=>true)=>{const z=p.filter((_,i)=>i%2 && keep(i>>1));return Math.max(...z)-Math.min(...z);},a=make(true),b=make(false);
+  assert.ok(wide(a.s)<2.4+2*(1.3+.1),`${wide(a.s)}`);assert.ok(wide(a.s,i=>a.s.y[i]>107)<3.6);assert.ok(wide(b.s)>8);
+  // What stands past the ends is a clear film, of a brook and of a river alike.
+  for (const {s} of [a,b]) {const z=s.p.filter((_,i)=>i%2),far=Math.max(...z);assert.ok(s.depth.every((d,i)=>s.p[i*2+1]<far-.01 || d<.02));}
+  assert.ok(new Set(a.s.white.map(v=>v.toFixed(1))).size>5,'thick and thin');
+  assert.ok(wide({p:a.rock.position.filter((_,i)=>i%3!==1)})>8,'rock reaches past it');
+});
 test('the white a fall sends down the river is the same from either side of a tile border',()=>{
   const plan={found:[[[238,0],[238,8]],[[238,8],[238,16]]],distance:()=>-9,level:x=>x<238?108:100},falls=fallsOf({vectors:{},padded:[-99,-99,400,99]},plan),far=falls.map(f=>({...f,x:f.x-14}));
   for (const list of [falls,far]) for (const z of [2,8,13]) assert.ok(Math.abs(whiteAt(list,256,z,[0,0,256,256])-whiteAt(list,256,z,[256,0,512,256]))<1e-9);

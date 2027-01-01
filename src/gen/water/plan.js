@@ -17,7 +17,8 @@ import {readShores} from './shore.js';
 import {barriers,mappedSteps} from './steps.js';
 
 // WALL, QUAY: least and greatest height of a wall over the water. FOOT: how far out the land's height is held, so that the smooth ground is up by the edge.
-const EASE=10,SHUT=200,WALL=.75,QUAY=4.2,FOOT=1.7,smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+// SLIM: a line river narrower than this falls in threads, as a brook does.
+const SLIM=12,EASE=10,SHUT=200,WALL=.75,QUAY=4.2,FOOT=1.7,smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
 /**
  * ground: {hard(x,z)} 1 pavement, 2 a walk, already known (optional). null where the window is dry. Otherwise
@@ -64,7 +65,7 @@ export function planWater(tile,ground={}) {
   const lined=runs.length?brookLevel(runs.map(({run,falls})=>{
     const over=mapped?crossings(run,mapped.lines):[],wild=falls.filter(f=>!mapped?.near(f.x,f.z,14)),from=f=>Math.hypot(f.x-run[f.i-1][0],f.z-run[f.i-1][1]);
     const made=bedOf(run,[...over,...wild].sort((a,b)=>a.i-b.i || from(a)-from(b)),tile.rawHeight);
-    levels.found.push(...made.falls.filter(f=>!f.mapped).flatMap(f=>acrossRun(run,f)));
+    levels.found.push(...made.falls.filter(f=>!f.mapped).flatMap(f=>acrossRun(run,f).map(p=>run[f.i][2]*2<SLIM?Object.assign(p,{slim:true}):p)));
     return settle(made.bed,(x,z)=>{const c=kindAt(x,z);return c && c!==CODE.stream && distance(x,z)<0?levels.sample(x,z):NaN;});
   })):null;
   const ofLine=(x,z)=>{const c=lined?kindAt(x,z):0;return c===CODE.stream || c===CODE.river?c:0;};
