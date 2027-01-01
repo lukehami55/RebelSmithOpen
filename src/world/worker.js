@@ -13,6 +13,7 @@ import {better} from './map-outage.js';
 import {PacketCache} from './finished-tiles.js';
 import {Owed} from './owed.js';
 import {provenanceOf} from './provenance.js';
+import {faults} from '../gen/ground/clip.js';
 import {setSched} from './scheduler.js';
 import {transferables} from '../core/packets.js';
 import {foldNear} from '../core/fold.js';
@@ -207,7 +208,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     mark('provenance');
     const message={type:'tile',mend:Boolean(mend),epoch,key,tx,tz,bounds:tile.bounds,cover:out.cover,region:tile.region,
       meshes:out.meshes,instances:out.instances,colliders:out.colliders,index,solid,
-      degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,work:work(),meta:{...out.meta,timing,dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
+      degraded:tile.degraded,lacks:tile.lacks ?? [],trace:at,work:work(),meta:{...out.meta,timing,...(faults.mended || faults.left?{joins:{...faults}}:{}),dem:tile.dem.source,sources:{ground:tile.dem.source,photos:tile.photos,points:tile.lidar?.project ?? 'none',lacks:[...tile.degraded,...(tile.lacks ?? [])].join('; ')},demErrors:tile.dem.errors,errors:tile.vectors.errors},
       map:{water:tile.vectors.water.map(w=>w.outer),buildings:tile.vectors.buildings.map(b=>b.outer)},
       controls:[...tile.controls.values()].filter(c=>inside(c.node,tile.bounds)).map(({node,type,top})=>({x:node.x,z:node.z,key:node.key,type,top}))};
     if (stages===2) {

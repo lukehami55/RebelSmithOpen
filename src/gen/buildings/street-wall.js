@@ -5,6 +5,8 @@ import {recipeById} from '../brands/catalogue.js';
 import {premisesTrade} from './premises.js';
 
 const HALF=60,CELL=50;
+/** Outlines this near are drawn of walls that touch, m. */
+const TOUCH=1.5;
 const CONVERTS=/^(house|rowhouse|townhouse|tripledecker|apartment|civic|pad|retail|strip|office|warehouse|midrise)$/;
 /** What the map calls by a use that has its own building is left at that. */
 const OWN_USE=/^(house|detached|bungalow|cabin|villa|farm|static_caravan|church|cathedral|chapel|mosque|synagogue|temple|religious|school|university|college|kindergarten|education|hospital|government|public|civic|post_office|courthouse|townhall|fire_station|museum|library|stadium|grandstand|parking|garage|garages|carport|shed|shelter|pavilion|kiosk|hut|roof|canopy|hangar|barn|silo|storage_tank|dormitory|transportation|train_station|bus_station|station|terminal|industrial|warehouse|factory)$/;
@@ -76,8 +78,15 @@ export function leaveRows(records,was) {
   for (const r of out) {
     const k=was.get(r) ?? 'mainstreet',pitched=r.f.seen?.good && !r.f.seen.flat;
     r.kind=/^(mainstreet|garage|barn)$/.test(k) || k==='house' && !pitched || k==='warehouse' && r.face.trade>=.75?r.f.area<620?'pad':'retail':k;
-    r.front=null;
+    r.front=null;r.left=true;
   }
+}
+const PUBLIC=/fire|police|post_office|library|school|college|church|worship|government|community|court|museum|theat|cinema|hall|health|medical|clinic|hospital/;
+/** What left the rows with a business in it is a shop on a lot of its own, not a public building or an office without a shop window. */
+export function reopen(r) {
+  const t=r.biz?.tenants ?? [];
+  if (!r.left || !/^(civic|office)$/.test(r.kind) || r.publicUse || r.campus || r.parts || OWN_USE.test(r.f.kind) || !t.length || t.some(q=>PUBLIC.test(q.place?.category ?? '') || !(q.place?.confidence>=.75))) return;
+  r.kind=r.f.area<620?'pad':'retail';
 }
 
 /** Share of a side's width where the outline stands up to it: an L about a yard has a wall there on one wing only. */
@@ -110,7 +119,9 @@ export function wallFront(r) {
   const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null,sure=F.trade>=.75;
   // A lane to a window, or bays, need room beside the building.
   if (brand && (brand.fuel || (brand.drive || brand.bays) && f.near.gap>3)) return -1;
-  if (ownHouse(r)) return -1;
+  // A chain looks like itself, in a row as on its own lot; and what touches no neighbour is left what it was taken for alone: of the buildings judged
+  // by eye nearly every one wrongly made a shop of the row stood free.
+  if (brand?.match || ownHouse(r) || !(F.run>1 || f.near.gap<=TOUCH)) return -1;
   // A home among shops stays a home: under a pitched roof, in a zone of homes, or by itself with nothing known to be sold there.
   if (!sure && (f.zone.residential || HOMES.test(f.kind) || f.seen?.good && !f.seen.flat || F.trade<.3 && f.near.gap>4)) return -1;
   // Among homes the wall alone says little: a terrace stands at the walk as shops do, wall to wall. There must be a counter in it, or it is one flat

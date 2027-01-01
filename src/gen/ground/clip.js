@@ -76,7 +76,31 @@ function reaching(region,lo,hi) {
   }
   return out ?? region;
 }
-function run(type,subject,clip) {
+/** Regions that came out as less than nothing since this worker began: mended, and left wrong. A tile tells of them (meta.joins, world/worker.js). */
+export const faults={mended:0,left:0};
+const quarter=region=>region.map(ring=>ring.map(({X,Y})=>({X:Y,Y:-X})));
+/**
+ * Clipper now and then loses an outline and leaves its holes: a region of less than nothing, which cut from a tile would take all but itself.
+ * Met from another side, the same rings come out whole; if from none, parts() may try.
+ */
+export function sound(cut,subject,clip,parts=null) {
+  const out=cut(subject,clip);
+  if (areaOf(out)>=0) return out;
+  for (let k=1,a=subject,b=clip;k<4;k++) {
+    a=quarter(a);b=b && quarter(b);
+    let q=cut(a,b);
+    if (areaOf(q)<0) continue;
+    for (let n=k;n<4;n++) q=quarter(q);
+    faults.mended++;
+    return q;
+  }
+  const last=parts?.();
+  if (last && areaOf(last)>=0) {faults.mended++;return last;}
+  faults.left++;
+  return out;
+}
+const run=(type,subject,clip,parts)=>sound((a,b)=>cutOnce(type,a,b),subject,clip,parts);
+function cutOnce(type,subject,clip) {
   if (!subject.length && type!==UNION) return [];
   // A ring wholly above or below every ring of the other operand adds nothing an intersection keeps or a difference takes away,
   // and no beam (row of events) where the result lies: it is left out, the result unchanged (s4).
@@ -100,7 +124,7 @@ function run(type,subject,clip) {
   clipper.execute(type,NONZERO,NONZERO);
   return rings();
 }
-export const union=(...regions)=>run(UNION,regions.flat(),null);
+export const union=(...regions)=>run(UNION,regions.flat(),null,regions.length>1?()=>regions.reduce((a,b)=>cutOnce(UNION,a.concat(b),null),[]):null);
 /**
  * The union of finished regions, checked. Now and then (one tile in a hundred looked at) Clipper, the library too, loses the outline of a block among the
  * rings it returns, and the whole block then counts as pavement and stands without a kerb. A union is never smaller than its largest
