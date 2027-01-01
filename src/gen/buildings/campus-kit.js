@@ -12,6 +12,7 @@ import {lettering,against} from './signs.js';
 import {plain} from '../brands/names.js';
 import {inside,edgeDistance,orientedBox} from './poly.js';
 import {storey} from './campus.js';
+import {LOWEST,floorHeight,floorsIn,mapHolds,rises} from './floors.js';
 import {kindSaid,wallOdds} from './wall-stock.js';
 
 const CLAD={[WALL.brick]:16,[WALL.panel]:32,[WALL.concrete]:48,[WALL.stone]:48};
@@ -68,7 +69,7 @@ export function campusLook(p,c) {
   else if (c.on && own<2 && age!=='new' && (told!=null || stock.agree>.45) && !grand && !glazed && !span && !said?.clad && !said?.colour && wall.code!==WALL.brick && p.f.seed%5) wall=wallFrom(own,Math.min(.999,Math.max(0,stock.shade+(k-.5)*.3)));
   const stone=other?mix(other.colour,[.72,.69,.62],.3):wall.code===WALL.stone?mix(wall.colour,[.72,.69,.62],.3):mix(stock.stone,PRECAST[Math.floor(random()*4)],.4);
   const metal=pick(random,METALS),scheme=random(),floors=c.n;
-  const fh=c.fh ?? (OPENHALL.test(use)?5.2:storey(use,age,c.h));
+  const fh=c.fh ?? (OPENHALL.test(use) && !rises(use,age,c.h)?5.2:storey(use,age,c.h));
   let win;
   if (c.greek) {
     const chapter=chapterLook(p,{letters:c.letters ?? [],pitched:Boolean(p.obs?.good?!p.obs.flat:p.b.roofShape)},random);
@@ -170,9 +171,15 @@ function cornerOf(p,way) {
 export const FREE=2.65;
 /** Rows of a building whose main walls are H high: {n, fh, cap}. */
 /** No storey is lower than this, whatever the map counts. */
-const LOWEST=2.7,lowest=look=>look.chapter?2.2:LOWEST;
+const lowest=look=>look.chapter?2.2:LOWEST;
 export function campusRows(look,H,pitched=false) {
   const cap=pitched || look.chapter?.late?.35:Math.min(H*.2,look.age==='old'?1.15:look.age==='mid'?.8:.95),free=H-cap,own=free/look.floors,least=lowest(look);
+  // Under a slope there is no parapet: that wall counts as the higher one it would be with it.
+  const h=pitched?H+.55:H;
+  if (rises(look.use,look.age,h) && !look.chapter) {
+    const F=floorHeight('campus',look.age,h,look.use),n=mapHolds(look.counted,h,F)?look.counted:floorsIn(h,F,{cap:Math.floor((h-.9)/LOWEST)});
+    return {n,fh:free/n,cap};
+  }
   // The count fits the highest part of the building: its storeys, over this one too.
   if (look.tall) return {n:Math.max(1,Math.round(free/look.fh)),fh:look.fh,cap};
   const n=Math.max(1,Math.abs(own-look.fh)<1.05 && own>=least?look.floors:Math.min(Math.round(free/look.fh),Math.floor(free/least)));
@@ -239,7 +246,7 @@ export function campusWall(look,w) {
   const S=w.side ?? {y0,y1,ground:w.ground,len},tall=S.y1-S.y0,edge=Math.min(R.cap,tall*.4,S.ground && !w.pitched && tall<4.2?Math.max(.35,tall-lowest(look)):9),cap=w.crown?edge:0,top=y1-cap,high=w.side?S.y1-edge:top;
   let org=0,from=Math.max(0,Math.ceil((S.y0-.15)/R.fh)),to=Math.floor((high+.2)/R.fh);
   // The floors of one hall run on from mass to mass. Where that would leave a blank strip under a roof, or over the roof of a lower wing, that wall has rows of its own: one at least in a low wing or under low eaves.
-  const free=high-S.y0-(S.ground?0:.3),want=free>=lowest(look)?Math.max(1,Math.floor(Math.min(free/R.fh+.4,free/lowest(look)))):S.ground && free>2.2?1:0,own=want>0 && (to-from<want || (w.side || w.crown) && high-to*R.fh>R.fh*.3);
+  const free=high-S.y0-(S.ground?0:.3),some=free>=lowest(look)?Math.max(1,Math.floor(Math.min(free/R.fh+.4,free/lowest(look)))):S.ground && free>2.2?1:0,want=some && rises(use,age,y1) && !look.chapter && free/some>6.2?some+1:some,own=want>0 && (to-from<want || (w.side || w.crown) && high-to*R.fh>R.fh*.3);
   if (own) {R.fh=free/want;org=high-free;from=0;to=want;}
   const k0=Math.max(from,Math.ceil((y0-.15-org)/R.fh)),k1=Math.min(to,Math.floor((top-org+.2)/R.fh));let lo=Math.min(top,Math.max(y0,org+k0*R.fh)),hi=Math.max(lo,Math.min(top,org+k1*R.fh)),rows=k1-k0;
   // A wall that stands free over a lower roof by a storey, though no whole one of its side's fits: the row that roof cuts begins above it and ends where it does elsewhere.
