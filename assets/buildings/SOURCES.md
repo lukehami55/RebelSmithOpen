@@ -22,6 +22,10 @@ stucco, one-storey and split-level homes to expect there. Age and place are from
 B25034/B25035 and the 2020 block group centres of population. The shares are estimates from the detached homes of the US Energy
 Information Administration's RECS 2020 microdata, weighted toward homes of the same state, years, kind of town and climate; the
 climate of each group comes from NOAA's US Climate Normals 1991-2020. All are public domain. Built by `tools/housing/homes-table.py`.
+Behind the homes, for 53,130 halls of universities: a point in each, whether it was built to 1945, to 1985 or since, and how sure that is.
+Worked out from outlines, names and dates of OpenStreetMap (© OpenStreetMap contributors, ODbL 1.0), dates of Wikidata (CC0 1.0) and the ink
+inside each outline on the US Geological Survey's historical topographic sheets (public domain). This part is available under the ODbL
+1.0. Built by `tools/housing/halls/` (README there).
 
 The odds of a kind of apartment house by its years and floors, and of brick on houses and rows by region and decade, follow the US
 Census Bureau's Survey of Construction (Characteristics of New Housing: exterior wall material, floors in multifamily buildings);
