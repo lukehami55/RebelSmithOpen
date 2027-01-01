@@ -13,9 +13,16 @@ test('a high fall stands in spray, a low or a far one in little or none, and the
   assert.ok(many.length>10 && low.length<many.length/3,`${many.length} ${low.length}`);
   assert.equal(run([high],eye(-900),20).length,0);
   const great=run(Array.from({length:80},(_,i)=>({...high,z:i*12})),eye(),30);
-  assert.ok(great.length/30*8.5<46,`${great.length}`);
+  const first=great.filter(p=>p.delay<0).length;
+  assert.ok(first>20 && first<=44 && (great.length-first)/30*8.5<46,`${first} ${great.length}`);
   for (const p of great) assert.ok(p.weak && p.y>=high.y && p.sizeEnd<46 && p.alpha<.4);
   assert.ok(sprayOf(high,50).size>sprayOf({...high,drop:10},50).size);
+});
+
+test('spray hangs there when a fall comes in sight, and no more of it where falls come one by one',()=>{
+  const spray=[],out=[],mist=createMist({world:world(spray),particles:{smoke:p=>out.push(p)}});
+  for (let i=0;i<60;i++) {spray.push({...high,z:i*12});for (let t=0;t<.8;t+=.1) mist.update(.1,eye());if (!i) assert.ok(out.some(p=>p.delay<-1));}
+  assert.ok(out.length/48*8.5<2*46,`${out.length}`);
 });
 
 test('no spray stands before frozen falls',()=>{

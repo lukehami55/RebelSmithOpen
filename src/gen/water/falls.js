@@ -8,7 +8,7 @@ import {brinksOf} from './brink.js';
 import {CUT,lineOf} from './steps.js';
 import {whiteSeen} from './white.js';
 
-const PIECE=2,LONGEST=1.8,LEAST=.35,LOW=4.5,LONG=220,ROWS=[-.35,0,.3,.55,.8,1],BROKEN=[-.35,0,.1,.22,.36,.52,.68,.84,1],held=new WeakMap();
+const PIECE=2,LONGEST=1.8,LEAST=.35,LOW=4.5,BUILT=6,LONG=220,ROWS=[-.35,0,.3,.55,.8,1],BROKEN=[-.35,0,.1,.22,.36,.52,.68,.84,1],held=new WeakMap();
 export const HALF={dam:2.6,weir:.7,lock_gate:.45};
 /** Half the width of what is built along a mapped line. */
 export const halfOf=f=>f.half ?? (f.width>1 && f.width<40?f.width/2:HALF[f.kind] ?? .7);
@@ -88,7 +88,8 @@ export function fallsOf(tile,plan) {
       const a=list[i-1],b=list[i],l=Math.hypot(b.x-a.x,b.z-a.z),x=(a.x+b.x)/2,z=(a.z+b.z)/2;
       if (l<.2) continue;
       const s=stepAt(plan,f,x,z,(b.x-a.x)/l,(b.z-a.z)/l);
-      const piece=s?.spill?pieceOf(s,x,z,(b.x-a.x)/l,(b.z-a.z)/l,l):null;
+      // No weir is that high: it stands at the edge of a fall over rock.
+      const piece=s?.spill?pieceOf(f.kind==='weir' && s.high-s.low>BUILT?{...s,wild:true}:s,x,z,(b.x-a.x)/l,(b.z-a.z)/l,l):null;
       if (piece) out.push(piece);else if (s?.both && s.high-s.low>1) gates.push(pieceOf(s,x,z,(b.x-a.x)/l,(b.z-a.z)/l,l));
       if (piece && last?.o===piece.o) mitre(last,piece);
       last=piece;
@@ -119,10 +120,11 @@ export function fallsOf(tile,plan) {
   for (const [at,list] of brooks) cascade(tile,at,list);
   for (const [a,b] of pairs) mitre(a,b);
   // Past an open end: does water go down there too, or is it the bank?
-  for (const f of level.keys()) f.wet=[-1,1].map(k=>plan.distance(...endOf(f,k,f.half+1,2))<-1);
+  const rocky=out.filter(f=>f.wild);
+  for (const f of rocky) f.wet=[-1,1].map(k=>plan.distance(...endOf(f,k,f.half+1,2))<-1);
   out.brinks=brinksOf([...out,...gates]);
-  const full=level.size?fullness(whiteSeen(tile,plan),plan):null;
-  for (const f of level.keys()) f.full=full;
+  const full=rocky.length?fullness(whiteSeen(tile,plan),plan):null;
+  for (const f of rocky) f.full=full;
   return out;
 }
 

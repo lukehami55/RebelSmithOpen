@@ -230,3 +230,12 @@ test('a ledge in the pool below a mapped weir, and a rock in it, are not the upp
   for (let z=40;z<=220;z+=4) for (let x=104;x<=200;x+=4) assert.ok(l.sample(x,z)<106,`${x},${z} ${l.sample(x,z)}`);
   assert.ok(Math.abs(l.sample(90,128)-118)<.5);
 });
+
+test('a weir at the edge of a high fall is drawn as water over rock, an ordinary one as its own smooth sheet',()=>{
+  const drawn=drop=>{const works=[{kind:'weir',width:0,points:[[60,128],[100,128]],box:[60,128,100,128]}],tile={vectors:{works},padded:[-64,-64,320,320],bounds:[0,0,256,256]};return fallsOf(tile,{distance:()=>-20,level:(x,z)=>z<128?100+drop:100});};
+  const low=drawn(2),high=drawn(25);
+  assert.ok(low.length>10 && low.every(f=>!f.wild && !f.full));
+  assert.ok(high.length>10 && high.every(f=>f.wild && f.full && f.wet.length===2));
+  const sheets=fallSheets(high,[0,0,256,256]);
+  assert.ok(Number.isFinite(sheets.pour[0]) && Number.isNaN(fallSheets(low,[0,0,256,256]).pour[0]));
+});
