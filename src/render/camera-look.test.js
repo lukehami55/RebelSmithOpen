@@ -23,6 +23,12 @@ test('a frame that took long opens the picture no more than a short one; only a 
   pass.fresh=true;assert.ok(draw(env.uTime.value+.016)>1.5);assert.ok(draw(env.uTime.value+.016)<1.5);
   env.uTime.value=was;
 });
+test('a store the meter never drew into counts as none: nothing is taken from it',()=>{
+  const {fragmentShader:text}=meter({position:new Vector3()}).pass.fullscreenMaterial;
+  assert.match(text,/known=gone<1\.5 && was>\.01/);
+  assert.equal(text.match(/\bwas\b/g).length,4,'its value is used only where it is known');
+  assert.match(text,/off=known\?log2\(want\/was\):0\./);assert.match(text,/known\?was\*exp2/);
+});
 test('the film curve is written with plain numbers and leaves white a way to be reached',()=>{
   assert.doesNotMatch(filmGLSL(),/NaN|undefined|e-\d+[,)]\s*\*/);
   const w=FILM.white**FILM.power,f=x=>x**FILM.power*(1+FILM.middle**FILM.power/w)/(x**FILM.power+FILM.middle**FILM.power);

@@ -193,7 +193,8 @@ export function createView(canvas,settings,tier) {
           if (what===scene || gate.draws(passKey(what,renderer.getRenderTarget()))) draw.call(renderer,what,eye);
         };
         try {composer.render();} finally {if (most<Infinity) renderer.render=draw;}
-        if (most<Infinity) this.left=gate.end();
+        // (The light meter's draw may have been among those left out: what it holds is no reading of anything.)
+        if (most<Infinity) {this.left=gate.end();light.pass.fresh=true;}
         if (!this.left) {soft.ahead=false;if (veil) veil.ahead=false;}
       }
       else renderer.render(scene,camera);
