@@ -3,6 +3,7 @@
 import {area,edgeDistance,inside,segmentDistance} from './poly.js';
 import {massParts,STOREY} from './masses.js';
 import {ringEdges} from './flat.js';
+import {floorHeight,floorsIn} from './floors.js';
 
 const ON=.3;
 const along=(p,a,b)=>{const x=b[0]-a[0],z=b[1]-a[1];return ((p[0]-a[0])*x+(p[1]-a[1])*z)/(x*x+z*z);};
@@ -21,7 +22,7 @@ export function stepShop(r) {
   if (!obs?.good || !obs.flat || b.holes?.length || b.passages?.length || !(b.area>=240)) return;
   const m=massParts(b,reg,{...obs,cells:obs.cells ?? obs.low},inside,STOREY);
   if (!m) return;
-  const parts=m.solids.map(({ring,holes,y1})=>{const h=y1-.55;return {ring,holes,h,storeys:Math.max(1,Math.min(r.f.levels || 9,Math.round((h-.6)/3.9)))};}),rings=parts.map(p=>p.ring);
+  const parts=m.solids.map(({ring,holes,y1})=>{const h=y1-.55;return {ring,holes,h,storeys:floorsIn(y1,floorHeight('mainstreet'),{cap:r.f.levels || 9})};}),rings=parts.map(p=>p.ring);
   const owner=(x,z)=>{let best=0,least=Infinity;rings.forEach((q,i)=>{const d=inside(x,z,q)?0:edgeDistance(x,z,q);if (d<least) {least=d;best=i;}});return best;};
   const ring=[],of=[],contacts={},met=r.face?.contacts ?? {};
   reg.ring.forEach((a,i)=>{
