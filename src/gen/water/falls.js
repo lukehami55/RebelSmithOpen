@@ -240,9 +240,9 @@ function strands(f,origin) {
     const t=i/n,k=t*2-1,p=fixedOf(f.x+f.dx*k*f.l/2,f.z+f.dz*k*f.l/2,origin),top=mix(f.tops[0],f.tops[1],t),foot=mix(f.feet[0],f.feet[1],t),d=Math.max(0,top-foot),size=Math.min(1,d/6);
     const wide=noise(p,slim?3.1:11,3),mid=noise(p,slim?1.3:3.7,4),fine=noise(p,slim?.6:1.5,5),seen=f.full?f.full(along(f,t,0),along(f,t,f.half+f.run+Math.min(18,d*.25)),d):.5,full=slim?.34+.35*seen:seen,raw=wide*.25+mid*.45+fine*.3+(full-.5)*.7,much=ease(.2,.47,raw);
     const rough=slim?.4:1,ends=[0,1].map(e=>{const a=f.free[e]?(e?1-t:t)*f.l:9;return slim?.3*(1-ease(0,.8,a)):f.wet?.[e]?.5*(1-ease(0,3,a)):.3*(1-ease(0,1.2,a));});
-    // The edge lies lowest in notches, and below those the water gathers: the further down and the higher the fall, the more.
+    // The edge lies lowest in notches, and below those the water gathers: the further down, the more. Of a high fall more again, but not at its foot, where spray closes it.
     const notch=ease(.3,.7,noise(p,6.5,9)*.6+mid*.4);
-    out.push({k,tail:0,much,raw,full,p,fine,edge:Math.max(...ends),gather:slim?0:(notch-.5)*size*(1-.45*full)*(1+ease(12,45,d)),lip:rough*size*(noise(p,5,6)*1.1+fine*.35),ledge:rough*size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(slim?(1-much)*(.4+.6*mid):notch)});
+    out.push({k,tail:0,much,raw,full,p,fine,edge:Math.max(...ends),gather:slim?0:(notch-.5)*size*(1-.45*full),more:slim?0:.8*ease(12,45,d),lip:rough*size*(noise(p,5,6)*1.1+fine*.35),ledge:rough*size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(slim?(1-much)*(.4+.6*mid):notch)});
   }
   return f.strands=out;
 }
@@ -313,7 +313,7 @@ export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
       // far down it lies), how full it is there, and
       // the seconds to its foot. Nothing where that is NaN.
       const dry=c.tail && !f.wet?.[c.k<0?0:1];
-      if (f.wild) pour.push(f.x+f.dx*(c.k*f.l/2+Math.sign(c.k)*c.tail),f.z+f.dz*(c.k*f.l/2+Math.sign(c.k)*c.tail),c.tail?Math.max(r.tau,Math.min(rows.at(-1).tau,Math.sqrt(Math.max(0,c.top-h)/4.9))):r.tau,c.tail && !f.slim || dry?-.35:(c.tail?Math.min(.3,c.full):c.full)+(c.raw-.5)*.8*(1-.7*c.full)+(c.gather ?? 0)*(.25+.75*Math.max(0,t))-(c.edge ?? 0)*1.6*(1-(f.slim?.8:.3)*Math.max(0,t)),last);
+      if (f.wild) pour.push(f.x+f.dx*(c.k*f.l/2+Math.sign(c.k)*c.tail),f.z+f.dz*(c.k*f.l/2+Math.sign(c.k)*c.tail),c.tail?Math.max(r.tau,Math.min(rows.at(-1).tau,Math.sqrt(Math.max(0,c.top-h)/4.9))):r.tau,c.tail && !f.slim || dry?-.35:(c.tail?Math.min(.3,c.full):c.full)+(c.raw-.5)*.8*(1-.7*c.full)+(c.gather ?? 0)*(.25+.75*Math.max(0,t))*(1+(c.more ?? 0)*(1-t*t))-(c.edge ?? 0)*1.6*(1-(f.slim?.8:.3)*Math.max(0,t)),last);
       else pour.push(NaN,0,0,0,0);
       flow.push(-f.dz*f.o*(1+t),f.dx*f.o*(1+t));
     }

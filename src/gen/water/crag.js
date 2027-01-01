@@ -47,8 +47,9 @@ export function cragOf(falls,strandsOf) {
   return {boxes,area,bare,
     height(x,z) {
       if (!find(x,z)) return -1e3;
-      const d=Math.max(.1,at.top-at.foot),from=sheet(at.top)-.45-.6*Math.max(0,Math.min(1,at.full)),t=Math.max(0,Math.min(1,(at.u-from)/(.4*Math.sqrt(d)+.3)));
-      // (Past the end of the water it stands a little higher, and the water ends against it.)
+      const d=Math.max(.1,at.top-at.foot),from=sheet(at.top)-.45-.6*Math.max(0,Math.min(1,at.full)),wide=at.wet?ease(0,1.2,at.past):0,t=Math.max(0,Math.min(1,(at.u-from)/(.4*Math.sqrt(d)+.3+wide*(1.2*Math.sqrt(d)+1.2))));
+      // (Past the end of the water it stands a little higher, and the water ends against it. In mid-river it is a boulder: the slope of the
+      // river beside it would cover the foot of a wall, and leave its top lying on the water.)
       return at.top-.5+.9*ease(0,1,at.past)-(d+.6)*t**1.6-(at.wet?(d+deep(d))*(at.past/at.reach)**2.2:0);
     },
     near:(x,z,more)=>find(x,z) && at.u>-BEHIND-more && at.u<ahead(at.f)+more,
