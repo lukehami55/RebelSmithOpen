@@ -142,6 +142,21 @@ test('one canopy along a wide front goes round its corner without a gap, near an
   for (let i=0;i<30;i++) assert.equal(of(`long-${i*13}`,{wide:4.5}).q,null);
 });
 
+test('a long or high upper wall keeps its panel, where it is and in its colour, whatever the count of floors',()=>{
+  let panels=0,fewer=0;
+  for (const [i,id] of IDS.entries()) for (const wide of [9,32]) {
+    const make=whole=>{
+      const t=town(id,{levels:0,height:6.6+i*.9,wide}),plan=planBuildings(t);
+      if (whole) for (const p of plan.buildings) p.massing.floors=p.massing.storeys;else if (plan.buildings.some(p=>p.massing.floors<p.massing.storeys)) fewer++;
+      return generateBuildings({...t,buildingPlan:plan}).meshes.filter(m=>m.material==='bldgFacade' || m.material==='bldgWall').map(m=>[m.material,[...m.position],[...m.color]]);
+    };
+    const a=make(true);
+    panels+=a.filter(m=>m[0]==='bldgFacade').length;
+    assert.deepEqual(make(false),a,`${id} ${wide}`);
+  }
+  assert.ok(panels>5 && fewer>10,`${panels} panels, ${fewer} with fewer rows`);
+});
+
 test('the count of floors reaches the rows of windows and nothing else',()=>{
   let fewer=0;
   for (const [i,id] of IDS.entries()) {

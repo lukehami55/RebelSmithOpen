@@ -269,10 +269,10 @@ function blank(sink,p,e,side,{floor,top,storeys,rows=storeys,random,seed,grade,o
   }
 }
 
-/** Tall or very long upper walls carry their windows in the shader: [from, to] of that band, or null. */
-function shaded(f,{top,storeys,rows=storeys,contacts},from,w) {
+/** Tall or very long upper walls carry their windows in the shader: [from, to] of that band, or null. By storeys: the rows seen change the windows in the band, never whether there is one. */
+function shaded(f,{top,storeys,contacts},from,w) {
   if (contacts?.length) return null;
-  const n=rows-1,y1=top-(f.look==='bracket'?1.25:1);
+  const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1);
   return n>0 && y1-from>1.9 && w>2 && (n>3 || w>26)?[from,y1]:null;
 }
 // cut: where shop fronts open the wall, up to the head.
@@ -467,10 +467,11 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
   const n=rows-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0,adobe=f.look==='adobe';
   if (storeys<2 || H<1.9 || w<2) return;
   const belt=()=>{if (!side && !adobe) box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,from-.16,from-.02,0,.07,f.trim,STONE,'bd');};
-  if (n<1) {if (!shaded(f,{top,storeys,contacts},from,w)) belt();return;}
-  const fh=H/n;
+  const band=shaded(f,{top,storeys,contacts},from,w);
+  if (n<1 && !band) {belt();return;}
+  const fh=H/Math.max(1,n);
   // Long or tall walls carry theirs in the shader.
-  if (shaded(f,{top,storeys,rows,contacts},from,w)) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
+  if (band) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
   const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:gallery?2.65:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(gallery?1.27:1.05,step-.5);
   if (ww<.5) return;
   const N=sink.near('bldgTrim',FADE.trim);
