@@ -779,8 +779,9 @@ function stepped(r) {
     for (const s of roof.solids) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));
     return h;
   };
-  const [g,k,loss]=flat?[.3,.75,1]:[.5,.6,.15],m=pitchedParts(r,now,g,loss);
-  return m && m.slopes && m.was-m.is>g && m.is<m.was*k && m.lost<=loss*(m.kept+m.lost)?m.done():null;
+  const m=pitchedParts(r,now);
+  const [g,k]=flat?[.3,.75]:[.5,.6];
+  return m && m.slopes && m.was-m.is>g && m.is<m.was*k && (flat || m.lost<=.15*(m.kept+m.lost))?m.done():null;
 }
 function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
