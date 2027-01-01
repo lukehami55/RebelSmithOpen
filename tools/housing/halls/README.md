@@ -47,6 +47,9 @@ Counted on photographs of dated halls, labelled before any rule was tried:
   What would tell it is the style a register names, not the outline.
 - **Storeys.** The taller a hall of today, the higher its storeys: 4.1 m up to 13 m, 4.8 at 22 m, 5.1 from 26 m. Of 103 halls of 19 m and more with
   height and floors on the map 37 get the right number, before 19; one or more too many 34, before 66.
+- **Halls under a pitched roof** have single windows in a wall of masonry whatever their year: 50 of 54 on photographs no rule was set on (43 from before 1946,
+  9 to 1985, 2 later). So a later year that is only likely does not outweigh an old shape there. Halls drawn as they look: by
+  shape alone 34, by the table 44, by both 48.
 - **Halls since 1986 that are not of glass**, and the schools, clinics, offices and halls of towns of those years: 26 on 24 campuses and 38 in towns, a
   random draw of dated ones with a photograph (Wikidata, Wikimedia Commons). A photograph shows one side or two, so these are low counts.
 

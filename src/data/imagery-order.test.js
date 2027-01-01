@@ -80,7 +80,7 @@ test('the first service is asked for the newest flight of a spot, for colour and
   t.mock.method(globalThis,'fetch',(url,options)=>{rules.push(JSON.parse(new URL(url).searchParams.get('mosaicRule')));return real(url,options);});
   await (await worker()).prepare(31,17,origin,signal);
   assert.equal(rules.length,2);
-  for (const r of rules) assert.deepEqual([r.sortField,r.sortValue,r.ascending,r.mosaicOperation],['year','3000',true,'MT_FIRST']);
+  for (const r of rules) assert.deepEqual([r.sortField,r.sortValue,r.ascending,r.mosaicOperation],['year','0',false,'MT_FIRST']);
 });
 
 test('a different aligned origin reuses both bands only for the same ground',async()=>{

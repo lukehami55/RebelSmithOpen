@@ -21,8 +21,10 @@ import {decoded} from './decode-log.js';
 // moment would else show another year than its neighbours, and than itself on the next visit. Only the shared network queue tracks outages. A bad block never blacklists a survey for its neighbours.
 // GeoPlatform answers 403 to a browser that calls itself headless: our tools respect that and show the next server's photo.
 // Beside a state line the first service holds two flights of one spot and shows whichever lies further north-west: the newest is asked
-// for (The National Map's two give that of themselves). It is the same one request, and takes no longer.
-const NEWEST='&mosaicRule='+encodeURIComponent(JSON.stringify({mosaicMethod:'esriMosaicAttribute',sortField:'year',sortValue:'3000',ascending:true,mosaicOperation:'MT_FIRST'}));
+// for (The National Map's two give that of themselves). It is the same one request, and takes no longer. But the service puts how sharp a flight is
+// before any field it is asked to sort by, and in rising order the coarse one first: 2022 at .6 m lay over 2023 at .3 m. So falling order, from
+// nought: the sharper flight first, and of two alike the later year (34 state-line blocks: the newer one at 33, before at 10).
+const NEWEST='&mosaicRule='+encodeURIComponent(JSON.stringify({mosaicMethod:'esriMosaicAttribute',sortField:'year',sortValue:'0',ascending:false,mosaicOperation:'MT_FIRST'}));
 const SERVERS=[
   ['GeoPlatformNAIP','https://imagery.geoplatform.gov/iipp/rest/services/NAIP/NAIP_plus/ImageServer/exportImage',NEWEST],
   ['USGSNAIPImagery','https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage'],
