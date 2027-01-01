@@ -240,9 +240,9 @@ function strands(f,origin) {
     const t=i/n,k=t*2-1,p=fixedOf(f.x+f.dx*k*f.l/2,f.z+f.dz*k*f.l/2,origin),top=mix(f.tops[0],f.tops[1],t),foot=mix(f.feet[0],f.feet[1],t),d=Math.max(0,top-foot),size=Math.min(1,d/6);
     const wide=noise(p,slim?3.1:11,3),mid=noise(p,slim?1.3:3.7,4),fine=noise(p,slim?.6:1.5,5),seen=f.full?f.full(along(f,t,0),along(f,t,f.half+f.run+Math.min(18,d*.25)),d):.5,full=slim?.34+.35*seen:seen,raw=wide*.25+mid*.45+fine*.3+(full-.5)*.7,much=ease(.2,.47,raw);
     const rough=slim?.4:1,ends=[0,1].map(e=>{const a=f.free[e]?(e?1-t:t)*f.l:9;return slim?.3*(1-ease(0,.8,a)):f.wet?.[e]?.5*(1-ease(0,3,a)):.3*(1-ease(0,1.2,a));});
-    // The edge lies lowest in notches, and below those the water gathers: the further down, the more.
+    // The edge lies lowest in notches, and below those the water gathers: the further down and the higher the fall, the more.
     const notch=ease(.3,.7,noise(p,6.5,9)*.6+mid*.4);
-    out.push({k,tail:0,much,raw,full,p,fine,edge:Math.max(...ends),gather:slim?0:(notch-.5)*size*(1-.45*full),lip:rough*size*(noise(p,5,6)*1.1+fine*.35),ledge:rough*size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(slim?(1-much)*(.4+.6*mid):notch)});
+    out.push({k,tail:0,much,raw,full,p,fine,edge:Math.max(...ends),gather:slim?0:(notch-.5)*size*(1-.45*full)*(1+ease(12,45,d)),lip:rough*size*(noise(p,5,6)*1.1+fine*.35),ledge:rough*size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(slim?(1-much)*(.4+.6*mid):notch)});
   }
   return f.strands=out;
 }
@@ -336,7 +336,7 @@ export function fallRock(falls,bounds,origin,beside=()=>NaN,under=.9) {
     for (const [u,t,level] of face) for (const c of columns) {
       const p=fixedOf(f.x+f.dx*c.k*f.l/2,f.z+f.dz*c.k*f.l/2,origin),d=c.top-c.foot,at=(size,salt)=>noise([p[0]+t*d*.7,p[1]-t*d*.7],size,salt),rough=at(2.6,11)*.6+at(1.1,12)*.4;
       // (In a brook it stands up through the edge where next to no water runs. A wide fall has one lip.)
-      const stands=level!==undefined?Math.max(CUT+.02,u-.45*rough*(t%1?1:.4)):u ?? Math.max(CUT+.02,outAt(f,c,t)-.14-(.1+.75*rough)*Math.min(1,d/4)*(t<.02?.4:1)-(f.crag?1.3*Math.min(1,t*3):0)),out=c.tail && u!==-.34 && u!==-.28 && !f.wet?.[c.k<0?0:1]?CUT+.02+(stands-CUT-.02)*.3:stands, // (into the bank, where there is one)
+      const stands=level!==undefined?Math.max(CUT+.02,u-.45*rough*(t%1?1:.4)):u ?? Math.max(CUT+.02,outAt(f,c,t)-.14-(.1+.75*rough)*Math.min(1,d/4)*(t<.02?.4:1)-(f.crag?2.2*Math.min(1,t*3):0)),out=c.tail && u!==-.34 && u!==-.28 && !f.wet?.[c.k<0?0:1]?CUT+.02+(stands-CUT-.02)*.3:stands, // (into the bank, where there is one)
         q=spot(f,c,out),high=c.top-.1-.12*rough+(f.slim && c.much<.1?.55*(1-c.much*10)*Math.min(1,d/5):0),by=t===1 || c.tail?beside(...q):NaN,y=level!==undefined && t<1?level-.25*rough:t<0?mix(...f.tops,(c.k+1)/2)-under-.05:t===1?Math.min(c.foot,Number.isFinite(by)?by:c.foot)-under-.3:high-(high-c.foot)*t*t;
       position.push(q[0],c.tail && Number.isFinite(by)?Math.min(y,Math.max(c.foot,by)-.4):y,q[1]);
     }

@@ -47,3 +47,17 @@ test('where the water goes on past the end of a fall it ends in threads, and is 
   const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
   assert.ok(mean(near)<mean(mid)-.35,`${mean(near)} ${mean(mid)}`);
 });
+
+test('at an open end in mid-river the rock goes down well under the pool, for the river beside it may lie lower',async()=>{
+  await thinReady();
+  for (const drop of [7,18]) {
+    const {tile,plan}=fall(drop),[rock]=buildRock(tile,null,()=>100,cragsOf(tile,plan)).meshes,p=rock.position,of=new Map(),up=[];
+    const root=k=>{while (up[k]!==k) k=up[k]=up[up[k]];return k;},spot=k=>{const key=[0,1,2].map(a=>Math.round(p[k*3+a]*20)).join();if (!of.has(key)) {of.set(key,up.length);up.push(up.length);}return of.get(key);};
+    for (let k=0;k<rock.index.length;k+=3) {const [a,b,c]=[0,1,2].map(j=>root(spot(rock.index[k+j])));up[b]=a;up[root(c)]=root(a);}
+    // Pieces at the ends, by how low each goes and how large it is.
+    const low=new Map(),size=new Map();
+    for (let k=0;k<p.length/3;k++) {const q=root(spot(k));low.set(q,Math.min(low.get(q) ?? Infinity,p[k*3+1]));if (p[k*3+2]<60 || p[k*3+2]>140) size.set(q,(size.get(q) ?? 0)+1);}
+    const all=[...size.values()].reduce((a,b)=>a+b,0),hung=[...size].reduce((n,[q,c])=>n+(low.get(q)>98?c:0),0);
+    assert.ok(all>40 && hung<all*.02,`drop ${drop}: ${hung} of ${all} corners hang`);
+  }
+});

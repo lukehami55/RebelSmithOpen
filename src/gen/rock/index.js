@@ -154,7 +154,9 @@ function wetFaces(tile,plan,crag,{mesh,pieces,color,mark,lie}) {
       depth(a,y-.06,b);
       const q=at.block ?? {tone:0,pack:.5,age:.8},over=depth(a,y+.8,b)>.05?1:0;
       if (plan) plan.tone(a,b,rock,tone);else for (let k=0;k<3;k++) tone[k]=rock.tones[1][k];
-      for (let k=0;k<3;k++) color.push(Math.round(255*Math.max(0,Math.min(1,tone[k]*(1+q.tone)*WET))));
+      // (Always under water it is darker than after rain, and has lost most of its colour to what grows there.)
+      const grey=(tone[0]+tone[1]+tone[2])/3;
+      for (let k=0;k<3;k++) color.push(Math.round(255*Math.max(0,Math.min(1,(grey+(tone[k]-grey)*.5)*(1+q.tone)*WET*.72))));
       lie.push(...way);mark.push(0,Math.round(255*(1-.35*over)),Math.round(Math.max(.5,q.age)*255),rock.scan*51);
     },crag.hidden);
     for (let k=from;k<mesh.position.length;k+=3) {const p=crag.hold(mesh.position.slice(k,k+3));for (let a=0;a<3;a++) mesh.position[k+a]=p[a];}
