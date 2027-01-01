@@ -10,7 +10,7 @@ const held=new WeakMap();
 
 /**
  * seen(x,z,out[2]) -> [how white the water is here 0..1, how much the photograph tells 0..1]. It tells nothing where there is none, or
- * where no water for 40 m round is white: then the place lies in shade, or was dry that day.
+ * where no water for 40 m round is white: then the place lies in shade, or was dry that day. Nor of a narrow stream.
  */
 export function whiteSeen(tile,plan) {
   if (held.has(plan)) return held.get(plan);
@@ -53,11 +53,26 @@ export function whiteSeen(tile,plan) {
       return t>1e-4?sum/t:-1;
     };
   };
-  const here=lattice(STEP,(x,z)=>upper(x,z,NEAR,1,.6)),round=lattice(16,(x,z)=>upper(x,z,WIDE,2,.93));
+  // A stream narrower than some texels of the picture is mostly its banks there.
+  const broad=(x,z)=>{
+    let n=0,all=0;
+    for (let j=Math.ceil((z-WIDE)/STEP-.5);j<=(z+WIDE)/STEP-.5;j++) for (let i=Math.ceil((x-WIDE)/STEP-.5);i<=(x+WIDE)/STEP-.5;i++)
+      if (!((i+j)&1) && ((i+.5)*STEP-x)**2+((j+.5)*STEP-z)**2<=WIDE*WIDE) {all++;if (light(i,j)>=0) n++;}
+    return ease(.2,.36,n/all);
+  };
+  // Green or blue and not white: smooth water, which the photograph may have a little way up or down from where the survey has the step.
+  const smooth=(x,z)=>{
+    let n=0,all=0;
+    for (let j=Math.ceil((z-NEAR)/STEP-.5);j<=(z+NEAR)/STEP-.5;j++) for (let i=Math.ceil((x-NEAR)/STEP-.5);i<=(x+NEAR)/STEP-.5;i++)
+      if (light(i,j)>=0 && color((i+.5)*STEP,(j+.5)*STEP,c)) {all++;if (Math.min(c[1],c[2])-c[0]>.17*Math.max(30,c[1],c[2])) n++;}
+    return all?ease(.3,.7,n/all):0;
+  };
+  const slick=lattice(STEP,smooth),part=lattice(16,broad),here=lattice(STEP,(x,z)=>upper(x,z,NEAR,1,.6)),round=lattice(16,(x,z)=>upper(x,z,WIDE,2,.93));
   const seen=(x,z,out=[0,0])=>{
     const l=here(x,z),most=l<0?-1:round(x,z);
     // Wet rock is pale beside dark water, and grey beside white: what is white is as bright as the brightest near it.
-    out[0]=l<0?0:ease(Math.max(112,most*.62),Math.max(165,most*.86),l);out[1]=l<0?0:Math.max(ease(135,172,most),ease(150,178,l));
+    out[0]=l<0?0:ease(Math.max(112,most*.62),Math.max(165,most*.86),l);out[1]=l<0?0:Math.max(ease(135,172,most),ease(150,178,l))*part(x,z);
+    if (out[1]>.01 && out[0]<.99) out[1]*=1-(1-out[0])*Math.max(0,slick(x,z));
     return out;
   };
   held.set(plan,seen);

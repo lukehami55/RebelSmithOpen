@@ -61,3 +61,15 @@ test('ground is read for the way down where a river is drawn, not for a lake or 
   assert.equal(onwardOf({water:[sheet('water',-400)],streams:[{kind:'river',points:[[-400,120],[500,120]]}]},b).length,1);
   assert.ok(onwardOf({water:[sheet('river',-400)]},b)[0][0]<-240);
 });
+
+test('of a stream a few metres wide the photograph tells nothing, its texels hold the banks',()=>{
+  const s=scene({paint:(x,z)=>x<124?[215,214,210]:[80,82,76]});
+  s.plan.distance=(x,z)=>Math.abs(z-128)-4;
+  assert.ok(whiteSeen(s.tile,s.plan)(130,128,[0,0])[1]<.1);
+});
+
+test('smooth green water beside white tells nothing; grey rock beside it is bare',()=>{
+  const face=c=>{const s=scene({paint:(x,z)=>z<126?[215,220,222]:c});return whiteSeen(s.tile,s.plan)(128,150,[0,0]);};
+  assert.ok(face([62,110,100])[1]<.1);
+  assert.ok(face([95,92,88])[1]>.9);
+});
