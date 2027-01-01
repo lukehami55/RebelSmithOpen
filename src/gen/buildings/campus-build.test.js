@@ -220,3 +220,12 @@ test('nor over a block of flats, whose wings are set to one eave and closed once
   assert.ok(m?.solids.length>2);
   for (const s of m.solids) {const w=s.rect[2]-s.rect[0],d=s.rect[3]-s.rect[1];assert.ok(ridgeOf(s)<12.3);assert.ok(s.type!=='gable' || Math.max(w,d)<Math.min(w,d)*2 || (s.axis==='u')===(w>d),`turned round: ${s.rect.map(Math.round)}`);}
 });
+test('a long top storey set back on the roof has a row of windows wherever the lines of the walls below fall, a hut beside it none',()=>{
+  const look=(age,floors)=>({use:'class',age,scheme:.4,seed:3,floors,fh:3.9,wall:{code:1,colour:[.4,.2,.15]},stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:2,bay:3.2}});
+  const row=(l,body,len,h)=>{const y1=body+h,w=campusWall(l,{len,y0:body,y1,body,role:'side',ground:false,crown:true,main:false,door:null,long:60,glassAt:null,side:{y0:body,y1,ground:false,len}}).fields.filter(f=>f.style!=null);return w.length?[Math.min(...w.map(f=>f.lo))-body,Math.max(...w.map(f=>f.hi))-body]:null;};
+  for (const age of ['old','mid','new']) for (const floors of [2,3,4,5]) for (const body of [9.1,12.6,15.1,16.5,18.9]) for (const h of [2.8,3.1,3.4]) {
+    const got=row(look(age,floors),body,46,h);
+    assert.ok(got && got[0]>=.25 && got[1]<=h+1e-6 && got[1]-got[0]>1,`${age} ${floors} ${body} ${h} ${got}`);
+  }
+  assert.equal(row(look('mid',4),16.5,11,3.1),null);
+});
