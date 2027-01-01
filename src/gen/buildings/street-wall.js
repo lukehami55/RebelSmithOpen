@@ -53,6 +53,32 @@ export const shopSide=s=>atWalk(s) && s.lined.same>=.25 && s.lined.all>=.45 && s
 /** Less of a wall will do for a block that surely trades and has something close beside it. */
 const looseSide=s=>atWalk(s) && s.lined.same>=.12 && s.lined.all+s.lined.own>=.5;
 
+/** A front of a shop's breadth at the walk of a main road. */
+const mainFront=s=>s?.street.weight>1 && s.street.d<=16 && s.width>=10 && !s.lot && s.green<.4 && s.party<s.len*.5+1;
+
+/**
+ * A counter, a zone and a flat roof make no shopping street. A building taken for one of a row of shops that stands by itself, with hardly another
+ * shop about and little of its street lined by trading buildings, is a business on a lot of its own when it is low, or stands back from the street,
+ * or has a pitched roof. One of the old blocks of two storeys and more that stands at the walk stays, alone or not, and so does a front of a shop's
+ * breadth at the walk of a main road, however low. `was`: the kinds before the rows were settled.
+ */
+export function leaveRows(records,was) {
+  readStreetWall(records);
+  const rows=records.filter(r=>r.kind==='mainstreet' && !r.b.part),about=({f},most)=>{let n=-1;for (const q of rows) if (Math.hypot(q.f.x-f.x,q.f.z-f.z)<70 && ++n>most) return false;return true;};
+  const out=rows.filter(r=>{
+    const {f,face:F}=r;
+    if (!F || F.run>1 || !(f.near.gap>3) || f.levels>=2) return false;
+    let best=null;
+    for (const s of F.sides) if (s.lined && (!best || s.lined.all>best.lined.all)) best=s;
+    return !(best?.lined.all>=.35) && !mainFront(best) && about(r,2) && (f.height>0 && f.height<8 || !best || best.street.d>17 || f.seen?.good && !f.seen.flat);
+  });
+  for (const r of out) {
+    const k=was.get(r) ?? 'mainstreet',pitched=r.f.seen?.good && !r.f.seen.flat;
+    r.kind=/^(mainstreet|garage|barn)$/.test(k) || k==='house' && !pitched || k==='warehouse' && r.face.trade>=.75?r.f.area<620?'pad':'retail':k;
+    r.front=null;
+  }
+}
+
 /** Share of a side's width where the outline stands up to it: an L about a yard has a wall there on one wing only. */
 export function flush(r,s) {
   const ring=r.reg.ring,at=p=>s.x*s.nx+s.z*s.nz-p[0]*s.nx-p[1]*s.nz;
