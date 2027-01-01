@@ -3,7 +3,7 @@
 import {edgeDistance,inside,segmentDistance} from './poly.js';
 import {commercialType,recipeById} from '../brands/catalogue.js';
 import {unfit} from '../brands/names.js';
-import {joinWall,leaveRows,ownHouse} from './street-wall.js';
+import {joinWall,leaveRows,ownHouse,reopen} from './street-wall.js';
 
 const REACH=45,CELL=32;
 const STREET={motorway:0,trunk:1.05,primary:1.15,secondary:1.15,tertiary:1.1,unclassified:1,residential:.92,living_street:.95,pedestrian:1,unknown:.5,service:.22,track:.2};
@@ -273,6 +273,7 @@ export function settleFaces(records) {
  * pad with its wall at the walk and shops all about it.
  */
 export function joinStreet(records) {
+  for (const r of records) reopen(r);
   joinWall(records);
   const shops=records.filter(r=>r.kind==='mainstreet' && !r.b.part && r.front!=null),found=[];
   for (const r of records) {
