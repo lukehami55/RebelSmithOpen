@@ -187,3 +187,13 @@ test('water that comes down steeply past the end of a fall is white, but not on 
   whiten(position,motion,[0,1,2,3,4,5],0,6,[0,0,50,50]);
   assert.deepEqual([0,1,2,3,4,5].map(i=>motion[i*4+2]),[0,5,5,0,0,0]);
 });
+
+test('the spray cone below a high fall is not water: the pool lies level at its foot, and the upper river stays up',()=>{
+  // Upper river at 150 m west of x=100, pool at 100; between them the survey fills in a slope that only dies out 50 m on.
+  const side=193,heights=new Float32Array(side*side),mask=new Uint8Array(side*side).fill(3),far=x=>x<100?150:x<116?150-(x-100)*2:Math.max(100,118-(x-116)*.35);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) heights[j*side+i]=far(-64+i*2);
+  const l=waterLevels({bounds:[-64,-64],side,step:2,heights},mask,mask,{rivers:new Set([3]),falls:new Set([3])});
+  assert.ok(l.found.length>0);
+  assert.ok(Math.abs(l.sample(60,128)-150)<.5,`upper river ${l.sample(60,128)}`);
+  assert.ok(l.sample(128,128)<heights[96*side+96]-5,`foot ${l.sample(128,128)}, survey ${heights[96*side+96]}`);
+});

@@ -8,6 +8,35 @@ export const LATTICE=8;
 const SPREAD=5;
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
+// What lies round a node as far as POOL cells is seen whole by every tile that uses the node.
+const POOL=5,HIGH=10;
+/**
+ * Where water falls ten metres and more, spray and a filled-in survey stand before it as a cone, and the cone is not water: the pool lies
+ * as low there as it does a little way out. And what the survey plainly has up with the upper river is not the pool's, whatever side of
+ * the line it is on. Returns [[node, level]...].
+ */
+function pools({raw,weight,out,size,falls,mapped}) {
+  const list=new Float32Array((POOL*2+1)**2),changed=[];
+  for (let r=POOL;r<size-POOL;r++) for (let c=POOL;c<size-POOL;c++) {
+    const o=r*size+c;
+    if (!(weight[o]>.5) || Number.isNaN(out[o]) || !falls(o)) continue;
+    let n=0,lo=Infinity,hi=-Infinity;
+    for (let j=-POOL;j<=POOL;j++) for (let i=-POOL;i<=POOL;i++) {const k=o+j*size+i;if (weight[k]>.5) {const y=raw[k];list[n++]=y;if (y<lo) lo=y;if (y>hi) hi=y;}}
+    if (n<10 || hi-lo<HIGH || mapped(o,LATTICE*1.5)) continue;
+    const s=list.subarray(0,n).sort();
+    lo=s[Math.floor((n-1)*.08)];hi=s[Math.floor((n-1)*.92)];
+    const d=hi-lo;
+    if (d<HIGH) continue;
+    if (raw[o]>hi-d*.25) {if (out[o]<hi-d*.5) changed.push([o,raw[o]]);continue;}
+    if (out[o]<=lo || out[o]>lo+d*.5 || mapped(o,POOL*LATTICE+4)) continue;
+    // Less and less to where the upper water is out of sight.
+    let near=Infinity;
+    for (let j=-POOL;j<=POOL;j++) for (let i=-POOL;i<=POOL;i++) {const k=o+j*size+i;if (weight[k]>.5 && raw[k]>lo+d*.5) near=Math.min(near,Math.hypot(i,j));}
+    changed.push([o,out[o]+(lo-out[o])*(1-smooth(POOL-1.5,POOL+.5,near))]);
+  }
+  return changed;
+}
+
 /**
  * dem {bounds,side,step,heights}; mask: Uint8 on the same lattice, kind code of each water node; core: 1 well inside water.
  * flats: [{outer,holes,box}] small bodies wholly inside the window; sea: level of salt water; salt, rivers, still: Sets of codes.
@@ -95,6 +124,7 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     if (y<sea+1.6 || brine>.9) y+=(sea-y)*bottom;
     out[o]=y;
   }
+  if (falls?.size) for (const [o,y] of pools({raw,weight,out,size,falls:o=>falls.has(mask[Math.min(side-1,Math.floor(o/size)*ratio)*side+Math.min(side-1,o%size*ratio)]),mapped:(o,d)=>Boolean(mapped?.near(w+o%size*LATTICE,n+Math.floor(o/size)*LATTICE,d))})) out[o]=y;
   // Small bodies are level throughout.
   for (const body of flats) {
     if (bars?.lines.some(l=>l.some(p=>insideShape(p[0],p[1],body)))) continue;
