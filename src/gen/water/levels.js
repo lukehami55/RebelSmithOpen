@@ -144,15 +144,17 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     let near=lower,lip=NaN;
     if (cutOff[0]+cutOff[1]) {
       // (On a ledge between a mapped weir and a fall over rock the nearer edge, that of the fall, tells above from below.)
-      const line=cutOff[1]?1:0,other=middle(use,gather(line+2,cutFirm[line],Infinity)),about=AROUND*AROUND*2;
+      // Above the weir the weir does.
+      const above=cutOff[0]>0 && cutOff[1]>0 && middle(use,gather(0,firm,Infinity))>middle(use,gather(2,cutFirm[0],Infinity))+.35;
+      const line=cutOff[1] && !above?1:0,other=middle(use,gather(line+2,cutFirm[line],Infinity)),about=AROUND*AROUND*2;
       m=gather(0,firm,far && !line?Infinity:about);
       let d=m?middle(use,m)-other:0,part=d>0?.75:.2;
       // Under a low weir, with water far below in sight: that lies past a fall too far off to have a say here, and is none of this.
-      const deep=far && !line && falls?.size && m?use[Math.floor((m-1)*.92)]-use[Math.floor((m-1)*.08)]:0;
+      const deep=far && !line && d<0 && falls?.size && m?use[Math.floor((m-1)*.92)]-use[Math.floor((m-1)*.08)]:0;
       if (deep>LEDGE) {
         // (Many times as far below as the weir is high, or it is the weir's own pool, with a ledge in it.)
         const n=gather(0,firm,Math.max(about,nearest)),y=middle(use,n);
-        if (other-y<LEDGE && deep>(other-y)*6) {d=y-other;m=n;part=d>0?.75:.5;} else {m=gather(0,firm,Infinity);rise(use,m);}
+        if (other-y<LEDGE && deep>(other-y)*6) {d=y-other;m=n;part=.5;} else {m=gather(0,firm,Infinity);rise(use,m);}
       }
       if (Math.abs(d)>.35) near=use[Math.floor((m-1)*part)];
       // The river comes to the edge of a fall at one height all along it: that of what lies level above it, not of the slope the survey has beside it.
@@ -163,7 +165,13 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
         const least=other+(use[Math.floor((m-1)*.92)]-other)*.85;
         let k=0;
         while (k<m-1 && use[k]<least) k++;
-        lips.set(o,lip=Math.fround(use[(k+m)>>1]));
+        // Where most of them lie.
+        for (let i=k,best=0;i<m;i++) {
+          let sum=0,t=0;
+          for (let j=k;j<m;j++) {const g=Math.exp(-((use[j]-use[i])**2)/.45);sum+=use[j]*g;t+=g;}
+          if (t>best) {best=t;lip=Math.fround(sum/t);}
+        }
+        lips.set(o,lip);
       }
     }
     let sum=0,total=0,noise=0,brine=0,river=0,lake=0,g0=0;
