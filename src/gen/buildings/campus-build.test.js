@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings} from './index.js';
-import {belowRidge,blockPitch,emitPitch,measuredPitch,outbuildingSolids} from './massroof.js';
+import {belowRidge,blockPitch,emitPitch,measuredPitch,outbuildingSolids,slopesTop} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
 import {attic,chimneys,pieces,pitchedCampus} from './campus-build.js';
 import {campusWall} from './campus-kit.js';
@@ -130,6 +130,23 @@ test('an arched roof is read over a gymnasium, not over a hall of classes whose 
   const roof=name=>{const t=hall(name,60,30,12,2,1930),y=new Float32Array(40*20);for (let j=0;j<20;j++) for (let i=0;i<40;i++) y[j*40+i]=5+7*(1-(((j+.5)*1.5-15)/15)**2);
     t.lidar={year:2018,roofs:{sample:{shape:'pitched',flat:false,ground:0,eave:5,ridge:12,p95:12,pitch:25,confidence:.9,treeCover:0,points:2000,planes:[],cells:{x0:-30,z0:-15,step:1.5,cols:40,rows:20,y}}}};const b=[{...t.vectors.buildings[0]}];return planBuildings({...t,buildingPlan:null,vectors:{...t.vectors,buildings:b,nearBuildings:b}}).buildings[0];};
   assert.ok(roof('State Gymnasium').campus.vault);assert.ok(roof('National Guard Armory').campus?.vault ?? true);assert.ok(!roof('Baker Hall').campus.vault);assert.ok(!roof('Hill Library').campus.vault);
+});
+test('a height on the map goes to the ridge: a hall with a low eave under steep slopes keeps them, one of five storeys over a low sloped deck does not',()=>{
+  const seen=(height,o={})=>{
+    const t=hall('Baker Hall',50,20,height,0,1925),y=new Float32Array(36*16),top=o.top ?? 13,eave=o.eave ?? 4;
+    for (let j=0;j<16;j++) for (let i=0;i<36;i++) y[j*36+i]=eave+(top-eave)*Math.max(0,1-Math.abs((j+.5)*1.5-12)/10);
+    const k=(top-eave)/10,plane=b=>({a:0,b,c:top,pitch:Math.atan(k)*180/Math.PI,area:480,polygon:b>0?[[-25,-10],[25,-10],[25,0],[-25,0]]:[[-25,0],[25,0],[25,10],[-25,10]]});
+    t.lidar={year:2018,roofs:{sample:{shape:'pitched',flat:false,ground:0,eave,ridge:o.ridge ?? top,p95:top,pitch:Math.atan(k)*180/Math.PI,confidence:.9,treeCover:0,points:2000,planes:[plane(k),plane(-k)],cells:{x0:-27,z0:-12,step:1.5,cols:36,rows:16,y}}}};
+    const b=[{...t.vectors.buildings[0]}];return planBuildings({...t,buildingPlan:null,vectors:{...t.vectors,buildings:b,nearBuildings:b}}).buildings[0];
+  };
+  const low=seen(13.2);assert.equal(low.parts,undefined);assert.ok(measuredPitch(hydrate(low),0).eave<5);
+  // Slopes that end far under what the map says are a deck, or were there before the hall was.
+  const deck=seen(30);assert.ok(deck.parts?.solids.every(s=>!s.pitch));
+});
+test('a tower over the slopes does not lift them',()=>{
+  const obs={good:true,flat:false,ground:0,pitch:40,eave:9,ridge:27,planes:[[1,.84],[-1,.84]].map(([s,k])=>({pitch:40,a:0,b:s*k,c:17,area:400,poly:[[-25,-s*10],[25,-s*10],[25,0],[-25,0]]}))};
+  assert.ok(Math.abs(slopesTop(obs)-17)<.01);
+  assert.equal(slopesTop({planes:[...obs.planes,{pitch:0,a:0,b:0,c:27,area:900,poly:[[0,0],[5,0],[5,5]]}]}),0);
 });
 test('a hall with slopes no roof can be fitted to is cut by its heights, not left a plain block',()=>{
   // An outline all at odd angles, half of it a tall block and half a low one, both under slopes.

@@ -44,10 +44,10 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {massParts,nearer,STOREY,oneMass} from './masses.js';
+import {massParts,nearer,STOREY,oneMass,roofLattice} from './masses.js';
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
-import {measuredPitch,pitchRefused,roofLevels} from './massroof.js';
+import {lowEave,measuredPitch,pitchRefused,roofLevels,withDeck} from './massroof.js';
 import {pitchedParts} from './pitchparts.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
@@ -301,7 +301,7 @@ export function planBuildings(tile) {
   // A hall with slopes no roof can be fitted to is cut by its heights like one the survey read badly; else it would stand as a plain block with bare sides.
   const bare=new Set(records.filter(r=>r.campus?.age && !r.parts && !r.campus.vault && !r.b.part && owned.has(key(r.b)) && r.obs?.good && !pitchRefused(r) && !measuredPitch({...r,finish:{},massing:{storeys:2}},r.obs.ground)));
   for (const r of bare) {r.parts=r.f.area>420?massParts(r.b,r.reg,r.obs,inside):null;if (r.parts) r.parts.cut=true;}
-  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r) || bare.has(r))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
+  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r) || bare.has(r) || boxNearer(r))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
@@ -770,20 +770,31 @@ function readCampus(r,tile,mine,slopes) {
   if (!obs || r.b.parts?.length) return;
   if (!obs.flat) c.tower=towerOver(obs,r.reg);
 }
+/** The one roof a building would be drawn with, and how high it is over the ground at u, v. */
+const ownRoof=r=>{const roof=measuredPitch({...r,finish:{},massing:{storeys:2}},r.obs.ground);return r.campus?.age?withDeck(r,r.obs.ground,roof):roof;};
+const under=({solids,eave})=>(u,v)=>{let h=eave;for (const s of solids) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));return h;};
+/** Whether a level roof at the height the hall is given is nearer to the survey than the slopes of one whose eave is low for that height. */
+function boxNearer(r) {
+  const {obs,b,f,reg}=r;
+  if (!obs?.good || !obs.cells || !lowEave(b,f,obs)) return false;
+  const roof=ownRoof(r),seen=roofLattice(obs.cells,reg.frame,b.outer,b.holes ?? [])?.filter(p=>p.seen);
+  if (!roof || !seen) return !roof;
+  const at=under(roof);
+  let gain=0;
+  for (const p of seen) {const y=obs.cells.y[p.index]-obs.ground;gain+=Math.min(6,Math.abs(at(p.u,p.v)-y))-Math.min(6,Math.abs(f.height-.55-y));}
+  return gain>0;
+}
 /** Parts under roofs of their own, where that is clearly nearer to the survey than what stands now and leaves no slope behind; else null. */
 function stepped(r) {
   const {obs,reg}=r;
   if (!obs.cells || obs.planes.every(p=>p.pitch<9)) return null;
   let roof=null;
-  const flat=obs.flat || pitchRefused(r),now=(u,v)=>{
+  const flat=obs.flat || pitchRefused(r) || Boolean(r.campus?.age) && boxNearer(r),now=(u,v)=>{
     if (r.parts) {const [x,z]=reg.frame.world(u,v);return (r.parts.solids.find(s=>inside(x,z,s.ring) && !s.holes?.some(h=>inside(x,z,h)))?.y1 ?? r.f.height)-.55;}
-    if (flat) return r.f.height-.55;
-    roof??=measuredPitch({...r,finish:{},massing:{storeys:2}},obs.ground) ?? {solids:[],eave:obs.eave};
-    let h=roof.eave;
-    for (const s of roof.solids) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));
-    return h;
+    return flat?r.f.height-.55:(roof??=under(ownRoof(r) ?? {solids:[],eave:obs.eave}))(u,v);
   };
-  const [g,k,loss]=flat?[.3,.75,1]:[.5,.6,.15],m=pitchedParts(r,now,g,loss);
+  // Where the eave is that low three are weighed: one box, one roof and parts. The nearest stands.
+  const [g,k,loss]=flat?[.3,.75,1]:lowEave(r.b,r.f,obs)?[0,1,1]:[.5,.6,.15],m=pitchedParts(r,now,g,loss);
   return m && m.slopes && m.was-m.is>g && m.is<m.was*k && m.lost<=loss*(m.kept+m.lost)?m.done():null;
 }
 function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
