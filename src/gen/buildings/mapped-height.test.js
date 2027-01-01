@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {attachedHeight,keepFront,mappedOr,planBuildings,surveyed} from './plan.js';
+import {attachedHeight,keepFront,levelHall,mappedOr,planBuildings,surveyed} from './plan.js';
 import {rectangle,site} from '../../catalogue/existing/sample-site.js';
 import {massing} from './classify.js';
 
@@ -39,6 +39,25 @@ test('a well-read roof overrules a map that says more, but not a map that is new
   assert.equal(surveyed({height:30,levels:8,area:1000},flat,12.7),30);
   assert.equal(surveyed({height:30,area:1000},flat,12.7),12.7);
   assert.equal(surveyed({height:30,levels:2,area:1000},flat,12.7),12.7);
+});
+
+test('a hall in one block under a level roof stands as high as it was seen, with floors counted for that height',()=>{
+  const ring=[[0,0],[40,0],[40,16],[0,16]],frame={local:(x,z)=>[x,z]};
+  // The first `low` columns of twenty lie four metres under the rest.
+  const hall=({height=21,levels,seen=14,low=0,year,use='class',...more}={})=>{
+    const y=[];for (let j=0;j<8;j++) for (let i=0;i<20;i++) y.push(100+seen-(i<low?4:0));
+    const r={b:{height,levels,outer:ring,area:640},f:{height,levels:0,year},obs:{good:true,flat:true,tree:0,ground:100,ridge:seen,eave:seen,cells:{x0:0,z0:0,step:2,cols:20,rows:8,y},...more},reg:{frame},campus:{use,age:'mid',n:6,fh:3.35,h:height}};
+    levelHall(r,{lidar:{year:2015}});
+    return r;
+  };
+  const r=hall();
+  assert.ok(Math.abs(r.f.height-14.55)<.01 && r.campus.n===3 && r.campus.h===r.f.height,`${r.f.height} ${r.campus.n}`);
+  assert.ok(Math.abs(hall({height:11}).f.height-14.55)<.01,'nor does it stand under its roof');
+  // Rows of windows are laid out anew, none under 2.7 m, and floors somebody counted are kept where they fit.
+  for (const seen of [6,9,12,16,20]) {const {campus:c}=hall({seen});assert.ok((c.h-.9)/c.n>2.7 && (c.h-.9)/c.n<6.3,`${seen}: ${c.n}`);}
+  assert.equal(hall({levels:4}).campus.n,4);
+  // As it was: a parapet's difference, a roof of two heights, trees over it, built since the flight, or with floors that bear out more than twice what was seen.
+  for (const o of [{height:15.2},{low:8},{tree:.4},{year:2018},{height:30,levels:8},{flat:false}]) {const r=hall(o);assert.equal(r.f.height,o.height ?? 21,JSON.stringify(o));assert.equal(r.campus.n,6);}
 });
 
 test('a shop of one tall floor stands as high as it was measured',()=>{

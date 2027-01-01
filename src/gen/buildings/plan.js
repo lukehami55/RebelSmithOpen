@@ -44,7 +44,7 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {massParts,nearer,STOREY,oneMass} from './masses.js';
+import {levelOf,massParts,nearer,STOREY,oneMass} from './masses.js';
 import {towerUse} from './finishes.js';
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
@@ -296,7 +296,10 @@ export function planBuildings(tile) {
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside,0,Boolean(r.campus));
-  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
+  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r))) {
+    levelHall(r,tile);
+    r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
+  }
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
@@ -578,6 +581,18 @@ export function surveyed(b,obs,height,later=false) {
   if (height!==b.height) return height;
   const deck=obs.levels?.find(l=>l.area>b.area*.18);
   return Math.min(height,flat && ridge-eave<3 && deck?deck.y+.5:ridge);
+}
+
+/**
+ * A hall in one block under a level roof stands as high as the survey saw it where two thirds of the roof and more lie at one height, and its floors are
+ * counted anew for that. Not where it was built or raised after the flight, as the map's year or its floors say (see surveyed), nor for less than a parapet.
+ */
+export function levelHall(r,tile) {
+  const {b,f,obs,campus:c}=r,l=obs?.good && obs.flat && !c.vault && !(obs.tree>.25) && !b.parts?.length && levelOf(obs,r.reg.frame,b),h=l && Math.max(3,l.y+.55),per=b.levels>1?b.height/b.levels:0;
+  if (!l || l.share<.65 || Math.abs(h-f.height)<1 || h<f.height && (f.year>tile.lidar?.year || h<f.height*.5 && per>2.6 && per<5.6)) return;
+  f.height=h;
+  delete c.fh;delete c.tall;
+  Object.assign(c,campusStoreys(c.use,c.age,h,b.levels>1 && b.levels<40?Number(b.levels):f.levels,obs.ridge,c.greek?2.3:2.7));
 }
 
 const lowerTo=(r,height)=>{r.mapHeight=r.f.height;r.f.height=height;};

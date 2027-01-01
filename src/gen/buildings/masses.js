@@ -359,6 +359,12 @@ export function oneMass(b,reg,obs,y1,vault=null) {
   return {solids,body:vault.eave,top:vault.top,...out};
 }
 
+/** The height over the ground that most of a level roof has, and the share of what the survey met that lies within a metre of it; null where it met little. */
+export function levelOf({cells,ground},frame,{outer,holes=[]}) {
+  const ys=cells?(roofLattice(cells,frame,outer,holes) ?? []).filter(p=>p.seen).map(p=>p.y-ground).sort((p,q)=>p-q):[],y=ys[ys.length>>1];
+  return ys.length<30?null:{y,share:ys.filter(v=>Math.abs(v-y)<1).length/ys.length};
+}
+
 /** Whether the parts are clearly nearer to what the survey met than the one roof `now` (u, v) -> height over the ground. */
 export function nearer({solids},{ground},{x0,z0,step,cols,rows,y},frame,now,isInside) {
   let was=0,is=0,n=0;
