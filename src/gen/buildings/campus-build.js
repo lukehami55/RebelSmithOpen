@@ -10,7 +10,7 @@ import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,gla
 import {FINISH,WALL,mix,rgb,scale} from './style.js';
 import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
-import {solid,within} from './roof.js';
+import {heightAt,mappedForm,solid,within} from './roof.js';
 
 /** Walls of a hall under a pitched roof, or null where the survey gives it none. */
 const laid=new WeakMap();
@@ -21,6 +21,7 @@ export function pitchedCampus(p,tile) {
 function layPitched(p,tile) {
   const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
   if (!pitch) return null;
+  pitch.solids=weighedEnds(p,pitch.solids,floor);
   const dormers=attic(p,pitch);
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
@@ -30,6 +31,41 @@ function layPitched(p,tile) {
     return Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v)).map(s=>s.eave));
   })))])),top=e=>tops.get(e)>pitch.eave+.5?tops.get(e):pitch.eave,body=Math.max(...edges.filter(e=>e.len>6).map(top),pitch.eave);
   return {g,edges,floor,pitch,dormers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
+}
+/**
+ * Each end of a hall's roofs as a hip or a gable, whichever the surveyed heights there are nearer to; the map's word where they are even.
+ * The planes the survey traced say little of an end: a hip is the smallest slope of a roof and often has none.
+ */
+export function weighedEnds(p,solids,floor) {
+  const {obs,b,reg}=p,c=obs?.good && obs.cells;
+  if (!c) return solids;
+  const said=mappedForm(b),cells=[];
+  for (let n=0;n<c.y.length;n++) {
+    const y=c.y[n]-floor;
+    if (y>2) cells.push([...reg.frame.local(c.x0+(n%c.cols+.5)*c.step,c.z0+(Math.floor(n/c.cols)+.5)*c.step),y]);
+  }
+  return solids.map(s=>{
+    if (!s.walls || s.decor || s.type!=='gable') return s;
+    const k=s.axis==='u'?0:1,half=(s.rect[3-k]-s.rect[1-k])/2,others=solids.filter(o=>o!==s && o.walls && !o.decor),hip=[0,1].map(e=>Boolean(s.hip?.[e]));
+    if (half<3 || s.rect[k+2]-s.rect[k]<half*2.2) return s;
+    const mine=cells.filter(([u,v])=>within(s,u,v,-c.step*.4)),now=hip.slice();
+    for (const e of [0,1]) {
+      const side=(e?0:2)+k;
+      if (s.buried===side || s.joins?.includes(side)) continue;
+      const [gable,hipped]=[false,true].map(h=>solid({...s,hip:hip.map((q,i)=>i===e?h:q)}));
+      let n=0,gain=0;
+      for (const [u,v,y] of mine) {
+        const a=heightAt(gable,u,v),d=heightAt(hipped,u,v);
+        if (a-d<1 || others.some(o=>within(o,u,v) && heightAt(o,u,v)>d+.3)) continue;
+        n++;gain+=Math.min(6,Math.abs(y-a))-Math.min(6,Math.abs(y-d));
+      }
+      if (n<5) continue;
+      gain/=n;
+      if (Math.abs(gain)>.25) now[e]=gain>0;
+      else if (said==='hip' || said==='gable') now[e]=said==='hip';
+    }
+    return now.every((h,e)=>h===hip[e])?s:solid({...s,hip:now,hipped:now[0] || now[1]});
+  });
 }
 export function buildPitchedCampus(sink,p,tile) {
   const m=pitchedCampus(p,tile);
