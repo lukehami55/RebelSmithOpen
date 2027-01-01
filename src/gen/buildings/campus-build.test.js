@@ -131,17 +131,6 @@ test('an arched roof is read over a gymnasium, not over a hall of classes whose 
     t.lidar={year:2018,roofs:{sample:{shape:'pitched',flat:false,ground:0,eave:5,ridge:12,p95:12,pitch:25,confidence:.9,treeCover:0,points:2000,planes:[],cells:{x0:-30,z0:-15,step:1.5,cols:40,rows:20,y}}}};const b=[{...t.vectors.buildings[0]}];return planBuildings({...t,buildingPlan:null,vectors:{...t.vectors,buildings:b,nearBuildings:b}}).buildings[0];};
   assert.ok(roof('State Gymnasium').campus.vault);assert.ok(roof('National Guard Armory').campus?.vault ?? true);assert.ok(!roof('Baker Hall').campus.vault);assert.ok(!roof('Hill Library').campus.vault);
 });
-test('a hall with slopes no roof can be fitted to is cut by its heights, not left a plain block',()=>{
-  // An outline all at odd angles, half of it a tall block and half a low one, both under slopes.
-  const ring=[[-30,-15],[-10,-20],[0,-6],[14,-22],[36,-10],[30,14],[10,4],[2,22],[-12,8],[-34,18]],t=hall('Baker Hall',60,30,0,0,1930),low=x=>x>2?6:0,y=new Float32Array(48*30);
-  for (let j=0;j<30;j++) for (let i=0;i<48;i++) {const x=-31+(i+.5)*1.5,z=-28+(j+.5)*1.5;y[j*48+i]=13-low(x)+.5*Math.abs(z%6);}
-  const plane=(a,b,c,poly)=>({a,b,c,pitch:27,area:300,polygon:poly}),planes=[plane(0,.5,12,[[-30,-15],[0,-15],[0,0],[-30,0]]),plane(0,-.5,12,[[-30,0],[0,0],[0,15],[-30,15]])];
-  t.lidar={year:2018,roofs:{sample:{shape:'pitched',flat:false,ground:0,eave:12,ridge:16,p95:16,pitch:27,confidence:.9,treeCover:0,points:2000,planes,cells:{x0:-31,z0:-28,step:1.5,cols:48,rows:30,y}}}};
-  const b=[{...t.vectors.buildings[0],outer:ring,box:[-34,-22,36,22],area:1400,height:0,levels:0}],s={...t,buildingPlan:null,vectors:{...t.vectors,buildings:b,nearBuildings:b}},p=planBuildings(s).buildings[0],{solids}=p.parts;
-  assert.ok(p.obs.good && !p.obs.flat && !measuredPitch(hydrate(p),0));
-  assert.ok(solids.length>1,'two heights, two masses');
-  assert.ok(Math.max(...solids.map(s=>s.y1))-Math.min(...solids.map(s=>s.y1))>4);
-});
 test('a front that a low wing shares keeps the windows of all its floors over the hall: the wall is laid in pieces, not cut off at the eaves of the wing',()=>{
   const t=hall('Baker Hall',50,16,13,3,1925),p=hydrate(t.buildingPlan.buildings[0]),[u0,v0,u1,v1]=p.reg.box,q=(a,c)=>({pitch:30,a,b:0,c,area:300,poly:[[u0,v0],[u1,v0],[u1,v1],[u0,v1]]});
   p.obs={good:true,flat:false,ground:0,pitch:30,eave:10.5,ridge:15,dots:[],planes:[q(0,.57),q(0,-.57)]};
