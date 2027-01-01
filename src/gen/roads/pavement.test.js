@@ -30,7 +30,13 @@ test('asphalt runs from new to bleached, darker where the stone is dark',()=>{
   // A country road is a whole step paler than a town's street.
   assert.ok(mean(names.map(name=>asphaltLevel({state:26,name,light:150,rural:true})))>mean(of(26))+.12);
   const all=of(26);
-  assert.ok(Math.min(...all)<.12 && Math.max(...all)>.8 && all.every(v=>v>=.02 && v<=.88));
+  assert.ok(Math.min(...all)<.12 && all.every(v=>v>=.02 && v<=.66));
+  // The palest country road stands near .65, and even there no two need be alike.
+  const open=names.map(name=>asphaltLevel({state:46,name,light:180,rural:true}));
+  assert.ok(Math.max(...open)<.66 && Math.max(...open)-Math.min(...open)>.05);
+  // Poured concrete keeps its own shade, from afar as well.
+  const slab=farPavement({at:()=>({state:46}),town:()=>false},{cls:'primary',surface:'concrete',name:'',points:[[0,0],[9,0]]},180)[0];
+  assert.ok(Math.abs(slab-(.215+.06*.82))<1e-9);
   // From afar a street is as light as close up, within a step no one sees.
   const [far]=farPavement({at:()=>({state:53})},{cls:'residential',name:names[3],points:[[0,0],[9,0]]},150);
   assert.ok(Math.abs(far-.967*asphaltTone(asphaltLevel({state:53,name:names[3],light:150})))<1e-9);
@@ -45,7 +51,7 @@ test('the inventory speaks where the map is silent: its concrete and its gravel,
 
 test('works of last year are near black, and quiet country roads of the plains wear chips, never a town street or a kerbed one',()=>{
   const level=year=>asphaltLevel({state:29,name:'Oak Road',light:150,pave:{stone:2,year}});
-  assert.ok(level(2023)<level(2011)-.25 && level(2011)<=level(1990));
+  assert.ok(level(2023)<level(2011)-.2 && level(2011)<=level(1990));
   const tile=town=>({imagery:{color(x,z,c){c.fill(120);return c;}},housing:{at:()=>({state:48}),town:()=>town}});
   const roads=curbed=>Array.from({length:200},(_,i)=>({id:`r${i}`,cls:'tertiary',name:`Road ${i}`,curbed,points:[[0,0],[90,0]],reading:readingStretch([[0,0],[90,0]]),surface:'asphalt'}));
   const share=(town,curbed)=>{const list=roads(curbed);choosePavement(tile(town),list);return list.filter(e=>roadFinish(e)===CHIPS).length/200;};

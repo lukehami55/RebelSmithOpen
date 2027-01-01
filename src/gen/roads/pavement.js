@@ -66,7 +66,7 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null,spread=
  * of the last works moves it where the inventory has one; the rest is each street's own. How great the road is does not come in here: the
  * shader says that, and a way may change its class where its pavement runs on.
  */
-export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false}) {
+function weathered({state=0,name='',light=null,pave=null,rural=false},paler=1) {
   const stone=DARK.has(state)?-.08:DUSKY.has(state)?-.04:PALE.has(state)?.06:SUN.has(state)?.02:0,open=rural?.2:0;
   // Not in open country: a road there is laid anew half as often, and black between pale fields it is the first thing one sees when luck is wrong.
   if (name && !rural && !pave?.year && luck(name,'seal')<.04) return .03+.1*luck(name,'sealed');
@@ -75,8 +75,17 @@ export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false})
   // Of the streets an aerial shows pale one in four is dark from the ground, of the middling ones three in five; more it does not tell.
   const seen=light==null?.03:.08*clamp((light-155)/20,0,1);
   // What nothing tells is a name's luck. Short of new black no street is taken for much darker than its region's.
-  const level=.48+stone+open+known+seen+(name?(since==null?.17:.12)*bell(name,'year'):0);
+  const own=name?(since==null?.17:.12)*bell(name,'year'):0,level=.48+stone+open+known+seen+own*(own>0?paler:1);
   return clamp(level,since!=null && since<.3?.02:.2,.88);
+}
+/**
+ * The same of asphalt as it is seen. Luck had made one street in four as pale as concrete; of 15 asphalt roads in photographs none gave back half
+ * of what its white paint does, the middle one a quarter. So luck makes a street paler by a third of what it makes another darker, and from .55 on the scale is drawn in, so that
+ * the palest stand near .65 and still differ. How cracked and how bare of paint a street is was counted on the whole scale and stays there.
+ */
+export function asphaltLevel(known) {
+  const level=weathered(known,1/3);
+  return level>.55?.55+.3*(level-.55):level;
 }
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
 export const asphaltTone=level=>.045+.32*level**1.3;
@@ -98,7 +107,7 @@ const COLD=new Set([8,9,16,17,18,19,23,25,26,27,30,31,33,34,36,38,39,42,44,46,49
  * {cracked: STATE, patched, faded: how much of its paint is gone, 0..1, worn: its level}. The same from every tile: no picture is asked.
  */
 export function pavementState({state=0,cls,name='',way='',pave=null,rural=false,aadt=0}) {
-  const level=asphaltLevel({state,name,pave,rural}),great=CLASS[cls]<2,job=name || (way?`way ${way}`:'');
+  const level=weathered({state,name,pave,rural}),great=CLASS[cls]<2,job=name || (way?`way ${way}`:'');
   const any=pave?.worn?1:clamp(.95*level-.12,0,.62)*(pave?.year>2020?.2:1),worst=pave?.worn?.5:.1; // half as many as counted where nobody says so: cracks on a smooth road strike the eye, missing ones do not
   const at=job?luck(job,'cracks'):.5,bad=at<any*worst;
   // What has become of the cracks of a street in a bad way.
@@ -127,7 +136,7 @@ export function choosePavement(tile,edges) {
   // Nor does each tile count the same houses along a street: whether it runs through open country (ditches.js) is told by its people.
   for (const edge of edges) edge.open=country(tile.housing,middle(edge.reading ?? edge.points),edge.rural);
   for (const edge of edges) if (CLASS[edge.cls]!==undefined) Object.assign(edge,pavementState(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points))));
-  for (const edge of edges) if (edge.bridge) edge.deckAge=asphaltLevel(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points)));
+  for (const edge of edges) if (edge.bridge) edge.deckAge=(roadFinish(edge)===3?weathered:asphaltLevel)(knownOf(tile.housing,edge,middle(edge.reading ?? edge.points)));
   if (!imagery?.color) return;
   for (const edge of edges) {
     if (CLASS[edge.cls]===undefined || edge.bridge || roadFinish(edge) || edge.likelySurface) continue;
@@ -152,19 +161,21 @@ const uncovered=road=>road.facts?.pave?.stone===4 && !(road.facts.pave.year>2020
 const poured=(road,known)=>(unnamed(road) || uncovered(road) && known.light>EVEN && known.spread<15) && concreteOdds(known)>0;
 // Whoever maps or counts roads calls chip seal asphalt.
 const mayBeChips=road=>says(road,/^(paved|asphalt)$/);
+/** Concrete, gravel, earth and stone keep the whole scale: only asphalt is drawn in. */
+const isSlab=(road,known)=>roadFinish(road)===3 || !roadFinish(road) && poured(road,known);
+const levelOf=(road,known)=>{const finish=roadFinish(road);return (finish===0 || finish===CHIPS) && !isSlab(road,known)?asphaltLevel(known):weathered(known);};
 
 /** The level (0..1) of a mapped road, noted for the seams tool; null where nothing can be read of it. */
 export function pavementLevel(tile,road) {
-  const stretch=readingStretch(road.read ?? road.points),light=reading(tile.imagery,stretch)?.light;
-  if (light==null) return null;
+  const stretch=readingStretch(road.read ?? road.points),seen=reading(tile.imagery,stretch);
+  if (seen?.light==null) return null;
   return decide(tile,'age',`${road.id}:${Math.round(road.box[0])},${Math.round(road.box[1])}`,
-    asphaltLevel({...knownOf(tile.housing,road,middle(stretch)),light}));
+    levelOf(road,{...knownOf(tile.housing,road,middle(stretch)),...seen}));
 }
 
 /** Linear colour of a street seen from afar, as render/ground-materials.js mixes it close up. */
 export function farPavement(housing,road,light,spread=null) {
-  const p=middle(road.points),known={...knownOf(housing,road,p),light,spread},finish=roadFinish(road);
-  const slab=CLASS[road.cls]!==undefined && (finish===3 || !finish && poured(road,known));
-  const level=asphaltLevel(known),great=CLASS[road.cls]<2?.87:1,tone=slab?.215+.06*level:asphaltTone(level)*great;
+  const p=middle(road.points),known={...knownOf(housing,road,p),light,spread};
+  const slab=CLASS[road.cls]!==undefined && isSlab(road,known),level=(slab?weathered:asphaltLevel)(known),great=CLASS[road.cls]<2?.87:1,tone=slab?.215+.06*level:asphaltTone(level)*great;
   return slab?[tone,tone*.965,tone*.89]:[tone*.967,tone*.992,tone*(.968-.06*level)];
 }
