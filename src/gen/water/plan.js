@@ -65,7 +65,7 @@ export function planWater(tile,ground={}) {
   const lined=runs.length?brookLevel(runs.map(({run,falls})=>{
     const over=mapped?crossings(run,mapped.lines):[],wild=falls.filter(f=>!mapped?.near(f.x,f.z,14)),from=f=>Math.hypot(f.x-run[f.i-1][0],f.z-run[f.i-1][1]);
     const made=bedOf(run,[...over,...wild].sort((a,b)=>a.i-b.i || from(a)-from(b)),tile.rawHeight);
-    levels.found.push(...made.falls.filter(f=>!f.mapped).flatMap(f=>acrossRun(run,f).map(p=>run[f.i][2]*2<SLIM?Object.assign(p,{slim:true}):p)));
+    levels.found.push(...made.falls.filter(f=>!f.mapped).flatMap(f=>{const slim=run[f.i][2]*2<SLIM?{x:f.x,z:f.z}:null;return acrossRun(run,f).map(p=>Object.assign(p,{slim}));}));
     return settle(made.bed,(x,z)=>{const c=kindAt(x,z);return c && c!==CODE.stream && distance(x,z)<0?levels.sample(x,z):NaN;});
   })):null;
   const ofLine=(x,z)=>{const c=lined?kindAt(x,z):0;return c===CODE.stream || c===CODE.river?c:0;};

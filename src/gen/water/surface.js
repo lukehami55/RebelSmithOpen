@@ -115,11 +115,12 @@ function surface(tile,plan,field,parts,material,falls=[]) {
       if (d>0 && beach>.05) y=Math.max(y,ground+.035);
       position[v*3]=x;position[v*3+1]=y;position[v*3+2]=z;
       normal[v*3+1]=32767;
-      body.set([depth,d,code,0],v*4);
+      const pour=part.pour && !Number.isNaN(part.pour[k/2*5])?part.pour.slice(k/2*5,k/2*5+5):null;
+      body.set(pour?[pour[0],pour[1],code,pour[2]]:[depth,d,code,0],v*4);
       if (part.flow) {f[0]=part.flow[k];f[1]=part.flow[k+1];} else {plan.flow(x,z,way);f[0]=way[0];f[1]=way[1];}
       let churn=0;
       if (!part.white && (code===CODE.river || code===CODE.stream)) {if (code===CODE.river) broken(x,z,d,seen,way[2]>.014);else seen[0]=seen[1]=0;churn=churnOf(way[2],d,...seen);}
-      motion.set([f[0],f[1],part.white?.[k/2] ?? (falls.length?Math.max(churn,whiteAt(falls,x,z,tile.bounds)):churn),beach],v*4);
+      motion.set(pour?[f[0],f[1],pour[3],-1-pour[4]]:[f[0],f[1],part.white?.[k/2] ?? (falls.length?Math.max(churn,whiteAt(falls,x,z,tile.bounds)):churn),beach],v*4);
       const own=fields.body(x,z)?.tone;
       if (own) {q2[0]=own[0];q2[1]=own[1];} else tint(x,z,KINDS[code],q2);
       tone[v*4]=Math.round(q2[0]*127.5);tone[v*4+1]=Math.round(q2[1]*255);tone[v*4+2]=salt?0:Math.round(fields.plants(x,z,d,plan.fetch(x,z))*255);
@@ -132,7 +133,7 @@ function surface(tile,plan,field,parts,material,falls=[]) {
       if (rim) {
         rim(x,z,r);
         for (let q=0;q<4;q++) {rimA[v*4+q]=Math.round(r[q]*255);rimB[v*4+q]=Math.round(r[q+4]*255);}
-        body[v*4+3]=Math.min(1,r[8]/600);
+        if (!pour) body[v*4+3]=Math.min(1,r[8]/600);
       }
     }
     for (let k=0;k<part.i.length;k++) index[at++]=part.i[k]+base;

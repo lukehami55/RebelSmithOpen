@@ -157,7 +157,9 @@ export function fallsInSurvey({raw,use,size,at,near,dry=()=>NaN}) {
   }
   for (const {at:p,from,used} of open) if (!used) {
     const l=Math.hypot(p[0]-from[0],p[1]-from[1]),dx=(p[0]-from[0])/l,dz=(p[1]-from[1])/l,side=o=>reading(p[0]+dx*5-dz*o,p[1]+dz*5+dx*o);
-    if (Math.abs(side(12)-side(-12))>=DROP) lines.push([p,[p[0]+dx*7.9,p[1]+dz*7.9]]);
+    // (Not where another line goes by: one river falls once.)
+    const end=[p[0]+dx*7.9,p[1]+dz*7.9],taken=kept.some(({cuts:[a,b]})=>Math.min(segmentDistance((p[0]+end[0])/2,(p[1]+end[1])/2,a,b),segmentDistance(...end,a,b))<3.5);
+    if (!taken && Math.abs(side(12)-side(-12))>=DROP) lines.push([p,end]);
   }
   return lines;
 }

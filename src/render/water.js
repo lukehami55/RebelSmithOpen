@@ -103,6 +103,15 @@ vec2 wChurn(vec2 p,vec2 flow,float w){
   float broad=mix(.5,wNoise(p*.16+7.)*.6+wNoise(p*.37+5.)*.4,1.-smoothstep(2.,8.,px)),lace=.5+(t.x-.5)*1.2+(broad-.5)*.75+(t.y-.5)*.3;
   return vec2(max(.2*smoothstep(0.,1.6,w)*smoothstep(.2,.7,broad),min(.88,w*1.3)*smoothstep(.4,.86,lace+w*.085+.25*smoothstep(3.,5.5,w))),.6+.4*smoothstep(.15,.85,t.y*.35+t.x*.65));
 }
+// Falling water. What left the crest together falls together: noise over the crest and the moment of leaving it, so that clumps part and
+// stretch as they gain speed, sharp at the head with a torn tail after. c: the crest, metres; v: moments; s: clumps to a metre; u: a place of its own.
+float wClump(vec2 c,float v,float s,float u,float seen){
+  if (seen<=0.) return .5;
+  float i=floor(v),f=v-i;vec2 q=c*s+u;const vec2 k=vec2(.618034,.414214);
+  float a=wNoise(q+fract(i*k)*57.),b=wNoise(q+fract((i+1.)*k)*57.);
+  return mix(.5,mix(a,b,b>a?smoothstep(0.,.34,f):f),seen);
+}
+float wPour=-1.; // how much falling water hides, film and all; -1: this lies
 #ifndef FAR_WATER
 float wRimAt(int i){i=i&7;return i<4?vRimA[i]:vRimB[i-4];}
 #endif
@@ -115,6 +124,10 @@ const WAVES=/* glsl */`
       wBody=vec4(9.,-60.,floor(vTone.w*255.+.5),1.);wMove=vec4(0.);
     #else
       wBody=vBody;wMove=vMotion;
+      // A sheet that falls (gen/water/falls.js) has its crest, the seconds since it left it, how full it is and the seconds to its foot there.
+      bool pours=vMotion.w<-.5;
+      vec2 pourWide=fwidth(vBody.xy);float pourLong=fwidth(vBody.w);
+      if (pours) {wBody=vec4(.3,-3.,vBody.z,0.);wMove=vec4(vMotion.xy,0.,0.);}
     #endif
     int code=int(clamp(wBody.z+.5,0.,9.));
     vec2 p=vGround.xz;
@@ -256,6 +269,35 @@ const WAVES=/* glsl */`
       tone*=mix(.86,1.12,gust);
       if (wMat>0.) tone=mix(tone,mix(mix(vec3(.07,.112,.028),vec3(.128,.172,.045),smoothstep(.3,.7,wLeaf.x)),vec3(.145,.145,.06),smoothstep(.5,.72,wLeaf.y)*.55),wMat);
       diffuseColor.rgb=mix(tone,vec3(.74,.77,.78)*wWhite,wFoam);
+      #ifndef DEEP_WATER
+      if (pours) {
+        vec2 c=vBody.xy;
+        float tau=max(0.,vBody.w),last=-vMotion.w-1.,full=vMotion.z,fell=4.9*tau*tau,wide=length(pourWide),fine=mix(2.1,1.,smoothstep(.9,2.2,last)),since=time-tau;
+        // A pixel that spans several clumps has their mean.
+        #define POUR(s,t) (1.-smoothstep(.35,.9,max(wide*(s),pourLong*(t))))
+        float own=wNoise(c*1.3+9.)*1.6+wNoise(c*4.3+5.)*.9;
+        float broad=wClump(c,since*.12+own*.12,.11,5.,1.),strand=wClump(c,since*.3+own*.3,.5*fine,3.,POUR(.5*fine,.3)),lump=wClump(c,since*2.6+own*2.2,1.45*fine,11.,POUR(1.45*fine,2.6)),
+          tuft=wClump(c,since*7.+own*2.2,4.9*fine,23.,POUR(4.9*fine,7.)),hair=wClump(c,since*19.+own*2.2,17.,37.,POUR(17.,19.));
+        float sway=(strand-.5)*.9+(broad-.5)*.7;
+        // Clear at the crest, the longer the more water runs there; then it breaks.
+        float torn=smoothstep(.1,.5+2.2*max(0.,full),fell+sway*2.6*full+(lump-.5)*.8);
+        float thick=full*1.3-.12+sway*(1.5-.75*full)+torn*((lump-.5)*1.1+(tuft-.5)*.62+(hair-.5)*.34)-.22*smoothstep(0.,1.,tau/max(last,.01))*(1.-.75*full);
+        float there=smoothstep(.28,.5,thick),white=torn*smoothstep(.3,.66,thick),light=smoothstep(.12,.9,.47+sway*.5+(lump-.5)*.9+(tuft-.5)+(hair-.5)*.8);
+        // The foot of a high fall stands in its own spray.
+        float veil=smoothstep(1.1,2.2,last)*smoothstep(.83,1.,tau/max(last,.01)+(broad-.5)*.16);
+        white=mix(white,1.,veil*.9);there=mix(there,max(there,smoothstep(-.2,.3,full)),veil);light=mix(light,.72,veil*.85);
+        vec3 clear=mix(vec3(.03,.082,.064),vec3(.10,.21,.17),strand*.5+lump*.5);
+        float shows=there*mix(.74,.96,white);
+        // Where none runs the rock is wet.
+        wPour=max(shows,.25*smoothstep(-.5,-.1,full));
+        diffuseColor.rgb=mix(clear,mix(vec3(.23,.285,.34),vec3(.67,.69,.69),light),white)*(shows/max(wPour,.001));
+        wFoam=white;
+        // It stands upright and is lit so, every clump its own way.
+        vec2 out_=vMotion.xy/max(length(vMotion.xy),.001);
+        vec3 lean=vec3(out_.x*.8,.6,out_.y*.8)+vec3(-out_.y,0.,out_.x)*((lump-.5)*1.1+(tuft-.5)*.9);
+        normal=normalize((viewMatrix*vec4(lean,0.)).xyz);
+      }
+      #endif
     #else
       // Far out the sky is nearly all that is seen of it: every water takes one colour before the outer ring, which knows none, begins.
       diffuseColor.rgb=mix(wTone(mix(vTone.xy,vec2(.5,.2),smoothstep(700.,2700.,range)))*mix(.86,1.12,gust),vec3(.098,.145,.04),vTone.z*.5);
@@ -348,6 +390,7 @@ const FINISH=/* glsl */`
       haze=1.-exp(-wExtinct[code]*(1.-.36*wBed)*max(0.,wBody.x)*(.55+.75/slant));
       haze=max(haze,max(smoothstep(17.,27.,off),max(wFoam,wMat*.96)));
       float edge=smoothstep(.0,.075,wBody.x);
+      if (wPour>=0.) haze=wPour;
       if (beach>.02) {
         // Swash: a thin sheet that climbs the sand and slides back.
         vec2 p=vGround.xz;

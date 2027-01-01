@@ -4,13 +4,14 @@
 import {rng} from '../../core/rng.js';
 import {env} from '../../render/environment.js';
 
-const REACH=620,LIVE=64,LIFE=6.5,LOOK=.7;
+const REACH=620,LIVE=44,LIFE=8.5,LOOK=.7;
 const ease=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
 /** How a place at the foot of a fall throws spray: {size, rise, alpha, share of the puffs}. drop, l: metres; full: 0..1. */
 export function sprayOf({drop,l,full},away) {
   const strong=ease(6,45,drop)*full;
-  return {size:2.2+Math.min(13,drop*.2),rise:.7+Math.min(4.2,drop*.075),alpha:.05+.13*strong,
+  // Few and large: over each other they hide the lowest fifth or tenth of a high fall.
+  return {size:2.4+Math.min(19,drop*.32),rise:.6+Math.min(3,drop*.05),alpha:.07+.27*strong,
     // Far off fewer, larger ones do: none at the end of their reach.
     share:strong*Math.min(1,l/12)*(1-ease(REACH*.6,REACH,away))/(1+away/160)};
 }

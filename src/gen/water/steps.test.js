@@ -143,7 +143,9 @@ test('over rock the sheet is broken: thick and thin, one edge where two pieces m
   assert.equal(falls.length,3);
   assert.deepEqual(falls.map(f=>f.free.filter(Boolean).length).sort(),[0,1,1]);
   const s=fallSheets(falls,box,{beside:()=>103}),rock=fallRock(falls,box,null);
-  assert.ok(s.white.some(v=>v<.5) && s.white.some(v=>v>4),'some of it is thin, some thick');
+  const full=s.pour.filter((_,i)=>i%5===3),since=s.pour.filter((_,i)=>i%5===2),foot=s.pour.filter((_,i)=>i%5===4);
+  assert.ok(Math.max(...full)-Math.min(...full)>.1,'some of it is thin, some thick');
+  assert.ok(since.every((v,i)=>v>=0 && v<=foot[i]+1e-9) && Math.abs(foot[0]-Math.sqrt(6/4.9))<1e-9,'it falls as long as six metres take');
   // Row by row: the last column of a piece is the first of the next.
   const rows=falls.map(f=>{const q=fallSheets([f],box,{beside:()=>103}),n=q.y.length/9;return [0,1,2,3,4,5,6,7,8].map(r=>{const at=c=>[q.p[(r*n+c)*2],q.y[r*n+c],q.p[(r*n+c)*2+1]];return [at(f.free[0]?1:0),at(n-1-(f.free[1]?1:0))];});}),apart=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
   assert.ok([0,1,2,3,4,5,6,7,8].every(r=>[[0,1],[1,2],[1,0],[2,1]].filter(([i,j])=>apart(rows[i][r][1],rows[j][r][0])<.1).length===2));
@@ -160,10 +162,23 @@ test('a brook falls in threads no wider than itself and a little fan, its sides 
   const make=slim=>{const plan={found:[Object.assign([[0,-1.2],[0,1.2]],{slim})],distance:()=>-1,level:x=>x<0?108:100},falls=fallsOf({vectors:{},padded:[-99,-99,99,99]},plan),s=fallSheets(falls,[-50,-50,50,50],{beside:()=>100});return {s,rock:fallRock(falls,[-50,-50,50,50],null)};};
   const wide=({p},keep=()=>true)=>{const z=p.filter((_,i)=>i%2 && keep(i>>1));return Math.max(...z)-Math.min(...z);},a=make(true),b=make(false);
   assert.ok(wide(a.s)<2.4+2*(1.3+.1),`${wide(a.s)}`);assert.ok(wide(a.s,i=>a.s.y[i]>107)<3.6);assert.ok(wide(b.s)>8);
-  // What stands past the ends is a clear film, of a brook and of a river alike.
-  for (const {s} of [a,b]) {const z=s.p.filter((_,i)=>i%2),far=Math.max(...z);assert.ok(s.depth.every((d,i)=>s.p[i*2+1]<far-.01 || d<.02));}
-  assert.ok(new Set(a.s.white.map(v=>v.toFixed(1))).size>5,'thick and thin');
+  // What stands past the ends holds no water, of a brook and of a river alike.
+  for (const {s} of [a,b]) {const z=s.p.filter((_,i)=>i%2),far=Math.max(...z);assert.ok(s.y.every((_,i)=>s.p[i*2+1]<far-.01 || s.pour[i*5+3]<0));}
+  assert.ok(new Set(a.s.pour.filter((_,i)=>i%5===3).map(v=>v.toFixed(1))).size>5,'thick and thin');
   assert.ok(wide({p:a.rock.position.filter((_,i)=>i%3!==1)})>8,'rock reaches past it');
+});
+test('a brook comes down over the ledges of the survey, one short drop after another, rock under each',()=>{
+  const slim={x:0,z:0},level=x=>x<0?109:100,ground=x=>x<-1?109:x<2?106:x<6?103:100,plan={found:[Object.assign([[0,-1.2],[0,1.2]],{slim})],distance:()=>-1,level};
+  for (const [rawHeight,many] of [[ground,3],[x=>Math.max(100,Math.min(109,108-x*1)),2]]) {
+    const tile={vectors:{},padded:[-99,-99,99,99],rawHeight},falls=fallsOf(tile,{...plan}),[f]=falls;
+    assert.ok(f.steps.length>=many && f.steps[0].top===109 && f.steps.at(-1).foot===100,JSON.stringify(f.steps));
+    assert.ok(f.steps.every((s,i)=>s.top>s.foot && (!i || s.u>f.steps[i-1].u && s.top<=f.steps[i-1].foot+1e-9)));
+    const s=fallSheets(falls,[-50,-50,50,50],{beside:()=>100}),rock=fallRock(falls,[-50,-50,50,50],null),rows=3+5*(f.steps.length-1)+3,across=s.y.length/(1+5*f.steps.length);
+    assert.ok(Number.isInteger(across) && rows>0 && [...s.y,...s.p,...rock.position].every(Number.isFinite));
+    // Down the middle of it the water only goes down and out, its time only on.
+    const c=across>>1,col=Array.from({length:1+5*f.steps.length},(_,r)=>r*across+c);
+    for (let r=2;r<col.length;r++) {const a=col[r-1],b=col[r];assert.ok(s.y[b]<=s.y[a]+.35 && s.p[b*2]>=s.p[a*2]-.4 && s.pour[b*5+2]>=s.pour[a*5+2]-1e-9);}
+  }
 });
 test('the white a fall sends down the river is the same from either side of a tile border',()=>{
   const plan={found:[[[238,0],[238,8]],[[238,8],[238,16]]],distance:()=>-9,level:x=>x<238?108:100},falls=fallsOf({vectors:{},padded:[-99,-99,400,99]},plan),far=falls.map(f=>({...f,x:f.x-14}));
