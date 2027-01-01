@@ -123,8 +123,11 @@ export function wallFront(r) {
   const block=sure && f.near.gap<=4 && (f.seen?.good?f.seen.flat:f.area>320);
   // Something must say that no yard lies before it: a flat roof the survey saw, a wall against the next building, or paving up to the front.
   const shut=f.seen?.good && f.seen.flat || f.near.gap<=.5;
+  // A low store that touches nothing and stands back from the street is on a lot of its own, whatever lines that street.
+  const lone=f.near.gap>3 && !(F.run>1) && f.height>0 && f.height<6.3 && !(f.levels>=2);
   let best=-1,most=0;
   F.sides.forEach((s,i)=>{
+    if (lone && s.street?.d>17) return;
     if (!(shopSide(s) || block && looseSide(s)) || s.width<3.6 || (home || !shut) && s.green>=.4 || flush(r,s)<.6) return;
     const v=s.lined.all+.3*s.street.weight;
     if (v>most) {most=v;best=i;}

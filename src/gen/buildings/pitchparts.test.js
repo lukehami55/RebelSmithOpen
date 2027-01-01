@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pitchedParts,unbuilt,HALF} from './pitchparts.js';
+import {pitchedParts,unbuilt,unstepped,HALF} from './pitchparts.js';
+import {wholeMass} from './masses.js';
 import {frame as makeFrame,inside,area} from './poly.js';
 import {measureRoof} from '../../data/lidar/roofs.js';
 import {readRoof} from './read.js';
@@ -107,4 +108,13 @@ test('weighing stops early only where no cut could have won, and changes nothing
   const level=now=>pitchedParts(record(ring,rough(box)),()=>now,.5,.6,.15,1);
   assert.ok(level(14)?.thin);
   assert.equal(level(16),null);
+});
+test('strips of one slope are one roof again, also where a corner of the outline is cut off in two slants',()=>{
+  const ring=[[0,0],[28,0],[30,1],[31,3],[31,20],[0,20]],r=record(ring,(x,z)=>11-Math.abs(z-10)*.7),strip=(z0,z1,y1,i)=>({...wholeMass(ring.length && [[0,z0],[31,z0],[31,z1],[0,z1]],[],y1),id:`m${i}`});
+  const m=unstepped(r,{solids:[strip(0,6,7.3,0),strip(6,14,10.5,1),strip(14,20,7.3,2)]});
+  assert.equal(m.solids.length,1);
+  assert.ok(m.solids[0].pitch && Math.abs(m.solids[0].y1-11)<1,String(m.solids[0].y1));
+  // Decks at their own heights stay as they are.
+  const flat=record(ring,(x,z)=>z<10?7:10),two={solids:[strip(0,10,7.5,0),strip(10,20,10.5,1)]};
+  assert.equal(unstepped(flat,two),two);
 });

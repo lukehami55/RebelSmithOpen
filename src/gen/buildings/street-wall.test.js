@@ -41,6 +41,12 @@ test('a building that touches nothing joins under a flat roof and without its ow
   const roof=flat=>({seen:{good:true,flat}});
   assert.equal(among({kind:'pad'},roof(true)),'mainstreet');
   assert.equal(among({kind:'pad'},roof(false)),'pad');
+  // A low store by itself that stands back from a wide street is on its own lot; at the walk, tall, or beside a neighbour it is one of the shops.
+  const low={...roof(true),height:4.9,near:{gap:6,houses:0}},wide=(d,f)=>{const r=lot(0,{kind:'pad',d},f),rows=[1,-1].flatMap(way=>[-4,-3,-2,-1,0,1,2,3,4].filter(i=>i || way<0).map(i=>lot(i*12,{way,d})));joinWall([r,...rows]);return r.kind;};
+  assert.equal(wide(19,low),'pad');
+  assert.equal(wide(12,low),'mainstreet');
+  assert.equal(wide(19,{...low,height:9}),'mainstreet');
+  assert.equal(wide(19,{...low,near:{gap:0,houses:0}}),'mainstreet');
   assert.equal(among({kind:'retail'},{seen:null}),'retail');
   assert.equal(among({kind:'office'},{lot:{parking:.4}}),'office');
   assert.equal(among({kind:'retail'},{...roof(false),near:{gap:0,houses:0}}),'mainstreet');
