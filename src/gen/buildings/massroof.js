@@ -256,7 +256,7 @@ export function withDeck(p,floor,pitch) {
     }
   }
   const least=missOf(best);
-  return least<first-.15?{...pitch,solids:best,eave:Math.min(...best.map(s=>s.eave)),deck:true}:pitch;
+  return least<first-.15?{...pitch,solids:best,eave:Math.min(...best.map(s=>s.eave)),deck:true,slope:pitch.solids[0].slope}:pitch;
 }
 /** The height of a level deck in the upper part of a roof, or null. On a plain slope no tenth of the rise holds a quarter of the returns. */
 export function deckLevel(samples,eave,ridge) {
