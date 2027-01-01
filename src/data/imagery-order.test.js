@@ -436,6 +436,16 @@ test('a first service that says nothing is not waited for alone: the next is ask
   assert.equal(usual.value.survey,'GeoPlatformNAIP');
   assert.deepEqual([...new Set(asked)].sort(),['geo cir','geo rgb'],'and nobody else');
 });
+test('what the first service sends after the next one has been taken is thrown away whole: colour and infrared are of one service',async t=>{
+  // Its colour is in time, its infrared is not; the next one brings both.
+  await setVisit('late half');asked=[];
+  answer=(who,band)=>({status:200,ms:who!=='geo'?2000:band==='rgb'?1000:12000});
+  const {value}=await slowly(t,async()=>(await worker()).block(51,3,origin,signal));
+  assert.equal(value.source,'naip');assert.equal(value.survey,'USGSNAIPImagery');
+  const pair=await heldPair(`${surveyKey(origin,51,3,512)},pair,1024`,currentVisit(),'GeoPlatformNAIP');
+  assert.deepEqual([pair.rgb.from,pair.cir.from],['USGSNAIPImagery','USGSNAIPImagery']);
+  assert.equal(await pair.rgb.text(),'nmI rgb');assert.equal(await pair.cir.text(),'nmI cir');
+});
 test('how long the first service is waited for alone follows how long it lately took, within bounds',async()=>{
   const {besideFirst}=await import('./imagery.js');
   assert.equal(besideFirst([]),5000);
