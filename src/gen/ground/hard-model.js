@@ -18,7 +18,7 @@ function weigh(f) {
 /** 0..1: is this paved or yarded ground? Pure. Where little speaks for it the answer is no: grass that died, fields, shade, rock and sand are grey too. */
 export function paveScore(f) {
   const v=f[0],rw=f[8],near=f[11],work=f[12],field=f[14],wood=f[15],arid=f[17],shade=f[19],house=f[20],hall=f[21],town=f[23];
-  if (v>.62 || near<FAR) return 0;
+  if (v>.62 || near<FAR || sunlitTurf(f)) return 0;
   let p=1/(1+Math.exp(-weigh(f)));
   if (wood) p*=.3;
   if (field) {
@@ -45,6 +45,11 @@ export function paveScore(f) {
   return p;
 }
 /**
+ * Is this lit ground that lives? Where a picture shows little pavement in the sun, the grey it is measured against is half grass, and thin lawns
+ * pass for paving. So where that grey looks green itself, the ground's own infrared decides; in shade it says nothing, nor where it is guessed. Pure.
+ */
+export const sunlitTurf=f=>!f[18] && f[28]>.03 && f[27]>LIVE && f[5]>LIT;
+/**
  * 0..1: is this turf that is dormant or worn, or straw? Warm, as gravel and pavement hardly are, and green for its red: as green as the
  * turf of this picture, or greener than soil ever is. Pure.
  */
@@ -52,7 +57,7 @@ export function dryTurf(f) {
   return ramp(f[2],.12,.18)*(1-Math.min(ramp((f[25] ?? 0)-f[9],.07,.11),ramp(-f[9],STRAW,STRAW+.04)));
 }
 // Ninety metres from anything paved or built.
-const FAR=Math.exp(-90/12),STRAW=.09;
+const FAR=Math.exp(-90/12),STRAW=.09,LIVE=.10,LIT=Math.log(.85);
 const ramp=(v,a,b)=>Math.max(0,Math.min(1,(v-a)/(b-a)));
 /** Weights of MAKES from tone and lightness. Pure. */
 export function makeScores(f) {

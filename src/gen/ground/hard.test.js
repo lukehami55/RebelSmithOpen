@@ -22,6 +22,19 @@ test('pale lifeless ground in a works yard is paved; turf, straw, woods and a de
   assert.ok(paveScore(of({...yard,work:0,hall:0,arid:1,house:.5,warm:.14,warmWide:.14,chroma:.16,town:.3}))<.6);
 });
 
+test('a thin lawn in the sun is not paved where the picture\'s grey is green itself; shade, true grey and a guess of infrared stay as they were',()=>{
+  const lawn={...yard,veg:.1,ndvi:.16,greyNdvi:.13},was=paveScore(of(yard));
+  assert.ok(was>.7);
+  assert.equal(paveScore(of(lawn)),0);
+  const grey=paveScore(of({...lawn,ndvi:0,greyNdvi:0}));
+  assert.ok(grey>.6);
+  assert.equal(paveScore(of({...lawn,ndvi:.06})),grey,'pavement itself');
+  assert.equal(paveScore(of({...lawn,greyNdvi:.02})),grey,'a sound grey');
+  const dim=values=>paveScore(of({...values,light:-.3}));
+  assert.equal(dim(lawn),dim({...lawn,ndvi:0,greyNdvi:0}),'shade');
+  assert.equal(paveScore(of({...lawn,blind:1})),paveScore(of({...lawn,blind:1,ndvi:0,greyNdvi:0})),'infrared guessed from colour');
+});
+
 test('nothing is paved far from everything built',()=>{
   assert.equal(paveScore(of({...yard,near:Math.exp(-100/12)})),0);
 });

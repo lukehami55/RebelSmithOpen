@@ -79,7 +79,7 @@ export function sayless(block) {
   return spreads.get(block)<DULL;
 }
 
-export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','lightWide','rough','roughWide','fresh','freshWide','near','work','home','field','wood','park','arid','blind','shade','house','hall','coast','town','pave','lawn','yard'];
+export const FEATURES=['veg','vegWide','warm','warmWide','chroma','light','lightWide','rough','roughWide','fresh','freshWide','near','work','home','field','wood','park','arid','blind','shade','house','hall','coast','town','pave','lawn','yard','ndvi','greyNdvi'];
 /**
  * grid: cells over the window (1 m near, 4 m far away), 1 where the map accounts for the ground. pavement: distance (m) to mapped pavement or buildings.
  * Returns {known Uint8 (a figure can be given), shade Uint8, at(i,out) -> features in the order of FEATURES}.
@@ -135,6 +135,8 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
       const x=w+(i%cols+.5)*step,z=n+((i/cols|0)+.5)*step;
       out[17]=region.arid?1:0;out[18]=guess(x,z)?1:0;
       out[19]=dark[i]/(dark[i]+q);out[20]=Math.exp(-house(x,z)/9);out[21]=Math.exp(-hall(x,z)/22);out[22]=Math.exp(-coast(x,z)/120);out[23]=town(x,z);out[24]=fields.pave[i]*Math.exp(out[5]);out[25]=fields.fresh[i]-fields.cast[i];
+      // Its infrared as the picture has it, and what the picture's own pavement is taken to have here.
+      out[28]=fields.paved[i];out[27]=out[28]+out[0]*fields.span[i];
       // A shed or barn can still have a real yard outside the field.
       if (margin && !out[12] && !out[13] && out[20]<.16 && out[21]<.35 && out[23]<.10 && maskAt(margin,i)<=14) out[14]=1;
       return out;
