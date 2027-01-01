@@ -138,7 +138,7 @@ function stickers(sink,F,{in0,in1,d,m0,m1,k},{y0,gh,tenant,k:key,old}) {
   if (!runs.length) return;
   painted(sink,F,runs,{y0,gh,tenant,k:key,old});
   const [a,b]=runs[k%runs.length],kind=tenant?.place?.category ?? '';
-  if (k%5<3) {
+  if (k%5<3 && !/bank|credit_union|clinic|doctor|dentist|dental|medical|urgent_care|post_office/.test(kind)) {
     const s=a+.5+(b-a-1)*((k>>>3)%8)/8,y=gh-.62;
     box(N,F,s-.33,s+.33,y-.13,y+.15,.03,.045,[.012,.012,.02],[FINISH.dark,FADE.fine],'b');
     lettering(sink,F,s,y-.075,.17,'OPEN',[.95,.09,.06],.56,.05,.05);

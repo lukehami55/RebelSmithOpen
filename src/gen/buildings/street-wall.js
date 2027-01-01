@@ -12,7 +12,7 @@ const HOMES=/^(semidetached_house|semi|terrace|duplex|residential)$/;
 const HOUSES=/^(house|rowhouse|townhouse|tripledecker|apartment|midrise)$/;
 const HALL=/\b(theat(?:er|re)|cinema|playhouse)\b/i;
 /** A theatre or cinema by its own name, and large, long and high enough to have a hall in it. A height nobody knows is not enough. */
-export const isHall=(name,area,long,height)=>HALL.test(name ?? '') && area>=330 && area<=2600 && long>=26 && height>=6.6;
+export const isHall=(name,area,long,height)=>HALL.test(name ?? '') && area>=330 && area<=2600 && long>=26 && height>=6.6 && height<=30;
 /** Shops for certain, or a counter in something that is no home. */
 const trades=r=>r.kind==='mainstreet' || !/^(church|school)$/.test(r.kind) && r.face.trade>=(r.kind==='house'?.75:.45);
 
@@ -103,6 +103,11 @@ export function ownHouse(r) {
   if (!q || !(r.f.near.gap>3) || r.face?.run>1) return false;
   const chain=t.brand?recipeById(t.brand):null;
   return Boolean(premisesTrade(q) || q.confidence>=.75 && (CARE.test(q.category ?? '') || chain?.match && chain.food));
+}
+/** The bank, clinic or post office that is the only business known in a building of a row, or null: it has the whole front, with one door. */
+export function soleCounter(p) {
+  const T=p.biz?.tenants ?? [],q=T.length===1 && T[0].place;
+  return q && p.b.area<=1200 && (premisesTrade(q)?.type==='bank' || q.confidence>=.75 && CARE.test(q.category ?? ''))?T[0]:null;
 }
 /** The side on which a building that was taken for something else belongs to the shops of its street, or -1. */
 export function wallFront(r) {

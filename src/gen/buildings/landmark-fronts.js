@@ -14,7 +14,7 @@ import {isHall} from './street-wall.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],SIGN=[FINISH.sign,0],LAMP=[FINISH.lamp,0],WARM=[1,.82,.52];
 const VENUE=/^(theatre|theater|cinema|theatre_venue|movie_theater|performing_arts_theater)$/;
-const BANK=/^(bank|bank_or_credit_union|bank_credit_union)$/,BANKED=/\b(bank|savings|trust co(mpany)?)\b/i,NO_BANK=/\bbank (street|st|ave(nue)?|road|rd|barn|lofts?|apartments?)\b|\b(food|blood|river|west|left|right|piggy) bank\b/i;
+const BANK=/^(bank|bank_or_credit_union|bank_credit_union)$/,BANKED=/\b(bank|savings|trust co(mpany)?)\b/i,NO_BANK=/\bbank (street|st|ave(nue)?|road|rd|barn|lofts?|apartments?|block)\b|\b(food|blood|river|west|left|right|piggy) bank\b/i;
 const size=p=>{const [u0,v0,u1,v1]=p.reg.box ?? [0,0,0,0];return {long:Math.max(u1-u0,v1-v0),wide:Math.min(u1-u0,v1-v0)};};
 const has=(p,test)=>p.biz?.tenants?.find(t=>test.test(t.place?.category ?? '') && t.place.confidence>=.65);
 
@@ -27,12 +27,18 @@ export function theatreName(p) {
   return t && hall(t.text) && p.biz.tenants.length<4?t.text:'';
 }
 
+/** The name for a marquee over one bay of a building with several shops, where this one is its theatre: by its own name and use, and with room for a hall. */
+export function bayHall(p,t) {
+  if (!t?.text || t.brand || !VENUE.test(t.place?.category ?? '') || !(t.place.confidence>=.65)) return '';
+  return isHall(t.text,p.b.area,size(p).long,p.massing?.height)?t.text:'';
+}
+
 /** The kind of front an old bank has, 'brick', 'temple' or 'deco', or ''. Only for the corner building of a street wall that is a bank's own. */
 export function bankFront(p) {
   if (p.kind!=='mainstreet' || p.parts || p.b.parts?.length || p.trade || p.wharf || p.gallery || !p.corner?.length) return '';
   const {long,wide}=size(p),h=p.massing.height,year=p.f?.year || p.built?.year || 0,tenants=p.biz?.tenants ?? [];
   if (p.b.area<130 || p.b.area>900 || wide<8 || wide>24 || long>42 || long>wide*3.4 || h<6 || h>16 || p.massing.storeys>4 || year>1948 || p.f.lot?.parking>.3) return '';
-  const named=(p.b.kind==='bank' || BANKED.test(p.b.name ?? '')) && !NO_BANK.test(p.b.name ?? ''),t=has(p,BANK);
+  const named=(p.b.kind==='bank' || BANKED.test(p.b.name ?? '')) && !NO_BANK.test(p.b.name ?? '') && tenants.filter(t=>!BANK.test(t.place?.category ?? '')).length<2,t=has(p,BANK);
   if (!named && !(t && tenants.length<3 && tenants[0]===t)) return '';
   if (year) return year<1905?'brick':year<1929?'temple':'deco';
   const dry=/california|desert|florida|texas/.test(p.f.region?.biome),k=p.seed%10;
@@ -65,7 +71,7 @@ function theatreWall(sink,p,e,f,{floor,top,grade,open,seed}) {
   pane(sink,e.F,s,y,2.4,2.7,OPEN.entrance,ink,seed,.19);
   for (const dir of [-1,1]) if (w>2) pane(sink,e.F,s+dir*(w+1.28)/2,y+.3,w-1.36,2.4,OPEN.lobby,ink,seed,.19);
   if (p.entryCovers?.length || header-y<3.1) return;
-  if (name) {marquee(sink,p,e,{s,w,y:header-.35,depth:Math.min(open-.3,2.9),top,name,seed,ink});return;}
+  if (name) {marquee(sink,p,e,{s,w,y:header-.35,depth:Math.min(open-.3,2.9),top,name,seed});return;}
   const depth=Math.min(open-.3,2.2);
   box(T,e.F,s-w,s+w,header-.55,header,0,depth,ink,PAINT,'b');
   box(T,e.F,s-w,s+w,header,header+.11,0,depth+.06,f.trim,STONE,'bd');
@@ -78,7 +84,7 @@ function theatreWall(sink,p,e,f,{floor,top,grade,open,seed}) {
 
 const TUBES=['#a02a24','#1f3f6a','#2a5a44','#6a2a3a','#3a3134'].map(rgb),BOARD=[.86,.83,.74];
 /** The canopy over the walk with a lit board on its three faces, bulbs under it, and the upright sign that is read from down the street. */
-function marquee(sink,p,e,{s,w,y,depth,top,name,seed,ink}) {
+export function marquee(sink,p,e,{s,w,y,depth,top,name,seed}) {
   const T=sink.buf('bldgTrim','all',false),colour=TUBES[seed%TUBES.length],y1=y+1.25,F=e.F;
   box(T,F,s-w,s+w,y,y1,0,depth,colour,PAINT,'b');
   // The board stands a hand's width proud of its frame; it and the row of bulbs along either edge light up in the evening.
@@ -92,7 +98,7 @@ function marquee(sink,p,e,{s,w,y,depth,top,name,seed,ink}) {
   for (let i=0;i<n;i++) for (const o of depth>1.6?[.3,.72]:[.5]) {const c=s-w+2*w*(i+.5)/n;box(N,F,c-.09,c+.09,y-.04,y,depth*o-.09,depth*o+.09,WARM,[FINISH.lamp,FADE.trim],'u');}
   const face=new Face(e),q=face.place(name,[region(s-w+.3,s+w-.3,y+.24,y1-.24,{o:depth+.065})],{h:.5,min:.16});
   if (q) drawSign(sink,F,q,{ink:[.05,.04,.04]});
-  upright(sink,p,e,{s,y0:y1+.45,y1:Math.min(top+1.1,y1+8.5),name,colour,ink});
+  upright(sink,p,e,{s,y0:y1+.45,y1:Math.min(top+1.1,y1+8.5),name,colour});
 }
 function upright(sink,p,e,{s,y0,y1,name,colour}) {
   // Only its own word stands on the upright, letter under letter: "The Bijou Theatre" is BIJOU there. A long name, or a low wall, has none.

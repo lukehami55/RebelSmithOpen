@@ -22,7 +22,8 @@ import {coveredAt} from './covers.js';
 import {buildGallery} from './gallery.js';
 import {wharfWall} from './waterfront.js';
 import {touchesWall} from './public-wall.js';
-import {hallWall} from './landmark-fronts.js';
+import {hallWall,marquee,bayHall} from './landmark-fronts.js';
+import {soleCounter} from './street-wall.js';
 import {fireEscape,windowUnit} from './upstairs.js';
 import {cutFace,cornerPiece,roundCorner,openToCorner,cutTo,drawCorner,returnWall,onWalk,oldLook,shut} from './corner-shop.js';
 import {longCover,drawLongCover} from './long-cover.js';
@@ -55,6 +56,7 @@ export const busySide=(p,e)=>e.role==='side' && e.len>3.2 && Boolean(p.busy?.inc
 
 export function frontCount(p,e,primary) {
   if (busySide(p,e)) return Math.max(1,Math.round(e.len/8.4));
+  if (soleCounter(p)) return 1;
   const total=p.reg.box[p.front%2?2:3]-p.reg.box[p.front%2?0:1],count=p.finish.main.fronts.length;
   return primary || e.len>9?Math.max(1,Math.min(count,Math.round(count*e.len/Math.max(1,total)))):1;
 }
@@ -86,8 +88,12 @@ function shopRow(p,e,edges,n) {
   const tenants=tenantsOn(p,walls[e.i] ?? e,walls,n*per),cuts=frontCuts(p,e,n);
   // A bay round the corner that holds the pin of a shop is that shop's.
   const other=end=>{const q=e.role==='front' && roundCorner(p,e,edges,end);return Boolean(q && busySide(p,q) && shopRow(p,q,edges,frontCount(p,q)).at(end?0:-1).shops.at(end?0:-1).t);};
-  return Array.from({length:n},(_,i)=>shopsOf(p,e,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i),
+  const row=Array.from({length:n},(_,i)=>shopsOf(p,e,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i),
     [i===0 && cornerPiece(p,e,edges,0,cuts[1],other(0)),i===n-1 && cornerPiece(p,e,edges,1,cuts[n]-cuts[n-1],other(1))]));
+  // Who has the building alone has one door in its front, in the middle where the map does not say, and windows beside it.
+  const one=soleCounter(p),bays=one && row.flatMap(q=>q.shops);
+  if (one && !busySide(p,e) && !bays.some(q=>q.t)) bays[bays.length>>1].t=one;
+  return row;
 }
 // ends: how the corners of the block at either end of this front are made (corner-shop.js). A cut corner holds the door of its shop.
 function shopsOf(p,e,i,start,end,per,mine,ends=[]) {
@@ -108,7 +114,7 @@ export function mainstreetDoor(p,paths) {
   const edges=ringEdges(p.reg.ring,p),e=mainFront(edges.filter(q=>p.frontUses?.[q.i]!=='closed'));
   if (!e || e.len<=2.6) return null;
   const n=frontCount(p,e,true);
-  const doors=shopRow(p,e,edges,n).flatMap(q=>q.shops).filter(q=>q.s1-q.s0>=2.04 && !touchesWall(p,e,q.s0+.42,q.s1-.42));
+  const one=soleCounter(p),doors=shopRow(p,e,edges,n).flatMap(q=>q.shops).filter(q=>(!one || q.t) && q.s1-q.s0>=2.04 && !touchesWall(p,e,q.s0+.42,q.s1-.42));
   for (const d of doors) diningBay(p,e,d.t,d.s,d.width,d.s0+.45,d.s1-.45);
   return nearestDoor(p,e,paths,doors);
 }
@@ -224,6 +230,7 @@ export function nameWalls(p,walls,cornerShop,n) {
     q.t=v?.row.flatMap(r=>r.shops).at(v.e.i===(w.e.i+1)%n?-1:0).t ?? null;
     q.quiet=Boolean(q.t);
   }
+  if (soleCounter(p)) for (const w of walls) for (const q of bays(w)) if (!q.t) q.mute=true;
 }
 
 /** Back and party walls. */
@@ -309,6 +316,8 @@ function facade(sink,p,e,s0,s1,f,o) {
   // Shops: one or two to a front, each with its own door.
   const {stair,shops}=o.unit,low=Math.min(y0,floor),old=oldLook(f),open=[];
   if (!adobe && !o.gallery && !o.walk) for (const q of shops) if (!hall(p,e,q,o) && !touchesWall(p,e,q.s0+.42,q.s1-.42)) q.opening=(q.pieces ?? []).reduce((v,c)=>openToCorner(v,q.s0,q.s1,c),shopOpening(q,{seed,old}));
+  // A bay beside the one door of a bank is a window.
+  for (const q of shops) if (q.mute && q.opening) Object.assign(q.opening,{d:q.opening.in1,m0:0,m1:0,depth:0,plain:true});
   for (const q of shops) if (q.opening) open.push((q.pieces ?? []).reduce(([a,b],c)=>{const [l,r]=cutTo(q.opening,q.s0,q.s1,c);return [Math.min(a,l),Math.max(b,r)];},[q.opening.in0,q.opening.in1]));
   if (!o.gallery && !o.walk) o.under(s0,s1,open.length?low:floor);
   if (y0<floor && !open.length) wallQuad(sink,e,s0,s1,y0,floor,f.code,f.colour,seed,{top,floor});
@@ -349,6 +358,12 @@ function facade(sink,p,e,s0,s1,f,o) {
       for (const c of e.role==='front'?q.pieces ?? []:[]) drawCorner(sink,e,c,{y0,low,head,wood:f.shop,frame:glass.frame,k:q.opening.k,tenant:q.t});
       const canopy=o.long || !covered && f.cover==='canopy' && !recipeById(q.t?.brand)?.awning;
       const reach=covered || o.primary===false || tile.surfaceAt?.(...e.at((q.s0+q.s1)/2,1.3))==='building'?0:o.open?Math.min(1.25,o.open-.4):1.25;
+      if (q.mute) continue;
+      const hallName=bayHall(p,q.t);
+      if (hallName && e.role==='front' && !covered && !o.long && reach>.8 && q.s1-q.s0>4) {
+        marquee(sink,p,e,{s:(q.s0+q.s1)/2,w:Math.min((q.s1-q.s0)/2-.12,4.6),y:y0+3.02,depth:Math.min(o.open-.3,2.6),top,name:hallName,seed});
+        continue;
+      }
       const s=shopSign(sink,e.F,{s0:q.s0+inset,s1:q.s1-inset,head,y1:signTop,y0,t:q.quiet?null:t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
       if (canopy && !o.long) canopyOver(sink,e,q.s0,q.s1,glass.bar!=null && glass.bar>y0+2.65?glass.bar+.04:Math.min(head-.02,y0+3.15),f,tile);
       if (q.t && !q.quiet && !recipeById(q.t.brand) && !canopy && (seed+Math.round(q.s0))%3===0) {
