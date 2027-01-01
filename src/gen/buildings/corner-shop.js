@@ -33,7 +33,7 @@ function shopAt(p,i) {
  *  more and one with three shops or more on the map are glazed on both. */
 export function goesRound(p,s,own) {
   if (s.party>=s.len*.12 || s.lot) return false;
-  const low=(p.massing.sized ?? p.massing.storeys)<2;
+  const low=p.massing.storeys<2;
   // A street of shops says nothing about the long side of one old lot: two floors or more with one business keep the brick wall there.
   if (shopSide(s) && !counter(p) && !(own.width<=10 && !low && !(p.biz?.tenants?.length>1))) return true;
   if (s.street.weight>=1.1 && shopAt(p,s.side)) return true;
