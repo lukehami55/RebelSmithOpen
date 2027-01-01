@@ -18,7 +18,7 @@ import {polygon,post} from './mesh.js';
 import {FADE,emitRoof,placement} from './shell.js';
 import {ridgeOf,solid} from './roof.js';
 import {gableWalls,pitchStyle} from './massroof.js';
-import {attic,drawDormers,roofTower} from './campus-build.js';
+import {attic,drawDormers,roofTops} from './campus-build.js';
 import {against,lettering,ownName} from './signs.js';
 import {crownSign} from './crown-sign.js';
 import {nameBoard} from './civic.js';
@@ -607,7 +607,7 @@ function pitchOver(sink,p,s,floor,list) {
   // The walls of the outline are drawn with the parts; here only those where one of its own roofs stands over the next, and under small gables.
   if (all.length>1) gableWalls(sink,place,{solids:all,eave},{code:s.wallF.code,colour:s.wallF.colour,seed},(k,u,v)=>k>=solids.length || inside(...frame.world(u,v),s.ring));
   if (dormers.length) drawDormers(sink,p,floor,dormers);
-  if (main && p.campus?.tower) roofTower(sink,p,floor,eave);
+  if (main && p.campus) roofTops(sink,p,floor,{solids,eave},frame,(x,z,y)=>!list.some(q=>q!==s && within(q,x,z) && q.top.at(x,z)>y));
 }
 function supportPost(sink,s,floor,tile,fin,style,stone) {
   const [x,z]=centroid(s.ring),r=s.round?.r ?? Math.sqrt(s.area/Math.PI)*.9,y0=Math.min(floor+s.foot,tile.height(x,z))-.2;

@@ -98,3 +98,33 @@ Counted on photographs of dated halls, labelled before any rule was tried:
 - **Real places.** 44 photographed halls on campuses no rule was set on, main door by the map: the wall was right on 19 before the walk's worth was counted and on 29 after (12 won,
   2 lost). In the running game, 14 of them beside their photograph: the wall closer 3, farther 1, the same 10 (right on 6, then 8). The kind of door, judged on 12 without knowing
   which was which: closer 3, farther 3, the same 6; two of the three farther were that porch.
+- **The mix of parts on old halls.** 161 photographs with open licences (118 campuses, none more than four times), noted before any picture of the kit was seen; then the kit's own
+  pictures of the same halls. In 100 halls built to 1945 (96 of them):
+
+  | part | photographs | kit before | kit now |
+  |---|--:|--:|--:|
+  | projecting middle | 43 | 41 | 44 |
+  | arched door | 39 | 29 | 30 |
+  | raised base of stone | 39 | 32 | 32 |
+  | row of arched openings | 33 | 0 | 14 |
+  | tower or cupola | 33 | 6 | 6 |
+  | hip roof / other steep roof | 30 / 29 | 9 / 24 | 14 / 26 |
+  | chimneys | 23 | 0 | 5 |
+  | tall columns | 22 | 0 | 0 |
+  | pediment | 22 | 0 | 8 |
+  | dormers | 21 | 6 | 6 |
+  | clay tile / cross gables | 15 / 15 | 8 / 14 | 9 / 17 |
+  | battlements / balustrade | 10 / 9 | 1 / 0 | 1 / 0 |
+
+  Photographs lean to show pieces. Against 41 halls of campuses where a quarter or more of the halls about have a picture: tower 20, middle 27, arched rows 24, columns 15, pediment 17,
+  chimneys 27. Over all 671 old halls of the same campuses the kit now lays arched rows on 24, hips on 27, dormers on 21, chimneys on 16, towers on 5. Halls of 1946 to 1985 have
+  next to none of these on 32 photographs, and halls since 1986 much glass on 42 (kit 45), stone trim on 27, a round-headed row on 15.
+- **What was built of it.** Round heads over the windows of the ground floor or of the top one: a quarter of the old halls in the Northeast and West, a sixth elsewhere. On 32
+  photographs with such rows 14 have them on the ground floor, 6 on top, 6 on every floor; the last was laid too for a while and made two unseen places worse. The distant shell rounds the same rows, in its shader, without a triangle more. Chimneys on steep roofs (NE 9 of 15,
+  elsewhere 11 of 42). A gable over the projecting middle of half the flat halls and of every long front under a hip roof with nothing in its roof.
+- **Tall columns, a third time.** By shares of age and region, and for certain where the survey saw a middle part reach the eaves: right 2, wrong 6, missed 18 on the counted
+  halls (2 right would be chance), and clearly worse on 3 of 12 unseen campuses. Not built. Towers neither: nothing on the map tells which hall has one.
+- **Unseen places** (52 campuses set aside, 94 halls, 25 of them drawn differently): beside the photograph, old and new by lot, nearer 12, even 13, farther 0. Ten of the twelve
+  are owed to mended faults and not to new parts: slopes turned into a gable over a whole long side, arched roofs over halls that have none (19 of 19 looked at), fronts with no windows above
+  the eaves of a low wing. Two rules were changed after these pictures had been seen (arches on every floor out, the middle under hip roofs in): for those two they are no blind test. The
+  arched rows themselves came up twice, both even.
