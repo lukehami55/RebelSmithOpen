@@ -125,6 +125,15 @@ test('a front that a low wing shares keeps the windows of all its floors over th
   for (const q of got) for (const s of [0,q.len]) assert.ok(Math.hypot(q.at(s)[0]-e.at(q.from+s)[0],q.at(s)[1]-e.at(q.from+s)[1])<1e-6);
   assert.deepEqual(pieces(e,s=>s>20 && s<20.8?3:10).length,1,'a short dip');assert.equal(pieces(e,s=>10+s*.02).length,1,'a gentle change');
 });
+test('no second gable stands before a front over which the roof already ends in one',()=>{
+  const gable=(short,k)=>{
+    const t=hall(`Hall ${k}`,50,30,13,3,1925,{id:`w${k}`}),p=hydrate(t.buildingPlan.buildings[0]),[u0,v0,u1,v1]=p.reg.box,q=c=>({pitch:30,a:0,b:0,c,area:700,poly:[[u0,v0],[u1,v0],[u1,v1],[u0,v1]]});
+    p.obs={good:true,flat:false,ground:0,pitch:30,eave:10.5,ridge:19,dots:[],planes:[q(.57),q(-.57)]};
+    const L=p.reg.local,i=L.findIndex((a,i)=>Math.abs(Math.hypot(a[0]-L[(i+1)%L.length][0],a[1]-L[(i+1)%L.length][1])-(short?30:50))<1);p.campus.way={i,s:short?15:25};
+    const m=pitchedCampus(p,t);assert.equal(m.pitch.solids[0].type,'gable');assert.equal(m.front.i,i);return Boolean(m.span(m.front).forward?.gable);
+  };
+  const all=[...Array(12).keys()];assert.ok(all.some(i=>gable(false,i)),'under the eaves');assert.ok(!all.some(i=>gable(true,i)),'under the gable');
+});
 test('a hall under eaves of one low storey has windows',()=>{
   const wall=y1=>campusWall({use:'class',age:'mid',scheme:.4,seed:3,floors:2,fh:4.1,pitched:true,wall:{code:1,colour:[.4,.2,.15]},stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:2,bay:3.2}},{len:30,y0:0,y1,body:8,role:'front',ground:true,crown:true,pitched:true,main:true,door:15,long:60,glassAt:null}).fields.filter(f=>f.bay);
   assert.ok(wall(2.9).length && wall(2.9).every(f=>f.hi<=2.9));
