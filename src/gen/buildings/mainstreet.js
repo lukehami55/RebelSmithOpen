@@ -5,7 +5,7 @@ import {walkDisplay,shadeDepth} from './promenade-kit.js';
 import {pane,casing,OPEN,shopPane} from './openings.js';
 import {box,polygon,post} from './mesh.js';
 import {gradeAlong,neighbourClearance} from './site.js';
-import {lettering,ownName} from './signs.js';
+import {ownName} from './signs.js';
 import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {raisedDecks,wallTop} from './massroof.js';

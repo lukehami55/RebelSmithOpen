@@ -6,7 +6,7 @@ import {heading,isMinor} from '../roads/network.js';
 import * as clip from '../ground/clip.js';
 
 // A crosswalk's near edge stands this far past the corner (where the arm's kerb meets its neighbour's), its middle this far.
-const NEAR=1.125,MIDDLE=2.5,STEADY=6,MAX_SKEW=Math.tan(40*Math.PI/180),MIN_SKEW=Math.tan(6*Math.PI/180);
+const MIDDLE=2.5,STEADY=6,MAX_SKEW=Math.tan(40*Math.PI/180);
 
 /** The street's direction about s (metres from the start of points): the chord over a few metres, not one mapped segment. */
 export function tangentAt(points,length,s) {

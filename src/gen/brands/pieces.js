@@ -14,19 +14,19 @@ const PAINT=[FINISH.paint,0],METAL=[FINISH.metal,0];
 export const hex=c=>Array.isArray(c)?c:rgb(c);
 
 /** Sloped roof skirt around a flat deck. y0 eave (absolute), y1 top, roofY the deck behind it. */
-export function mansard(sink,{ring,holes=[],y0,y1,roofY,over=.55,inset=1.7,tint,trim,deck,seed,frame,code=ROOF.seam,far=false,crown=false}) {
+export function mansard(sink,{ring,holes=[],y0,y1,roofY,over=.55,inset=1.7,tint,trim,deck,seed,frame,code=ROOF.seam,crown=false}) {
   const outer=offset(ring,over),inner=offset(ring,-inset),n=ring.length;
-  const shell=far?sink.buf('bldgFar','far',false):null,roof=shell ?? sink.buf('bldgRoof'),t=shell ?? sink.buf('bldgTrim');
-  const x=far?[0,0,0,2]:[code*256+seed],plain=[0,0,0,0];
+  const roof=sink.buf('bldgRoof'),t=sink.buf('bldgTrim');
+  const x=[code*256+seed];
   for (let i=0;i<n;i++) {
     const j=(i+1)%n,a=outer[i],b=outer[j],c=inner[j],d=inner[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
     if (len<.05) continue;
     const ux=(b[0]-a[0])/len,uz=(b[1]-a[1])/len,along=p=>(p[0]-a[0])*ux+(p[1]-a[1])*uz,run=Math.hypot(y1-y0,over+inset);
     polygon(roof,[[b[0],y0,b[1]],[a[0],y0,a[1]],[d[0],y1,d[1]],[c[0],y1,c[1]]],tint,(_,k)=>[along([b,a,d,c][k]),k<2?0:run],x);
-    polygon(t,[[b[0],y0-.22,b[1]],[a[0],y0-.22,a[1]],[a[0],y0,a[1]],[b[0],y0,b[1]]],trim,null,far?plain:METAL);
+    polygon(t,[[b[0],y0-.22,b[1]],[a[0],y0-.22,a[1]],[a[0],y0,a[1]],[b[0],y0,b[1]]],trim,null,METAL);
     const p=ring[i],q=ring[j];
-    polygon(t,[[a[0],y0-.22,a[1]],[b[0],y0-.22,b[1]],[q[0],y0-.22,q[1]],[p[0],y0-.22,p[1]]],scale(trim,.8),null,far?plain:PAINT);
-    if (!crown) polygon(shell ?? sink.buf('bldgWall'),[[d[0],roofY,d[1]],[c[0],roofY,c[1]],[c[0],y1,c[1]],[d[0],y1,d[1]]],scale(deck,.8),(_,k)=>[k%3?len:0,k<2?0:y1-roofY],far?plain:[2,WALL.metal*256+seed]);
+    polygon(t,[[a[0],y0-.22,a[1]],[b[0],y0-.22,b[1]],[q[0],y0-.22,q[1]],[p[0],y0-.22,p[1]]],scale(trim,.8),null,PAINT);
+    if (!crown) polygon(sink.buf('bldgWall'),[[d[0],roofY,d[1]],[c[0],roofY,c[1]],[c[0],y1,c[1]],[d[0],y1,d[1]]],scale(deck,.8),(_,k)=>[k%3?len:0,k<2?0:y1-roofY],[2,WALL.metal*256+seed]);
   }
   if (crown) {
     // The classic hat has a second, steeper course above its broad
@@ -39,7 +39,7 @@ export function mansard(sink,{ring,holes=[],y0,y1,roofY,over=.55,inset=1.7,tint,
         tint,(_,k)=>[k%3?len:0,k<2?0:1.08],x);
     }
     cap(roof,ridge,[],y1+.86,tint,x,true,frame);
-  } else cap(roof,inner,holes,roofY,deck,far?x:[ROOF.membrane*256+seed],true,frame);
+  } else cap(roof,inner,holes,roofY,deck,[ROOF.membrane*256+seed],true,frame);
 }
 
 /** Box standing proud of a wall and above it: entrance towers and portals. Opening {w,h} is cut in its face. */

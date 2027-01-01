@@ -94,13 +94,12 @@ export const asStore=(p,b)=>({...p,mall:null,brand:recipeById(b.brand)?b.brand:'
 export const doorLevel=(floor,ground)=>ground<floor-2?ground+.06:floor;
 const GLASS=[.075,.115,.135];
 /** Way into the hall: a tall glazed bay between two piers under a flat canopy, the mall's name over it. */
-export function gate(sink,e,s,w,{floor,top,name,colour,far=false}) {
-  const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),fin=k=>far?[0,0,0,0]:[k,0],G=e.F,up=top+2.6,a=s-w/2,z=s+w/2,pier=mix(colour,[.72,.69,.63],.5),head=floor+3.4;
+export function gate(sink,e,s,w,{floor,top,name,colour}) {
+  const b=sink.buf('bldgTrim'),fin=k=>[k,0],G=e.F,up=top+2.6,a=s-w/2,z=s+w/2,pier=mix(colour,[.72,.69,.63],.5),head=floor+3.4;
   for (const q of [a,z]) box(b,G,q-1.1,q+1.1,floor-.5,up,-.5,2.1,pier,fin(FINISH.concrete),'d');
   box(b,G,a+1.1,z-1.1,top-.9,up-.5,-.4,1.8,scale(pier,.94),fin(FINISH.concrete),'lr');
   polygon(b,[G(a+1.1,floor-.4,1.1),G(z-1.1,floor-.4,1.1),G(z-1.1,top-.9,1.1),G(a+1.1,top-.9,1.1)],GLASS,null,fin(FINISH.glass));
   box(b,G,a-.6,z+.6,head,head+.42,1.1,4.6,[.6,.61,.6],fin(FINISH.metal),'');
-  if (far) return;
   const metal=[.55,.56,.56],n=Math.max(3,Math.round((w-2.2)/1.9));
   for (let i=0;i<=n;i++) {const q=a+1.1+(w-2.2)*i/n;box(b,G,q-.05,q+.05,floor-.4,top-.9,1.1,1.24,metal,[FINISH.metal,0],'bud');}
   for (let y=floor+2.4;y<top-1.4;y+=1.9) box(b,G,a+1.1,z-1.1,y-.05,y+.05,1.1,1.22,metal,[FINISH.metal,0],'blr');
@@ -119,8 +118,8 @@ export function gateOn(p,e,gates) {
 }
 
 /** Glass over the walk: a long ridge in strings, and a raised lantern over the middle court. deck(x,z) -> roof height or null. */
-export function skylit(sink,p,deck,far=false) {
-  const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),glass=far?[.22,.29,.32]:[.12,.17,.19],x0=far?[0,0,0,2]:[FINISH.glass,0],metal=far?[0,0,0,2]:[FINISH.metal,0],taken=[];
+export function skylit(sink,p,deck) {
+  const b=sink.buf('bldgTrim'),glass=[.12,.17,.19],x0=[FINISH.glass,0],metal=[FINISH.metal,0],taken=[];
   let court=0;
   for (const [a,c] of p.mall?.walk ?? []) {
     const L=Math.hypot(c[0]-a[0],c[1]-a[1]),ux=(c[0]-a[0])/L,uz=(c[1]-a[1])/L,half=3.4,at=(s,o)=>[a[0]+ux*s-uz*o,a[1]+uz*s+ux*o],P=(s,y,o)=>{const [x,z]=at(s,o);return [x,y,z];};
@@ -134,8 +133,8 @@ export function skylit(sink,p,deck,far=false) {
         if (y!=null) {
           court++;{const [x,z]=at(m,0);taken.push({x,z,r:r+3});}
           const q=[[m-r,-r],[m+r,-r],[m+r,r],[m-r,r]],y1=y+2.2,tip=P(m,y+6.4,0);
-          q.forEach((v,k)=>{const w=q[(k+1)%4],A=P(v[0],y,v[1]),B=P(w[0],y,w[1]);polygon(b,[B,A,[A[0],y1,A[2]],[B[0],y1,B[2]]],[.62,.6,.55],null,far?[0,0,0,0]:[FINISH.concrete,0]);polygon(b,[[B[0],y1,B[2]],[A[0],y1,A[2]],tip],glass,null,x0);});
-          if (!far) for (const v of q) for (const k of [0,.5]) {const w=q[(q.indexOf(v)+1)%4],s=v[0]+(w[0]-v[0])*k,o=v[1]+(w[1]-v[1])*k;rib(b,P(s,y1,o),tip,.09,metal);}
+          q.forEach((v,k)=>{const w=q[(k+1)%4],A=P(v[0],y,v[1]),B=P(w[0],y,w[1]);polygon(b,[B,A,[A[0],y1,A[2]],[B[0],y1,B[2]]],[.62,.6,.55],null,[FINISH.concrete,0]);polygon(b,[[B[0],y1,B[2]],[A[0],y1,A[2]],tip],glass,null,x0);});
+          for (const v of q) for (const k of [0,.5]) {const w=q[(q.indexOf(v)+1)%4],s=v[0]+(w[0]-v[0])*k,o=v[1]+(w[1]-v[1])*k;rib(b,P(s,y1,o),tip,.09,metal);}
           continue;
         }
       }
@@ -145,10 +144,10 @@ export function skylit(sink,p,deck,far=false) {
       const k=y+.7,top=y+2.5;
       for (const o of [-1,1]) {
         const base=[P(s0,y,o*half),P(s1,y,o*half),P(s1,k,o*half),P(s0,k,o*half)],pane=[P(s0,k,o*half),P(s1,k,o*half),P(s1,top,0),P(s0,top,0)];
-        polygon(b,o<0?base.reverse():base,[.6,.59,.55],null,far?[0,0,0,0]:[FINISH.concrete,0]);polygon(b,o<0?pane.reverse():pane,glass,null,x0);
+        polygon(b,o<0?base.reverse():base,[.6,.59,.55],null,[FINISH.concrete,0]);polygon(b,o<0?pane.reverse():pane,glass,null,x0);
       }
       for (const [s,d] of [[s0,1],[s1,-1]]) {const t=[P(s,y,-half),P(s,y,half),P(s,k,half),P(s,top,0),P(s,k,-half)];polygon(b,d<0?t.reverse():t,scale(glass,.9),null,x0);}
-      if (!far) for (let s=s0;s<=s1+.01;s+=(s1-s0)/Math.max(2,Math.round((s1-s0)/2.4))) for (const o of [-1,1]) rib(b,P(s,k,o*half),P(s,top,0),.07,metal);
+      for (let s=s0;s<=s1+.01;s+=(s1-s0)/Math.max(2,Math.round((s1-s0)/2.4))) for (const o of [-1,1]) rib(b,P(s,k,o*half),P(s,top,0),.07,metal);
     }
   }
   return taken;
@@ -179,16 +178,15 @@ export function tinted(p,outer,holes,colour) {
   return out;
 }
 /** Roof of a mall mapped as one flat outline: a deck to each block behind its own taller parapet. */
-export function mallRoof(sink,p,{y,top,code,colour,seed,tone=c=>c},far=false) {
-  const b=far?sink.buf('bldgFar','far',false):sink.buf('bldgRoof'),W=far?null:sink.buf('bldgTrim');
-  for (const q of tinted(p,p.reg.ring,p.b.holes ?? [],colour)) cap(b,q.outer,q.holes,y,tone(q.colour),far?[0,0,0,2]:[code*256+seed],true,p.reg.frame);
+export function mallRoof(sink,p,{y,top,code,colour,seed,tone=c=>c}) {
+  const b=sink.buf('bldgRoof'),W=sink.buf('bldgTrim');
+  for (const q of tinted(p,p.reg.ring,p.b.holes ?? [],colour)) cap(b,q.outer,q.holes,y,tone(q.colour),[code*256+seed],true,p.reg.frame);
   const whole=polygonRegion([{outer:p.reg.ring,holes:p.b.holes ?? []}]);
   for (const k of p.mall.blocks) for (const q of toPolygons(intersect(whole,polygonRegion([{outer:k.ring}])))) {
     const r=fromRing(q.outer),up=top+k.lift;
     for (const e of ringEdges(ringArea(r)>0?r:r.slice().reverse())) {
       if (e.len<.4) continue;
       const open=edgeDistance(...e.at(e.len/2,0),p.reg.ring)>1.2;
-      if (far) {if (open) polygon(b,[e.F(0,y),e.F(e.len,y),e.F(e.len,up),e.F(0,up)],mix(k.pal.upper,[.5,.5,.5],.2),null,[0,0,0,0]);continue;}
       if (open) wallQuad(sink,e,0,e.len,y,up,k.pal.code,k.pal.upper,seed,{top:up,floor:y});
       box(W,e.F,0,e.len,y,up,-.32,open?-.01:0,scale(k.pal.upper,.9),[FINISH.concrete,0],open?'d':'df');
     }

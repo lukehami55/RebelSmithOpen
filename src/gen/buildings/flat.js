@@ -31,12 +31,12 @@ export function wallQuad(sink,e,s0,s1,y0,y1,code,colour,seed,{top=y1,floor=y0,o=
     (_,i)=>[i===0 || i===3?s0:s1,(i<2?y0:y1)-floor],(_,i)=>[Math.max(0,top-(i<2?y0:y1)),code*256+seed]);
 }
 /** Window-grid wall. Bays are fitted so every wall ends on a whole bay. */
-export function facadeQuad(sink,e,s0,s1,y0,y1,{floorH,bay,style,colour,seed,base=y0},lod='all',height=y1-base) {
+export function facadeQuad(sink,e,s0,s1,y0,y1,{floorH,bay,style,colour,seed,base=y0},height=y1-base) {
   const len=s1-s0,n=Math.max(1,Math.round(len/bay));
   if (len<.05 || y1-y0<.05) return;
-  if (len<bay*.55 && lod==='all') return wallQuad(sink,e,s0,s1,y0,y1,CLAD_WALL[Math.floor(style/16)] ?? WALL.stucco,colour,seed,{floor:base});
+  if (len<bay*.55) return wallQuad(sink,e,s0,s1,y0,y1,CLAD_WALL[Math.floor(style/16)] ?? WALL.stucco,colour,seed,{floor:base});
   const x=[floorH,height,len/n,style*256+seed];
-  polygon(lod==='all'?sink.buf('bldgFacade'):sink.buf('bldgFacade','far',false),[e.F(s0,y0),e.F(s1,y0),e.F(s1,y1),e.F(s0,y1)],colour,
+  polygon(sink.buf('bldgFacade'),[e.F(s0,y0),e.F(s1,y0),e.F(s1,y1),e.F(s0,y1)],colour,
     (_,i)=>[i===0 || i===3?0:n,(i<2?y0:y1)-base],x);
 }
 export const CLAD_WALL=[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete];

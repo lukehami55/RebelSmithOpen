@@ -9,7 +9,7 @@ import {metres} from './pixels.js';
 import {hillsides} from './hillside.js';
 import {dryPlots} from './mineral.js';
 import {contour,regionOfMask} from './contour.js';
-import {combAt,contrastRaster,readRows} from './lots/texture.js';
+import {contrastRaster,readRows} from './lots/texture.js';
 import {halves,joinRows,layStalls,settleFacing} from './lots/rows.js';
 import {StallSet} from './lots/stalls.js';
 import {planService} from './lots/service.js';
@@ -85,7 +85,6 @@ export function* pavementSteps(tile,blocked,seeds,streets=null) {
   for (let i=0;i<size;i++) if ((near[i]<=ZONE || broad[i]<=ZONE+4) && !bars[i] && !deepIn(i)) zone.data[i]=1;
   yield;
   const raster=contrastRaster(imagery,zone),rawAt=cellAt({...blocked,data:raw}),blockedAt=cellAt(blocked);
-  const solid=distanceTo(blocked,1),wall=cellAt(solid);
   // Rows read whole along mapped aisles outside mapped lots (aisles.js): evidence of what is paving. The lot planner reads rows itself.
   const field=lotField(tile),[pw,pn,pe,ps]=tile.padded,inside=(x,z)=>x>pw+2 && x<pe-2 && z>pn+2 && z<ps-2;
   // A lane is a lot's aisle when the map says so, or when it runs inside a mapped lot.
@@ -118,8 +117,6 @@ export function* pavementSteps(tile,blocked,seeds,streets=null) {
     if (hit>=total*.5 && hard<2.2 && near_(evidence,stall)<.42) set.offer(stall);
   });
   const loose_=set.settle(4);
-  // Does the picture show a line or a car where a row would run on?
-  const shows=(p,r)=>combAt(raster,p.x,p.z,Math.atan2(r.uz,r.ux),r.pitch).a>.2;
   let rising=solved.filter(p=>{
     let hit=0,hard=0,total=0;
     for (const f of [-.42,-.15,.15,.42]) for (const q of [-.35,0,.35]) {const x=p.x+p.fx*p.depth*f+p.ux*p.pitch*q,z=p.z+p.fz*p.depth*f+p.uz*p.pitch*q;total++;hit+=rawAt(x,z);hard+=blockedAt(x,z)?1:0;}

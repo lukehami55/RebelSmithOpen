@@ -17,7 +17,7 @@ export const THICK=.3;
 // rise and more, an earth bank as one that holds a third. Read at places whose photographs were looked at. The two-metre lattice does not know.
 const SHARP=.4,STEEP=.6,SHEER=1.5; // (no earth lies at 56 degrees: whatever its share, that is laid up, or rock)
 const UPRIGHT=3.3,LEANS=1.8,EDGE=4.5,TALL=3,ASIDE=3,ENOUGH=1.65; // (see probe)
-const STEP=1.5,REACH=6.5,BACK=.1+THICK/2,LEAST=.45,LONG=4.5,SHORT=2.8,HOME=26,SIDE=1.5;
+const STEP=1.5,BACK=.1+THICK/2,LEAST=.45,LONG=4.5,SHORT=2.8,HOME=26,SIDE=1.5;
 export const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 const SEEN=10; // metres from a street's edge to a wall that still counts as standing along it
 const HEAVY=/^(motorway|trunk|primary)/;

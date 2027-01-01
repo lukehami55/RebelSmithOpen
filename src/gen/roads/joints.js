@@ -6,7 +6,7 @@ import {project} from '../../core/line.js';
 import {overlaps} from '../../data/geography.js';
 import * as clip from '../ground/clip.js';
 
-const SKEW=1.15,BESIDE=7,BACK=26,WING=5,EDGE=3,CELL=8;
+const SKEW=1.15,BESIDE=7,BACK=26,WING=5,EDGE=3;
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 const unit=(x,z)=>{const l=Math.hypot(x,z) || 1;return [x/l,z/l];};
 /** How far a deck's pavement goes on one side (1 right, -1 left): a joined median lies to the left, walks where they are. */

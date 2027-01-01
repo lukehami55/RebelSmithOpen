@@ -36,10 +36,10 @@ export function arrivalOf(p,tile) {
   }
   return best;
 }
-export function arrival(sink,p,tile,far=false) {
+export function arrival(sink,p,tile) {
   const a=arrivalOf(p,tile);
   if (!a) return;
-  const {e,s,w,d,kind}=a,b=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),x=k=>far?[0,0,0,0]:[k,0],F=e.F,ground=(q,o)=>tile.height(...e.at(q,o));
+  const {e,s,w,d,kind}=a,b=sink.buf('bldgTrim'),x=k=>[k,0],F=e.F,ground=(q,o)=>tile.height(...e.at(q,o));
   const g=Math.max(...[-.5,0,.5].flatMap(k=>[1.5,d-.5].map(o=>ground(s+k*w,o)))),y0=g+CLEAR,ward=kind==='ward',pal=p.finish?.pal ?? {},skin=p.finish?.colour ?? pal.wall ?? [.5,.47,.42],h=ward?1.25:.95,red=rgb('#a01c1c');
   const fascia=ward?[.72,.72,.7]:mix(skin,[.74,.71,.65],.4),warm=hashString(`cover ${p.id}`)%3;
   box(b,F,s-w/2,s+w/2,y0,y0+h,.02,d,fascia,x(FINISH.metal),'b');
@@ -47,11 +47,10 @@ export function arrival(sink,p,tile,far=false) {
   // Posts at the outer corners, on stone or brick feet before a hotel; none where a car would stand in the way in.
   for (const k of [-1,1]) for (const o of [d-.7,1.3]) {
     const [px,pz]=e.at(s+k*(w/2-.7),o),gy=ground(s+k*(w/2-.7),o);
-    if (!ward && warm<2) box(b,F,s+k*(w/2-.7)-.5,s+k*(w/2-.7)+.5,gy-.3,gy+1.25,o-.5,o+.5,far?scale(skin,.7):mix(skin,[.42,.36,.3],.5),x(FINISH.concrete),'d');
-    post(b,px,pz,gy-.3,y0+.05,ward?.24:.2,ward?.24:.2,far?4:10,ward?[.62,.62,.6]:fascia,x(FINISH.metal),false);
-    if (!far) sink.colliders.push({type:'cylinder',x:px,z:pz,r:ward?.3:.5,y0:gy-.3,y1:y0,kind:'post'});
+    if (!ward && warm<2) box(b,F,s+k*(w/2-.7)-.5,s+k*(w/2-.7)+.5,gy-.3,gy+1.25,o-.5,o+.5,mix(skin,[.42,.36,.3],.5),x(FINISH.concrete),'d');
+    post(b,px,pz,gy-.3,y0+.05,ward?.24:.2,ward?.24:.2,10,ward?[.62,.62,.6]:fascia,x(FINISH.metal),false);
+    sink.colliders.push({type:'cylinder',x:px,z:pz,r:ward?.3:.5,y0:gy-.3,y1:y0,kind:'post'});
   }
-  if (far) return;
   // Lamps in the soffit, wide sliding doors under it.
   for (const k of [-.3,0,.3]) for (const o of [.35,.75]) box(b,F,s+k*w-.35,s+k*w+.35,y0-.03,y0,d*o-.35,d*o+.35,[.92,.88,.76],[FINISH.lamp,0],'u');
   const floor=Math.max(ground(s,1),g-1.2)+.04;

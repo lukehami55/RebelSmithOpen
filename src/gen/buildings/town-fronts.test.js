@@ -40,7 +40,7 @@ function sample(kind,region='southeast') {
   return t;
 }
 
-test('the raised volume follows the near and far building and leaves the door open',()=>{
+test('the raised volume follows the building and leaves the door open',()=>{
   const t=sample('library'),b=t.vectors.buildings[0],dots=[];
   for (let z=-12.5;z<13;z++) for (let x=-6.5;x<7;x++)
     dots.push(x,z,z<-10 && Math.abs(x)<2.4?7:3.6);

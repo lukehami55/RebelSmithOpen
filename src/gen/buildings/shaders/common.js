@@ -190,7 +190,7 @@ ${look.has('shade')?SHADE:''}// (What a room gets of the day is read next: it mu
 ${afterLights}`);
     relook(shader,'bldg.'+name);
   };
-  seasonal(m,name==='roof' || name==='far'?'roof':/^(trim|detail|prop)/.test(name)?'thing':'wall');
+  seasonal(m,name==='roof'?'roof':/^(trim|detail|prop)/.test(name)?'thing':'wall');
   const key='bldg-'+name+'-10';
   m.customProgramCacheKey=()=>key+lookKey();
   return m;

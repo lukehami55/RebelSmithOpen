@@ -2,7 +2,7 @@
 // glass; a bulkhead and a transom; and one of the ways shops carry their name: a painted board, a lettered awning, a lit
 // cabinet, or letters under goose-neck lamps. Shared by main streets and shopping strips.
 import {box,polygon} from './mesh.js';
-import {pane,OPEN,shopPane} from './openings.js';
+import {OPEN,shopPane} from './openings.js';
 import {FADE} from './shell.js';
 import {WALL,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {against,lettering} from './signs.js';

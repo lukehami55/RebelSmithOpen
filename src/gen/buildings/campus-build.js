@@ -12,7 +12,7 @@ import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
 import {solid,within} from './roof.js';
 
-/** Walls of a hall under a pitched roof, or null where the survey gives it none. The same for both shells. */
+/** Walls of a hall under a pitched roof, or null where the survey gives it none. */
 const laid=new WeakMap();
 export function pitchedCampus(p,tile) {
   if (!laid.has(p)) laid.set(p,layPitched(p,tile));
@@ -95,38 +95,36 @@ export function attic(p,pitch) {
 }
 
 /** The tower a survey found over a pitched roof: brick up to an open belfry, a steep roof like the one below. */
-export function roofTower(sink,p,floor,eave,far=null) {
+export function roofTower(sink,p,floor,eave) {
   const t=p.campus.tower;
   if (!t) return;
-  const T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),h=t.w/2,top=p.obs.ground+t.top,rise=t.corner?h*.9:Math.min(h*1.7,(top-floor-eave)*.45),cap=t.corner?top:top-rise,peak=cap+rise,wall=p.finish,c=far?far(wall.code,wall.colour):wall.colour,x=k=>far?[0,0,0,0]:[k,0],[u,v]=p.reg.frame.local(t.x,t.z);
+  const T=sink.buf('bldgTrim'),h=t.w/2,top=p.obs.ground+t.top,rise=t.corner?h*.9:Math.min(h*1.7,(top-floor-eave)*.45),cap=t.corner?top:top-rise,peak=cap+rise,wall=p.finish,c=wall.colour,x=k=>[k,0],[u,v]=p.reg.frame.local(t.x,t.z);
   const F=(s,y,o)=>{const [a,b]=p.reg.frame.world(u+s,v+o);return [a,y,b];},B=(a,lo,hi,colour,finish,skip='')=>box(T,F,-a,a,lo,hi,-a,a,colour,x(finish),skip),stone=p.campus.stone;
   B(h,t.corner?floor-.5:floor+Math.min(eave-1,2),cap,c,wall.code===WALL.brick?FINISH.brick:FINISH.concrete,'ud');
-  if (!far) {
-    B(h+.12,cap-.28,cap+.02,stone,FINISH.concrete);
-    if (t.corner) {
-      // A tall sash a floor on its free sides, three under the eaves, a string course between.
-      const n=Math.max(2,Math.round((cap-floor-2.6)/3.9)),H=(cap-floor-2.9)/n;
-      B(h+.08,cap-3.2,cap-2.95,stone,FINISH.concrete);B(h+.1,floor-.5,floor+.55,stone,FINISH.concrete,'d');
-      for (let k=0;k<4;k++) {
-        const q=k*Math.PI/2,co=Math.round(Math.cos(q)),si=Math.round(Math.sin(q)),G=(s,y,o)=>F(s*co+(h+o)*si,y,(h+o)*co-s*si);
-        for (const s of [-1,0,1]) pane(sink,G,s*h*.5,cap-2.6,h*.32,1.75,OPEN.arched ?? OPEN.punched,p.style.trim ?? [.86,.84,.78],p.seed+k,.12);
-        if (si*t.corner[0]+co*t.corner[1]>0) for (let i=0;i<n;i++) pane(sink,G,0,floor+H*i+1.1,h*.62,Math.min(2.2,H-1.7),OPEN.punched,p.style.trim ?? [.86,.84,.78],p.seed+i,.12);
-      }
-    } else if (cap-floor-eave>4) for (let k=0;k<4;k++) {
-      const q=k*Math.PI/2,co=Math.cos(q),si=Math.sin(q),G=(s,y,o)=>F(s*co+(h+o)*si,y,(h+o)*co-s*si);
-      for (const s of [-1,1]) pane(sink,G,s*h*.36,cap-3.1,h*.5,2.3,OPEN.louver,[.12,.11,.1],p.seed,.2);
+  B(h+.12,cap-.28,cap+.02,stone,FINISH.concrete);
+  if (t.corner) {
+    // A tall sash a floor on its free sides, three under the eaves, a string course between.
+    const n=Math.max(2,Math.round((cap-floor-2.6)/3.9)),H=(cap-floor-2.9)/n;
+    B(h+.08,cap-3.2,cap-2.95,stone,FINISH.concrete);B(h+.1,floor-.5,floor+.55,stone,FINISH.concrete,'d');
+    for (let k=0;k<4;k++) {
+      const q=k*Math.PI/2,co=Math.round(Math.cos(q)),si=Math.round(Math.sin(q)),G=(s,y,o)=>F(s*co+(h+o)*si,y,(h+o)*co-s*si);
+      for (const s of [-1,0,1]) pane(sink,G,s*h*.5,cap-2.6,h*.32,1.75,OPEN.arched ?? OPEN.punched,p.style.trim ?? [.86,.84,.78],p.seed+k,.12);
+      if (si*t.corner[0]+co*t.corner[1]>0) for (let i=0;i<n;i++) pane(sink,G,0,floor+H*i+1.1,h*.62,Math.min(2.2,H-1.7),OPEN.punched,p.style.trim ?? [.86,.84,.78],p.seed+i,.12);
     }
+  } else if (cap-floor-eave>4) for (let k=0;k<4;k++) {
+    const q=k*Math.PI/2,co=Math.cos(q),si=Math.sin(q),G=(s,y,o)=>F(s*co+(h+o)*si,y,(h+o)*co-s*si);
+    for (const s of [-1,1]) pane(sink,G,s*h*.36,cap-3.1,h*.5,2.3,OPEN.louver,[.12,.11,.1],p.seed,.2);
   }
-  const e=h+.35,q=[[-e,-e],[e,-e],[e,e],[-e,e]].map(([a,b])=>F(a,cap,b)),apex=F(0,peak,0),r=far?far(wall.code,p.style.roof):p.style.roof;
-  for (let i=0;i<4;i++) polygon(T,[q[(i+1)%4],q[i],apex],r,null,far?[0,0,0,2]:[FINISH.concrete,0]);
+  const e=h+.35,q=[[-e,-e],[e,-e],[e,e],[-e,e]].map(([a,b])=>F(a,cap,b)),apex=F(0,peak,0),r=p.style.roof;
+  for (let i=0;i<4;i++) polygon(T,[q[(i+1)%4],q[i],apex],r,null,[FINISH.concrete,0]);
 }
 
 const PANE=rgb('#c3d0d0'),FRAME=rgb('#dfe2de'),KERB=rgb('#a9a69d');
 /** Greenhouses stand gutter to gutter: gables of glass seven or eight metres wide over the length of the house. */
-export function buildGlasshouse(sink,p,tile,far=null) {
+export function buildGlasshouse(sink,p,tile) {
   const dec=p.reg.orthogonal?decompose(p.reg.local):null;
   if (!dec || dec.coverage<.85) return false;
-  const g=gradeAlong(tile,p.reg.ring),floor=g.hi+.04,eave=p.f.area<120?2.2:Math.max(2.5,Math.min(4.2,(p.obs?.good?p.obs.eave:3)-.2)),T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),glass=far?[0,0,0,2]:[FINISH.glass,0],bar=far?[0,0,0,0]:[FINISH.metal,0];
+  const g=gradeAlong(tile,p.reg.ring),floor=g.hi+.04,eave=p.f.area<120?2.2:Math.max(2.5,Math.min(4.2,(p.obs?.good?p.obs.eave:3)-.2)),T=sink.buf('bldgTrim'),glass=[FINISH.glass,0],bar=[FINISH.metal,0];
   for (const w of dec.wings) {
     const [u0,v0,u1,v1]=w.rect,long=u1-u0>=v1-v0,L=long?u1-u0:v1-v0,W=long?v1-v0:u1-u0,n=Math.max(1,Math.round(W/7.6)),k=W/n,rise=Math.min(2.3,k*.29);
     const at=(a,y,b)=>{const [x,z]=long?p.reg.frame.world(u0+a,v0+b):p.reg.frame.world(u0+b,v1-a);return [x,floor+y,z];},quad=(pts,c,x)=>polygon(T,pts,c,null,x);
@@ -138,7 +136,6 @@ export function buildGlasshouse(sink,p,tile,far=null) {
         const l=s>0?b0:b1,r=s>0?b1:b0;
         quad([at(a,.7,l),at(a,.7,r),at(a,eave,r),at(a,eave+rise,m),at(a,eave,l)],PANE,glass);
       }
-      if (far) continue;
       // Bars down the slopes, a gutter between houses, a door in each gable.
       const N=Math.max(2,Math.round(L/3.1));
       for (let j=0;j<=N;j++) for (const [s,q] of [[b0,m],[m,b1]]) {
@@ -150,20 +147,20 @@ export function buildGlasshouse(sink,p,tile,far=null) {
     }
     for (const [a,b,F] of [[0,L,(s,y,o)=>at(L-s,y,-o)],[0,L,(s,y,o)=>at(s,y,W+o)]]) {
       quad([F(a,.7,0),F(b,.7,0),F(b,eave,0),F(a,eave,0)],PANE,glass);
-      if (!far) for (let j=0,N=Math.max(2,Math.round(L/1.6));j<=N;j++) box(T,F,Math.max(0,L*j/N-.035),Math.min(L,L*j/N+.035),.7,eave,0,.05,FRAME,bar,'bud');
+      for (let j=0,N=Math.max(2,Math.round(L/1.6));j<=N;j++) box(T,F,Math.max(0,L*j/N-.035),Math.min(L,L*j/N+.035),.7,eave,0,.05,FRAME,bar,'bud');
     }
-    for (const [F,len] of [[(s,y,o)=>at(L-s,y,-o),L],[(s,y,o)=>at(s,y,W+o),L],[(s,y,o)=>at(-o,y,s),W],[(s,y,o)=>at(L+o,y,W-s),W]]) box(T,F,0,len,g.lo-floor-.4,.72,-.02,.06,KERB,far?[0,0,0,0]:[FINISH.concrete,0],'bd');
-    if (!far) {const F=(s,y,o)=>at(-o,y,s);pane(sink,F,k*(Math.floor(n/2)+.5),.04,1.8,2.15,OPEN.doorLite,FRAME,p.seed,.05);}
+    for (const [F,len] of [[(s,y,o)=>at(L-s,y,-o),L],[(s,y,o)=>at(s,y,W+o),L],[(s,y,o)=>at(-o,y,s),W],[(s,y,o)=>at(L+o,y,W-s),W]]) box(T,F,0,len,g.lo-floor-.4,.72,-.02,.06,KERB,[FINISH.concrete,0],'bd');
+    const F=(s,y,o)=>at(-o,y,s);pane(sink,F,k*(Math.floor(n/2)+.5),.04,1.8,2.15,OPEN.doorLite,FRAME,p.seed,.05);
   }
   sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:floor+eave+1,kind:'building'});
   return true;
 }
 
 /** A campus's bell tower: a tall shaft, an open belfry between corner piers, a pyramid or a flat crown. */
-export function buildBellTower(sink,p,tile,far=null) {
+export function buildBellTower(sink,p,tile) {
   const g=gradeAlong(tile,p.reg.ring),[u0,v0,u1,v1]=p.reg.box,cu=(u0+u1)/2,cv=(v0+v1)/2,foot=Math.min(u1-u0,v1-v0),half=Math.min(foot/2,4.4)*(foot>9?.8:.92);
   const seen=p.obs?.ridge ?? 0,H=Math.max(14,Math.min(62,p.b.height>10?p.b.height:seen>12?seen:half*2*6.2)),floor=g.hi+.05,stock=stockOf(p),wall=wallFrom(stock.kind>1 && p.seed%3?0:stock.kind,stock.shade);
-  const T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),stone=mix(WALLS.ashlar[1],[.7,.67,.6],.3),X=c=>far?[0,0,0,0]:[c,0],body=far?far(wall.code,wall.colour):wall.colour,shaft=X(wall.code===WALL.brick?FINISH.brick:FINISH.concrete);
+  const T=sink.buf('bldgTrim'),stone=mix(WALLS.ashlar[1],[.7,.67,.6],.3),X=c=>[c,0],body=wall.colour,shaft=X(wall.code===WALL.brick?FINISH.brick:FINISH.concrete);
   // Three ways to end one: a pyramid, a lantern of eight sides under a small dome, a flat crown between pinnacles.
   const end=p.seed%5<2?0:p.seed%5<4?1:2,base=Math.min(7,H*.14),crown=end?end===1?Math.min(9,H*.17):1.4:Math.min(8,half*2.2),top=H-crown,bell=top-Math.min(8,H*.17),slim=half*(H>half*8?.84:.94);
   const F=(s,y,o)=>{const [x,z]=p.reg.frame.world(cu+s,cv+o);return [x,floor+y,z];},B=(a,lo,hi,c,x,skip='')=>box(T,F,-a,a,lo,hi,-a,a,c,x,skip),S=X(FINISH.concrete);
@@ -182,23 +179,21 @@ export function buildBellTower(sink,p,tile,far=null) {
   for (const a of [-1,1]) for (const b of [-1,1]) box(T,F,a*(slim-.5)-.5,a*(slim-.5)+.5,bell,top,b*(slim-.5)-.5,b*(slim-.5)+.5,end?stone:body,end?S:shaft,'ud');
   B(slim,top-1.1,top,end?stone:body,end?S:shaft,'');
   B(slim+.34,top,top+.6,stone,S,'');
-  if (!end) sides(4,(slim+.25)*Q,0,top+.6,H,[rgb('#8a5844'),rgb('#7aa08c'),rgb('#4f4b47')][p.seed%3],far?[0,0,0,2]:[FINISH.metal,0]);
+  if (!end) sides(4,(slim+.25)*Q,0,top+.6,H,[rgb('#8a5844'),rgb('#7aa08c'),rgb('#4f4b47')][p.seed%3],[FINISH.metal,0]);
   else if (end===1) {
     const h=crown-.6,y=top+.6,r=slim*.86;
     sides(8,r*.72,r*.72,y,y+h*.55,[.06,.06,.065],X(FINISH.dark));
-    if (!far) for (let i=0;i<8;i++) {const t=(i+.5)/8*Math.PI*2,q=F(Math.sin(t)*r*.82,y,Math.cos(t)*r*.82);post(T,q[0],q[2],q[1],q[1]+h*.55,.24,.2,6,stone,S,false);}
+    for (let i=0;i<8;i++) {const t=(i+.5)/8*Math.PI*2,q=F(Math.sin(t)*r*.82,y,Math.cos(t)*r*.82);post(T,q[0],q[2],q[1],q[1]+h*.55,.24,.2,6,stone,S,false);}
     sides(8,r*1.02,r*1.02,y+h*.55,y+h*.64,stone,S);
     sides(8,r*.94,r*.6,y+h*.64,y+h*.84,scale(stone,.94),S);sides(8,r*.6,0,y+h*.84,y+h,scale(stone,.94),S);
   } else for (const a of [-1,1]) for (const b of [-1,1]) box(T,F,a*slim*.86-.32,a*slim*.86+.32,top+.6,H,b*slim*.86-.32,b*slim*.86+.32,stone,S,'d');
-  if (!far) {
-    // Slits of light up the shaft, a door in a stone frame at its foot.
-    const wallAt=y=>half+(slim-half)*(y-base)/(bell-base)+.02;
-    for (let y=base+3;y<bell-3;y+=Math.max(5.2,H*.13)) for (const o of [-1,1]) for (const turn of [0,1]) pane(sink,(s,h,d)=>turn?F((wallAt(y)+d)*o,h,-s*o):F(s*o,h,(wallAt(y)+d)*o),0,y,.55,1.8,OPEN.punched,[.1,.1,.1],p.seed,.12);
-    const k=half+.6;
-    for (const s of [-1,1]) box(T,(u,h,d)=>F(u,h,k-.2+d),s*.95-.28,s*.95+.28,0,3.1,0,.4,scale(stone,1.05),S,'d');
-    box(T,(u,h,d)=>F(u,h,k-.2+d),-1.4,1.4,3.1,3.7,0,.5,scale(stone,1.05),S,'');
-    pane(sink,(s,h,d)=>F(s,h,k+d),0,.05,1.35,2.6,OPEN.service,[.12,.1,.08],p.seed,.06);
-  }
+  // Slits of light up the shaft, a door in a stone frame at its foot.
+  const wallAt=y=>half+(slim-half)*(y-base)/(bell-base)+.02;
+  for (let y=base+3;y<bell-3;y+=Math.max(5.2,H*.13)) for (const o of [-1,1]) for (const turn of [0,1]) pane(sink,(s,h,d)=>turn?F((wallAt(y)+d)*o,h,-s*o):F(s*o,h,(wallAt(y)+d)*o),0,y,.55,1.8,OPEN.punched,[.1,.1,.1],p.seed,.12);
+  const k=half+.6;
+  for (const s of [-1,1]) box(T,(u,h,d)=>F(u,h,k-.2+d),s*.95-.28,s*.95+.28,0,3.1,0,.4,scale(stone,1.05),S,'d');
+  box(T,(u,h,d)=>F(u,h,k-.2+d),-1.4,1.4,3.1,3.7,0,.5,scale(stone,1.05),S,'');
+  pane(sink,(s,h,d)=>F(s,h,k+d),0,.05,1.35,2.6,OPEN.service,[.12,.1,.08],p.seed,.06);
   const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>p.reg.frame.world(cu+a*half,cv+b*half));
   sink.colliders.push({type:'prism',ring,y0:g.lo-1,y1:floor+top,kind:'building'});
 }

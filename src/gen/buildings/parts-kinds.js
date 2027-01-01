@@ -4,7 +4,7 @@ import {civicFlag} from './civic-flag.js';
 import {isSchool,schoolHall,schoolRows,classrooms,schoolDoors,schoolRack} from './classrooms.js';
 import {pane,OPEN} from './openings.js';
 import {box,post} from './mesh.js';
-import {WALL,FINISH,rgb,mix,scale,luminance} from './style.js';
+import {WALL,FINISH,rgb,mix,scale} from './style.js';
 import {grid,panel,trim} from './parts-emit.js';
 import {bigBoxWall,mallWall} from './retail.js';
 import {blockAt} from './mall.js';
@@ -42,7 +42,7 @@ export function shopRow(p,e,role,len,H) {
   return p.kind==='strip' || len>12 && (p.biz?.tenants?.length ?? 0)>2;
 }
 
-/** The layout of a stretch of a campus building's wall, the same near and far. */
+/** The layout of a stretch of a campus building's wall. */
 export function campusSpan(p,{e,s0,s1,y0,y1,floor,ground,crown,doors,q},{role,body,main,s=null}) {
   // Each of the gabled ways into a hall of suites is drawn with its wall, not the main one alone.
   const on=d=>d.s>s0 && d.s<s1,d=doors?.find(d=>d.main && on(d)) ?? (p.campus.use==='hall' && p.campus.age==='new'?doors?.find(d=>d.grand && on(d)):null);

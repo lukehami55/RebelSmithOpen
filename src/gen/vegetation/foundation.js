@@ -1,7 +1,7 @@
 // Plan: what grows along the front of a home. Each house gets one hand: nothing, a few lone shrubs, a clipped row, old yews grown broad, a
 // cottage border or the deep layered bed of a newer house, drawn by the years it was built in. In the desert it is stones and spikes.
 import {localRegion} from '../../core/region.js';
-import {hashPoint,pick,rng,weighted} from '../../core/rng.js';
+import {hashPoint,rng,weighted} from '../../core/rng.js';
 import {fixedOf} from '../../core/fixed.js';
 import {spaceOf} from '../../world/clearance.js';
 import {ageOf} from '../homefront/odds.js';

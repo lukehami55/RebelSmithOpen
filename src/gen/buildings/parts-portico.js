@@ -66,45 +66,40 @@ export function formalApproach(p,solids,body,tile) {
 
 // Treads meet the sampled grade at the outer end. Columns sit between
 // openings, leaving the centre of each entrance bay unobstructed.
-export function portico(sink,e,a,floor,top,stone,tile,far=false) {
+export function portico(sink,e,a,floor,top,stone,tile) {
   const {s,half,landing,reach,rise,bays}=a,y=floor+rise;
   const shade=scale(stone,.72),foot=groundAt(tile,...e.at(s,reach)),base=Math.min(foot,floor)-.65;
-  const buf=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),extra=far?[0,0,0,0]:[FINISH.concrete,0];
+  const buf=sink.buf('bldgTrim'),extra=[FINISH.concrete,0];
   const slab=(l,r,low,high,start,end,c,skip='bd')=>box(buf,e.F,l,r,low,high,start,end,c,extra,skip);
   const hit=(l,r,start,end,h)=>sink.colliders.push({kind:'stairs',type:'prism',y0:base,y1:h,
     ring:[e.at(l,start),e.at(r,start),e.at(r,end),e.at(l,end)]});
   const width=half-.85,h=top-y,ent=Math.min(2,h*.14),out=landing-1.15,bay=width*2/bays,r=Math.min(.69,bay*.15,h/18);
-  slab(s-half,s+half,base,far?y:y-.25,0,landing,shade,far?'bd':'bdu');
-  if (!far) hit(s-half,s+half,0,landing,y);
-  const n=far?3:Math.max(2,Math.min(36,Math.ceil((y-foot)/.17)));
+  slab(s-half,s+half,base,y-.25,0,landing,shade,'bdu');
+  hit(s-half,s+half,0,landing,y);
+  const n=Math.max(2,Math.min(36,Math.ceil((y-foot)/.17)));
   for (let i=0;i<n;i++) {
     const lo=landing+(reach-landing)*i/n,hi=landing+(reach-landing)*(i+1)/n,t=y+(foot-y)*(i+1)/(n+1);
     slab(s-half,s+half,base,t,lo,hi,stone);
-    if (!far) hit(s-half,s+half,lo,hi,t);
+    hit(s-half,s+half,lo,hi,t);
   }
   for (let i=0;i<=bays;i++) {
     const at=s-width+i*bay,[x,z]=e.at(at,out);
-    if (far) slab(at-r,at+r,y,top-ent,out-r,out+r,stone,'du');
-    else {
-      column(sink,x,z,y,top-ent,r,stone,10);
-      sink.colliders.push({kind:'post',type:'cylinder',x,z,r,y0:y,y1:top-ent});
-    }
+    column(sink,x,z,y,top-ent,r,stone,10);
+    sink.colliders.push({kind:'post',type:'cylinder',x,z,r,y0:y,y1:top-ent});
   }
   slab(s-half-.28,s+half+.28,top-ent,top-.4,0,landing-.12,stone,'b');
   slab(s-half-.46,s+half+.46,top-.4,top+.18,0,landing+.18,stone,'b');
-  if (!far) {
-    slab(s-half,s+half,y-.25,y,0,landing+.08,stone);
-    for (const k of [-1,1]) {
-      const at=s+k*(half-.48);
-      // A low sloping cheek returns into each end of the landing.
-      const pts=[[landing,y+.66],[reach,foot+.6],[reach,base],[landing,base]];
-      const side=d=>pts.map(([o,t])=>e.F(at+d,t,o));
-      const l=side(-.42),r=side(.42);
-      polygon(buf,l.slice().reverse(),stone,null,extra);
-      polygon(buf,r,stone,null,extra);
-      polygon(buf,[l[1],r[1],r[0],l[0]],stone,null,extra);
-      polygon(buf,[l[2],r[2],r[1],l[1]],shade,null,extra);
-    }
+  slab(s-half,s+half,y-.25,y,0,landing+.08,stone);
+  for (const k of [-1,1]) {
+    const at=s+k*(half-.48);
+    // A low sloping cheek returns into each end of the landing.
+    const pts=[[landing,y+.66],[reach,foot+.6],[reach,base],[landing,base]];
+    const side=d=>pts.map(([o,t])=>e.F(at+d,t,o));
+    const l=side(-.42),r=side(.42);
+    polygon(buf,l.slice().reverse(),stone,null,extra);
+    polygon(buf,r,stone,null,extra);
+    polygon(buf,[l[1],r[1],r[0],l[0]],stone,null,extra);
+    polygon(buf,[l[2],r[2],r[1],l[1]],shade,null,extra);
   }
 }
 

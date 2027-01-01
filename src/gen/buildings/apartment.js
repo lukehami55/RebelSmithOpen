@@ -34,7 +34,7 @@ function pitched(p,eave) {
   return pitchedSolids(p,{eave:obs?.good?Math.max(2.5,obs.eave-p.lift+s*.2):eave,slope:s,hip:finish.hip,maxRise:obs?.good?9:3.4});
 }
 
-/** Massing shared with the far shell. */
+/** Massing of an apartment house. */
 export function apartmentSolids(p) {
   const storeys=p.massing.storeys,ST=p.obs?.good?Math.max(2.6,Math.min(3.5,(p.obs.eave-p.lift-.1)/storeys)):STOREY,H=storeys*ST;
   const eave=p.obs?.good && p.obs.flat?Math.max(2.8,p.obs.eave-p.lift):H+.15,solids=pitched(p,eave);
@@ -94,7 +94,7 @@ export function buildApartment(sink,p,tile,ctx) {
     if (look.head==='mansard') mansard();
   }
 
-  const brick=pal.lower.code===WALL.brick,stucco=pal.lower.code===WALL.stucco,frame=look.type==='urban'?rgb('#2b2d2f'):look.type==='garden' || look.type==='gallery' || look.type==='block'?(look.pattern?rgb('#5b5348'):[.62,.62,.6]):style.frame;
+  const brick=pal.lower.code===WALL.brick,frame=look.type==='urban'?rgb('#2b2d2f'):look.type==='garden' || look.type==='gallery' || look.type==='block'?(look.pattern?rgb('#5b5348'):[.62,.62,.6]):style.frame;
   const muntin=look.type==='walkup'?(look.pattern===1?MUNTIN:0):look.type==='breezeway' && look.near?MUNTIN:0;
   const railTone=look.rail==='wood'?(look.pattern?TIMBER:style.trim):look.type==='breezeway' && look.pattern?style.trim:rgb('#26282a');
   const wallAt=y=>split!==undefined && y>=split?pal.upper:pal.lower,trimOf=c=>c.code===WALL.brick || c.code===WALL.stone?['sill',[.5,.47,.42]]:c.code===WALL.stucco || c.code===WALL.eifs || c.code===WALL.panel?['none',style.trim]:['board',style.trim];

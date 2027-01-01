@@ -7,7 +7,6 @@ import {coveredTanks,workEquipment,readProcessRacks,processTanks} from './read-w
 import {blobs} from './blobs.js';
 import {FINE_SPAN,decide,evidenceOf} from '../../world/feature-evidence.js';
 
-const inBox=(b,x,z)=>x>=b[0] && z>=b[1] && x<=b[2] && z<=b[3];
 const crop=(a,b)=>a.map((v,i)=>i<2?Math.max(v,b[i]):Math.min(v,b[i]));
 const nearBox=(b,d)=>b.map((v,i)=>v+(i<2?-d:d));
 const lum=c=>c?(c[0]+2*c[1]+c[2])*.25:0;
@@ -125,7 +124,7 @@ export function readSites(tile) {
     const yaw=Math.atan2(f.ux,f.uz),n=Math.ceil(2*f.hu/40),l=2*f.hu/n,fine=Math.max(site.box[2]-site.box[0],site.box[3]-site.box[1])<=FINE_SPAN;
     const colour=(x,z)=>fine?tile.imagery.color(x,z):ev.coarseColor(x,z),read=[];
     for (let i=0;i<n;i++) {
-      const u=-f.hu+l*(i+.5),point=f.at(u,0);
+      const u=-f.hu+l*(i+.5);
       let start=null,lanes=[];
       for (let v=-f.hv;v<=f.hv;v+=1.25) {
         const cs=[-.42,-.21,0,.21,.42].map(a=>colour(...f.at(u+a*l,v)));

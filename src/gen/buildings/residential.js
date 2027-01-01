@@ -49,7 +49,7 @@ export function edgeWindows(sink,e,o) {
 
 export function ringGrade(tile,e) {return (s,o=.35)=>{const [x,z]=e.at(s,o);return tile.height(x,z);};}
 
-/** The roof of a home of an odd outline, near and far alike: a row is flat unless the survey shows a townhouse with slopes. */
+/** The roof of a home of an odd outline: a row is flat unless the survey shows a townhouse with slopes. */
 export const ringRoof=p=>p.flat || p.kind==='rowhouse' || p.kind==='tripledecker' || p.kind==='townhouse' && !(p.obs?.good && !p.obs.flat)?'flat':'poly';
 // Both models stand under the same roof: it is found once for a building.
 const hips=new WeakMap();

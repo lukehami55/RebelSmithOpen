@@ -1,5 +1,5 @@
 // Wall and roof finishes of every class, from the palettes. Draws only from the
-// building's own finish stream, so near and far shells always agree.
+// building's own finish stream.
 import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
 import {isSchool} from './classrooms.js';
 import {townFinish} from './town-walls.js';

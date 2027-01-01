@@ -4,7 +4,7 @@ export const CELL=8;
 const FAR=120; // metres beyond the tile: a building or a deck belongs to one tile but may reach into the next
 
 /** Materials with no body. Ground has its own finer index. */
-export const HOLLOW=new Set(['water','paint','recPaint','bldgSign','bldgFar','ground','street','gutter','lot','driveAsphalt','driveConcrete','sidewalk','curb','trail','bed']);
+export const HOLLOW=new Set(['water','paint','recPaint','bldgSign','ground','street','gutter','lot','driveAsphalt','driveConcrete','sidewalk','curb','trail','bed']);
 /** Rays that see or shoot pass these; bodies do not. */
 export const SHEER=new Set(['recFabric']);
 

@@ -1,6 +1,6 @@
 // Palms, saguaro and the small plants.
 import {rng} from '../../core/rng.js';
-import {Shape,add,bezier,clamp,cross,lerp,norm,smooth,stratum} from './shape.js';
+import {Shape,add,clamp,cross,lerp,norm,smooth,stratum} from './shape.js';
 import {LAYER} from './layers.js';
 
 /**

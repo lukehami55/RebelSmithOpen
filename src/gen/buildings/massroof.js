@@ -65,7 +65,7 @@ const once=(p,make)=>{
   fitted.set(p.f,{obs:p.obs,kind:p.kind,front:p.front,solids});
   return solids;
 };
-/** Roof of a garage or shed, near and far alike: floor-relative solids, or null where the outline gives no wings. */
+/** Roof of a garage or shed: floor-relative solids, or null where the outline gives no wings. */
 export const outbuildingSolids=p=>once(p,shedRoof);
 function shedRoof(p) {
   const {reg,kind,obs}=p,dec=reg.orthogonal?decompose(reg.local):null;
@@ -75,7 +75,7 @@ function shedRoof(p) {
   const solids=dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:i?h-.2:h,slope:Math.min(shed?.5:p.district.pitch,2.4/(Math.min(W,D)/2)),axis,type:p.district.hip>.6?'hip':'gable',storeys:1}));
   return asSeen(p,solids,finish,least,o,6);
 }
-/** A barn: one steep body and lower wings, near and far alike; null where the outline is no barn's. */
+/** A barn: one steep body and lower wings; null where the outline is no barn's. */
 export const barnSolids=p=>once(p,barnRoof);
 function barnRoof(p) {
   const dec=p.reg.orthogonal?decompose(p.reg.local):null,h=Math.max(3.6,p.massing.height*.68),finish=s=>solid({...s,over:[0,1,2,3].map(k=>k===s.buried?0:.32)});

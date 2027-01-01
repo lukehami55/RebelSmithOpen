@@ -14,7 +14,6 @@ export const WEIGHTS={bias:-11.38,w:[-4.89,11.20,-10.73,-3.10,14.58,7.06,3.04,1.
 export const SURE={warm:.8,cool:2};
 const WARM=new Set(['florida','california','texas','desert','hawaii']);
 
-const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 
 /** Distance from a house's walls and how far in front of it a spot lies, for the nearest house: {d, front, house} */
 function nearestHouse(houses,x,z) {

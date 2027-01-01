@@ -1,7 +1,7 @@
 // Where each building's drive arrives, from imagery, roads and addresses alone. Runs before the
 // buildings are planned (tile.driveHints), so a garage door can face the drive that is really there.
 import {insidePolygon} from '../../../data/geography.js';
-import {lengthOf,project,samples} from '../../../core/line.js';
+import {lengthOf,project} from '../../../core/line.js';
 import {driveField,ringCells,walkBack} from './trace.js';
 import {fitStrip,simplify,snapWidth,strength} from './strip.js';
 

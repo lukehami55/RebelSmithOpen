@@ -57,17 +57,15 @@ test('a hall nobody surveyed stands as high as halls so wide do',()=>{
   const s=solid(OUT,7);stadiumParts([s],place(null),tiled());
   assert.ok(s.y1>18 && s.y1<28,`${s.y1}`);
 });
-test('entrance and dock hold together near and far, on level ground and on a slope',()=>{
+test('entrance and dock hold together on level ground and on a slope',()=>{
   for (const year of [1950,1972,2011]) for (const slope of [0,.03]) {
-    const tile={...tiled(),height:(x,z)=>z*slope},p=place(steps,year),s=solid(OUT,20),hall=stadiumParts([s],p,tile),top=[];
-    for (const far of [false,true]) {
-      const sink=new Sink();let y=-Infinity;
-      for (const [n,k,f] of [['bldgFar','far',false],['bldgTrim']]) {const b=sink.buf(n,k,f);if (!b) continue;const v=b.vertex.bind(b);b.vertex=(x,h,z,...r)=>{assert.ok([x,h,z].every(Number.isFinite));y=Math.max(y,h);return v(x,h,z,...r);};if (b.trimFace) {const t=b.trimFace.bind(b);b.trimFace=(q,...r)=>{for (const c of q) {assert.ok(c.every(Number.isFinite));y=Math.max(y,c[1]);}return t(q,...r);};}}
-      hallFittings(sink,p,hall,1,far,tile);top.push(y);
-      assert.equal(sink.colliders.length>0,!far);
-      assert.ok(sink.colliders.every(c=>c.y1>c.y0 && c.ring.flat().every(Number.isFinite)));
-    }
-    assert.ok(!Number.isFinite(top[0]) || Math.abs(top[0]-top[1])<1,`${year} ${top}`);
+    const tile={...tiled(),height:(x,z)=>z*slope},p=place(steps,year),s=solid(OUT,20),hall=stadiumParts([s],p,tile);
+    const sink=new Sink(),b=sink.buf('bldgTrim'),v=b.vertex.bind(b);let y=-Infinity;
+    b.vertex=(x,h,z,...r)=>{assert.ok([x,h,z].every(Number.isFinite));y=Math.max(y,h);return v(x,h,z,...r);};
+    if (b.trimFace) {const t=b.trimFace.bind(b);b.trimFace=(q,...r)=>{for (const c of q) {assert.ok(c.every(Number.isFinite));y=Math.max(y,c[1]);}return t(q,...r);};}
+    hallFittings(sink,p,hall,1,tile);
+    assert.ok(y>4 && y<21,`${year} ${y}`);
+    assert.ok(sink.colliders.length>0 && sink.colliders.every(c=>c.y1>c.y0 && c.ring.flat().every(Number.isFinite)));
   }
 });
 

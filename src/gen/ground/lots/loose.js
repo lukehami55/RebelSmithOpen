@@ -105,7 +105,7 @@ export function aisleGroups(roads,padded,inLot,imagery,vehicles=null,own=null) {
  * stands where it is full of cars. -> Set of pieces.
  */
 export function seenPieces(ev,grid,h,u0,u1,vehicles=null,inner=false,own=null,imagery=null) {
-  const out=new Set(),byCars=new Set(),{c,s,alpha,pitch,phase}=grid,sin=Math.sin(alpha),hi=grid.halves.indexOf(h);
+  const out=new Set(),byCars=new Set(),{c,s,alpha,pitch,phase}=grid,sin=Math.sin(alpha);
   const mine=ev?project(ev.pixels.filter(p=>{const v=-p.x*s+p.z*c;return v>=h.v0-.3 && v<=h.v1+.3;}),grid.theta,alpha):[];
   for (let i=Math.floor(u0/PIECE);i*PIECE<u1;i++) {
     const a=Math.max(u0,i*PIECE),b=Math.min(u1,(i+1)*PIECE);

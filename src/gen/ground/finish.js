@@ -1,5 +1,4 @@
-// Chooses pavement finishes from what the imagery shows of them: the age of asphalt on an 8 m lattice,
-// asphalt, concrete or compacted stone for each drive.
+// Chooses pavement finishes from what the imagery shows of them: asphalt, concrete or compacted stone for each drive.
 import {SCALE,corridor,intersect,subtract,toPolygons,union} from './clip.js';
 import {inside,overlaps} from '../../data/geography.js';
 import {samples} from '../../core/line.js';
@@ -8,43 +7,6 @@ import {fixedOf} from '../../core/fixed.js';
 import {readEvidence} from './evidence.js';
 import {mineral} from './mineral.js';
 import {isLoose} from '../roads/surface.js';
-
-const LATTICE=8,LEVELS=[.12,.38,.64,.9];
-
-/** kind(x,z): 'road'|'parking'|'driveway'|other. Returns {age} byte map over bounds at size^2. */
-export function readFinishes(imagery,bounds,size,kind) {
-  const [w,n,e,s]=bounds,cols=Math.ceil((e-w)/LATTICE)+1,rows=Math.ceil((s-n)/LATTICE)+1;
-  const age=new Float32Array(cols*rows).fill(-1),c=[0,0,0],evidence=imagery?readEvidence({imagery}):null;
-  if (imagery) for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
-    const road=[];
-    for (let j=-1.5;j<=1.5;j++) for (let i=-1.5;i<=1.5;i++) {
-      const x=w+k*LATTICE+i*3.4,z=n+r*LATTICE+j*3.4,t=kind(x,z);
-      if (t!=='road' && t!=='parking') continue;
-      const v=evidence.veg(x,z);
-      if (v==null || v>.3 || !imagery.color(x,z,c)) continue;
-      const l=c[0]*.3+c[1]*.59+c[2]*.11;
-      if (l>50) road.push(l);
-    }
-    const mid=list=>list.sort((a,b)=>a-b)[list.length>>1];
-    if (road.length>2) age[r*cols+k]=Math.max(0,Math.min(1,(mid(road)-72)/100));
-  }
-  spread(age,cols,rows,.5);
-  const smooth=(src,k,r)=>{
-    let sum=0,t=0;
-    for (let j=-2;j<=2;j++) for (let i=-2;i<=2;i++) {const x=k+i,y=r+j;if (x<0 || y<0 || x>=cols || y>=rows) continue;const g=(3-Math.abs(i))*(3-Math.abs(j));sum+=src[y*cols+x]*g;t+=g;}
-    return sum/t;
-  };
-  const level=new Float32Array(cols*rows);
-  for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
-    level[r*cols+k]=LEVELS[Math.max(0,Math.min(3,Math.floor(smooth(age,k,r)*4)))];
-  }
-  const A=new Uint8Array(size*size),cell=(e-w)/size;
-  for (let r=0;r<size;r++) for (let k=0;k<size;k++) {
-    const u=(k+.5)*cell/LATTICE,v=(r+.5)*cell/LATTICE,i=Math.min(cols-2,Math.floor(u)),j=Math.min(rows-2,Math.floor(v)),a=u-i,b=v-j,o=j*cols+i;
-    A[r*size+k]=Math.round(((level[o]*(1-a)+level[o+1]*a)*(1-b)+(level[o+cols]*(1-a)+level[o+cols+1]*a)*b)*255);
-  }
-  return {age:A};
-}
 
 const CONCRETE=new Set(['desert','highdesert','california','florida','texas','southeast','south','mountain','plains']);
 
@@ -124,17 +86,3 @@ export function chooseDrives(region,imagery,area,tile=null,edges=[]) {
 }
 
 export {chooseLots} from './lots/finish.js';
-
-// Fill gaps from the nearest reading.
-function spread(grid,cols,rows,fallback) {
-  for (let pass=0;pass<10;pass++) {
-    const src=grid.slice();
-    for (let r=0;r<rows;r++) for (let k=0;k<cols;k++) {
-      if (src[r*cols+k]>=0) continue;
-      let sum=0,t=0;
-      for (const [i,j] of [[1,0],[-1,0],[0,1],[0,-1]]) {const x=k+i,y=r+j;if (x<0 || y<0 || x>=cols || y>=rows || src[y*cols+x]<0) continue;sum+=src[y*cols+x];t++;}
-      if (t) grid[r*cols+k]=sum/t;
-    }
-  }
-  for (let i=0;i<grid.length;i++) if (grid[i]<0) grid[i]=fallback;
-}

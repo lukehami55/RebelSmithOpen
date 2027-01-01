@@ -120,8 +120,6 @@ export function readFields(tile,pitch) {
   }
   return out;
 }
-/** The main field of a pitch. */
-export const readField=(tile,pitch)=>readFields(tile,pitch)[0] ?? null;
 
 /** Small fields laid across a big one: where neighbours together carry a full-size layout, that is painted too. */
 export function readCombined(tile,fields) {
