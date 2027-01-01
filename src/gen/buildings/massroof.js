@@ -12,6 +12,7 @@ import {emitRoof,placement,wallPolygon} from './shell.js';
 import {ringEdges,wallQuad,facadeQuad,flatRoof,copingEdge,cap} from './flat.js';
 import {scale,ROOF} from './style.js';
 import {fits,overlapsRect} from '../rooftop/geometry.js';
+import {FREE} from './campus-kit.js';
 
 /**
  * Pitched solids over a rectilinear plan, floor-relative, or null.
@@ -307,17 +308,30 @@ export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   emitRoof(sink,{place,solids:pitch.solids,style,seed,fascia:.22});
   gableWalls(sink,place,pitch,{code,colour,seed});
 }
-/** The walls above `eave` under a set of roof solids. wanted(solid, u, v): whether that of a solid is, by a spot just outside its middle. */
-export function gableWalls(sink,place,pitch,{code,colour,seed},wanted=null) {
+/**
+ * The walls above `eave` under a set of roof solids. wanted(solid, u, v): whether that of a solid is, by a spot just outside its middle.
+ * dress(solid, line, s0, s1, lo, hi) -> whether it has drawn the stretch between the highest of the roofs below and the solid's own eave.
+ */
+export function gableWalls(sink,place,pitch,{code,colour,seed},wanted=null,dress=null) {
   for (const face of wallFaces(pitch.solids)) {
     // A gable that stands out over the wall ends on top of it, however low another roof of the building begins.
     const F=place.face(face.line),foot=pitch.solids[face.solid].foot ?? pitch.eave;
-    for (const q of face.spans) {
-      if (wanted) {const {line:l}=face,s=(q.s0+q.s1)/2;if (!wanted(face.solid,l.u+l.ru*s+l.nu*.2,l.v+l.rv*s+l.nv*.2)) continue;}
+    const spans=wanted?face.spans.filter(q=>{const {line:l}=face,s=(q.s0+q.s1)/2;return wanted(face.solid,l.u+l.ru*s+l.nu*.2,l.v+l.rv*s+l.nv*.2);}):face.spans,own=pitch.solids[face.solid].eave,free=new Map();
+    if (dress) {
+      const runs=[];
+      for (const q of spans) {
+        const lo=Math.max(q.b0,q.b1,foot),last=runs[runs.length-1],on=last && Math.abs(last.s1-q.s0)<.05;
+        if (q.ground || Math.min(q.t0,q.t1)<own-.06 || own-lo<FREE) continue;
+        if (on) {last.s1=q.s1;last.lo=Math.max(last.lo,lo);last.of.push(q);} else runs.push({s0:q.s0,s1:q.s1,lo,of:[q]});
+      }
+      for (const r of runs) if (dress(face.solid,face.line,r.s0,r.s1,r.lo,own)) for (const q of r.of) free.set(q,r.lo);
+    }
+    for (const q of spans) {
       const b0=q.ground?foot-.03:Math.max(q.b0-.05,foot-.03),b1=q.ground?foot-.03:Math.max(q.b1-.05,foot-.03);
       let pts=[[q.s0,b0],[q.s1,b1],[q.s1,q.t1-.015],[q.s0,q.t0-.015]];
       pts=clip(pts,0,1,-(foot-.03));
-      if (pts.length>2) wallPolygon(sink,F,pts,t=>q.t0+(q.t1-q.t0)*(t-q.s0)/Math.max(1e-6,q.s1-q.s0),[{code,colour}],seed,0);
+      const lo=free.get(q),top=t=>q.t0+(q.t1-q.t0)*(t-q.s0)/Math.max(1e-6,q.s1-q.s0);
+      for (const part of lo==null?[pts]:[clip(pts,0,-1,lo),clip(pts,0,1,-own)]) if (part.length>2) wallPolygon(sink,F,part,top,[{code,colour}],seed,0);
     }
   }
 }
