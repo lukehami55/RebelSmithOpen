@@ -49,3 +49,11 @@ test('a river keeps its width over a fall',()=>{
   const [run,...more]=channelRuns(line,8,height,undefined,{steps,broad:true});
   assert.ok(!more.length && run.every(p=>Math.abs(p[2]-9)<1.2),JSON.stringify(run.map(p=>p[2])));
 });
+
+test('a line river is as wide as the survey shows it, not as the last row of the survey runs on past the window',()=>{
+  // Water 24 m wide between banks, as far as x=0; past that the survey is not there, and what is read is flat.
+  const height=(x,z)=>x<0?100:Math.abs(z)<12?100:103,line=[[-60,0],[120,0]],width=seen=>Math.max(0,...channelRuns(line,8,height,()=>false,{broad:true,seen}).flat().filter(q=>q[0]<-30).map(q=>q[2]));
+  const inner=channelRuns(line,8,height,()=>false,{broad:true,seen:x=>x>=0}).flat().filter(q=>q[0]>40);
+  assert.ok(width((x)=>x>=0)<5,`${width(x=>x>=0)}`);
+  assert.ok(inner.length>5 && inner.every(q=>Math.abs(q[2]-12)<1.5),`${inner.map(q=>q[2])}`);
+});

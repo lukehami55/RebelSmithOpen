@@ -70,14 +70,15 @@ function flatAcross(p,y,o,height) {
 
 /**
  * Runs of a line that lie in a surveyed channel, as lists of [x,z,half its width]. height(x,z) is raw ground; steps: where it falls, and
- * runs whatever the rock beside it; broad: it may be wider than `width`, where the survey shows it.
+ * runs whatever the rock beside it; broad: it may be wider than `width`, where the survey shows it; seen(x,z): does it show that place at all? Past
+ * the rim of a window it repeats its last row, as flat as any river.
  */
-export function channelRuns(points,width,height,inside=()=>false,{from=0,steps=[],broad=false}={}) {
-  const list=marks(points,from,STEP),out=[];
+export function channelRuns(points,width,height,inside=()=>false,{from=0,steps=[],broad=false,seen=()=>true}={}) {
+  const list=marks(points,from,STEP),out=[],known=(x,z)=>seen(x,z)?height(x,z):NaN;
   const read=list.map(p=>{
     const {y,o}=bottom(p,height),bed=height(p.x-p.dz*o,p.z+p.dx*o);
     const side=s=>Math.max(...[2.5,4,5.5].map(d=>height(p.x-p.dz*(o+s*(width/2+d)),p.z+p.dx*(o+s*(width/2+d)))));
-    return {o,sunk:steps.some(f=>Math.hypot(f.x-p.x,f.z-p.z)<BESIDE)?1:Math.min(side(1),side(-1))-bed,p,flat:broad && y<Infinity?flatAcross(p,bed,o,height):null};
+    return {o,sunk:steps.some(f=>Math.hypot(f.x-p.x,f.z-p.z)<BESIDE)?1:Math.min(side(1),side(-1))-bed,p,flat:broad && y<Infinity?flatAcross(p,bed,o,known):null};
   });
   const middle=(list,f)=>list.map(f).sort((a,b)=>a-b)[list.length>>1];
   const flats=read.map((_,i)=>{const w=broad?read.slice(Math.max(0,i-5),i+6).filter(q=>q.flat):[];return w.length>4?{o:middle(w,q=>q.flat.o),half:middle(w,q=>q.flat.half)}:null;});
@@ -122,14 +123,14 @@ export const linedWater=tile=>lined.get(tile) ?? {runs:[],spare:[]};
 
 /** Corridors of the streams in a window, and of the rivers mapped as no more than a line: {narrow, broad}. inside(x,z): already mapped as open water. */
 export function streamRegions(tile,inside) {
-  const narrow=[],broad=[],water={runs:[],spare:[]};
+  const narrow=[],broad=[],water={runs:[],spare:[]},[w,n,e,s]=tile.padded;
   lined.set(tile,water);
   for (const line of tile.vectors.streams) {
     const width=WIDTH[line.kind];
     if (!width || !overlaps(line.box,tile.padded) || line.points.length<2) continue;
     for (const {points,from} of clipToWindow(line.points,tile.padded)) {
       const steps=line.kind==='canal'?[]:stepsOnLine(points,tile.rawHeight,from).filter(f=>overlaps([f.x,f.z,f.x,f.z],tile.padded,-KNOWN));
-      for (const run of channelRuns(points,width,tile.rawHeight,inside,{from,steps,broad:line.kind==='river'})) {
+      for (const run of channelRuns(points,width,tile.rawHeight,inside,{from,steps,broad:line.kind==='river',seen:(x,z)=>x>=w && x<=e && z>=n && z<=s})) {
         // Piece by piece: a neighbour sees another part of the run.
         let thin=[];
         for (let i=1;i<=run.length;i++) {
