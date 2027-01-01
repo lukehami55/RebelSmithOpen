@@ -249,3 +249,11 @@ test('two stretches of a crest that miss each other by a little are joined, and 
   const other=weld(made().reverse().map(([a,b])=>[b,a]));
   assert.deepEqual(other[3][0],shut[0][1]);
 });
+
+test('past an open end the sheet that lies low is water that has fallen, not the clear edge',()=>{
+  const works=[{kind:'weir',width:0,points:[[60,128],[100,128]],box:[60,128,100,128]}],tile={vectors:{works},padded:[-64,-64,320,320],bounds:[0,0,256,256]};
+  const falls=fallsOf(tile,{distance:()=>-20,level:(x,z)=>z<128?125:100}),s=fallSheets(falls,[0,0,256,256],{beside:x=>x<60 || x>100?103:100});
+  let low=0;
+  s.y.forEach((y,i)=>{const x=s.p[i*2];if ((x<59 || x>101) && y<110) {low++;assert.ok(s.pour[i*5+2]>1.5,`${s.pour[i*5+2]}`);}});
+  assert.ok(low>6,`${low}`);
+});

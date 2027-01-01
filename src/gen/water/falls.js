@@ -304,10 +304,11 @@ export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
       p.push(...q);y.push(h);
       white.push(t<0?.2:1.4+2.6*Math.min(1,t*2));
       depth.push(1);
-      // What falls over rock is drawn by the shader (render/water.js): where its crest is, the seconds since it left that, how full it is there, and
+      // What falls over rock is drawn by the shader (render/water.js): where its crest is, the seconds since it left that (past an end by how
+      // far down it lies), how full it is there, and
       // the seconds to its foot. Nothing where that is NaN.
       const dry=c.tail && !f.wet?.[c.k<0?0:1];
-      if (f.wild) pour.push(f.x+f.dx*(c.k*f.l/2+Math.sign(c.k)*c.tail),f.z+f.dz*(c.k*f.l/2+Math.sign(c.k)*c.tail),r.tau,dry?-.35:(c.tail?Math.min(.3,c.full):c.full)+(c.raw-.5)*.8*(1-.7*c.full)-(c.edge ?? 0)*1.6*(1-.8*Math.max(0,t)),last);
+      if (f.wild) pour.push(f.x+f.dx*(c.k*f.l/2+Math.sign(c.k)*c.tail),f.z+f.dz*(c.k*f.l/2+Math.sign(c.k)*c.tail),c.tail?Math.max(r.tau,Math.min(rows.at(-1).tau,Math.sqrt(Math.max(0,c.top-h)/4.9))):r.tau,dry?-.35:(c.tail?Math.min(.3,c.full):c.full)+(c.raw-.5)*.8*(1-.7*c.full)-(c.edge ?? 0)*1.6*(1-.8*Math.max(0,t)),last);
       else pour.push(NaN,0,0,0,0);
       flow.push(-f.dz*f.o*(1+t),f.dx*f.o*(1+t));
     }
