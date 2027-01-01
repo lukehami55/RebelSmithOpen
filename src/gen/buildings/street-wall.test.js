@@ -62,6 +62,16 @@ test('a building that touches nothing stays what it was; one wall to wall or clo
   assert.equal(at(0,{kind:'retail'},pitched),'mainstreet');
 });
 
+test('a large or high block that shares no wall is no shop of the row, unless something is sold there for certain',()=>{
+  const at=(f,run=1,trade=0)=>{const r=lot(0,{kind:'office'},{near:{gap:1,houses:0},...f},trade);r.face.run=run;joinWall([r,...street()]);return r.kind;};
+  assert.equal(at({}),'mainstreet');
+  assert.equal(at({area:1800}),'office');
+  assert.equal(at({height:13.2}),'office');
+  assert.equal(at({levels:3}),'office');
+  assert.equal(at({area:1800,height:13.2},3),'mainstreet','wall to wall with others');
+  assert.equal(at({area:1800,height:13.2},1,1),'mainstreet','shops in it');
+});
+
 test('a chain keeps the building of its kit, also wall to wall in a row; a trade without one is a front of the row',()=>{
   const at=(brand,gap)=>among({kind:'pad',biz:{anchor:{brand}}},{near:{gap,houses:0}});
   for (const brand of ['papajohns','starbucks','subway']) for (const gap of [0,1,3.3]) assert.equal(at(brand,gap),'pad',`${brand} ${gap}`);
@@ -125,9 +135,13 @@ test('on a corner of two such streets the shops go on round it',()=>{
   const cross={d:10,weight:.92,cls:'residential',score:1},r=lot(0,{cross}),x=5+10;
   const side=[1,-1].flatMap(way=>[-1,1,2,3,4].map(i=>{const q=lot(0),z=24+i*12;q.b.id=`s${way}${i}`;Object.assign(q.face.sides[0],{x:x-way*10,z,nx:way,nz:0,street:{d:10,weight:.92,cls:'residential',score:1}});return q;}));
   readStreetWall([r,...side,...street()]);
-  const s=r.face.sides[1],p={b:{kind:'',name:''},biz:null,massing:{storeys:2},seed:7};
+  const s=r.face.sides[1],p={b:{kind:'',name:''},biz:null,massing:{storeys:2},seed:7},wide={...r.face.sides[0],width:14};
   assert.ok(shopSide(s));
-  assert.ok(goesRound(p,{...s,side:1},r.face.sides[0]));
+  assert.ok(goesRound(p,{...s,side:1},wide));
+  // One business in a narrow old block has its glass in front and brick down the side; two businesses, or one floor, are another matter.
+  assert.ok(!goesRound(p,{...s,side:1},r.face.sides[0]));
+  assert.ok(goesRound({...p,biz:{tenants:[{},{}]}},{...s,side:1},r.face.sides[0]));
+  assert.ok(goesRound({...p,massing:{storeys:1}},{...s,side:1},r.face.sides[0]));
   assert.ok(!goesRound(p,{...s,lined:null,side:1},r.face.sides[0]));
 });
 

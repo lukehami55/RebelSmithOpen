@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
 import {goesRound,openToCorner,cutTo} from './corner-shop.js';
 import {shopOpening} from './storefront.js';
 import {generateBuildings} from './index.js';
@@ -139,4 +140,28 @@ test('one canopy along a wide front goes round its corner without a gap, near an
   assert.ok(seen>9 && seen<55,`${seen} of 120`);
   assert.equal(kinds.size,2);
   for (let i=0;i<30;i++) assert.equal(of(`long-${i*13}`,{wide:4.5}).q,null);
+});
+
+test('the count of floors reaches the rows of windows and nothing else',()=>{
+  let fewer=0;
+  for (const [i,id] of IDS.entries()) {
+    const make=whole=>{
+      const t=town(id,{cls:['residential','tertiary','secondary'][i%3],levels:0,height:6.6+i*.55,shops:i%2*3,wide:i%4?9:16}),plan=planBuildings(t);
+      // As if every height had been counted the old way.
+      if (whole) for (const p of plan.buildings) p.massing.floors=p.massing.storeys;else fewer+=plan.buildings.filter(p=>p.massing.floors<p.massing.storeys).length;
+      assert.ok(plan.buildings.every(p=>p.kind!=='mainstreet' || p.massing.floors<=p.massing.storeys));
+      const g=generateBuildings({...t,buildingPlan:plan}),n={};
+      assert.deepEqual(g.meta.errors,[]);
+      for (const q of g.instances ?? []) n[q.kind]=(n[q.kind] ?? 0)+1;
+      return {signs:g.meta.signs,solid:g.colliders,things:n,doors:plan.buildings.map(p=>p.door),
+        // The ground floor, glass and doors: openings whose foot is below the head of a shop.
+        shops:g.meshes.filter(m=>m.material==='bldgOpening').flatMap(m=>{const p=m.position,out=[];for (let k=0;k+11<p.length;k+=12) if (Math.min(p[k+1],p[k+4],p[k+7],p[k+10])<102.2) out.push([...p.slice(k,k+12)].map(v=>+v.toFixed(3)).join());return out.sort();})};
+    };
+    const a=make(true),b=make(false);
+    for (const k of Object.keys(a)) assert.deepEqual(b[k],a[k],`${id}: ${k}`);
+  }
+  assert.ok(fewer>10,`${fewer} with fewer rows`);
+  // What is chosen for a front (kind, look, colour, corner, sign, height) may not ask for that count: only these two files read it.
+  const dir=new URL('./',import.meta.url),readers=readdirSync(dir).filter(f=>f.endsWith('.js') && !f.endsWith('.test.js') && /massing\??\.floors/.test(readFileSync(new URL(f,dir),'utf8')));
+  assert.deepEqual(readers.sort(),['mainstreet.js','structure.js']);
 });

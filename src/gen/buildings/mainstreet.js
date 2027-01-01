@@ -31,12 +31,14 @@ import {innerWalls} from './shop-steps.js';
 import {inside} from './poly.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
-/** parts: a roof at two heights or more (shop-steps.js), else the one there is; of: whose part each wall is. */
+/** parts: a roof at two heights or more (shop-steps.js), else the one there is; of: whose part each wall is. rows: the floors its windows show,
+ *  at most storeys, by which all the rest is made. */
 export function mainstreetMass(p,tile) {
   const ring=p.reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=sill(tile,edges,g)+.05,top=wallTop(p,floor,3.9);
   const upper=p.gallery && !p.b.levels?1+Math.round((top-p.gallery[0].y-1)/3.8):p.massing.storeys;
   const own=(most,y)=>Math.max(1,Math.min(most,Math.round((y-floor-1.2)/2.7))),one={ring,holes:p.b.holes ?? [],top,roofY:top-PARAPET,storeys:own(Math.min(upper,p.massing.storeys),top)};
-  const parts=p.steps?.parts.map(q=>{const y=Math.max(floor+3.9,p.obs.ground+q.h+PARAPET);return {...q,top:y,roofY:y-PARAPET,storeys:own(q.storeys,y)};}) ?? [one];
+  one.rows=Math.min(one.storeys,p.massing.floors ?? one.storeys);
+  const parts=p.steps?.parts.map(q=>{const y=Math.max(floor+3.9,p.obs.ground+q.h+PARAPET),storeys=own(q.storeys,y);return {...q,top:y,roofY:y-PARAPET,storeys,rows:Math.min(storeys,q.rows ?? storeys)};}) ?? [one];
   return {ring,g,edges,floor,top:Math.min(...parts.map(q=>q.top)),parts,of:i=>parts[p.steps?.of[i] ?? 0]};
 }
 
@@ -148,8 +150,8 @@ export function buildMainstreet(sink,p,tile,ctx) {
   });
   nameWalls(p,edges.filter(e=>rows.has(e.i)).map(e=>({e,row:rows.get(e.i),fill:sites[e.i].stands && !sites[e.i].gallery,slant:sites[e.i].slant})),cornerShop,edges.length);
   for (const e of edges) {
-    const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},{open,slant,gallery,walk,stands}=sites[e.i],{top,roofY,storeys}=of(e.i);
-    const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i],long:Boolean(long?.runs.some(q=>q.e.i===e.i))};
+    const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},{open,slant,gallery,walk,stands}=sites[e.i],{top,roofY,storeys,rows:shown}=of(e.i);
+    const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,rows:shown,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i],long:Boolean(long?.runs.some(q=>q.e.i===e.i))};
     const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top,{s0,s1,to});
     o.under=under;
     const second=!stands && !walk && !gallery && !p.auditorium && !shut(p,e) && (street || use==='public' || e.role==='rear' && p.corner?.includes(e.side)) && e.len>3 && open>2.5;
@@ -234,7 +236,7 @@ export function nameWalls(p,walls,cornerShop,n) {
 }
 
 /** Back and party walls. */
-function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
+function blank(sink,p,e,side,{floor,top,storeys,rows=storeys,random,seed,grade,open}) {
   wallQuad(sink,e,0,e.len,floor,top,side.code,side.colour,seed,{top,floor});
   const exposed=side.code===WALL.brick && storeys>1 && open>2.5 && e.len>3.5;
   copingEdge(sink,e,top,exposed?mix(side.colour,[.46,.42,.36],.6):scale(side.colour,.55),exposed?{h:.17,o:.14}:undefined);
@@ -242,7 +244,7 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
   // Painted near the street end, where it is read from the walk.
   const t=p.biz?.anchor,ends=[e.b,e.a].map(([x,z])=>{const [u,v]=p.reg.frame.local(x,z);return [u,v,-u,-v][p.front];}),art=t && e.role==='side' && side.code===WALL.brick && open>4 && e.len>9 && p.seed%5<2 && !p.contacts?.[e.i]?.length?
     paintedWall(sink,e,t,{y0:floor,top,seed,at:ends[0]>ends[1]?0:e.len}):null;
-  const rear=e.role==='rear',fh=(top-1.2-floor)/storeys,n=Math.max(1,Math.round(e.len/3.6));
+  const rear=e.role==='rear',fh=(top-1.2-floor)/storeys,step=(top-1.2-floor)/rows,n=Math.max(1,Math.round(e.len/3.6));
   for (let k=rear?0:1;k<storeys;k++) for (let i=0;i<n;i++) {
     const s=e.len*(i+.5)/n;
     if (touchesWall(p,e,s-.85,s+.85) || art && s>art[0] && s<art[1] && floor+k*fh+2.6>art[2]) continue;
@@ -259,15 +261,17 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open}) {
     // wall reads as scattered holes even if the count is plausible.
     const sample=random();
     if (exposed?((i*3+seed)%7<(rear?2:4)):sample<(rear?.25:.55)) continue;
-    pane(sink,e.F,s,floor+k*fh+.9,.95,1.6,OPEN.hung,[.2,.19,.17],(seed+i*7+k*31)&255,.12);
-    casing(sink,e.F,s,floor+k*fh+.9,.95,1.6,{kind:'sill',colour:scale(side.colour,1.15)});
+    const y=floor+k*step+.9;
+    if (k>=rows || art && s>art[0] && s<art[1] && y+1.7>art[2]) continue;
+    pane(sink,e.F,s,y,.95,1.6,OPEN.hung,[.2,.19,.17],(seed+i*7+k*31)&255,.12);
+    casing(sink,e.F,s,y,.95,1.6,{kind:'sill',colour:scale(side.colour,1.15)});
   }
 }
 
 /** Tall or very long upper walls carry their windows in the shader: [from, to] of that band, or null. */
-function shaded(f,{top,storeys,contacts},from,w) {
+function shaded(f,{top,storeys,rows=storeys,contacts},from,w) {
   if (contacts?.length) return null;
-  const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1);
+  const n=rows-1,y1=top-(f.look==='bracket'?1.25:1);
   return n>0 && y1-from>1.9 && w>2 && (n>3 || w>26)?[from,y1]:null;
 }
 // cut: where shop fronts open the wall, up to the head.
@@ -458,15 +462,17 @@ function livedIn(p,f,{i,open,gallery,primary}) {
   return {units:u%10<5 && !/^(california|northwest|hawaii|mountain)$/.test(biome),escape:primary!==false && open>2.5 && u<({northeast:45,midwest:9}[biome] ?? 0)};
 }
 /** Windows above the shops. */
-function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,contacts,gallery,lived=null}) {
-  const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0;
-  if (n<1 || H<1.9 || w<2) return;
+function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,side=false,contacts,gallery,lived=null}) {
+  const n=rows-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0,adobe=f.look==='adobe';
+  if (storeys<2 || H<1.9 || w<2) return;
+  const belt=()=>{if (!side && !adobe) box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,from-.16,from-.02,0,.07,f.trim,STONE,'bd');};
+  if (n<1) {if (!shaded(f,{top,storeys,contacts},from,w)) belt();return;}
   const fh=H/n;
   // Long or tall walls carry theirs in the shader.
-  if (shaded(f,{top,storeys,contacts},from,w)) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
+  if (shaded(f,{top,storeys,rows,contacts},from,w)) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
   const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:gallery?2.65:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(gallery?1.27:1.05,step-.5);
   if (ww<.5) return;
-  const N=sink.near('bldgTrim',FADE.trim),adobe=f.look==='adobe';
+  const N=sink.near('bldgTrim',FADE.trim);
   const frame=adobe?f.trim:mix(f.trim,[.3,.28,.25],luminance(f.trim)<.2?0:.15),sill={kind:'sill',colour:adobe?scale(f.colour,1.05):f.trim};
   for (let j=0;j<n;j++) for (let i=0;i<k;i++) {
     const s=s0+.45+step*(i+.5),h=Math.min(adobe?1.2:broad?1.65:gallery?2.48:1.95,fh-.75),y=from+j*fh+(fh-h)*.45;
@@ -493,7 +499,7 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,cont
     const h=Math.min(1.95,fh-.75),at=Math.min(k-2,seed%(k-1)),s=s0+.45+step*(at+1);
     fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+(fh-h)*.45,foot:from-1.4,seed});
   }
-  if (!side && !adobe && n>0) box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,from-.16,from-.02,0,.07,f.trim,STONE,'bd');
+  belt();
 }
 
 /** What ends the wall against the sky. */

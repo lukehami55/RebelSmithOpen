@@ -48,6 +48,12 @@ test('a shop of one tall floor stands as high as it was measured',()=>{
   assert.equal(massing('mainstreet',{...f,seen:{...f.seen,flat:false}},()=>0).height,4.7,'under a pitched roof that is the ridge, not the front');
 });
 
+test('the count changes the floors drawn, never the height',()=>{
+  const f={area:300,levels:0,region:{},near:{},seen:{good:true,flat:true,eave:5.6,ridge:6}},of=(height,o={})=>{const {floors,height:h}=massing('mainstreet',{...f,height,...o},()=>0);return [floors,h];};
+  assert.deepEqual([6.1,7.2,10.8,14.5,20].map(h=>of(h)),[[1,6.1],[1,7.2],[2,10.8],[3,14.5],[4,20]]);
+  assert.deepEqual(of(7.2,{levels:2}),[2,7.2],'floors on the map stand');
+});
+
 test('the front of a shop of the main street hides its roof: it keeps the map up to a storey over what the survey saw',()=>{
   const of=(mapHeight,height,ridge,kind='mainstreet',brand='')=>{const r={kind,mapHeight,f:{height},obs:{ridge},biz:{anchor:{brand}}};keepFront(r);return r.f.height;};
   assert.equal(of(6.7,5.8,5.8),6.7);
