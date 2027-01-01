@@ -239,7 +239,7 @@ function strands(f,origin) {
   for (let i=0;i<=n;i++) {
     const t=i/n,k=t*2-1,p=fixedOf(f.x+f.dx*k*f.l/2,f.z+f.dz*k*f.l/2,origin),top=mix(f.tops[0],f.tops[1],t),foot=mix(f.feet[0],f.feet[1],t),d=Math.max(0,top-foot),size=Math.min(1,d/6);
     const wide=noise(p,slim?3.1:11,3),mid=noise(p,slim?1.3:3.7,4),fine=noise(p,slim?.6:1.5,5),seen=f.full?f.full(along(f,t,0),along(f,t,f.half+f.run+Math.min(18,d*.25)),d):.5,full=slim?.34+.35*seen:seen,raw=wide*.25+mid*.45+fine*.3+(full-.5)*.7,much=ease(.2,.47,raw);
-    const rough=slim?.4:1,ends=[0,1].map(e=>{const a=f.free[e]?(e?1-t:t)*f.l:9;return slim?.3*(1-ease(0,.8,a)):f.wet?.[e]?.5*(1-ease(0,3,a)):.3*(1-ease(0,1.2,a));});
+    const rough=slim?.4:1,ends=[0,1].map(e=>{const a=f.free[e]?(e?1-t:t)*f.l:9;return slim?.3*(1-ease(0,.8,a)):f.wet?.[e]?.5*(1-ease(0,Math.min(3,f.l),a)):.3*(1-ease(0,Math.min(1.2,f.l),a));}); // (spent before the next piece begins)
     // The edge lies lowest in notches, and below those the water gathers: the further down, the more. Of a high fall more again, but not at its foot, where spray closes it.
     const notch=ease(.3,.7,noise(p,6.5,9)*.6+mid*.4);
     out.push({k,tail:0,much,raw,full,p,fine,edge:Math.max(...ends),gather:slim?0:(notch-.5)*size*(1-.45*full),more:slim?0:.8*ease(12,45,d),lip:rough*size*(noise(p,5,6)*1.1+fine*.35),ledge:rough*size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(slim?(1-much)*(.4+.6*mid):notch)});
