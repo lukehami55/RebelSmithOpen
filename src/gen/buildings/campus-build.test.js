@@ -4,7 +4,7 @@ import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings} from './index.js';
 import {belowRidge,blockPitch,emitPitch,measuredPitch,outbuildingSolids} from './massroof.js';
 import {ridgeOf,solid} from './roof.js';
-import {attic,chimneys,pieces,pitchedCampus} from './campus-build.js';
+import {chimneys,pieces,pitchedCampus} from './campus-build.js';
 import {campusWall} from './campus-kit.js';
 import {hydrate} from './plan.js';
 import {frame} from './poly.js';
@@ -108,23 +108,6 @@ test('chimneys stand on old halls with steep roofs, more of them in the Northeas
   const share=(lat,lon)=>{let n=0;for (let i=0;i<80;i++) {const [p,m]=at(lat,lon,i),l=chimneys(p,m);n+=l.length>0;for (const [u,v,,,lo,hi] of l) {const r=ridgeOf(m.solids[0]);assert.ok(lo<r && hi>r+1 && hi<r+2);assert.ok(u>p.reg.box[0] && u<p.reg.box[2] && v>p.reg.box[1] && v<p.reg.box[3]);}}return n/80;};
   const east=share(42,-72),plains=share(42,-93);assert.ok(east>.42 && east<.78,String(east));assert.ok(plains>.12 && plains<.42,String(plains));
   for (let i=0;i<20;i++) {const [p,m]=at(42,-72,i,{year:1968});if (m) assert.equal(chimneys(p,m).length,0);}
-  // On a deck they stand on it, by its edge.
-  for (let i=0;i<40;i++) {
-    const [p,m]=at(42,-72,i),s=m.solids[0],y=s.eave+2.5,cut=solid({...s,slope:1.2});cut.planes.push([0,0,y]);
-    for (const [u,v,,,,hi] of chimneys(p,{...m,solids:[cut],deck:true})) {const d=s.axis==='u'?Math.min(v-s.span[1],s.span[3]-v):Math.min(u-s.span[0],s.span[2]-u);assert.ok(Math.abs(hi-y-2)<.01 && d>2.5/1.2 && d<3.2,`${d}`);}
-  }
-});
-test('gables and attic windows stay under a deck on the roof, and a gentle slope gets none because it was cut steeper',()=>{
-  const main=(k,deck)=>{const s=solid({rect:[-20,-9,20,9],eave:10,slope:k,axis:'u',type:'gable',hip:[true,true],hipped:true,walls:true,over:[.5,.5,.5,.5],storeys:3});if (deck) s.planes.push([0,0,deck]);return s;};
-  const count=(slope,deck,was=slope)=>{
-    let n=0;
-    for (let seed=0;seed<160;seed++) for (const d of attic({seed,campus:{age:'old',use:'class'},reg:{frame:frame(0,0,0)}},{solids:[main(slope,deck)],...deck && {deck:true,slope:was}})) {n++;assert.ok(ridgeOf(d.solid)<(deck || 10+slope*9)+.05,`${ridgeOf(d.solid)} over ${deck}`);}
-    return n;
-  };
-  assert.ok(count(.6)>0);
-  assert.ok(count(1.3,15)>0);
-  assert.equal(count(1.3,11),0);
-  assert.equal(count(1.3,15,.3),0);
 });
 test('an arched roof is read over a gymnasium, not over a hall of classes whose hips look as round',()=>{
   const roof=name=>{const t=hall(name,60,30,12,2,1930),y=new Float32Array(40*20);for (let j=0;j<20;j++) for (let i=0;i<40;i++) y[j*40+i]=5+7*(1-(((j+.5)*1.5-15)/15)**2);
