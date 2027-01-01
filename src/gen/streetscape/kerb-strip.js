@@ -69,3 +69,19 @@ export function pavedStations(imagery,stations) {
   }
   return paved;
 }
+
+const INK=[.29,.282,.269],PANEL=2.4,CUT=.016;
+/** The cuts of a walk at p go on over a paved strip beside it, to the kerb; a wide strip has cuts along it as well, from p to the next one. */
+export function stripJoints(paint,p,next,half,pitch,poured) {
+  for (const side of [-1,1]) {
+    const at=(q,o)=>poured(q.x-q.dz*o*side,q.z+q.dx*o*side),reach=q=>{let o=half+.35;if (!at(q,o)) return 0;while (o<half+9 && at(q,o+.25)) o+=.25;return o-.1;};
+    const end=reach(p);
+    if (!end) continue;
+    const quad=(s0,s1,a,b)=>{const [l,r]=side<0?[-b,-a]:[a,b];paint.polygon([p.x,p.z],p.dx,p.dz,[[s0,l],[s1,l],[s1,r],[s0,r]],INK);};
+    // In short pieces, which follow the ground down to a drive.
+    for (let a=half-.09;a<end-.05;a+=1.2) quad(-CUT,CUT,a,Math.min(end,a+1.2));
+    const wide=Math.min(end,reach(next))-half,n=Math.ceil(wide/PANEL);
+    if (wide<.9 || Math.hypot(next.x-p.x,next.z-p.z)<pitch-.1 || p.dx*next.dx+p.dz*next.dz<.995) continue;
+    for (let k=0;k<n;k++) {const o=half+wide*k/n;quad(0,pitch,o-CUT,o+CUT);}
+  }
+}

@@ -311,6 +311,7 @@ export function planWalks(tile,network) {
     const beside=besidePath(tile,path.box);
     let strip=[];
     const lay=()=>{
+      if (!strip.length) return;
       const hard=beside.length?pavedStations(tile.imagery,strip):strip.map(t=>t.dense);
       strip.forEach((t,i)=>{
         // The next piece begins where the last one ends.
