@@ -60,7 +60,7 @@ import {ringEdges} from './flat.js';
 import {churchEnd,naveEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
 import {goesRound} from './corner-shop.js';
-import {shopSide,ownHouse} from './street-wall.js';
+import {shopSide} from './street-wall.js';
 import {readPublicWalls} from './public-wall.js';
 import {stripDoor} from './shopfront.js';
 import {confirmedGone} from './absence.js';
@@ -314,7 +314,7 @@ export function planBuildings(tile) {
   for (const r of records) if (r.kind==='pad' && r.biz && !r.obs && !(r.f.levels>1) && r.f.height>7 && r.f.area<700) r.f.height=5.6;
   for (const r of records) {
     const brand=r.biz?.anchor?.brand;
-    if ((!brand || !recipeById(brand)?.bays) && !ownHouse(r)) keepUpperFloors(r);
+    if (!brand || !recipeById(brand)?.bays) keepUpperFloors(r);
   }
   joinStreet(records);
   roadPads(records);
