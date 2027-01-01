@@ -67,3 +67,15 @@ test('a tree that leans over the back of a roof is no tower',()=>{
   assert.equal(treed.parts.length,bare.parts.length);
   assert.ok(top(treed)<16,`${top(treed)}`);
 });
+test('a cut that loses slopes is still offered where it may gain a metre, but only in few parts of some size',()=>{
+  // A level block of three storeys with a low wing under a lean roof too small a share to keep: its slope goes.
+  const ring=[[0,0],[40,0],[40,30],[64,30],[64,44],[0,44]],h=(x,z)=>x<40?14:z<37?4+.25*(z-30):5.75-.25*(z-37),r=record(ring,h),none=()=>9;
+  const all=pitchedParts(r,none,.5,.15,1);
+  assert.ok(all && all.few && all.was-all.is>=1);
+  assert.equal(pitchedParts(r,()=>14,.5,.15,1)?.was>=1,false,'no such cut where less than a metre is to be won');
+  // Without that word a cut which leaves every part level is not weighed at all.
+  const flat=record(ring,(x,z)=>x<40?14:4);
+  assert.equal(pitchedParts(flat,none,.5,.15),null);
+  const bare=pitchedParts(flat,none,.5,.15,1);
+  assert.ok(bare.thin && bare.few && bare.is<.3);
+});
