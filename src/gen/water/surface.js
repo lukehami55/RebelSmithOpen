@@ -2,6 +2,7 @@
 // bed beneath it. Fine along the shore, coarse in the open.
 import * as clip from '../ground/clip.js';
 import {meshRegion,mergePackets,rimPacket,surfacePacket} from '../ground/mesh.js';
+import {createGrid,fillPolygon} from '../ground/raster.js';
 import {boundsOf} from '../recreation/builder.js';
 import {CODE,KINDS,SALT} from './kinds.js';
 import {waterField} from './field.js';
@@ -41,15 +42,36 @@ export function waterMeshes(tile,plan,field) {
   const salt=[...regions.byKind].filter(([k])=>SALT.has(k)).flatMap(([,r])=>r),fresh=[...regions.byKind].filter(([k])=>!SALT.has(k)).flatMap(([,r])=>r);
   const reach=clip.union(clip.offset(fresh,TUCK),clip.offset(salt,SWASH),regions.all);
   const open=[...regions.byKind.keys()].some(k=>k==='river' || k==='stream' || k==='canal')?8:16;
-  // Where water lands the surface is meshed fine, for the white of it.
-  const land=falls.length?within(clip.intersect(reach,clip.union([...landings(falls),...around(falls)].map(clip.toRing)))):[],below=land.length?clip.subtract(within(clip.intersect(clip.intersect(reach,inner),clip.union(whites(falls).map(clip.toRing)))),[...land,...edges]):[],gone=[...land,...below,...edges],cut=region=>gone.length?clip.subtract(region,gone):region;
+  // Where water lands the surface is meshed fine, for the white of it: finest below a weir, where that is a narrow strip.
+  const cells=falls.length?onCells(bounds,[landings(falls.filter(f=>!f.wild)),[...landings(falls.filter(f=>f.wild)),...around(falls)],whites(falls)]):[[],[],[]],
+    [weir,land]=cells.slice(0,2).map(c=>c.length?clip.intersect(reach,c):c),below=cells[2].length?clip.subtract(clip.intersect(clip.intersect(reach,inner),cells[2]),edges):[],gone=[...weir,...land,...below,...edges],cut=region=>gone.length?clip.subtract(region,gone):region;
   const parts=[meshRegion(within(cut(clip.subtract(reach,inner))),bounds,2),meshRegion(within(cut(middle)),bounds,8)];
-  if (land.length) parts.push(meshRegion(clip.subtract(land,edges),bounds,2));
+  for (const [region,cell] of [[weir,2],[land,4]]) if (region.length) parts.push(meshRegion(clip.subtract(region,edges),bounds,cell));
   if (below.length) parts.push(meshRegion(below,bounds,8));
   const sheets=fallSheets(falls,bounds,{origin:tile.origin,beside});
   if (sheets) parts.push(sheets);
   out.push(surface(tile,plan,field,parts,'water',falls),surface(tile,plan,field,[meshRegion(within(cut(deep)),bounds,open)],'waterDeep'));
   return out.filter(Boolean);
+}
+
+const CELL=8;
+/** Lists of rings as regions of whole cells of a tile, each without the cells of those before it: quick to cut out and to mesh. */
+function onCells(bounds,lists) {
+  const fine=createGrid(bounds,CELL/4,Uint8Array),n=fine.cols/4,taken=new Uint8Array(n*n);
+  return lists.map((rings,k)=>{
+    fine.data.fill(0);
+    for (const ring of rings) fillPolygon(fine,[ring],1);
+    for (let i=0;i<fine.data.length;i++) if (fine.data[i]) {const o=(i/fine.cols>>2)*n+(i%fine.cols>>2);if (!taken[o]) taken[o]=k+1;}
+    const rects=[],open=new Map();
+    for (let j=0;j<=n;j++) {
+      const now=new Map();
+      for (let i=0;j<n && i<n;i++) if (taken[j*n+i]===k+1) {const a=i;while (i<n && taken[j*n+i]===k+1) i++;now.set(a*64+i,open.get(a*64+i) ?? j);}
+      for (const [key,top] of open) if (!now.has(key)) rects.push([bounds[0]+(key>>6)*CELL,bounds[1]+top*CELL,bounds[0]+(key&63)*CELL,bounds[1]+j*CELL]);
+      open.clear();
+      for (const [key,top] of now) open.set(key,top);
+    }
+    return rects.length>1?clip.union(...rects.map(clip.rectRegion)):rects.length?clip.rectRegion(rects[0]):[];
+  });
 }
 
 // The finished ground is held on a lattice and runs down from the upper bed to the lower one: at a fall it would stand in the lower water.
