@@ -1,10 +1,14 @@
-// Whatever kit puts a building up, the surfaces the roof plant is set on are its real roof.
+// Whatever kit puts a building up, the surfaces the roof plant is set on are its real roof, and what the survey saw clearly is built that high.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateBuildings,planBuildings} from '../buildings/index.js';
 import {hydrate} from '../buildings/plan.js';
 import {tradeStands} from '../buildings/trades.js';
-import {inside,edgeDistance} from '../buildings/poly.js';
+import {massing} from '../buildings/classify.js';
+import {readRoof} from '../buildings/read.js';
+import {frame,inside,edgeDistance} from '../buildings/poly.js';
+import {coverHeight} from '../buildings/covers.js';
+import {flatMeasured,flatTop} from '../buildings/residential.js';
 import {claimedByRanges} from '../ranges/read.js';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
 import {decksOf,level} from './decks.js';
@@ -71,9 +75,43 @@ test('a bell tower is as tall as the map says and has no deck',()=>{
   assert.deepEqual(decksOf(hydrate(p),t),[]);
 });
 
+test('one level deck seen over most of a shop is its height, whatever the floors the map counts',()=>{
+  const f={region:{},area:900,near:{}},seen={good:true,flat:true,deck:10.9,eave:10.5,ridge:11.4};
+  assert.deepEqual(massing('mainstreet',{...f,levels:1,height:10.9,seen},()=>.5),{storeys:1,mapped:10.9,height:10.9,seen:true});
+  assert.equal(massing('mainstreet',{...f,levels:3,height:28.5,seen:{...seen,deck:28.5}},()=>.5).height,28.5);
+  assert.equal(massing('mainstreet',{...f,levels:3,height:28.5,seen:{...seen,deck:28.5}},()=>.5).storeys,7);
+  assert.equal(massing('mainstreet',{...f,levels:3,height:12.1,seen:{...seen,deck:10.2}},()=>.5).height,10.2,'the deck that was seen, not the height on the map');
+  assert.ok(massing('mainstreet',{...f,levels:3,height:28.5,seen:{...seen,deck:0}},()=>.5).height<13,'a deck over a small part says nothing');
+  assert.equal(massing('mainstreet',{...f,levels:3,height:20.7,seen:{good:true,flat:false,eave:14.4,ridge:19.5}},()=>.5).height,14.9);
+});
+
+test('a strip of something low beside a flat roof is not its eave',()=>{
+  const plane=(x0,x1,y)=>({a:0,b:0,c:y,area:(x1-x0)*8,pitch:0,polygon:[[x0,0],[x1,0],[x1,8],[x0,8]]}),roof=planes=>({points:400,confidence:.8,ground:0,eave:3.1,ridge:15.2,p95:15,flat:true,pitch:0,axis:null,planes});
+  const F=frame(0,0,0);
+  assert.ok(Math.abs(readRoof(roof([plane(0,2,3.1),plane(2,12,14.9)]),F,96).eave-14.9)<.1);
+  assert.equal(readRoof(roof([plane(0,6,3.1),plane(6,12,14.9)]),F,96).eave,3.1,'half of it low is a roof at two heights');
+});
+
 test('a room of golf simulators in a hotel does not turn the hotel into a driving range',()=>{
   const t=lot({kind:'hotel',w:70,d:50,levels:5}),b=t.vectors.buildings[0],venue=(name,category,kind)=>({...t,vectors:{...t.vectors,nearBuildings:[{...b,kind}],built:null,parking:[],golfPlaces:[{id:'g',name,brand:'',category,kinds:[category],x:0,z:0}]}});
   assert.equal(claimedByRanges(venue('Topgolf Swing Suite','hotel','hotel'),'one'),false);
   assert.equal(claimedByRanges(venue('Topgolf','golf_entertainment','hotel'),'one'),false);
   assert.equal(claimedByRanges(venue('Topgolf','golf_entertainment','commercial'),'one'),true);
+});
+
+test('a roof on posts stands where the survey saw its deck; without one, over a small part, or over pumps, at its usual height',()=>{
+  const p=(o,more={})=>({f:{area:218},b:{area:218},obs:{good:true,ground:100,levels:[{y:7.8,area:210}],...o},...more});
+  assert.ok(Math.abs(coverHeight(p({}),100.2)-7.28)<.01);
+  assert.equal(coverHeight(p({levels:[{y:7.8,area:90}]}),100.2),3.1);
+  assert.equal(coverHeight(p({good:false}),100.2),3.1);
+  assert.equal(coverHeight(p({levels:[{y:1.9,area:210}]}),100.2),3.1,'a car park is not a roof');
+  assert.ok(coverHeight(p({},{fuel:true}),100.2)<=5);
+});
+
+test('a flat-roofed home on a slope is as high as the survey saw it, from the ground the survey measured from',()=>{
+  const p={lift:.34,obs:{good:true,ground:100,eave:14.9}};
+  assert.ok(Math.abs(flatMeasured(p,102)-12.9)<1e-6);
+  assert.ok(Math.abs(flatMeasured(p,100.7)-14.56)<1e-6,'half a metre is the reading, not the slope');
+  assert.equal(flatMeasured({...p,obs:{...p.obs,good:false}},102),0);
+  assert.equal(flatTop({...p,kind:'house',massing:{storeys:1},obs:{...p.obs,flat:true,eave:3}},102),2.85,'never lower than a storey');
 });

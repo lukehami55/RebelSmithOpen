@@ -1,5 +1,4 @@
 import {join} from '../recreation/geometry.js';
-import {STOREY} from '../buildings/houseplan.js';
 import {area,centroid,inside} from '../buildings/poly.js';
 import {schoolGym} from '../buildings/civic.js';
 import {rng} from '../../core/rng.js';
@@ -7,6 +6,7 @@ import {gradeAlong,houseFloor} from '../buildings/site.js';
 import {isSlab} from '../buildings/plan.js';
 import {settle} from '../buildings/house.js';
 import {coverHeight} from '../buildings/covers.js';
+import {flatTop} from '../buildings/residential.js';
 import {envelope} from '../buildings/roof.js';
 import {apartmentSolids} from '../buildings/apartment.js';
 import {roofSpots,ringEdges} from '../buildings/flat.js';
@@ -64,9 +64,7 @@ export function decksOf(p,tile) {
   }
   if (p.flat && p.kind==='house') {
     const {floor}=houseFloor(tile,ring,p.door,isSlab(tile.region),p.raise);
-    const n=Math.max(1,Math.round(p.massing.storeys)),measured=p.obs?.good?p.obs.eave-p.lift:0;
-    const storey=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):STOREY;
-    return [deck(floor+(measured>2.6?measured+.3:n*storey+.35)-.5)];
+    return [deck(floor+flatTop(p,floor)-.5)];
   }
   const tower=['tower','midrise','office','hotel'].includes(p.kind),g=tower?baseGround(p,tile,tile.buildingPlan):gradeAlong(tile,ring);
   if (p.kind==='parking') {
@@ -85,7 +83,7 @@ export function decksOf(p,tile) {
     const {pitch,top}=stationShell(p,front+.06);
     return pitch?surfacePlanes(pitch.solids,front+.06):[deck(top-.7)];
   }
-  if (p.kind==='canopy' && !p.fuel) return [deck(g.hi+coverHeight(p)+.32)];
+  if (p.kind==='canopy' && !p.fuel) return [deck(g.hi+coverHeight(p,g.hi)+.32)];
   if (tower) {
     const floor=Math.max(front+.05,g.hi-1.5),min=p.b.minHeight || 0,top=Math.max(floor+min+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,seen:Boolean(p.f.seen)}},floor));
     const pitch=blockPitch(p,floor);
