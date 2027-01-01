@@ -132,7 +132,6 @@ export function subtract(poly,planes) {
 }
 export const rectPoly=([u0,v0,u1,v1])=>[[u0,v0],[u1,v0],[u1,v1],[u0,v1]];
 export const rectPlanes=([u0,v0,u1,v1])=>[[1,0,-u0],[-1,0,u1],[0,1,-v0],[0,-1,v1]];
-export const inRect=([u0,v0,u1,v1],u,v,e=0)=>u>=u0-e && u<=u1+e && v>=v0-e && v<=v1+e;
 
 /** Offset a positive-area ring outwards (d>0) or inwards (d<0) with mitred corners. */
 export function offset(ring,d) {

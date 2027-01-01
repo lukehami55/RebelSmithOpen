@@ -13,7 +13,6 @@ export const COURTS={
   beachvolleyball:{long:16,wide:8,end:3,side:3,gap:4,fence:0},
   badminton:{long:13.4,wide:6.1,end:1.5,side:1.2,gap:1.8,fence:0},
 };
-export const COURT_SPORTS=Object.keys(COURTS);
 
 /**
  * Layouts that fit a pad 2hu x 2hv: [{sport, along:'u'|'v', rows, count, fit}], best prior first.

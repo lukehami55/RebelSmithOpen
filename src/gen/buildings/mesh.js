@@ -12,9 +12,8 @@ export const LAYOUT={
   bldgTrim:{extra:'aTrim',size:2},      // finish code, distance at which the piece has dithered away (0 never)
   bldgDetail:{extra:'aTrim',size:2},    // the same, dithered
   bldgSign:{extra:null,size:0},
-  bldgFar:{extra:'aFar',size:4,bytes:true},   // window width, height, sill (fractions), kind
 };
-const UV=new Set(['bldgWall','bldgRoof','bldgOpening','bldgFacade','bldgSign','bldgFar']);
+const UV=new Set(['bldgWall','bldgRoof','bldgOpening','bldgFacade','bldgSign']);
 const channel=v=>Math.round(Math.sqrt(Math.max(0,Math.min(1,v)))*255);
 
 class Buffer {
@@ -26,8 +25,7 @@ class Buffer {
     this.p=new Float32Array(this.cap*3);this.n=new Int16Array(this.cap*3);
     this.t=this.hasUV?new Float32Array(this.cap*2):null;
     this.c=new Uint8Array(this.cap*3);
-    this.bytes=Boolean(l.bytes);
-    this.x=this.size?new (this.bytes?Uint8Array:Float32Array)(this.cap*this.size):null;
+    this.x=this.size?new Float32Array(this.cap*this.size):null;
     this.second=l.second ?? null;
     this.y=this.second?new Float32Array(this.cap*2):null;
     this.i=new Uint32Array(this.icap);
@@ -100,7 +98,7 @@ class Buffer {
     if (parts.length) packet.parts=parts;
     if (this.fade) packet.fade=[this.fade*.68,this.fade];
     if (this.t) packet.uv=this.t.slice(0,n*2);
-    if (this.x) packet.extra={[this.name]:{array:this.x.slice(0,n*this.size),itemSize:this.size,normalized:this.bytes}};
+    if (this.x) packet.extra={[this.name]:{array:this.x.slice(0,n*this.size),itemSize:this.size,normalized:false}};
     if (this.y) packet.extra[this.second]={array:this.y.slice(0,n*2),itemSize:2,normalized:false};
     return packet;
   }

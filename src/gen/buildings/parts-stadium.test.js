@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {seats,stadiumParts,rakeOf} from './parts-stadium.js';
 import {inside} from './poly.js';
 import {Sink} from './mesh.js';
+import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
+import {planBuildings,generateBuildings} from './index.js';
 
 const rect=(cx,cz,w,d)=>[[cx-w/2,cz-d/2],[cx+w/2,cz-d/2],[cx+w/2,cz+d/2],[cx-w/2,cz+d/2]];
 const solid=(ring,y1,holes=[])=>{const xs=ring.map(q=>q[0]),zs=ring.map(q=>q[1]),w=Math.max(...xs)-Math.min(...xs),d=Math.max(...zs)-Math.min(...zs);
@@ -32,7 +34,7 @@ test('a hall roofed over its middle has a roof and no seats; masts, boards and b
   stadiumParts([s],p,{...tile,vectors:{pitches:[]}});
   assert.ok(s.seating.roofed && !s.seating.seen);
   assert.ok(rakeOf(s).at(0,0)>rakeOf(s).at(0,43),'it rises inward');
-  const sink=new Sink();seats.fittings(sink,p,[s],0,false,null);
+  const sink=new Sink();seats.fittings(sink,p,[s],0,null);
   assert.equal(sink.output().meshes.length,0);
 });
 
@@ -43,12 +45,11 @@ test('a stand mapped by itself rises away from the field beside it',()=>{
   assert.ok(at(0,78)>at(0,42)+5,'low by the field, high behind');
 });
 
-test('near and far carry the same masts and board over the stands',()=>{
+test('masts and a board stand over the stands',()=>{
   const p={...record,obs:survey(bowl)},s=solid(rect(0,0,200,160),30);
   stadiumParts([s],p,tile);
-  const top=far=>{const sink=new Sink();let y=-Infinity;const b=sink.buf(far?'bldgFar':'bldgTrim',far?'far':'all',!far),v=b.vertex.bind(b);b.vertex=(x,h,...r)=>{y=Math.max(y,h);return v(x,h,...r);};if (b.trimFace) {const t=b.trimFace.bind(b);b.trimFace=(q,...r)=>{for (const c of q) y=Math.max(y,c[1]);return t(q,...r);};}seats.fittings(sink,p,[s],0,far,null);return y;};
-  const a=top(false),b=top(true);
-  assert.ok(a>30 && Math.abs(a-b)<2.5,`${a} ${b}`);
+  const sink=new Sink();let y=-Infinity;const b=sink.buf('bldgTrim'),v=b.vertex.bind(b);b.vertex=(x,h,...r)=>{y=Math.max(y,h);return v(x,h,...r);};if (b.trimFace) {const t=b.trimFace.bind(b);b.trimFace=(q,...r)=>{for (const c of q) y=Math.max(y,c[1]);return t(q,...r);};}seats.fittings(sink,p,[s],0,null);
+  assert.ok(y>30 && y<80,String(y));
   assert.ok(inside(0,0,pitch.outer));
 });
 
@@ -77,6 +78,17 @@ test('a hall in the ring of its own lower base is closed: no seats, no masts, no
   base.area=18000;stadiumParts([base,drum],p,{...tile,vectors:{pitches:[]}});
   assert.ok(!base.seating && drum.seating.roofed,'rooms round a roof');
   assert.ok(drum.y1>12 && drum.y1>base.y1+4,`${drum.y1}`);
-  const sink=new Sink();seats.fittings(sink,p,[base,drum],0,false,null);
+  const sink=new Sink();seats.fittings(sink,p,[base,drum],0,null);
   assert.equal(sink.output().meshes.length,0);
+});
+
+test('a surveyed stadium is built whole by the kit, as the game asks for it',()=>{
+  const t=site(),b={...rectangle(200,160),kind:'stadium',height:30,minHeight:0};
+  t.vectors.buildings=t.vectors.nearBuildings=[b];t.vectors.roads=[road([[-160,-110],[160,-110]])];t.vectors.pitches=[pitch];
+  t.lidar={roofs:{[b.id]:{...survey(bowl),points:4440,eave:9,ridge:34,p95:30,flat:false,pitch:20,confidence:.9,axis:0,planes:[]}}};
+  t.buildingPlan=planBuildings(t);
+  assert.ok(t.buildingPlan.buildings[0].parts.solids.some(q=>q.seating?.seen),'its seats are read from the survey');
+  const out=generateBuildings(t);
+  assert.deepEqual(out.meta.errors,[]);
+  assert.ok(Math.max(...out.meshes.map(m=>m.bounds[4]))>24);
 });

@@ -27,9 +27,9 @@ const mean=list=>{
 };
 /**
  * settled(road) -> {kerb, alone, own, meets} for any of `roads`. read(road) -> {kerb, band, step, green} of one by itself, or null where it says nothing;
- * names(road): the places it touches; may(road): is it a street of the kind that has a say.
+ * names(road): the places it touches; may(road): is it a street of the kind that has a say; hears(road,other): may the one listen to the other.
  */
-export function streetKerbs(roads,{read,names,may}) {
+export function streetKerbs(roads,{read,names,may,hears=()=>true}) {
   const at=new Map(),seen=new Map();
   for (const road of roads) if (may(road)) for (const k of names(road)) if (k) {if (!at.has(k)) at.set(k,[]);at.get(k).push(road);}
   const middle=road=>{
@@ -57,7 +57,7 @@ export function streetKerbs(roads,{read,names,may}) {
       edge=next;
     }
     kin.delete(road);
-    const mid=middle(road),here=reading(road,mid),of=set=>mean([...set].map(r=>reading(r,mid)).filter(Boolean)),own=of(kin),about=of(meets);
+    const mid=middle(road),here=reading(road,mid),of=set=>mean([...set].filter(r=>hears(road,r)).map(r=>reading(r,mid)).filter(Boolean)),own=of(kin),about=of(meets);
     return {kerb:settledOdds({alone:here.kerb,own,meets:about,band:here.band,step:here.step,green:here.green}),alone:here.kerb,own,meets:about};
   };
 }

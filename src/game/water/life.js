@@ -14,6 +14,7 @@ import {PADDLES,oarPose,oarGeometry,paddleGeometry} from './oars.js';
 import {BOATS} from '../../gen/water/moorings.js';
 import {env} from '../../render/environment.js';
 import {frozenAt} from '../../render/water-occupancy.js';
+import {clearOf} from '../../gen/water/brink.js';
 
 const CAP=14,FAR=430,NEAR_FIGURES=['man2','woman1'];
 const HULLS=[[1,1,1],[1,1,1],[.12,.16,.3],[.5,.07,.06],[.08,.2,.24],[.3,.32,.34]],CRAFT=[[.75,.2,.05],[.82,.6,.06],[.1,.36,.12],[.06,.2,.42],[.62,.07,.08]];
@@ -78,7 +79,9 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
     for (const t of world.tiles.values()) for (const s of t.meta.water?.spots ?? []) if (s.type===type) out.push(s);
     return out;
   }
-  const shoreAt=(x,z)=>{const t=world.tileAt(x,z),m=t?.meta.waterBodies,q=m?sampleLattice(m,t.bounds,x,z):null;return q?q.distance:99;};
+  // The stretch above a weir or a fall is as good as bank to whoever steers.
+  let brinks=[];
+  const shoreAt=(x,z)=>{const t=world.tileAt(x,z),m=t?.meta.waterBodies,q=m?sampleLattice(m,t.bounds,x,z):null;return q?brinks.length?Math.max(q.distance,-clearOf(brinks,x,z)):q.distance:99;};
   // May something appear here now? Out of view, or before the game has started.
   const hidden=s=>{const d=away(s.x,s.z);return d<FAR*.97 && (!seeded || d>FAR*.9 || d>55 && !inView(s.x,s.y+1,s.z,8));};
 
@@ -94,6 +97,7 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
   }
   const person=(pose,o={})=>({id:++id,pose,who:R()<.5?0:1,shirt:SHIRTS[Math.floor(R()*SHIRTS.length)],phase:R()*6.28,pace:r(.85,1.15),scale:r(.95,1.04),...o});
   function launch(s) {
+    if (clearOf(brinks,s.x,s.z)<0) return;
     const kind=chooseKind(s);
     if (boats.some(b=>Math.hypot(b.p.state.x-s.x,b.p.state.z-s.z)<30)) return;
     const p=createBoatPhysics(world,{kind});
@@ -125,6 +129,8 @@ export function createWaterLife({scene,world,camera,assets,fx,time,density=1}) {
     pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(pv);
     const frozen=(x,z)=>frozenAt(world,x,z);
+    brinks=[];
+    for (const t of world.tiles.values()) if (t.meta.water?.brinks?.length) brinks.push(...t.meta.water.brinks);
     for (let i=boats.length-1;i>=0;i--) {const {x,y,z}=boats[i].p.state,d=away(x,z);if (d>FAR+60 || d>FAR*.95 && !inView(x,y,z,8) || !world.tileAt(x,z) || frozen(x,z)) boats.splice(i,1);}
     for (let i=people.length-1;i>=0;i--) {const q=people[i],d=away(q.x,q.z);if (d>330 || d>270 && !inView(q.x,q.y,q.z,4) || !world.tileAt(q.x,q.z) || q.kind!=='dock' && (frozen(q.x,q.z) || q.bather && env.season.tempC<13)) people.splice(i,1);}
     const open=spots('open');

@@ -196,7 +196,7 @@ export function placeSiteSigns(sink,plan,tile,ctx) {
       if (spots.some(q=>Math.hypot(q[0]-t.x,q[1]-t.z)<14) || others(p,t,ctx)) continue;
       spots.push([t.x,t.z]);
       const id=`b:sign-${p.id}`;
-      space.claim('siteSign',t.shape,{id,owner:id,y1:t.size.top});
+      space.claim('siteSign',t.shape,{id,owner:id,y1:t.size.top}).foot=base; // what of it stands on the ground
       sink.own(id,'metal');
       siteSign(sink,{x:t.x,z:t.z,ground:Math.min(...heights)+.03,dir:t.dir},shape,lines,{price:p.biz?.fuel?prices(tile.region,p.id):false,seed:p.seed,fit:t.scale,block:foot==='lot'});
       sink.own('');

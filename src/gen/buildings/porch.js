@@ -4,7 +4,7 @@ import {FADE,wallPolygon} from './shell.js';
 import {wallFaces} from './faces.js';
 import {FINISH,WALL,scale,mix,rgb} from './style.js';
 import {clip} from './poly.js';
-import {mat,transom} from './house-joinery.js';
+import {transom} from './house-joinery.js';
 import {neighbourClearance} from './site.js';
 import {flight} from './stairs.js';
 
@@ -124,7 +124,7 @@ function vaultOf(a,b,beam,roof) {
 }
 export function frontPorch(sink,o) {
   const {p,place,face,F,s,y,style,grade,g,random=p.random}=o,d=p.design,q=d.porch,l=face.line;
-  const [u0,v0,u1,v1]=q.rect,f=q.side;
+  const [u0,v0,u1,v1]=q.rect;
   // Porch extent in this face's coordinates.
   const along=l.ru?[(u0-l.u)*l.ru,(u1-l.u)*l.ru]:[(v0-l.v)*l.rv,(v1-l.v)*l.rv];
   const a=Math.min(...along),b=Math.max(...along),depth=q.depth;

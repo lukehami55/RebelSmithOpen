@@ -19,7 +19,7 @@ import {RoadFacts,addSurveyed} from './road-facts.js';
 import {applyTunnelFacts} from './roads.js';
 import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
 import {loadExposure} from '../gen/water/exposure.js';
-import {loadStill} from '../gen/water/still.js';
+import {freshBays,loadStill} from '../gen/water/still.js';
 import {dropLots} from '../gen/ground/hillside.js';
 import {FINE_REACH,fineIn,readFine,steps} from './survey-fine.js';
 
@@ -95,6 +95,7 @@ export class TileSource {
     // Streets are read at their middle, which can lie in the next block.
     for (const road of readRoads(vectors.roads,padded)) if (road.cls!=='service') for (const [x,z] of readingStretch(road.read ?? road.points)) want(Math.floor(x/BLOCK),Math.floor(z/BLOCK));
     const lattice={bounds:padded,side,step:DEM_STEP,heights:terrain.heights};
+    freshBays(vectors.water,lattice);
     early?.({bounds,origin,vectors,crops:this.crops,rawHeight:latticeSampler(lattice),lattice});
     // Whether a step is a wall or a bank (gen/walls): an extra. It has until all the evidence is read (settle, below); without it nothing is walled, and the tile is made again.
     const reach=bounds.map((v,i)=>i<2?v-FINE_REACH:v+FINE_REACH),fine=steps(lattice,vectors,reach)?readFine(this.elevation.survey,terrain.source,reach,origin,signal):Promise.resolve(null);
@@ -109,7 +110,7 @@ export class TileSource {
     exposure.catch(()=>{});
     const gathering=this.features.gather({vectors,padded,origin,started,signal}).catch(error=>{signal.throwIfAborted();if (!allow) throw error;return {coarse:new Map(),shapes:new Map(),around:null,lost:true};});
     gathering.catch(()=>{});
-    const still=gathering.then(f=>loadStill(vectors,f.shapes,padded,origin,signal));
+    const still=gathering.then(f=>loadStill(vectors,f.shapes,padded,origin,signal,this.elevation.survey));
     still.catch(()=>{});
     // A deck is graded from abutment to abutment, so the ground under the whole of it is read.
     // How far a driver sees along an open road says where it may be passed on (gen/roads/passing.js), which takes ground from past the

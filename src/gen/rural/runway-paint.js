@@ -80,8 +80,3 @@ export function drapeRunway(items,tile) {
   }
   return out;
 }
-export function runwayHeight(tile,x,z) {
-  const i=4*Math.floor(x/4),j=4*Math.floor(z/4),u=(x-i)/4,v=(z-j)/4,f=tile.field;
-  const b=f.height(i+4,j,false),c=f.height(i,j+4,false);
-  return u+v<=1?f.height(i,j,false)*(1-u-v)+b*u+c*v:f.height(i+4,j+4,false)*(u+v-1)+b*(1-v)+c*(1-u);
-}

@@ -757,9 +757,4 @@ function cut(surfaces,over) {
   return [...groups.values()].map(({kind,finish,shapes})=>({kind,finish,region:dropSmall(clean(subtract(polygonRegion(shapes),over)),.3)})).filter(g=>g.region.length);
 }
 
-/** Lots with their own polygon, for striping. */
-export function parkingLots(tile) {
-  return tile.vectors.parking.filter(p=>overlaps(p.box,tile.bounds));
-}
-
 export {samples,lengthOf,insidePolygon};

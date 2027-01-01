@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
-import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
+import {planBuildings,generateBuildings} from './index.js';
 import {planStation,stationName,stationShell} from './trades.js';
 import {hydrate} from './plan.js';
 import {OPEN} from './openings.js';
@@ -15,8 +15,8 @@ function station(w,d,extra={}) {
 }
 
 // Compare the parapet and ridge, excluding equipment above the deck.
-const peak=out=>Math.max(...out.meshes.filter(m=>['bldgWall','bldgRoof','bldgFar'].includes(m.material)).map(m=>m.bounds[4]));
-test('fire halls keep the measured deck or mapped gable and the same outline at both distances',()=>{
+const peak=out=>Math.max(...out.meshes.filter(m=>['bldgWall','bldgRoof'].includes(m.material)).map(m=>m.bounds[4]));
+test('fire halls keep the measured deck or mapped gable and the mapped outline',()=>{
   for (const pitched of [true,false]) {
     const t=station(24,18,pitched?{roofShape:'gabled',height:7.4,roofHeight:2.4}:{}),p=t.buildingPlan.buildings[0];
     assert.equal(p.trade,'fire');
@@ -24,11 +24,9 @@ test('fire halls keep the measured deck or mapped gable and the same outline at 
       p.obs={good:true,flat:true,ground:0,ridge:5.1,eave:5.1,planes:[]};
       p.massing={...p.massing,seen:true,height:5.1};
     }
-    const near=generateBuildings(t),far=generateFarBuildings(t);
-    for (const out of [near,far]) {
-      assert.deepEqual(out.meta.errors,[]);
-      assert.ok(Math.abs(peak(out)-(pitched?7.46:5.1))<.1,peak(out));
-    }
+    const near=generateBuildings(t);
+    assert.deepEqual(near.meta.errors,[]);
+    assert.ok(Math.abs(peak(near)-(pitched?7.46:5.1))<.1,peak(near));
     assert.deepEqual(near.meta.structures[0].ring,p.reg.ring);
     assert.ok(near.meta.signs.some(s=>s.text===p.b.name));
     assert.ok(near.meshes.every(m=>m.parts?.some(q=>q.id==='b:sample')));
@@ -67,11 +65,9 @@ test('stepped fire halls keep their taller wing and put bays on an exposed groun
     {...rectangle(10,8,4,4),id:'wing',height:9,roofShape:'flat'}];
   const t=station(24,18,{parts}),p=t.buildingPlan.buildings[0];
   assert.ok(p.parts && p.station);
-  const near=generateBuildings(t),far=generateFarBuildings(t);
-  for (const out of [near,far]) {
-    assert.deepEqual(out.meta.errors,[]);
-    assert.ok(peak(out)>8.5);
-  }
+  const near=generateBuildings(t);
+  assert.deepEqual(near.meta.errors,[]);
+  assert.ok(peak(near)>8.5);
   const m=near.meshes.find(q=>q.material==='bldgOpening'),a=m.extra.aOpen.array;
   let bays=0;
   for (let i=0;i<a.length;i+=16) if (Math.floor(a[i+2]/256)%32===OPEN.garageLite) bays++;
@@ -101,14 +97,13 @@ test('a fire company keeps Volunteer and the station number, and pitch alone doe
   assert.deepEqual(stationShell(p,0).colour,pitched.colour);
 });
 
-test('a false front keeps the roof silhouette near and far and carries the full volunteer name',()=>{
+test('a false front stands up before the roof and carries the full volunteer name',()=>{
   const t=station(20,15,{name:'River Volunteer Fire Department',height:7.2,roofShape:'gabled',roofHeight:2});
   const p=t.buildingPlan.buildings[0];
   p.frontScreen=true;
   p.obs={good:true,flat:false,pitch:36,ground:0,eave:4.9,ridge:10.35,planes:[]};
-  const near=generateBuildings(t),far=generateFarBuildings(t);
+  const near=generateBuildings(t);
   assert.deepEqual(near.meta.errors,[]);
-  assert.deepEqual(far.meta.errors,[]);
   const sign=near.meta.signs.find(x=>x.text===p.b.name);
   assert.ok(sign);
   const edgeTop=(out,mat)=>{
@@ -117,8 +112,8 @@ test('a false front keeps the roof silhouette near and far and carries the full 
     for(let i=0;i<v.length;i+=3) if (v[i+2]<-7.9 && v[i+2]>-7.94) y=Math.max(y,v[i+1]);
     return y;
   };
-  const a=edgeTop(near,'bldgTrim'),b=edgeTop(far,'bldgFar');
-  assert.ok(a>8.6 && a<9.4 && Math.abs(a-b)<.1,[a,b].join(' '));
+  const a=edgeTop(near,'bldgTrim');
+  assert.ok(a>8.6 && a<9.4,`${a}`);
 });
 
 test('the concrete apron follows the bay bank and refuses an obstructed crossing',async()=>{

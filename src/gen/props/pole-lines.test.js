@@ -117,3 +117,10 @@ test('homes on both sides of a street are fed, those over the way across it',()=
   assert.equal(r['wire.span'].length,2);
   assert.equal(new Set(r['wire.span'].map(w=>Math.sign(far(w)[1]-100))).size,2);
 });
+test('in town a pole stands at every corner, beside the junction and not in it',()=>{
+  const n=(x,z)=>({key:`${x},${z}`,x,z}),j=n(131,100),join=(e,a,b)=>Object.assign(e,{a,b,trimA:5,trimB:5});
+  const {poles}=draw([join(edge('a',[[-60,100],[131,100]]),n(-60,100),j),join(edge('b',[[131,100],[320,100]],{name:edge('a',[[0,0],[1,0]]).name}),j,n(320,100)),
+    join(edge('c',[[131,100],[131,300]],{name:'Side Road',cls:'residential'}),j,n(131,300))]);
+  const near=poles.filter(p=>Math.abs(p[2]-100)<9 && Math.abs(p[0]-131)<16);
+  assert.ok(near.length>=1 && near.every(p=>Math.abs(p[0]-131)>4),JSON.stringify(near));
+});

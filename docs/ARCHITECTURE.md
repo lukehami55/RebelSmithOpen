@@ -136,6 +136,7 @@ Shader injections use `onBeforeCompile` with a stable `customProgramCacheKey`.
   which answered first: `node tools/look/same.mjs` loads a place several times from cold and lists every decision that differs.
 - A service asked for 25 s without one answer is down (`Health` in net-queue.js): who waits for it is told at once, one request goes to see every 6 s,
   and tiles that failed, or are flown at, are made without it. Slow or fitful services are never down.
+- Before a release compare the roofs and fronts of real places with the version that is out: `node tools/look/roof-check.mjs <live> <new>` ([ROOF-CHECK.md](ROOF-CHECK.md)).
 - Measure with `node tools/look/route.mjs` (real sockets, an emulated line, cold caches). Numbers to keep: no route tile late at 58 m/s, half of
   the tiles standing 600 m ahead.
 

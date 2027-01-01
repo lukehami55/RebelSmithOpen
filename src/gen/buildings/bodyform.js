@@ -1,5 +1,5 @@
 // The upper floors of an office, a ward block or an inn in several masses instead of one flat wall: pavilions at the ends, a glass bay over
-// the way in. Near and far shells ask the same function, so they agree. They hang on the wall above the street floor, where nothing stands.
+// the way in. They hang on the wall above the street floor, where nothing stands.
 import {facadeQuad,wallQuad} from './flat.js';
 import {polygon,box} from './mesh.js';
 import {lobbyBay} from './frontage.js';
@@ -30,9 +30,9 @@ export function massesOf(p,e,h) {
   return tower?out.filter(m=>m.s1<c-tower || m.s0>c+tower):out;
 }
 
-/** Upper floors of one wall from y0 to y1 (its top at `top`), masses and all. o: {floorH,bay,style,colour,seed,far,height} as facadeQuad takes them. */
-export function bodyWall(sink,p,e,masses,{y0,y1,top,far=false,height=y1-y0,...look}) {
-  const lod=far?'far':'all',flat=(s0,s1)=>facadeQuad(sink,e,s0,s1,y0,far?top:y1,look,lod,height);
+/** Upper floors of one wall from y0 to y1 (its top at `top`), masses and all. o: {floorH,bay,style,colour,seed,height} as facadeQuad takes them. */
+export function bodyWall(sink,p,e,masses,{y0,y1,top,height=y1-y0,...look}) {
+  const flat=(s0,s1)=>facadeQuad(sink,e,s0,s1,y0,y1,look,height);
   if (!masses.length) {flat(0,e.len);return;}
   let from=0;
   const F=(s,y,o=0)=>e.F(s,y,o+DEEP),seed=look.seed;
@@ -40,13 +40,7 @@ export function bodyWall(sink,p,e,masses,{y0,y1,top,far=false,height=y1-y0,...lo
     if (m.s0-from>.05) flat(from,m.s0);
     from=m.s1;
     const style=m.style+m.clad*16,skin=m.style===3?rgb('#7d8487'):m.colour,peak=top+m.up;
-    facadeQuad(sink,{...e,F},m.s0,m.s1,y0,far?peak:y1,{...look,style,colour:m.colour,bay:m.style===3?1.5:look.bay},lod,height);
-    if (far) {
-      const b=sink.buf('bldgFar','far',false),x=[0,0,0,0];
-      polygon(b,[e.F(m.s0,y0,0),e.F(m.s0,y0,DEEP),e.F(m.s0,peak,DEEP),e.F(m.s0,peak,0)],skin,null,x);
-      polygon(b,[e.F(m.s1,y0,DEEP),e.F(m.s1,y0,0),e.F(m.s1,peak,0),e.F(m.s1,peak,DEEP)],skin,null,x);
-      continue;
-    }
+    facadeQuad(sink,{...e,F},m.s0,m.s1,y0,y1,{...look,style,colour:m.colour,bay:m.style===3?1.5:look.bay},height);
     const code=m.style===3?WALL.panel:CLAD[m.clad],T=sink.buf('bldgTrim');
     // Its two cheeks, the head over the last windows, and a hood that carries it above the parapet behind.
     for (const [s,turn] of [[m.s0,1],[m.s1,-1]]) {

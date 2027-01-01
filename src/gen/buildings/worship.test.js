@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {selectBuildings} from '../../data/building-footprints.js';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
-import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
+import {generateBuildings,planBuildings} from './index.js';
 import {worshipStyle,worshipSites} from './worship.js';
 import {hydrate} from './plan.js';
 import {topPieces,worshipHall} from './worship-plan.js';
@@ -116,12 +116,12 @@ for (const [e,top] of [
   [{kind:'mosque'},'dome'],[{kind:'synagogue'},'flat'],[{},'none'],
   [{religion:'christian',roofShape:'pyramidal'},'cross'],[{kind:'church',denomination:'lds',roofShape:'spire'},'spire'],
   [{kind:'church',name:'Kingdom Hall'},'flat'],[{name:'Orthodox Church'},'onion'],
-]) test('near, far and horizon tops for '+JSON.stringify(e),()=>{
+]) test('near and horizon tops for '+JSON.stringify(e),()=>{
   const t=fixture(e),p=t.buildingPlan.buildings[0];
   assert.equal(p.worship.top,top);
   if (['cross','spire','onion'].includes(top)) p.obs={ground:0,peaks:[{x:4,z:0,y:29,width:4,bands:[3,4,5,3,.2]}]};
-  const near=checkTip(generateBuildings(t),top==='cross'),far=checkTip(generateFarBuildings(t),top==='cross');
-  if (top!=='flat') assert.ok(Math.abs(near-far)<.01);
+  const peak=checkTip(generateBuildings(t),top==='cross');
+  if (p.obs?.peaks) assert.ok(Math.abs(peak-29)<.01,`${peak}`);
   const faces=[];
   horizonTops(q=>faces.push(q),p.b,top,0,7,0);
   assert.equal(faces.length>0,!['none','flat','cross','spire','onion'].includes(top));
@@ -133,7 +133,8 @@ test('a large mosque has at most two side towers with snapped dimensions',()=>{
   const pieces=topPieces('dome',b,7);
   assert.deepEqual(pieces.map(p=>p.kind),['dome','minaret','minaret']);
   assert.ok(pieces.every(p=>p.r<=10 && Number.isInteger(p.r*4) && Number.isInteger(p.rise*2)));
-  assert.equal(checkTip(generateBuildings(t),false),checkTip(generateFarBuildings(t),false));
+  const peak=checkTip(generateBuildings(t),false),{pieces:stood,floor}=worshipHall(hydrate(t.buildingPlan.buildings[0]),{mean:0,hi:0});
+  assert.ok(Math.abs(peak-floor-Math.max(...stood.map(p=>p.y+p.rise)))<.01,`${peak}`);
 });
 
 test('a church pin alone leaves the ordinary roof and yard intact',()=>{
@@ -147,7 +148,7 @@ test('a church pin alone leaves the ordinary roof and yard intact',()=>{
   assert.equal(worshipSites([b],t.vectors.places,{sample:{peaks:[{x:6,z:0,y:22}]}}).get(b).top,'cross');
 });
 
-test('both shells put the steeple at the measured end of the hall',()=>{
+test('the steeple stands at the measured end of the hall',()=>{
   const t=fixture({kind:'church'},36,16),p=t.buildingPlan.buildings[0];
   p.obs={ground:0,peaks:[{x:-16,z:1,y:39}]};
   const [q]=worshipHall(hydrate(p),{mean:0,hi:0}).pieces;
@@ -155,12 +156,11 @@ test('both shells put the steeple at the measured end of the hall',()=>{
   const tower=generateBuildings(t).colliders.filter(c=>c.steeple);
   assert.equal(tower.length,2);
   assert.ok(tower.every(c=>c.id && c.x===q.x && c.z===q.z && c.y0<c.y1 && c.y1<39));
-  for (const out of [generateBuildings(t),generateFarBuildings(t)]) {
-    assert.ok(Math.abs(checkTip(out,true)-39)<.01);
-    const vertices=out.meshes.flatMap(m=>Array.from(m.position));
-    const i=vertices.findIndex((y,i)=>i%3===1 && Math.abs(y-39)<.01);
-    assert.ok(Math.hypot(vertices[i-1]+16,vertices[i+1]-1)<.1);
-  }
+  const out=generateBuildings(t);
+  assert.ok(Math.abs(checkTip(out,true)-39)<.01);
+  const vertices=out.meshes.flatMap(m=>Array.from(m.position));
+  const i=vertices.findIndex((y,i)=>i%3===1 && Math.abs(y-39)<.01);
+  assert.ok(Math.hypot(vertices[i-1]+16,vertices[i+1]-1)<.1);
 });
 
 test('short steeples fit below the measured tip and do not raise the ridge',()=>{
@@ -188,7 +188,9 @@ test('a measured upper deck carries the complete drum on both tiers',()=>{
   const q=hydrate(p),hall=worshipHall(q,{mean:0,hi:0}),crown=hall.pieces[0];
   assert.deepEqual([crown.x,crown.z],q.reg.frame.world(5,0));
   assert.ok(crown.y+hall.floor>12);
-  assert.equal(checkTip(generateBuildings(t),false),checkTip(generateFarBuildings(t),false));
+  const out=generateBuildings(t),tip=crown.y+crown.rise+hall.floor;
+  checkTip(out,false);
+  assert.ok(out.meshes.some(m=>m.position.some((y,i)=>i%3===1 && Math.abs(y-tip)<.01)),`${tip}`);
 });
 
 test('a mapped pyramidal tower receives a cross only for a Christian hall',()=>{
@@ -198,11 +200,10 @@ test('a mapped pyramidal tower receives a cross only for a Christian hall',()=>{
     const t=fixture({kind,parts});
     assert.ok(t.buildingPlan.buildings[0].parts);
     checkTip(generateBuildings(t),kind==='church');
-    checkTip(generateFarBuildings(t),kind==='church');
   }
 });
 
-test('Orthodox crowns keep one drum and the same profile at both detail levels',()=>{
+test('Orthodox crowns keep one drum of a stock profile',()=>{
   for (const denomination of ['armenian_apostolic','greek_orthodox']) {
     const t=fixture({denomination},48,36),p=hydrate(t.buildingPlan.buildings[0]);
     const {pieces,floor}=worshipHall(p,{mean:0,hi:0}),[q]=pieces;
@@ -219,7 +220,6 @@ test('Orthodox crowns keep one drum and the same profile at both detail levels',
     };
     const near=profile(generateBuildings(t));
     assert.equal(near.size,cone?1:7);
-    assert.deepEqual(profile(generateFarBuildings(t)),near);
   }
 });
 
@@ -241,7 +241,6 @@ test('a compact, flat-roofed hall has a centred door on the public wall',()=>{
   assert.ok(Number.isInteger(p.portalEdge));
   assert.ok(Math.abs(p.door.x)<.01 && Math.abs(p.door.z+11)<.01);
   assert.deepEqual(generateBuildings(t).meta.errors,[]);
-  assert.deepEqual(generateFarBuildings(t).meta.errors,[]);
 });
 
 test('a bright rural roof can suggest boards but a street corner keeps its wall',()=>{

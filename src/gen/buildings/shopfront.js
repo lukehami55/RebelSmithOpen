@@ -5,7 +5,7 @@ import {OPEN,shopPane} from './openings.js';
 import {box,polygon} from './mesh.js';
 import {number} from './signs.js';
 import {FADE} from './shell.js';
-import {FINISH,rgb,scale,mix,luminance} from './style.js';
+import {FINISH,rgb,mix,luminance} from './style.js';
 import {frontRecipe} from '../brands/generation.js';
 import {commercialType,recipeById} from '../brands/catalogue.js';
 import {hasMark,marks,markLayout,emblem} from '../brands/emblems.js';

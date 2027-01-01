@@ -85,12 +85,6 @@ function sharedSamples(px,{store,shift:S,ci,cj},cols,rows,fx,fz,ux,uz,hu,hv,step
   return seen;
 }
 
-/** Median tone of a rectangle in a frame, straight from the tile. */
-export function rectTone(tile,frame,u0,v0,u1,v1,step=.8) {
-  const p=patch(tile,frame.shift((u0+u1)/2,(v0+v1)/2),(u1-u0)/2,(v1-v0)/2,step);
-  return p && p.tone(()=>true);
-}
-
 const scratch=[0,0,0],lumAt=(px,x,z)=>{
   if (!px.colour(x,z)) return NaN;
   scratch[0]=px.r;scratch[1]=px.g;scratch[2]=px.b;

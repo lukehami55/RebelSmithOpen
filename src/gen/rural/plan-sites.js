@@ -1,4 +1,4 @@
-import {at,area,inside,lattice,put,recipe,rect,subset,unit,unitAt} from './layout.js';
+import {at,area,inside,lattice,put,recipe,rect,subset,unitAt} from './layout.js';
 export function planMinor(o,tile) {
   const r=recipe(o.kind,o.id),item=(name,x,z,yaw,w,l,h,extra={})=>put(r,name,x,z,yaw,{box:[w/2,l/2],h,margin:.65,foot:[w,l],...extra});
   if (o.kind==='allotments' || o.kind==='corral') {

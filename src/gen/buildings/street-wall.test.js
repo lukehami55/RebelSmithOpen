@@ -1,0 +1,116 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {joinWall,leaveRows,readStreetWall,shopSide} from './street-wall.js';
+import {joinStreet} from './blockface.js';
+import {markStorage} from './special.js';
+import {goesRound} from './corner-shop.js';
+import {tradeOf} from './trades.js';
+
+/** A building w m wide, its front in the middle at x, d m from the centre line (z=0) of a street; way 1: south of it, -1: north. */
+function lot(x,o={},f={},trade=1) {
+  const {w=10,d=12,way=1,deep=24,weight=1.15,cross=null,...rest}=o,wall=(x,z,nx,nz,len,street)=>({x,z,nx,nz,len,width:len,party:0,lot:false,green:0,street});
+  return {kind:'mainstreet',b:{part:false,id:`${x}/${way}`,kind:'',name:''},biz:null,...rest,
+    f:{area:w*deep,len:deep,wid:w,x,z:way*(d+deep/2),kind:'',parts:false,year:0,levels:0,height:7,zone:{},seen:{good:true,flat:true},near:{gap:2,houses:0},lot:{parking:0},fill:1,...f},reg:{frame:{angle:0},ring:[[x-w/2,way*d],[x+w/2,way*d],[x+w/2,way*(d+deep)],[x-w/2,way*(d+deep)]]},
+    face:{trade,run:1,chain:[],sides:[wall(x,way*d,0,-way,w,{d,weight,cls:'primary',score:1}),wall(x+w/2,way*(d+deep/2),1,0,deep,cross),wall(x,way*(d+deep),0,way,w,null),wall(x-w/2,way*(d+deep/2),-1,0,deep,null)]}};
+}
+/** Shops on both sides, 12 m from axis to axis, with a place left open at x=0. */
+const street=(n=4)=>[1,-1].flatMap(way=>Array.from({length:2*n+1},(_,i)=>(i-n)*12).filter(x=>x || way<0).map(x=>lot(x,{way})));
+const among=(o,f,trade,n)=>{const r=lot(0,{kind:'house',...o},f,trade);joinWall([r,...street(n)]);return r.kind;};
+
+test('what stands in the wall of a shopping street is a shop, whatever it was taken for',()=>{
+  for (const kind of ['house','townhouse','apartment','civic','office','pad','retail','warehouse']) assert.equal(among({kind}),'mainstreet',kind);
+  // The map's word for what is sold there, a gap to the neighbours, the shade of the trees and a car park next door do not keep it out.
+  assert.equal(among({kind:'civic'},{kind:'medical'}),'mainstreet');
+  assert.equal(among({kind:'house'},{},0),'mainstreet');
+  assert.equal(among({kind:'office'},{lot:{parking:.3},zone:{residential:true}}),'mainstreet');
+  assert.equal(among({kind:'civic',biz:{anchor:{brand:'pharmacy'}}}),'mainstreet');
+});
+
+test('homes, set back or pitched or in their own zone, and buildings of a use of their own stay',()=>{
+  assert.equal(among({},{},1,1),'house','too few shops about it');
+  assert.equal(among({d:19},{},1),'house','a front yard before it');
+  assert.equal(among({},{seen:{good:true,flat:false}},.4),'house');
+  assert.equal(among({},{zone:{residential:true}},.4),'house');
+  assert.equal(among({},{near:{gap:12}},0),'house');
+  for (const kind of ['church','school','courthouse','post_office','library','garage','industrial']) assert.equal(among({kind:'civic'},{kind}),'civic',kind);
+  for (const o of [{campus:{on:true}},{wharf:'working'},{biz:{fuel:true}}]) assert.equal(among({kind:'pad',...o}),'pad');
+  assert.equal(among({kind:'office'},{height:30}),'office');
+});
+
+test('a building that touches nothing joins under a flat roof and without its own car park; one wall to wall joins as it is',()=>{
+  const roof=flat=>({seen:{good:true,flat}});
+  assert.equal(among({kind:'pad'},roof(true)),'mainstreet');
+  assert.equal(among({kind:'pad'},roof(false)),'pad');
+  assert.equal(among({kind:'retail'},{seen:null}),'retail');
+  assert.equal(among({kind:'office'},{lot:{parking:.4}}),'office');
+  assert.equal(among({kind:'retail'},{...roof(false),near:{gap:0,houses:0}}),'mainstreet');
+});
+
+test('a low business by itself is no row of shops; an old block, one in a row or in a shopping street is',()=>{
+  const alone=(o,f,was='pad',others=[],run=1)=>{const r=lot(0,{weight:.92,...o},{height:5,near:{gap:40,houses:0},...f});r.face.run=run;leaveRows([r,...others],new Map([[r,was]]));return r;};
+  assert.equal(alone().kind,'pad');
+  assert.equal(alone().front,null);
+  assert.equal(alone({},{height:9.5}).kind,'mainstreet','two storeys at the walk');
+  assert.equal(alone({},{height:0,levels:2}).kind,'mainstreet');
+  assert.equal(alone({},{height:0}).kind,'mainstreet','nobody measured it');
+  assert.equal(alone({d:19},{height:9.5}).kind,'pad','set back');
+  assert.equal(alone({},{height:9.5,seen:{good:true,flat:false}},'office').kind,'office','pitched');
+  assert.equal(alone({},{},'pad',[],2).kind,'mainstreet','it touches another');
+  assert.equal(alone({},{near:{gap:2,houses:0}}).kind,'mainstreet','close beside another');
+  const back=n=>Array.from({length:n},(_,i)=>lot(i*12,{way:-1,d:26}));
+  assert.equal(alone({},{},'pad',back(2)).kind,'pad');
+  assert.equal(alone({},{},'pad',back(3)).kind,'mainstreet','shops round the corner');
+  assert.equal(alone({},{},'pad',street(5)).kind,'mainstreet','among shops');
+  assert.equal(alone({weight:1.15}).kind,'mainstreet','at the walk of a main road');
+  assert.equal(alone({weight:1.15,d:18}).kind,'pad','a forecourt before it');
+  assert.equal(alone({weight:1.15,w:7}).kind,'pad','the end of a shed');
+  // What it was before the rows were settled comes back; a kind that only rows have becomes a shop on its lot, a large one a store.
+  assert.equal(alone({},{},'office').kind,'office');
+  assert.equal(alone({},{},'mainstreet').kind,'pad');
+  assert.equal(alone({w:30},{},'mainstreet').kind,'retail');
+  assert.equal(alone({},{},'house').kind,'pad');
+  assert.equal(alone({},{seen:{good:true,flat:false}},'house').kind,'house');
+});
+
+test('a street of homes with a shop or two is no shopping street, on either side of it',()=>{
+  const homes=[1,-1].flatMap(way=>[-4,-3,-2,-1,0,1,2,3,4].map(i=>lot(i*12,{way,kind:'rowhouse'},{},0)));
+  homes[1].kind=homes[12].kind='mainstreet';joinWall(homes);
+  assert.equal(homes.filter(r=>r.kind==='mainstreet').length,2);
+  // Shops over the way do not make shops of the homes on this side.
+  const facing=[1,-1].flatMap(way=>[-4,-3,-2,-1,0,1,2,3,4].map(i=>lot(i*12,{way,kind:way>0?'rowhouse':'mainstreet'},{},way>0?0:1)));
+  joinWall(facing);
+  assert.ok(facing.slice(0,9).every(r=>r.kind==='rowhouse'));
+});
+
+test('the first pass speaks for the second, and then it ends; the order of the records does not matter',()=>{
+  const row=()=>[lot(0,{kind:'house'},{},.5),lot(12,{kind:'office'},{},.6),...street(4).filter(r=>r.f.x!==12 || r.f.z<0)],a=row(),b=row();
+  joinStreet(a);joinStreet(b.reverse());
+  assert.deepEqual(a.map(r=>r.kind),b.reverse().map(r=>r.kind));
+  assert.equal(a[0].kind,'mainstreet');assert.equal(a[0].front,0);assert.equal(a[0].zero,true);
+});
+
+test('on a corner of two such streets the shops go on round it',()=>{
+  const cross={d:10,weight:.92,cls:'residential',score:1},r=lot(0,{cross}),x=5+10;
+  const side=[1,-1].flatMap(way=>[-1,1,2,3,4].map(i=>{const q=lot(0),z=24+i*12;q.b.id=`s${way}${i}`;Object.assign(q.face.sides[0],{x:x-way*10,z,nx:way,nz:0,street:{d:10,weight:.92,cls:'residential',score:1}});return q;}));
+  readStreetWall([r,...side,...street()]);
+  const s=r.face.sides[1],p={b:{kind:'',name:''},biz:null,massing:{storeys:2},seed:7};
+  assert.ok(shopSide(s));
+  assert.ok(goesRound(p,{...s,side:1},r.face.sides[0]));
+  assert.ok(!goesRound(p,{...s,lined:null,side:1},r.face.sides[0]));
+});
+
+test('deep shops wall to wall are no rows of rented units, though such a firm is near',()=>{
+  const row=party=>[-10,0,10].map(x=>{const r=lot(x,{kind:'retail',deep:40},{height:4,fill:1});r.face.run=3;for (const i of [1,3]) r.face.sides[i].party=party;return r;}),firm=[{category:'self_storage_facility',kinds:[],name:'Units',x:60,z:20}];
+  const shops=row(38),units=row(0);
+  markStorage(shops,firm);markStorage(units,firm);
+  assert.ok(shops.every(r=>r.kind==='retail' && !r.storage));
+  assert.ok(units.every(r=>r.kind==='warehouse' && r.storage));
+});
+
+test('the low bank with its lanes is not made of a tall one, nor of one among shops',()=>{
+  const bank=(o={},height=5.5)=>tradeOf({b:{kind:'',name:''},kind:'office',f:{area:600,height},massing:{storeys:1},biz:{tenants:[{place:{category:'bank',kinds:['bank'],confidence:.9}}]},...o});
+  assert.equal(bank(),'bank');
+  assert.equal(bank({massing:{storeys:4}},16),'');
+  assert.equal(bank({},12),'');
+  assert.equal(bank({kind:'mainstreet'}),'');
+});

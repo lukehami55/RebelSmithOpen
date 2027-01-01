@@ -88,9 +88,11 @@ export function carport(sink,p,tile,ctx) {
   }
 }
 
+/** Rented units open along the long walls: a building walled up there by its neighbours, wall to wall in a row, has none. */
+const walledUp=r=>r.face?.run>1 && r.face.sides.some(s=>s.width>r.f.len*.7 && s.party>s.len*.5);
 /** Rows of rented units: low, long, alike, side by side. */
 export function markStorage(records,places) {
-  const row=r=>r.f.len>24 && r.f.len/r.f.wid>2.6 && r.f.wid>3.5 && r.f.wid<24 && r.f.fill>.75 && (r.f.height===0 || r.f.height<4.6),known=places.filter(p=>/self_storage|storage_facility|mini_storage/.test([p.category,...(p.kinds ?? [])].join(' ')) || /\b(self|mini)[ -]?storage|storage units\b/i.test(p.name));
+  const row=r=>!walledUp(r) && r.f.len>24 && r.f.len/r.f.wid>2.6 && r.f.wid>3.5 && r.f.wid<24 && r.f.fill>.75 && (r.f.height===0 || r.f.height<4.6),known=places.filter(p=>/self_storage|storage_facility|mini_storage/.test([p.category,...(p.kinds ?? [])].join(' ')) || /\b(self|mini)[ -]?storage|storage units\b/i.test(p.name));
   const rows=records.filter(r=>!r.b.part && row(r) && ['warehouse','barn','strip','retail','house','shed','strip-garage','townhouse','apartment','civic','mainstreet'].includes(r.kind) && !/^(house|detached|apartments|school|church)$/.test(r.f.kind));
   for (const r of rows) {
     const alike=rows.filter(o=>o!==r && Math.hypot(o.f.x-r.f.x,o.f.z-r.f.z)<75 && Math.abs(o.f.wid-r.f.wid)<7 && Math.abs(Math.sin(o.reg.frame.angle-r.reg.frame.angle))*Math.abs(Math.cos(o.reg.frame.angle-r.reg.frame.angle))<.12).length;

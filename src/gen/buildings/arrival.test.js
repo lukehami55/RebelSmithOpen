@@ -8,14 +8,14 @@ const ring=[[-30,-20],[30,-20],[30,20],[-30,20]],make=(kind,tag,area)=>({id:'a',
 const tile=(at,other=[])=>({height:()=>0,surfaceAt:at,vectors:{buildings:other}});
 const drive=(x,z)=>Math.abs(x)<30 && Math.abs(z)<20?'building':z>20?'driveway':'road';
 
-test('a hotel gets its covered drive where cars can pull up, never over a road, near and far alike',()=>{
+test('a hotel gets its covered drive where cars can pull up, never over a road',()=>{
   const p=make('hotel','hotel',2400),a=arrivalOf(p,tile(drive));
   assert.ok(a && a.e.nz>.9,'on the side of the drive');
   assert.equal(arrivalOf(p,tile(()=>'road')),null);
   assert.equal(arrivalOf(make('hotel','hotel',600),tile(drive)),null);
-  const near=new Sink(),far=new Sink();arrival(near,p,tile(drive));arrival(far,p,tile(drive),true);
-  const reach=sink=>Math.max(...sink.output().meshes.map(m=>m.bounds[5]));
-  assert.ok(Math.abs(reach(near)-reach(far))<.6);
+  const sink=new Sink();arrival(sink,p,tile(drive));
+  const reach=Math.max(...sink.output().meshes.map(m=>m.bounds[5]))-a.e.at(a.s)[1];
+  assert.ok(reach>=a.d-.3 && reach<a.d+1.5,`${reach} ${a.d}`);
 });
 
 test('a hospital has one emergency entrance, on its largest building',()=>{

@@ -1,4 +1,4 @@
-import {at,inside,lattice,put,recipe,unit,unitAt} from './layout.js';
+import {at,inside,lattice,put,recipe,unitAt} from './layout.js';
 const stoneTint={marble:[1,1,.98],granite:[.36,.39,.40],rose:[.55,.36,.34]};
 const single=[0];
 export function planCemetery(o,options={}) {

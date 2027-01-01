@@ -68,12 +68,14 @@ export function yearOf(lat,lon,height=0) {
   const here=climateOf(lat,lon,height),snows=[],ring=d=>((d%DAYS)+DAYS)%DAYS,MID=196;
   for (let k=0;k<LEVELS;k++) snows.push(pack(climateOf(lat,lon,height+LOW+k*STEP)).cover);
   const own=pack(here),hard=new Float32Array(DAYS),frozen=new Float32Array(DAYS);
-  // Ice by Stefan's rule, melted from above.
-  let frost=0;
+  // Ice grows by Stefan's rule, slower the thicker it is, and melts from above by degree days, as fast when it is thick: seven millimetres
+  // for each, what it takes to melt it. (Against the days the ice went on 95 lakes of the lowland North, NOAA's lake ice records:
+  // 5 days off, where counting the frost back day by day was 23, and kept lakes at 3,700 m shut all summer.)
+  let deep=0;
   for (let i=0;i<DAYS*2;i++) {
     const t=warmth(here,i%DAYS);
-    frost=Math.max(0,frost+Math.max(-9,-t-.6)*(t<0?1:2.3));
-    hard[i%DAYS]=.022*Math.sqrt(frost);frozen[i%DAYS]=ramp(.015,.16,hard[i%DAYS]);
+    if (t<-.6) deep=Math.sqrt(deep*deep+.000484*(-t-.6));else if (t>0 && own.swe[i%DAYS]<20) deep=Math.max(0,deep-.007*t); // (the snow on it goes first)
+    hard[i%DAYS]=deep;frozen[i%DAYS]=ramp(.015,.16,deep);
   }
   const thick=soft(hard,18),ice=soft(frozen,21);
   // Lawns: cool-season grass dulls to olive and straw slowly, from the days growth slows (under some 10 degrees) to the end of winter, and is

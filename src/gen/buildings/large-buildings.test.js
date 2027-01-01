@@ -5,9 +5,9 @@ import {FINISH,WALL,ROOF} from './style.js';
 import {OPEN} from './openings.js';
 import {frame} from './poly.js';
 import {buildCivic,buildChurch} from './civic.js';
-import {buildTank,farTank,tankForm} from './tanks.js';
+import {buildTank,tankForm} from './tanks.js';
 import {towerBalconies} from './highrise.js';
-import {buildSkyways,farSkyways} from './skyways.js';
+import {buildSkyways} from './skyways.js';
 import {loft,ribs} from './parts-emit.js';
 import {churchWall,classicalWall} from './parts-dress.js';
 import {circleRing} from './parts-read.js';
@@ -24,21 +24,19 @@ const hall=()=>({reg:{ring:rect(15,10),local:rect(15,10),orthogonal:true,frame:f
   style:{roof:colour,roofCode:ROOF.shingle,foundation:trim,metalGutter:trim},
   finish:{code:WALL.brick,colour,trim,roof,church:{code:WALL.brick,colour}}});
 
-test('both skyway faces carry a complete glazed storey and the roof faces up at both distances',()=>{
+test('both skyway faces carry a complete glazed storey and the roof faces up',()=>{
   const t={...tile,skyways:[{id:'x',points:[[-18,0],[18,0]],width:4.2,level:1}]},sink=new Sink();
   buildSkyways(sink,t,{});
   assert.ok(sink.counts().all+sink.counts().near<=756);
-  farSkyways(sink,t,{});
   const {meshes,colliders}=sink.output(),find=name=>meshes.find(m=>m.material===name);
   assert.equal(colliders.length,1);
-  const walls=find('bldgFacade'),cap=find('bldgRoof'),far=find('bldgFar');
+  const walls=find('bldgFacade'),cap=find('bldgRoof');
   assert.equal(walls.index.length,12);
   assert.ok(walls.normal[2]*walls.normal[14]<0);
   const [floorH,height]=walls.extra.aFacade.array;
   assert.equal(walls.extra.aFacade.array[3],9*256+42);
   assert.ok(height>=floorH && walls.uv[1]>=.93 && walls.uv[5]<floorH);
   assert.ok(cap.normal[1]>0 && Math.max(...cap.uv)-Math.min(...cap.uv)>=36);
-  assert.ok(far.normal[25]>0 && far.normal[37]<0);
   assert.ok(meshes.every(m=>m.position.every(Number.isFinite)));
 });
 
@@ -134,7 +132,7 @@ test('round roofs have upright crown normals and continuous ribs',()=>{
   }
 });
 
-test('round buildings are told by slenderness and by the land around them, alike near and far',()=>{
+test('round buildings are told by slenderness and by the land around them',()=>{
   const at=(r,height,zone={},kind='')=>tankForm({seed:1,b:{kind},f:{area:Math.PI*r*r,height,zone}});
   assert.equal(at(5,9).trade,'bin');assert.equal(at(3,18).trade,'silo');
   assert.equal(at(5,22,{residential:true}).trade,'standpipe');
@@ -142,11 +140,10 @@ test('round buildings are told by slenderness and by the land around them, alike
   // Without a height a bin of that girth still is one.
   assert.equal(at(5,0).trade,'bin');
   for (const height of [9,20]) {
-    const p={...hall(),f:{area:78,height}},near=new Sink(),far=new Sink();
-    buildTank(near,p,tile);farTank(far,p,tile);
-    const a=near.output().meshes.find(q=>q.lod==='all'),b=far.output().meshes[0];
-    assert.ok(Math.abs(a.bounds[4]-b.bounds[4])<.25,`${a.bounds[4]} ${b.bounds[4]}`);
-    assert.ok(b.index.length/3<160);
+    const p={...hall(),f:{area:78,height}},sink=new Sink();
+    buildTank(sink,p,tile);
+    const top=sink.output().meshes.find(q=>q.lod==='all').bounds[4];
+    assert.ok(Math.abs(top-height)<.25,`${top} ${height}`);
   }
 });
 
@@ -154,7 +151,7 @@ test('stadium rake shares survey samples but keeps its two deck edges distinct',
   const sink=new Sink(),s={ring:rect(100,78),area:28000,holes:[rect(54,35)],y1:32,
     seating:{field:rect(50,31),d0:4,d1:67,colour,low:1.4}};
   let reads=0;
-  seats.bowl(sink,s,1,9,'all',{height:()=>{reads++;return 0;}});
+  seats.bowl(sink,s,1,9,{height:()=>{reads++;return 0;}});
   const roof=sink.output().meshes.find(q=>q.material==='bldgRoof');
   assert.ok(roof.position.every(Number.isFinite));
   assert.ok(reads<roof.index.length/2);

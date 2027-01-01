@@ -29,6 +29,8 @@ export function tradeOf(p) {
   if (!place || p.brand && !/bank|credit_union/.test(cat)) return '';
   for (const [t,re] of TRADES) if (cats.some(c=>re.test(c))) {
     const A=p.f.area;
+    // These are low buildings on a lot of their own: a taller one, or one in a row of shops, has the trade behind a front of another kind.
+    if (HEIGHTS[t] && t!=='fire' && ((p.massing?.storeys ?? 1)>2 || p.f.height>HEIGHTS[t][1]+2.5) || t==='bank' && p.kind==='mainstreet') return '';
     if (t==='carwash' && (A<70 || A>1400)) return '';
     if (t==='dealer' && (A<(p.premises==='dealer'?150:300) || A>9000)) return '';
     if (t==='autoshop' && (A<80 || A>2500)) return '';
@@ -49,7 +51,7 @@ export function plainParts(p) {
 export const TRADE_KINDS=new Set(['pad','retail','strip','warehouse','civic','office','hotel','mainstreet','bigbox']);
 
 const HEIGHTS={carwash:[5.2,7],dealer:[5.6,8.5],autoshop:[4.6,6.5],fire:[6.2,9],bank:[4.6,7]};
-/** Top of the walls of a trade, the same near and far. */
+/** Top of the walls of a trade. */
 export function tradeTop(p,floor) {
   const seen=wallTop(p,floor,3.2)-floor;
   if (p.trade==='motel') return floor+motelLevels(p,seen)*2.9+.8;
@@ -306,7 +308,7 @@ export function planStation(p,sides,edges=ringEdges(p.reg.ring,p)) {
   return {edge:e.i,side:e.side,...e.part,count,step,start,office,apron,door:{x,z,dirX:e.nx,dirZ:e.nz}};
 }
 
-/** The bottom of the roof, shared by both shells. Only the clearance
+/** The bottom of the roof. Only the clearance
  * needed under a door limits the wall height on a surveyed station. */
 export function stationShell(p,floor) {
   // A hall with a mapped gable but no pitch is a shallow long span.

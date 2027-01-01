@@ -48,10 +48,10 @@ export function facets(sink,roof,floor,cover,seed,frame) {
   }
 }
 /** Dome, onion or cone over a ring. `smooth`: round outlines are shaded as one surface. */
-export function loft(sink,s,roof,floor,cover,seed,lod='all') {
-  const far=lod==='far',b=far?sink.buf('bldgFar','far',false):cover.metal || !cover.smoothStone?sink.buf('bldgRoof'):sink.buf('bldgTrim'),trimmed=!far && b.material==='bldgTrim';
+export function loft(sink,s,roof,floor,cover,seed) {
+  const b=cover.metal || !cover.smoothStone?sink.buf('bldgRoof'):sink.buf('bldgTrim'),trimmed=b.material==='bldgTrim';
   const ring=s.ring,n=ring.length,[cx,cz]=roof.centre,smooth=Boolean(s.round),R=s.round?.r ?? s.span/2;
-  const extra=far?[0,0,0,2]:trimmed?[FINISH.concrete,0]:[cover.code*256+seed],P=(i,[k,y])=>[cx+(ring[i%n][0]-cx)*k,floor+roof.eave+s.rh*y,cz+(ring[i%n][1]-cz)*k];
+  const extra=trimmed?[FINISH.concrete,0]:[cover.code*256+seed],P=(i,[k,y])=>[cx+(ring[i%n][0]-cx)*k,floor+roof.eave+s.rh*y,cz+(ring[i%n][1]-cz)*k];
   const prof=roof.profile;
   if (!smooth) {
     for (let i=0;i<n;i++) for (let k=1;k<prof.length;k++) {

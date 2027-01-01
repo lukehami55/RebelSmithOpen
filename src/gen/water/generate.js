@@ -6,6 +6,8 @@ import {planMoorings} from './moorings.js';
 import {buildWalls} from './walls.js';
 import {buildWorks} from './works.js';
 import {SHORE} from './shore.js';
+import {clearOf} from './brink.js';
+import {fallsOf} from './falls.js';
 
 export function generateWater(tile) {
   const plan=tile.water;
@@ -28,15 +30,17 @@ export function generateWater(tile) {
   if (deck) deck.parts=parts;
   return {meshes:[deck,walls,stone.packet('recBuild')].filter(Boolean),
     instances:[...rows].map(([kind,d])=>({kind,count:d.length/STRIDE,data:new Float32Array(d)})),colliders,
-    meta:{...meta,spots:lifeSpots(tile,plan,docks)}};
+    meta:{...meta,spots:lifeSpots(tile,plan,docks),brinks:brinksIn(tile,plan)}};
 }
 
+// Each tile tells of the steps that are its own.
+const brinksIn=(tile,plan)=>{const [w,n,e,s]=tile.bounds;return fallsOf(tile,plan).brinks.filter(b=>b.x>=w && b.x<e && b.z>=n && b.z<s);};
 /** Where life may happen: open water for boats, dock ends for anglers, beaches for swimmers. */
 function lifeSpots(tile,plan,docks) {
-  const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,out=[];
+  const [w,n,e,s]=tile.bounds,own=(x,z)=>x>=w && x<e && z>=n && z<s,{brinks}=fallsOf(tile,plan),out=[];
   for (let z=n+32;z<s;z+=64) for (let x=w+32;x<e;x+=64) {
     const d=plan.distance(x,z);
-    if (d<-9) out.push({type:'open',x,z,y:plan.level(x,z),room:Math.min(55,-d),fetch:Math.round(plan.fetch(x,z)),kind:plan.kindAt(x,z)});
+    if (d<-9 && clearOf(brinks,x,z)>0) out.push({type:'open',x,z,y:plan.level(x,z),room:Math.min(55,-d),fetch:Math.round(plan.fetch(x,z)),kind:plan.kindAt(x,z)});
   }
   for (const d of docks) {
     if (d.home) {const x=d.home.base.x+d.home.dx*(d.home.reach-.7),z=d.home.base.z+d.home.dz*(d.home.reach-.7);if (own(x,z)) out.push({type:'dock',x,z,yaw:Math.atan2(d.home.dx,d.home.dz),y:plan.level(x,z)+d.rise});}
@@ -48,7 +52,7 @@ function lifeSpots(tile,plan,docks) {
   const {shore}=plan;
   for (let k=0;k<shore.data.length;k++) if (SHORE[shore.data[k]]==='beach') {
     const x=shore.origin[0]+(k%shore.cols)*shore.cell,z=shore.origin[1]+Math.floor(k/shore.cols)*shore.cell,d=plan.distance(x,z);
-    if (own(x,z) && Math.abs(d)<5) {const g=plan.distance(x+4,z)-plan.distance(x-4,z),q=plan.distance(x,z+4)-plan.distance(x,z-4),l=Math.hypot(g,q) || 1;out.push({type:'beach',x:x-g/l*d,z:z-q/l*d,y:plan.level(x,z),nx:-g/l,nz:-q/l});}
+    if (own(x,z) && Math.abs(d)<5 && clearOf(brinks,x,z)>0) {const g=plan.distance(x+4,z)-plan.distance(x-4,z),q=plan.distance(x,z+4)-plan.distance(x,z-4),l=Math.hypot(g,q) || 1;out.push({type:'beach',x:x-g/l*d,z:z-q/l*d,y:plan.level(x,z),nx:-g/l,nz:-q/l});}
   }
   return out;
 }

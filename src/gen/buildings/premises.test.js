@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {premisesOf,fullOfDesks,schoolHouse} from './premises.js';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
-import {planBuildings,generateBuildings,generateFarBuildings} from './index.js';
+import {planBuildings,generateBuildings} from './index.js';
 import {shedFields} from './shedwall.js';
 
 const box=(x,z,w,d)=>[[x,z],[x+w,z],[x+w,z+d],[x,z+d]];
@@ -119,6 +119,5 @@ test('the building takes the name of its main occupant, even with a separate ser
     else assert.ok(p.trade==='dealer' && p.premises==='dealer');
     assert.deepEqual(near.meta.signs.map(s=>s.text),[name]);
     assert.deepEqual(near.meta.errors,[]);
-    assert.deepEqual(generateFarBuildings(t).meta.errors,[]);
   }
 });

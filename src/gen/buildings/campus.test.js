@@ -9,7 +9,7 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {archEnd,campusFront,campusLook,campusRows,campusWall,portalAt,stockOf} from './campus-kit.js';
+import {archEnd,campusFront,campusLook,campusRows,campusWall,middleBay,portalAt,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
@@ -516,4 +516,45 @@ test('the main door stands where halls have it: at a walk that many see, in the 
   assert.equal(both.i,2);assert.ok(both.more.some(d=>d.i===5));
   // A walk to the end alone is worth more than the shape.
   assert.equal(walkEnd(ring,[to(60,10,90,10)],true).i,5);
+});
+// An old hall of 60 by 18 m with its door in the middle of the front, or in a middle part `deep` m before it. high: what the survey saw of that part, over: how much over the hall behind.
+const oldHall=(seed,{deep=0,wide=12,high=null,over=0,sure=.9,h=12,use='class',age='old',at=.5,lat=36,lon=-86,pitch=0}={})=>{
+  const w=60,d=18,a=30-wide/2,b=30+wide/2,local=deep?[[0,0],[w,0],[w,d],[b,d],[b,d+deep],[a,d+deep],[a,d],[0,d]]:[[0,0],[w,0],[w,d],[0,d]],i=deep?4:2,len=deep?wide:w,ring=local.map(q=>q.slice());
+  const cells=high===null?undefined:{x0:0,z0:0,step:1,cols:60,y:Float32Array.from({length:60*24},(_,k)=>{const x=k%60,z=Math.floor(k/60);return z<18?100+high-over:x>=a && x<b && z<18+deep?100+high:NaN;})};
+  const c={use,age,sure,on:true,n:3,h,way:{i,s:len*at,x:30,z:d+deep,nx:0,nz:1,more:[]}};
+  return campusLook({b:{},front:i,obs:high===null && !pitch?null:{ground:100,pitch,cells},reg:{edges:[],box:[0,0,w,d+deep],local,ring,frame:{local:(x,z)=>[x,z],localDir:(x,z)=>[x,z]}},f:{seed,area:1100,region:{lat,lon},fix:[0,0],zone:{campus:'u'}},campus:c},c);
+};
+const share=(o,say,n=400)=>{let k=0;for (let i=0;i<n;i++) if (say(oldHall(i*7919+3,o))) k++;return k/n;};
+test('round heads: a quarter of the old halls in the Northeast and West, a sixth elsewhere, over the ground floor or the top one, and the wall stays whole',()=>{
+  const ne=share({lat:42,lon:-72},q=>q.round),south=share({},q=>q.round);assert.ok(ne>.18 && ne<.32,String(ne));assert.ok(south>.1 && south<.23,String(south));assert.equal(share({age:'mid'},q=>q.round,60),0);
+  const seen=new Set();
+  for (let i=0;i<300;i++) {const look=oldHall(i*7919+3,{lat:42,lon:-72});if (!look.round) continue;seen.add(look.round);
+    const w=campusWall(look,{len:40,y0:0,y1:12,body:12,role:'front',ground:true,crown:true,main:false,open:true,long:60}),A=w.fields.filter(f=>f.arch),W=w.fields.filter(f=>f.style===12);
+    assert.ok(A.length,look.round);assert.ok(A.every(f=>f.style===12));assert.ok(A.length<W.length);
+    assert.ok(Math.abs(w.fields.filter(f=>!f.o).reduce((n,f)=>n+(f.b-f.a)*(f.hi-f.lo),0)-480)<.5);}
+  assert.equal(seen.size,2);
+});
+test('the middle of a front under a hipped roof can stand forward under a gable that runs back into the roof',()=>{
+  const look=oldHall(7919*4+3),wall=middle=>campusWall(look,{len:60,y0:0,y1:12,body:12,role:'front',ground:true,crown:true,pitched:true,main:true,open:true,door:30,middle,long:60});
+  const plain=wall(0),low=wall(.3),steep=wall(.7);
+  assert.ok(!plain.forward?.gable || plain.forward.arch);assert.ok(low.forward.gable>1 && low.forward.back>steep.forward.back);assert.ok(low.forward.back<=12 && steep.forward.back*.7>=1+steep.forward.gable-.1);assert.equal(low.letters ?? null,null);
+  assert.ok(Math.abs(low.fields.filter(f=>!f.o).reduce((n,f)=>n+(f.b-f.a)*(f.hi-f.lo),0)-720)<.5,'one wall, not two');
+});
+test('the middle of an old hall that steps out as high as the hall has flat piers of stone and a gable, by the survey alone',()=>{
+  // Forty metres by sixteen, twelve of them four metres forward to the north.
+  const ring=[[0,0],[14,0],[14,-4],[26,-4],[26,0],[40,0],[40,16],[0,16]],cols=20,rows=10,hall=(high,o={})=>{
+    const y=Float32Array.from({length:cols*rows},(_,j)=>{const x=(j%cols+.5)*2,z=-4+(Math.floor(j/cols)+.5)*2;return z>0?112:x>14 && x<26?100+high:NaN;});
+    const r={reg:{ring,local:ring,box:[0,-4,40,16],frame:{local:(x,z)=>[x,z],localDir:(x,z)=>[x,z]}},obs:{ground:100,pitch:10,cells:{x0:0,z0:-4,step:2,cols,y}},front:0,campus:{age:'old',use:'class',sure:.8,h:12,way:{i:6,s:20,x:20,z:16,nx:0,nz:1,more:[{i:2,s:3,x:17,z:-4,nx:0,nz:-1}]},...o}};
+    middleBay(r);return r;
+  };
+  const r=hall(12);
+  assert.deepEqual(r.campus.bay,{i:2,deep:4,wide:12});assert.equal(r.front,3);assert.equal(r.campus.way.s,6);assert.equal(r.campus.way.x,20);assert.deepEqual(r.campus.way.more.map(d=>d.i),[6]);
+  for (const q of [hall(5),hall(15),hall(12,{age:'mid'}),hall(12,{use:'arts'}),hall(12,{sure:.3}),hall(12,{way:{i:6,s:20,x:20,z:16,nx:0,nz:1}})]) assert.equal(q.campus.bay,undefined);
+  for (const [len,h,pitched] of [[7,12,false],[8,9,false],[12,9,false],[12,13,true],[20,17,false]]) {
+    const look=oldHall(7919*4+3),at=bay=>campusWall(look,{len,y0:0,y1:h,body:h,role:'front',ground:true,crown:true,pitched,main:true,open:true,door:len/2,middle:.4,long:60,bay}),on=at(4),off=at(0),say=[len,h,pitched].join(),piers=on.trims.filter(t=>t.hi-t.lo>3);
+    assert.ok(piers.length>1 && piers.every(t=>t.a>=-.01 && t.b<=len+.01 && t.hi<h),say);assert.equal(piers.length%2,0,say);
+    assert.ok(piers.every(t=>len/2<t.a-.9 || len/2>t.b+.9),`${say}: the door stands between two piers`);
+    assert.ok(on.forward.gable>1 && on.forward.back>=4,say);
+    const wide=l=>l.fields.filter(f=>!f.o).reduce((n,f)=>n+(f.b-f.a)*(f.hi-f.lo),0);assert.ok(Math.abs(wide(on)-len*h)<.5 && Math.abs(wide(off)-len*h)<.5,say);
+  }
 });

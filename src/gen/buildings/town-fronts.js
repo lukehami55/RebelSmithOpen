@@ -48,30 +48,28 @@ const limestone=rgb('#d6c6ad'),stone=[FINISH.concrete,0];
 
 // A square lantern over the existing opening. The lower piers return to
 // the wall on either side, leaving the threshold and any steps exposed.
-export function entryTower(sink,e,{cap,peak},base,lintel,colour,far=false) {
-  const T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim');
+export function entryTower(sink,e,{cap,peak},base,lintel,colour) {
+  const T=sink.buf('bldgTrim');
   const s=e.len/2,F=(u,y,d)=>e.F(s+u,y,d),w=2.32,d=.9,back=d-2*w;
   const trim=mix(colour,limestone,.78),head=lintel+.58;
-  const x=far?[0,0,0,0]:stone;
-  box(T,F,-w,w,far?base:lintel,cap,back,d,colour,x,'ud');
-  if (!far) {
-    for (const k of [-1,1]) {
+  const x=stone;
+  box(T,F,-w,w,lintel,cap,back,d,colour,x,'ud');
+  for (const k of [-1,1]) {
       const c=k*(w-.34);
       box(T,F,c-.34,c+.34,base,cap-.2,0,d+.09,trim,stone,'bud');
     }
-    box(T,F,-w,w,lintel,head,.01,d+.16,limestone,stone,'b');
-    box(T,F,-w-.12,w+.12,cap-.23,cap,back-.12,d+.21,trim,stone,'u');
-    const y=(head+cap)/2;
-    if (cap-head>1.9) {
-      const r=Math.min(.68,(cap-head)*.23);
-      for (let i=0;i<10;i++) {
-        const a=i*Math.PI/5,b=(i+1)*Math.PI/5;
-        polygon(T,[F(0,y,d+.1),F(r*Math.cos(a),y+r*Math.sin(a),d+.05),F(r*Math.cos(b),y+r*Math.sin(b),d+.05)],limestone,null,stone);
-      }
+  box(T,F,-w,w,lintel,head,.01,d+.16,limestone,stone,'b');
+  box(T,F,-w-.12,w+.12,cap-.23,cap,back-.12,d+.21,trim,stone,'u');
+  const y=(head+cap)/2;
+  if (cap-head>1.9) {
+    const r=Math.min(.68,(cap-head)*.23);
+    for (let i=0;i<10;i++) {
+      const a=i*Math.PI/5,b=(i+1)*Math.PI/5;
+      polygon(T,[F(0,y,d+.1),F(r*Math.cos(a),y+r*Math.sin(a),d+.05),F(r*Math.cos(b),y+r*Math.sin(b),d+.05)],limestone,null,stone);
     }
   }
   const roof=rgb('#535359'),apex=F(0,peak,d-w),h=w+.12;
   const corners=[F(-h,cap,d+.12),F(h,cap,d+.12),F(h,cap,back-.12),F(-h,cap,back-.12)];
-  for (let i=0;i<4;i++) polygon(T,[corners[i],corners[(i+1)%4],apex],roof,null,far?[0,0,0,2]:[FINISH.metal,0]);
+  for (let i=0;i<4;i++) polygon(T,[corners[i],corners[(i+1)%4],apex],roof,null,[FINISH.metal,0]);
   return {s,hw:w,frame:limestone,fascia:.58,top:head,depth:d+.16,tower:true};
 }

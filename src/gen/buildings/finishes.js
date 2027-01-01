@@ -1,5 +1,5 @@
 // Wall and roof finishes of every class, from the palettes. Draws only from the
-// building's own finish stream, so near and far shells always agree.
+// building's own finish stream.
 import {hashPoint,hashString,rng,pick,weighted} from '../../core/rng.js';
 import {isSchool} from './classrooms.js';
 import {townFinish} from './town-walls.js';
@@ -107,7 +107,7 @@ export function towerUse(p) {
     for (const w of name) if (w.length>2 && !/^(the|hotel|inn|resort|motel)$/.test(w) && words.has(w)) hits++;
     return hits>=2;
   })) return 'hotel';
-  if (/^(apartments?|residential|dormitory|condo)/.test(b.kind)) return 'residential';
+  if (/^(apartments?|residential|dormitory|condo)/.test(b.kind) || p.kind==='apartment') return 'residential';
   if (/^(school|university|college|library|civic|public|government)$/.test(b.kind)) return 'public';
   if (zone?.medical && p.f.area>700 && !/^(retail|commercial|parking)$/.test(b.kind)) return 'medical';
   if (zone?.education && p.f.area>420 && !b.kind) return 'public';

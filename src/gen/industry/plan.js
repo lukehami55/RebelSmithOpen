@@ -3,7 +3,7 @@ import {fixedOf} from '../../core/fixed.js';
 import {hashPoint} from '../../core/rng.js';
 import {contains,extent,overlaps} from '../../data/geography.js';
 import {project} from '../../core/line.js';
-import {grow,insideShape,rectFrame} from '../recreation/geometry.js';
+import {grow,insideShape} from '../recreation/geometry.js';
 import {runFence} from '../recreation/fence.js';
 import {at,piece,ringOf,vehicleSlot} from './recipe.js';
 import {specs,paints,liveries,workPaint} from './spec.js';

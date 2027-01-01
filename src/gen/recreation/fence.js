@@ -1,5 +1,4 @@
 // Fence runs as data: a run is a list of evenly spaced posts and the panels between them.
-import {lineDistance} from './geometry.js';
 
 /** Panel length and look of every fence in the kits. */
 export const FENCES={
@@ -58,6 +57,3 @@ export function runFence({points,style='chain',height=FENCES[style].height,colou
   });
   return {style,height,colour,spans,posts:[...ends.values()],gates};
 }
-
-/** A skip test: true within `reach` of any of these polylines. */
-export const nearLines=(lines,reach)=>(x,z)=>lines.some(l=>lineDistance(x,z,l)<reach);

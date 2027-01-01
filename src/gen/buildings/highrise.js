@@ -6,7 +6,6 @@ import {coveredAt} from './covers.js';
 import {gradeAlong} from './site.js';
 import {buildGarage} from '../garages/build.js';
 import {box,polygon,post} from './mesh.js';
-import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
 import {awning,groundAtFront,mainFront} from './retail.js';
 import {against,lettering,ownName} from './signs.js';
@@ -31,7 +30,7 @@ export function baseGround(p,tile,plan) {
   return {...g,parent};
 }
 
-/** Rows of windows over the podium (near and far alike): the planned storeys, less the one the podium is, where that gives a floor height
+/** Rows of windows over the podium: the planned storeys, less the one the podium is, where that gives a floor height
  *  a building has (2.3..5.5 m); else as many as the finish's floor height fills. */
 export function bodyLevels(p,span,podium,floorH,ground) {
   const planned=(p.massing.storeys ?? 0)-(podium?1:0),fh=span/planned;
@@ -128,13 +127,13 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
 /** Nothing built stands just before a face (a neighbour, a wing of its own, its own footing down a slope): its name may go on it. */
 const clearBefore=(e,tile)=>[.15,.35,.5,.65,.85].every(f=>[1.6,3.2].every(o=>tile.surfaceAt?.(...e.at(e.len*f,o))!=='building'));
 
-/** A named tower carries its name at the top, on a solid band in place of its highest windows, clear of coping and piers: its depth (0: none). Shared with the far shell. */
+/** A named tower carries its name at the top, on a solid band in place of its highest windows, clear of coping and piers: its depth (0: none). */
 export function crownOf(p,height,fh,ground) {
   const brand=p.brand?recipeById(p.brand):null;
   return (brand?.text || ownName(p)) && ground && height>=45?Math.min(7,Math.max(3.4,fh*1.6)):0;
 }
 
-/** Screened plant on taller blocks: shared with the far shell. */
+/** Screened plant on taller blocks. */
 export function penthouse(p,height) {
   const {reg}=p,ring=reg.ring,c=centroid(ring);
   if (Math.abs(area(ring))<260 || height<16 || !inside(...c,ring)) return null;
@@ -145,22 +144,20 @@ export function penthouse(p,height) {
   return {u,v,w,d,rise:2.2+Math.min(3,height*.03),code:(p.seed&1)?WALL.metal:WALL.panel,colour:mix(p.finish.colour,[.4,.4,.4],.5)};
 }
 
-// The deck planner reserves the same square as the near and far shells.
+// The deck planner reserves the same square as the tank is drawn on.
 // Stave barrel with compression hoops, four steel legs and a conical cap.
-export function drawWaterTank(sink,p,plant,y,far=false) {
+export function drawWaterTank(sink,p,plant,y) {
   const [x,z]=p.reg.frame.world(plant.u,plant.v);
-  const mesh=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim');
-  const plain=[0,0,0,0],metal=far?plain:[FINISH.metal,0],wood=far?plain:[FINISH.wood,0];
+  const mesh=sink.buf('bldgTrim');
+  const metal=[FINISH.metal,0],wood=[FINISH.wood,0];
   const iron=[.09,.095,.096],base=y+1.65,top=y+5.75;
   for (const dx of [-1,1]) for (const dz of [-1,1])
     post(mesh,x+dx,z+dz,y,base,.12,.12,4,iron,metal,false);
   post(mesh,x,z,base-.18,base,1.92,1.92,12,iron,metal,false);
   post(mesh,x,z,base,top,1.82,1.82,12,[.27,.175,.105],wood,false);
   post(mesh,x,z,top,top+.96,2.02,0,12,iron,metal,false);
-  if (!far) {
-    for (const h of [.22,1.27,2.52,3.91]) post(mesh,x,z,base+h,base+h+.07,1.85,1.85,12,iron,metal,false);
-    sink.colliders.push({type:'prism',ring:rectangle(x,z,3.6,3.6),y0:base-.18,y1:top+.96,kind:'building'});
-  }
+  for (const h of [.22,1.27,2.52,3.91]) post(mesh,x,z,base+h,base+h+.07,1.85,1.85,12,iron,metal,false);
+  sink.colliders.push({type:'prism',ring:rectangle(x,z,3.6,3.6),y0:base-.18,y1:top+.96,kind:'building'});
 }
 
 // In the middle of a city the street wall is shops from corner to corner, whatever is upstairs, with the lobby between

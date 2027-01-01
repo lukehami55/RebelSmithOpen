@@ -10,6 +10,8 @@ import {CODE} from './kinds.js';
 import {SHORE} from './shore.js';
 import {deckBoxes,underBridge} from './docks.js';
 import {inLaunch,launchLanes} from './launch.js';
+import {clearOf} from './brink.js';
+import {fallsOf} from './falls.js';
 
 // length, beam, water needed, freeboard for the collider. Hulls point along +z.
 export const BOATS={
@@ -89,7 +91,7 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
   const fingers=docks.filter(d=>d.mapped && d.points && !d.rail && !d.launch).flatMap(d=>segments.get(d));
   const areas=docks.filter(d=>d.outer);
   // Clear the slab and room to float off the trailer, even at a busy marina.
-  const lanes=launchLanes(tile);
+  const lanes=launchLanes(tile),{brinks}=fallsOf(tile,plan);
   solids.push(...lanes);
   /** Places a boat if it floats, fits and is owned. */
   const moor=(kind,x,z,yaw,{dy=0,bob=1,gap=.25,random}={})=>{
@@ -99,7 +101,7 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
     if (x<w-12 || z<n-12 || x>=e+12 || z>=s+12) return false;
     if (dy>0) {box.hv=1.6*(size.b/2.4+.14);box.hu*=1.04;}
     const level=plan.level(x,z);
-    if (!Number.isFinite(level) || areas.some(d=>insideShape(x,z,d))) return false;
+    if (!Number.isFinite(level) || clearOf(brinks,x,z)<0 || areas.some(d=>insideShape(x,z,d))) return false;
     for (const [u,v] of [[0,0],[.5,0],[-.5,0],[0,.5],[0,-.5],[.4,.4],[-.4,.4],[.4,-.4],[-.4,-.4]]) {
       const px=x+ux*u*size.l-uz*v*size.b,pz=z+uz*u*size.l+ux*v*size.b;
       if (!(plan.distance(px,pz)<-.5 && level-bed(px,pz)>=size.draft && Math.abs(plan.level(px,pz)-level)<.22)) return false;

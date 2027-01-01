@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {area,frame,inside} from './poly.js';
-import {partFloor,buildParts,farParts,planParts,partsOf} from './parts.js';
+import {partFloor,buildParts,planParts,partsOf} from './parts.js';
 import {planServiceCourts,divisionCaps,courtStock} from './service-courts.js';
 import {roofLevels} from './massroof.js';
 import {Sink} from './mesh.js';
@@ -37,6 +37,14 @@ test('an open loading court retains both returns, two wing seams, a drive and un
   const blocked=new Sink();courtStock(blocked,p,ground(()=> 'driveway'));assert.equal(blocked.colliders.length,0);
 });
 
+test('on a roof at two heights a division ends where its part ends, and one beside the part is not drawn over it',()=>{
+  const ring=[[0,0],[40,0],[40,12],[39,12],[39,26],[0,26]],p=building(ring,'mainstreet'),caps=part=>{const s=new Sink();divisionCaps(s,p,7,[],part);return [...s.buf('bldgTrim').p.subarray(0,s.buf('bldgTrim').count*3)].filter((_,i)=>i%3===0);};
+  p.face.links.add({});planServiceCourts([p],ground());
+  const all=caps(null),half=caps([[0,0],[20,0],[20,26],[0,26]]);
+  assert.ok(all.length && Math.max(...all)>35);
+  assert.ok(half.length && Math.max(...half)<20.2);
+  assert.equal(caps([[0,0],[40,0],[40,9],[0,9]]).length,0);
+});
 test('shared frontage jogs split the roof without erasing floor area or placing a cap through a fixture',()=>{
   const ring=[[0,0],[40,0],[40,12],[39,12],[39,26],[0,26]],p=building(ring,'mainstreet');
   planServiceCourts([p],ground());assert.ok(!p.f.roofBreaks);
@@ -73,7 +81,7 @@ test('surveyed roof boxes never bridge a light well or the open side of a U',()=
   const {raised}=roofLevels(p);assert.equal(raised.length,1);assert.equal(raised[0].u,36);
 });
 
-test('independent east and west roof reads agree on the seam regardless of far and near build order',()=>{
+test('independent east and west roof reads agree on the seam whichever is built first',()=>{
   const make=()=>{
     const p=building(rectangle(256,16,64,32),'tower');
     p.parts={masses:true,ground:100,top:40,body:20,style:'tower',solids:[level(rectangle(256,16,64,32),20,'base'),level(rectangle(256,16,20,14),40,'upper')]};
@@ -127,12 +135,10 @@ test('a raised tower crown keeps the same rim in both shells and fits paired coo
     assert.ok(!bank.some(o=>o!==q && overlapsRect(o,q)));
     assert.ok(decks.some(k=>Math.abs(k.y-q.y)<.4 && fits(q.x,q.z,q.w,q.d,q.angle,k.outer,k.holes,1)));
   }
-  for (const far of [true,false]) {
-    const sink=new Sink();
-    if (far) farParts(sink,p,t,{farWall:(_,c)=>c,farRoof:(_,c)=>c});else buildParts(sink,p,t,{});
-    const ys=sink.output().meshes.flatMap(m=>Array.from(m.position).filter((_,i)=>i%3===1));
-    assert.ok(ys.some(y=>Math.abs(y-d.y)<.01) && ys.some(y=>Math.abs(y-116.04)<.01));
-  }
+  const sink=new Sink();
+  buildParts(sink,p,t,{});
+  const ys=sink.output().meshes.flatMap(m=>Array.from(m.position).filter((_,i)=>i%3===1));
+  assert.ok(ys.some(y=>Math.abs(y-d.y)<.01) && ys.some(y=>Math.abs(y-116.04)<.01));
 });
 
 test('formal grounds follow the entrance, admit rear access and stop at the road and stall bank',()=>{
@@ -144,4 +150,15 @@ test('formal grounds follow the entrance, admit rear access and stop at the road
   assert.ok(sink.colliders.every(c=>c.ring.every(([x,z])=>x<=31 && z<=35 && Math.abs(x)>8)));
   const order=wingOrder(28,26);
   assert.ok(order.n>=5 && order.rows===3 && Math.abs(order.floor*order.rows+order.ent+order.base-26)<.001);
+});
+
+test('nothing stands above the one deck of a low trade, however high the survey saw the building',()=>{
+  for (const [trade,top] of [['bank',7],['dealer',8.5],['autoshop',6.5],['carwash',7]]) for (const kind of ['office','retail','mainstreet']) {
+    const p=building(rectangle(0,0,34,24),kind),t=ground();
+    Object.assign(p,{trade,massing:{storeys:4,height:16.8,seen:true},obs:{good:true,flat:true,ground:0,eave:16.8,ridge:16.8,planes:[],levels:[{y:12,area:90,u:0,v:0,w:10,d:9}]},lift:0});p.f.height=16.8;p.f.zone={};
+    t.buildingPlan={buildings:[p],frontage:[]};
+    const decks=decksOf(p,t);
+    assert.equal(decks.length,1,`${trade} ${kind}`);
+    assert.ok(decks[0].y<=top && decks[0].y>3,`${trade} ${kind} ${decks[0].y}`);
+  }
 });

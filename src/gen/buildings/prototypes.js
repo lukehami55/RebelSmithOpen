@@ -171,7 +171,6 @@ export function createBuildingPrototypes() {
     bldgWireA:{...one(wire(2.2),'bldgPropLarge',520,false),wire:true},bldgWireB:{...one(wire(4.6),'bldgPropLarge',520,false),wire:true},bldgWireC:{...one(wire(8.5),'bldgPropLarge',520,false),wire:true},
   };
 }
-export const createBuildingsPrototypes=createBuildingPrototypes;
 
 /** The same parts in the shape render/instancer.js takes: {[kind]: {geometry, material, range, castShadow}}. */
 export function createBuildingKinds(materials) {

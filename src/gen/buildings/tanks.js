@@ -1,5 +1,5 @@
 // Round things: grain bins, concrete and glazed silos, water standpipes, oil tanks. What stands there is told by how slender it is and by
-// the land around it, so the near and the far shell agree. Silos mapped as points or works (../landmarks) are drawn by it too.
+// the land around it. Silos mapped as points or works (../landmarks) are drawn by it too.
 import {post,polygon} from './mesh.js';
 import {gradeAlong} from './site.js';
 import {centroid} from './poly.js';
@@ -92,9 +92,3 @@ export function drawRound(sink,x,z,g,q,seed) {
   sink.colliders.push({type:'cylinder',x,z,r,y0:g-1,y1:g+h,kind:'building',material:q.trade==='silo' && !q.glazed?'concrete':'metal'});
 }
 
-/** The same outline and colours, sixteen sides round and nothing on them. */
-export function farTank(sink,p,tile) {
-  const g=gradeAlong(tile,p.reg.ring),[x,z]=centroid(p.reg.ring),q=tankForm(p),b=sink.buf('bldgFar','far',false),plain=[0,0,0,0];
-  post(b,x,z,g.lo-.4,g.lo+q.h,q.r,q.r,16,q.trade==='bin'?scale(q.colour,.95):q.colour,plain,false);
-  tankCap(b,x,z,g.lo+q.h,q,{n:16,extra:plain});
-}

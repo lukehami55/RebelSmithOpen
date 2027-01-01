@@ -6,7 +6,7 @@ import {frontRecipe} from './generation.js';
 import {assignPlaces,recipeFor} from './match.js';
 import {siteLines} from './site-sign.js';
 import {roofTint} from '../buildings/roofcolour.js';
-import {planBuildings,generateBuildings,generateFarBuildings} from '../buildings/index.js';
+import {planBuildings,generateBuildings} from '../buildings/index.js';
 import {styleOfSign} from '../buildings/shopfront.js';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
 
@@ -108,17 +108,17 @@ test('an open passage leaves the remaining solid shopfront available',()=>{
   assert.ok(meta.signs.some(s=>s.text==="Culver's"));
 });
 
-test('both building shells carry the same mansard crest',()=>{
+test('a mansard shop carries its crest all along the end walls',()=>{
   const t=store("Culver's",'fast_food',24,18);
   t.buildingPlan=planBuildings(t);
   assert.equal(t.buildingPlan.byId.get('shop').finish.form,'mansard');
-  const near=generateBuildings(t),far=generateFarBuildings(t);
-  assert.deepEqual([...near.meta.errors,...far.meta.errors],[]);
-  const roof=near.meshes.find(m=>m.material==='bldgRoof'),shell=far.meshes.find(m=>m.material==='bldgFar');
+  const out=generateBuildings(t);
+  assert.deepEqual(out.meta.errors,[]);
+  const roof=out.meshes.find(m=>m.material==='bldgRoof');
   // Measure only the roof at the end walls. The porch gable projects
-  // above the skirt and is detail on the near shell.
-  const crest=m=>Math.max(...m.position.filter((_,i)=>i%3===1 && Math.abs(m.position[i-1])>8));
-  assert.ok(Math.abs(crest(roof)-crest(shell))<.01);
+  // above the skirt.
+  const crest=side=>Math.max(...roof.position.filter((_,i)=>i%3===1 && roof.position[i-1]*side>8));
+  assert.ok(crest(1)>5 && Math.abs(crest(1)-crest(-1))<.01);
 });
 
 test('a narrow red apron survives a dominant cool shadow only on compact older pizza pads',()=>{
@@ -134,7 +134,7 @@ test('a narrow red apron survives a dominant cool shadow only on compact older p
     assert.equal(finish('pizzahut',{area:205,tint,...o}).finish.form,'parapet');
 });
 
-test('a blue seam roof wraps a passage with a common near and far crest',()=>{
+test('a blue seam roof wraps a passage under one crest',()=>{
   const t=store("Culver's",'fast_food',28,18),b=t.vectors.buildings[0];
   b.height=6.5;
   b.passages=[rectangle(5,26,-7,0)];
@@ -142,9 +142,7 @@ test('a blue seam roof wraps a passage with a common near and far crest',()=>{
   t.buildingPlan=planBuildings(t);
   const p=t.buildingPlan.byId.get('shop'),over=p.parts.solids.find(s=>s.over);
   assert.ok(over.skirt && over.y0>=4.5);
-  for (const [out,material] of [[generateBuildings(t),'bldgRoof'],[generateFarBuildings(t),'bldgFar']]) {
-    assert.deepEqual(out.meta.errors,[]);
-    const m=out.meshes.find(m=>m.material===material);
-    assert.ok(Math.abs(Math.max(...m.position.filter((_,i)=>i%3===1))-6.54)<.02);
-  }
+  const out=generateBuildings(t),m=out.meshes.find(m=>m.material==='bldgRoof');
+  assert.deepEqual(out.meta.errors,[]);
+  assert.ok(Math.abs(Math.max(...m.position.filter((_,i)=>i%3===1))-6.54)<.02);
 });

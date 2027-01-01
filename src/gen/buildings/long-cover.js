@@ -11,7 +11,7 @@ const KINDS=[[5,'flat','#34363a',2.1,3.05,0,.3],[2,'flat','#8d9092',2.1,3.05,0,.
 /** How many street walls of three fronts or more have one, of 100. */
 const SHARE=22;
 
-/** -> {runs:[{e, a, b (how far its outer edge goes past either end)}], kind, colour, d, y, rise, lip} or null; near and far draw the same. */
+/** -> {runs:[{e, a, b (how far its outer edge goes past either end)}], kind, colour, d, y, rise, lip} or null. */
 export function longCover(p,edges,{floor,top},tile) {
   const main=p.finish.main,f=main.fronts[0],n=(p.seed*7+(p.f.seed>>>3))%100;
   if (n>=SHARE || p.gallery || p.auditorium || p.wharf || f.look==='adobe' || top-floor<4.4 || !tile.surfaceAt) return null;
@@ -51,4 +51,3 @@ export function drawLongCover(sink,q) {
     for (const m of [.02,-.02]) polygon(N,[e.F(s-m,y,q.d-.14),e.F(s+m,y,q.d-.14),e.F(s+m,y+1.16,.05),e.F(s-m,y+1.16,.05)],[.08,.08,.08],null,[FINISH.metal,FADE.trim]);
   }
 }
-export const farLongCover=(q,emit)=>pieces(q,emit);

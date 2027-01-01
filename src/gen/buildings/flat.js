@@ -31,12 +31,12 @@ export function wallQuad(sink,e,s0,s1,y0,y1,code,colour,seed,{top=y1,floor=y0,o=
     (_,i)=>[i===0 || i===3?s0:s1,(i<2?y0:y1)-floor],(_,i)=>[Math.max(0,top-(i<2?y0:y1)),code*256+seed]);
 }
 /** Window-grid wall. Bays are fitted so every wall ends on a whole bay. */
-export function facadeQuad(sink,e,s0,s1,y0,y1,{floorH,bay,style,colour,seed,base=y0},lod='all',height=y1-base) {
+export function facadeQuad(sink,e,s0,s1,y0,y1,{floorH,bay,style,colour,seed,base=y0},height=y1-base) {
   const len=s1-s0,n=Math.max(1,Math.round(len/bay));
   if (len<.05 || y1-y0<.05) return;
-  if (len<bay*.55 && lod==='all') return wallQuad(sink,e,s0,s1,y0,y1,CLAD_WALL[Math.floor(style/16)] ?? WALL.stucco,colour,seed,{floor:base});
+  if (len<bay*.55) return wallQuad(sink,e,s0,s1,y0,y1,CLAD_WALL[Math.floor(style/16)] ?? WALL.stucco,colour,seed,{floor:base});
   const x=[floorH,height,len/n,style*256+seed];
-  polygon(lod==='all'?sink.buf('bldgFacade'):sink.buf('bldgFacade','far',false),[e.F(s0,y0),e.F(s1,y0),e.F(s1,y1),e.F(s0,y1)],colour,
+  polygon(sink.buf('bldgFacade'),[e.F(s0,y0),e.F(s1,y0),e.F(s1,y1),e.F(s0,y1)],colour,
     (_,i)=>[i===0 || i===3?0:n,(i<2?y0:y1)-base],x);
 }
 export const CLAD_WALL=[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete];
@@ -139,26 +139,26 @@ export function coveredByRoofPiece(pieces,ring,y,x,z) {
 }
 /** Is this the glass over a mall's walk? No unit stands on it. */
 export const underGlass=(p,x,z)=>Boolean(p.roofGlass?.some(g=>Math.hypot(g.x-x,g.z-z)<g.r));
-export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,avoid=[]}={}) {
+export function rooftopUnits(sink,p,ring,y,random,{per=260,max=14,min=1,size=1,avoid=[],holes=p.b.holes ?? []}={}) {
   const A=Math.abs(area(ring));
   if (A<55) return;
   const frame=p.reg.frame,count=Math.min(max,Math.max(min,Math.round(A/per)));
   const seams=p.f?.roofBreaks;
-  if (seams) divisionCaps(sink,p,y,avoid);
+  if (seams) divisionCaps(sink,p,y,avoid,p.steps && ring);
   const emit=(kind,x,y,z,...args)=>{
     if (seams?.some(q=>overlapsRect(q,{x,z,w:args[1],d:args[3],angle:-args[0]},.35))) return;
     if (p.roofPhoto && !p.roofPhoto.color(x,z) || underGlass(p,x,z)) return;
     if (p.deferredUnits) p.deferredUnits.push({kind,x,y,z,args,ring});
     else if (!coveredByRoofPiece(p.roofPieces,ring,y,x,z)) sink.instance(kind,x,y,z,...args);
   };
-  const margin=Math.min(3.2,Math.sqrt(A)*.16),spots=roofSpots(ring,frame,random,{count,margin,avoid,holes:p.b.holes ?? [],loose:.14});
+  const margin=Math.min(3.2,Math.sqrt(A)*.16),spots=roofSpots(ring,frame,random,{count,margin,avoid,holes,loose:.14});
   const yaw=-frame.angle+(random()<.5?0:Math.PI/2);
   const tint=.85+random()*.3,hall=A>2600?1.55:A>700?1.25:1,c=Math.cos(yaw),q=Math.sin(yaw),duct=[tint*.62,tint*.63,tint*.62];
   // The supply duct out of a unit's end and down through a curb of its own.
   const run=(x,z,k)=>{
     if (p.deferredUnits || seams || p.roofPieces?.length || underGlass(p,x,z)) return;
     const F=(s,h,o)=>[x+c*s+q*o,y+h,z-q*s+c*o],reach=k*(1.9+hall*.9),[ex,,ez]=F(reach+.5,0,0);
-    if (!inside(ex,ez,ring) || edgeDistance(ex,ez,ring)<1 || (p.b.holes ?? []).some(h=>inside(ex,ez,h))) return;
+    if (!inside(ex,ez,ring) || edgeDistance(ex,ez,ring)<1 || holes.some(h=>inside(ex,ez,h))) return;
     const b=sink.near('bldgTrim',FADE.trim),m=[FINISH.metal,FADE.trim];
     box(b,F,k*1.08,reach,.34*k,.86*k,-.3*k,.3*k,duct,m,'l');
     box(b,F,reach-.5*k,reach+.12,0,.34*k,-.36*k,.36*k,duct,m,'ud');

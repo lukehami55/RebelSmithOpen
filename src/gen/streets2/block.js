@@ -16,7 +16,6 @@ export function streetsMode(assetBase,options={}) {
   mode=options.streets==='old'?'old':'tags';
   url=new URL('streets/osm2streets-251002.wasm',assetBase).href;
 }
-export const streetsOn=()=>mode==='tags';
 /** Loads the engine (once per worker) when streets are planned by it. */
 export const streetsReady=()=>mode==='tags'?loadEngine(url):Promise.resolve(false);
 
