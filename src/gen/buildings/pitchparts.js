@@ -107,8 +107,8 @@ const steep=planes=>planes.reduce((n,p)=>n+(p.pitch>=STEEP?p.area:0),0),sum=plan
 const middle=list=>list.sort((a,b)=>a-b)[list.length>>1];
 const high=(solids,u,v)=>{let h=-Infinity;for (const s of solids) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));return h;};
 
-/** r: a building's record. -> parts as massParts gives them, some with `pitch` {solids, eave, frame: [cx, cz, angle]} (a finished plan is plain data), or null where it stays as it is. now(u,v): height over the ground of what would be built else. */
-export function pitchedParts(r,now) {
+/** r: a building's record. -> parts as massParts gives them, some with `pitch` {solids, eave, frame: [cx, cz, angle]} (a finished plan is plain data), or null where it stays as it is. now(u,v): height over the ground of what would be built else. least, loss: how far off that is at the least, and what share of the slopes may go, for any cut to be worth its making. */
+export function pitchedParts(r,now,least=0,loss=1) {
   const {b,reg,obs}=r,{frame}=reg,{cells,ground}=obs ?? {};
   if (!cells || !obs.good) return null;
   const lattice=roofLattice(cells,frame,b.outer,b.holes ?? []);
@@ -137,15 +137,25 @@ export function pitchedParts(r,now) {
   const all=polygonRegion([{outer:reg.ring,holes:b.holes ?? []}]),met=(ring,list)=>list.filter(p=>inside(...frame.world(p.u,p.v),ring));
   const solids=shapeParts(groups.map(l=>({y:l.y+ground,region:regionIn(all,frame,l.rects)})),ground,STOREY,q=>met(q.ring,seen).length>=met(q.ring,lattice).length*.5);
   if (!solids) return null;
-  let was=0,is=0,count=0,kept=0,lost=0,slopes=0;
+  let was=0,is=0,count=0,kept=0,lost=0,slopes=0,steeps=0,gone=0;
+  const list=[];
   for (const s of solids) {
     // Along the outline the survey met wall and roof in one cell: those say little of the roof.
     const all=met(s.ring,seen).filter(p=>!s.holes.some(h=>inside(...frame.world(p.u,p.v),h))),core=all.filter(p=>!p.rim),own=core.length<12?all:core;
     if (own.length<4) return null;
-    const planes=seenOf(own,obs.planes,step),up=steep(planes),deck=middle(own.map(p=>p.y));
+    const planes=seenOf(own,obs.planes,step),up=steep(planes),sloped=up>.45*sum(planes) && !s.holes.length;
+    list.push({s,own,planes,up,sloped});
+    steeps+=up;if (!sloped) gone+=up;
+  }
+  // Roofs are dear to fit: first whether there is anything to win.
+  if (gone>loss*steeps || list.every(q=>!q.sloped)) return null;
+  for (const {own} of list) for (const p of own) {count++;was+=Math.min(FAR,Math.abs(now(p.u,p.v)-p.y));}
+  if (was<=least*count) return null;
+  for (const {s,own,planes,up,sloped:may} of list) {
+    const deck=middle(own.map(p=>p.y));
     s.y1=Math.max(3,deck+.55);
     let top=()=>deck;
-    if (up>.45*sum(planes) && !s.holes.length) {
+    if (may) {
       const found=formOf(r,s,planes,own);
       if (found) {
         const off=f=>own.reduce((n,p)=>n+Math.min(FAR,Math.abs(f(p.u,p.v)-p.y)),0),sloped=(u,v)=>Math.max(found.eave,high(found.solids,u,v));
@@ -157,7 +167,7 @@ export function pitchedParts(r,now) {
       }
     }
     if (s.pitch) kept+=up;else lost+=up;
-    for (const p of own) {count++;was+=Math.min(FAR,Math.abs(now(p.u,p.v)-p.y));is+=Math.min(FAR,Math.abs(top(p.u,p.v)-p.y));}
+    for (const p of own) is+=Math.min(FAR,Math.abs(top(p.u,p.v)-p.y));
   }
   return {parts:solids,was:was/count,is:is/count,kept,lost,slopes,done:()=>massesOf(shut(solids,frame),frame.angle,ground)};
 }
