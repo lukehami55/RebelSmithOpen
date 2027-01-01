@@ -281,8 +281,8 @@ const outAt=(f,c,t)=>f.half-.12+(c.lip ?? 0)*(1-t)+.68*Math.sqrt(Math.max(0,c.to
 // Past an end that no other piece joins the sheet turns down into what lies beside it, water or bank, so that nobody looks in behind it. It
 // thins out there to the wet rock.
 function columnsOf(f,origin) {
-  const own=f.wild?strands(f,origin):[-1,1].map((k,i)=>({k,tail:0,top:f.tops[i],foot:f.feet[i]})),tail=(c,d)=>({...c,tail:d}),free=f.free ?? [];
-  return [...(free[0]?[tail(own[0],f.wild?3:.9)]:[]),...own,...(free[1]?[tail(own.at(-1),f.wild?3:.9)]:[])];
+  const own=f.wild?strands(f,origin):[-1,1].map((k,i)=>({k,tail:0,top:f.tops[i],foot:f.feet[i]})),tail=(c,d)=>({...c,tail:d}),free=f.free ?? [],far=e=>!f.wild?.9:f.crag && thins(f,e)?.8:3; // (short where no rock stands beside it)
+  return [...(free[0]?[tail(own[0],far(0))]:[]),...own,...(free[1]?[tail(own.at(-1),far(1))]:[])];
 }
 const spot=(f,c,u,tail=c.tail)=>{const a=endOf(f,-1,u,c.k===-1?.03+tail:0),b=endOf(f,1,u,c.k===1?.03+tail:0),t=(c.k+1)/2;return [mix(a[0],b[0],t),mix(a[1],b[1],t)];};
 const owns=(f,[w,n,e,s])=>f.x>=w && f.x<e && f.z>=n && f.z<s;
