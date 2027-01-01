@@ -65,14 +65,17 @@ const once=(p,make)=>{
   fitted.set(p.f,{obs:p.obs,kind:p.kind,front:p.front,solids});
   return solids;
 };
-/** Roof of a garage or shed: floor-relative solids, or null where the outline gives no wings. */
-export const outbuildingSolids=p=>once(p,shedRoof);
-function shedRoof(p) {
+/** Roof of a garage or shed on `floor`: solids over it, or null where the outline gives no wings. */
+export const outbuildingSolids=(p,floor)=>once(p,p=>shedRoof(p,floor));
+function shedRoof(p,floor) {
   const {reg,kind,obs}=p,dec=reg.orthogonal?decompose(reg.local):null;
   if (!dec) return null;
   const shed=kind==='shed',h=shed?(p.f.area<14?1.95:2.25):2.6,least=shed?1.95:2.4,r=dec.wings[0].rect,W=r[2]-r[0],D=r[3]-r[1],long=W>=D?'u':'v',o=shed?.15:.3;
   const axis=kind!=='strip-garage' && rng((p.f.seed^0x6a7a)>>>0)()<.75?(p.front%2===1?'v':'u'):long,finish=s=>solid({...s,over:[0,1,2,3].map(k=>k===s.buried?0:o)});
   const solids=dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:i?h-.2:h,slope:Math.min(shed?.5:p.district.pitch,2.4/(Math.min(W,D)/2)),axis,type:p.district.hip>.6?'hip':'gable',storeys:1}));
+  // A level roof as the survey has it: no gable is made up for it.
+  const level=obs?.good && obs.flat?flatMeasured(p,floor ?? obs.ground+(p.lift ?? .1)):0;
+  if (level>1.6 && level<6) return dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:Math.max(least,level)-(i?.02:0),slope:0,axis:long,type:'flat',storeys:1}));
   return asSeen(p,solids,finish,least,o,6);
 }
 /** A barn: one steep body and lower wings; null where the outline is no barn's. */

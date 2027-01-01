@@ -105,8 +105,10 @@ export function classify(f) {
     }
     return 'house';
   }
-  if (zone.industrial) return area<110?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
-  if (zone.education) return area<110?'shed':'school';
+  // Walls of two floors are no shed's, however small the footprint: a home of the campus, a stair tower, a wing of the hall beside it.
+  const low=area<110 && !(f.seen?.good && f.seen.eave>4.6);
+  if (zone.industrial) return low?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
+  if (zone.education) return low?'shed':'school';
   if (zone.commercial || zone.retail || lot.parking>.08 || lot.aisles) {
     if (area<55) return 'shed';
     return retail(f,ratio);

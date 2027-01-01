@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import {generateBuildings,planBuildings} from '../buildings/index.js';
 import {hydrate} from '../buildings/plan.js';
 import {tradeStands} from '../buildings/trades.js';
-import {massing} from '../buildings/classify.js';
+import {classify,massing} from '../buildings/classify.js';
 import {readRoof} from '../buildings/read.js';
 import {frame,inside,edgeDistance} from '../buildings/poly.js';
 import {coverHeight} from '../buildings/covers.js';
 import {flatTop} from '../buildings/residential.js';
-import {flatMeasured} from '../buildings/massroof.js';
+import {flatMeasured,outbuildingSolids} from '../buildings/massroof.js';
 import {claimedByRanges} from '../ranges/read.js';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
 import {decksOf,level} from './decks.js';
@@ -126,4 +126,19 @@ test('an upper floor over part of a flat-roofed home is built, and its roof is w
   assert.equal(decks.length,2);
   for (const [x,y] of [[-4,103.4],[4,106.6]]) assert.ok(over(g.meshes,x,0).some(v=>Math.abs(v-y)<.3),`${x}: ${over(g.meshes,x,0).map(v=>v.toFixed(1))}`);
   assert.ok(Math.abs(decks[1].y-106.6)<.3);
+});
+
+test('a garage or shed with a level roof gets no gable, and lies as high as it was seen',()=>{
+  const of=(kind,eave,flat=true)=>outbuildingSolids({kind,front:0,lift:.34,f:{area:36,seed:7},district:{pitch:.5,hip:0},reg:{orthogonal:true,local:[[-3,-3],[3,-3],[3,3],[-3,3]]},obs:{good:true,flat,ground:100,pitch:0,eave,ridge:eave+.1,dots:[],planes:[]}},100.04);
+  for (const kind of ['shed','garage']) for (const h of [2.8,5.2]) {const [s]=of(kind,h);assert.equal(s.type,'flat');assert.ok(Math.abs(s.eave-(h-.04))<1e-6);}
+  assert.notEqual(of('shed',17)[0].type,'flat','no shed is as tall as that');
+  assert.notEqual(of('shed',2.8,false)[0].type,'flat');
+});
+
+test('walls of two floors are no shed, however small the footprint; a low one stays one',()=>{
+  const f=(zone,eave,good=true)=>({area:60,len:12,wid:5,kind:'',zone:{[zone]:true},near:{touching:0,bigger:true,count:3,medianArea:900},lot:{parking:0,aisles:0},road:{cls:'service'},region:{},height:eave+.5,seen:{good,flat:true,eave,ridge:eave}});
+  assert.equal(classify(f('education',2.8)),'shed');
+  assert.equal(classify(f('education',9)),'school');
+  assert.equal(classify(f('industrial',9)),'warehouse');
+  assert.equal(classify(f('education',9,false)),'shed','without a good survey nothing is known');
 });
