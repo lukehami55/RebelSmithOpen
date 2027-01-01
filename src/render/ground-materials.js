@@ -1069,8 +1069,11 @@ export function createGroundMaterials(textures) {
         vec2 n=vGround.xz*uAnchor.xy+uAnchor.zw;
         // It lies on the stones: their grain shows in it, and tyres and ploughs take it off their tops first, on some stretches half of it.
         mat2 turn=mat2(.921,.389,-.389,.921)/${STONES.size.toFixed(3)};
-        vec4 stone=texture2D(stoneGrain,turn*n);
-        float px=max(length(dFdx(n)),length(dFdy(n))),soft=mix(.02,.3,smoothstep(.002,.03,px)),worn=.75*smoothstep(.35,.8,pNoise(n*.35)*.5+pNoise(n*1.9+3.)*.5);
+        // Worn or not is a yes or no asked of each stone, and a yes or no jumps as the eye creeps: so the grain is read one step coarser than
+        // for a mere shade, and the line between the two is never thinner than what one pixel spans.
+        vec2 pX=dFdx(n),pY=dFdy(n);
+        vec4 stone=textureGrad(stoneGrain,turn*n,2.*turn*pX,2.*turn*pY);
+        float px=max(length(pX),length(pY)),soft=max(mix(.02,.3,smoothstep(.002,.03,px)),.6*fwidth(stone.r*3.984)),worn=.75*smoothstep(.35,.8,pNoise(n*.35)*.5+pNoise(n*1.9+3.)*.5);
         float coverage=.97-.75*smoothstep(1.55-soft-worn,1.55+soft-worn,stone.r*3.984);
         diffuseColor.rgb*=max(.3,1.+(stone.r*3.984-1.)*.42);
         stoneSlope=(stone.gb-.502)*6.07*.2*turn*${STONES.size.toFixed(3)};
