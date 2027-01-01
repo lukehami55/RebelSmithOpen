@@ -65,11 +65,20 @@ export function ringRise(p,roof,e,eave) {
   const rise=roofAlong(roof,p.reg.frame.local(...e.at(0)),p.reg.frame.local(...e.at(e.len)));
   return rise.some(q=>Math.max(q[2],q[3])>eave+.1)?rise.map(([a,b,y,z])=>[a*e.len,b*e.len,Math.max(eave,y),Math.max(eave,z)]):[];
 }
+/** What the survey has for the walls of a flat-roofed home, over its own floor: its usual step up, or on a slope,
+ *  where the floor lies well off the ground the survey measured from, what is really between them. */
+export const flatMeasured=(p,floor)=>p.obs?.good?p.obs.eave-(Math.abs(floor-p.obs.ground-p.lift)>.6?floor-p.obs.ground:p.lift):0;
+const floorsOf=p=>Math.max(1,Math.round(p.massing.storeys)),storeyOf=(p,measured)=>p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/floorsOf(p)):p.kind==='rowhouse' || p.kind==='tripledecker'?2.95:STOREY;
+/** Top of the walls of a flat-roofed home over its floor: one rule for the kit that builds them and the one that sets things on the roof. */
+export function flatTop(p,floor) {
+  const measured=flatMeasured(p,floor);
+  return measured>2.6?measured+.3:floorsOf(p)*storeyOf(p,measured)+.35;
+}
 /** mode: 'poly' (hip over any outline), 'flat' (parapet). */
 export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   const {reg,style,random,seed,district}=p,ring=reg.ring,slab=isSlab(tile.region),row=p.kind==='rowhouse',deck3=p.kind==='tripledecker';
-  const site=houseFloor(tile,ring,p.door,slab && !row,p.raise),floor=site.floor,storeys=Math.max(1,Math.round(p.massing.storeys)),storey=p.obs?.good && p.obs.flat?Math.max(2.5,(p.obs.eave-p.lift-.05)/Math.max(1,Math.round(p.massing.storeys))):row || deck3?2.95:STOREY;
-  const measured=p.obs?.good?p.obs.eave-p.lift:0,eaveRel=mode==='flat' && measured>2.6?measured+.3:storeys*storey+(mode==='flat'?.35:.02),base=site.lo-.5,edges=ringEdges(ring,p);
+  const site=houseFloor(tile,ring,p.door,slab && !row,p.raise),floor=site.floor,storeys=floorsOf(p),storey=storeyOf(p,mode==='flat'?flatMeasured(p,floor):p.obs?.good?p.obs.eave-p.lift:0);
+  const eaveRel=mode==='flat'?flatTop(p,floor):storeys*storey+.02,base=site.lo-.5,edges=ringEdges(ring,p);
   const {code,colour,rowTrim}=p.finish;
   const masonry=code===WALL.brick || code===WALL.stone || Boolean(p.finish.smooth),stucco=code===WALL.stucco,reveal=masonry?.11:stucco?.13:.055;
   const trim=masonry?'sill':stucco?'none':'board',trimColour=p.finish.smooth?scale(colour,1.12):masonry?[.5,.47,.42]:style.trim,old=p.built?.year<1946,flats=!row && !deck3 && old && masonry && mode==='flat',shared=rowOf(p);
