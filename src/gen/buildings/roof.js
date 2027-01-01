@@ -121,8 +121,19 @@ function eaveSides(t) {
     return heightAt(t,(a[0]+b[0])/2,(a[1]+b[1])/2)>t.eave+.3?t.hold[k]:e;
   });
 }
-/** -> pieces [{solid, plane, poly:[[u,v]...]}], convex, non-overlapping where visible. */
-export function envelope(solids) {
+const inLine=(w,t)=>t.wall.some(q=>Math.abs(q[0]-w[0])+Math.abs(q[1]-w[1])<1e-3 && Math.abs(q[2]-w[2])<.35);
+/** Whether t lies close under the edge of s over one of its walls, along half or more of the stretch they share. */
+function meets(s,w,t) {
+  const ends=s.poly.filter(([u,v])=>Math.abs(planeAt(w,u,v))<1e-6);
+  let all=0,near=0;
+  if (ends.length===2) for (let i=1;i<12;i++) {
+    const [u,v]=[0,1].map(k=>ends[0][k]+(ends[1][k]-ends[0][k])*i/12),out=[u-w[0]*.1,v-w[1]*.1];
+    if (within(t,...out)) {all++;near+=Number(Math.abs(heightAt(s,u,v)-heightAt(t,...out))<.9);}
+  }
+  return near>0 && near*2>=all;
+}
+/** -> pieces [{solid, plane, poly:[[u,v]...]}], convex, non-overlapping where visible. flush: no eave runs on across the gable of another roof over the same wall, nor stands as a loose board over a roof it meets. */
+export function envelope(solids,flush=false) {
   const out=[];
   solids.forEach((s,i)=>{
     s.planes.forEach((p,k)=>{
@@ -137,8 +148,11 @@ export function envelope(solids) {
         if (j===i || !parts.length) return;
         const same=j<i && t.planes.some(q=>coplanar(p,q)),level=!same && Math.abs(s.eave-t.eave)<.4 && s.walls && t.walls;
         const e=j<i?1e-4:-1e-4;
-        const cut=[...(same?t.edge:level?eaveSides(t):t.hold),...t.planes.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+e])];
-        parts=parts.flatMap(part=>subtract(part,cut));
+        const over=d=>t.planes.map(q=>[q[0]-p[0],q[1]-p[1],q[2]-p[2]+d]),less=cut=>{parts=parts.flatMap(part=>subtract(part,cut));};
+        if (!flush || !s.walls || !t.walls) return less([...(same?t.edge:level?eaveSides(t):t.hold),...over(e)]);
+        less([...t.hold,...over(e)]);
+        // What hangs over its own wall gives way to a roof close under it, to the gable of another over the same wall, and to one in the same plane.
+        for (const w of s.wall) {const out=w.map(x=>-x);if (meets(s,w,t)) less([out,...t.hold]);if (same || inLine(w,t)) less([out,...t.edge,...over(e)]);}
       });
       for (const part of parts) if (Math.abs(area(part))>.002) out.push({solid:i,plane:p,poly:area(part)<0?part.slice().reverse():part});
     });

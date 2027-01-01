@@ -638,7 +638,7 @@ export function pitchOver(sink,p,s,floor,list,body) {
   // The small gables of an old hall, over the largest of its roofs, where no taller part stands before them.
   const dormers=main && p.parts.use==='campus'?attic(p,{solids}).filter(d=>{const o=(d.near+1)*(d.s<2?1:-1),[x,z]=frame.world(...(d.s%2?[d.c,o]:[o,d.c]));return !list.some(q=>q!==s && within(q,x,z) && q.top.at(x,z)>d.eave-1.6);}):[],all=[...solids,...dormers.map(d=>d.solid)];
   if (s.area-solids.reduce((n,w)=>n+(w.rect[2]-w.rect[0])*(w.rect[3]-w.rect[1]),0)>.5) cap(sink.buf('bldgRoof'),s.ring,s.holes,floor+eave-.04,[.4,.39,.37],[ROOF.membrane*256+p.seed],true,frame);
-  emitRoof(sink,{place,solids:all,style:p.campus?p.style:pitchStyle(p),seed,fascia:.22});
+  emitRoof(sink,{place,solids:all,style:p.campus?p.style:pitchStyle(p),seed,fascia:.22,flush:true});
   // The walls of the outline are drawn with the parts; here only those where one of its own roofs stands over the next, and under small gables.
   if (all.length>1) gableWalls(sink,place,{solids:all,eave},{code:s.wallF.code,colour:s.wallF.colour,seed},(k,u,v)=>k>=solids.length || inside(...frame.world(u,v),s.ring),
     p.parts.use==='campus'?(k,line,s0,s1,lo,hi)=>k<solids.length && s1-s0>2.2 && innerWall(sink,p,s,place.face(line),frame.dir(line.nu,line.nv),s0,s1,lo,hi,floor,body):null);
