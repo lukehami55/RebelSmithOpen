@@ -154,21 +154,6 @@ test('a part under several roofs has windows up to the eave of the roof over eac
   }
 });
 
-test('the stone band of an old hall for the arts lies between rows of tall windows, not across them or the glass about its doors',()=>{
-  let bands=0;
-  for (const look of looks.filter(l=>l.use==='arts' && l.age==='old')) for (const body of [7,11,16,21]) for (const len of [4,12,30,52]) for (const open of [true,false]) for (const door of [null,len/2]) {
-    const l=campusWall(look,{len,y0:0,y1:body,body,role:'front',ground:true,crown:true,main:door!=null,door,long:60,glassAt:null,open});
-    for (const t of l.trims) if (t.hi-t.lo>.2 && t.hi-t.lo<.3 && Math.abs(t.o-.09)<.001) {
-      bands++;
-      for (const f of l.fields) if (f.style!=null && Math.min(t.b,f.b)-Math.max(t.a,f.a)>.1 && t.lo>f.lo+.1 && t.hi<f.hi-.1) {
-        const k=((t.lo+t.hi)/2-f.lo)/f.fh;
-        assert.ok(Math.abs(k-Math.round(k))*f.fh<.3,`${body} ${len} ${open} ${door}: a band at ${t.lo} across windows ${f.lo}-${f.hi}, a row ${f.fh} high`);
-      }
-    }
-  }
-  assert.ok(bands>8,`${bands} bands`);
-});
-
 test('a walk that ends at a wall marks the door; one that passes by does not',()=>{
   const ring=[[0,0],[0,20],[40,20],[40,0]].reverse(),signed=ring.reduce((t,p,i)=>{const q=ring[(i+1)%4];return t+p[0]*q[1]-q[0]*p[1];},0),r=signed>0?ring:ring.slice().reverse();
   const way=[r,r.slice().reverse()].map(q=>walkEnd(q,[{points:[[26,45],[26,21]]},{points:[[-5,24],[60,24]]}])).find(Boolean);

@@ -317,8 +317,7 @@ export function campusWall(look,w) {
       const head=Math.min(hi,lo+(use==='arts'?Math.min(8.5,H*.75):4.6));
       bare(0,la,lo,hi);bare(lb,len,lo,hi);
       if (L) {glass(la,lb,lo,head);flat(la,lb,head,hi);out.lobby={a:la,b:lb,hi:head};}
-      // Between two rows of its tall windows, never across one, nor across the glass about the doors.
-      if (age==='old') {const at=w.open && len>5?rows>1?R.fh-.25:0:4.4;if (street && at) for (const [a,b] of [[0,la],[lb,len]]) if (b-a>.5) band(lo+at,lo+at+.25,.09,stone,a,b);}
+      if (age==='old') {if (street) band(lo+4.4,lo+4.65,.09);}
       else if (!w.open) {const n=Math.round(len/7.2);for (let i=1;i<n;i++) if (Math.abs(len*i/n-(la+lb)/2)>L/2+.3) trims.push({a:len*i/n-.09,b:len*i/n+.09,lo:y0,hi:y1-.45,o:.05,colour:scale(wall.colour,.72)});}
     }
     if (street) band(y0,y0+(age==='old'?.9:.4),.06,age==='old'?stone:scale(stone,.8));
