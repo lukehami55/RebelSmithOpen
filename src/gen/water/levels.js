@@ -68,9 +68,10 @@ function rise(a,n) {
  * dem {bounds,side,step,heights}; mask: Uint8 on the same lattice, kind code of each water node; core: 1 well inside water.
  * flats: [{outer,holes,box}] small bodies wholly inside the window; sea: level of salt water; salt, rivers, still: Sets of codes.
  * bars: lines that part the water (steps.js); falls: Set of the codes of water that may fall where no line is mapped.
+ * spare: lines across the water, a list of pieces each, for where none is found (lines.js).
  * Returns {bars, found: the lines the survey alone shows, sample(x,z) -> level or NaN, steep(x,z) -> [dy/dx, dy/dz], values, size}.
  */
-export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=new Set(),still=new Set(),bars=null,falls=null}={}) {
+export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=new Set(),still=new Set(),bars=null,falls=null,spare=[]}={}) {
   const {bounds:[w,n],side,step,heights}=dem,ratio=Math.round(LATTICE/step),size=Math.floor((side-1)/ratio)+1;
   const raw=new Float32Array(size*size),weight=new Float32Array(size*size),rough=new Float32Array(size*size),salty=new Float32Array(size*size),runs=new Float32Array(size*size),stands=new Float32Array(size*size),use=new Float64Array(128),edge=new Float64Array(128);
   for (let r=0;r<size;r++) for (let c=0;c<size;c++) {
@@ -101,6 +102,9 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     let lo=Infinity,hi=-Infinity;
     for (let r=0;r<size;r++) for (let c=0;c<size;c++) if (weight[r*size+c]>.5 && falls.has(mask[Math.min(side-1,r*ratio)*side+Math.min(side-1,c*ratio)])) {const y=raw[r*size+c];use[r*size+c]=1;if (y<lo) lo=y;if (y>hi) hi=y;}
     if (hi-lo>1) found=fallsInSurvey({raw,use,size,at:(c,r)=>[w+c*LATTICE,n+r*LATTICE],near:(x,z)=>Boolean(bars?.near(x,z,36)),dry:(c,r)=>{const o=Math.min(side-1,r*ratio)*side+Math.min(side-1,c*ratio);return mask[o]?NaN:heights[o];}});
+    // (One piece alone is no answer: at the rim of what is in sight here it may be a boulder to the neighbour, who sees round it.)
+    const seen=found.map(([a,b])=>[(a[0]+b[0])/2,(a[1]+b[1])/2]),shown=([[[x,z]]])=>seen.filter(p=>Math.hypot(p[0]-x,p[1]-z)<40).length>1;
+    found.push(...spare.filter(l=>!shown(l.slice(l.length>>1))).flat());
     if (found.length) {own=barriers(found);bars=barriers([...(mapped?.lines ?? []),...found]);}
   }
   const out=new Float32Array(size*size).fill(NaN),WIDE=2*SPREAD+1,cut=new Uint8Array(WIDE*WIDE),fade=new Float64Array(WIDE*WIDE),middle=(a,n)=>{rise(a,n);return a[n>>1];};

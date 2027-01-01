@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {ElevationBlocks} from '../../data/elevation-blocks.js';
 import {brokenWater,churnOf,onwardOf,whiteSeen} from './white.js';
 
 // A river 80 m wide running east along z 128, 2 m lower at the far end of every 200 m unless it is level.
@@ -59,7 +60,7 @@ test('ground is read for the way down where a river is drawn, not for a lake or 
   assert.equal(onwardOf({water:[sheet('river',600)]},b).length,0);
   assert.equal(onwardOf({water:[sheet('lake',-400)]},b).length,0);
   assert.equal(onwardOf({water:[sheet('water',-400)],streams:[{kind:'river',points:[[-400,120],[500,120]]}]},b).length,1);
-  assert.ok(onwardOf({water:[sheet('river',-400)]},b)[0][0]<-240);
+  assert.ok(onwardOf({water:[sheet('river',-400)]},b)[0][0]===-208);
 });
 
 test('of a stream a few metres wide the photograph tells nothing, its texels hold the banks',()=>{
@@ -77,4 +78,12 @@ test('smooth green water beside white tells nothing; grey rock beside it is bare
 test('a tile in the middle of a river reads the way down even where its own middle is an island',()=>{
   const river={kind:'river',outer:[[-900,-300],[900,-300],[900,900],[-900,900]],holes:[[[90,90],[170,90],[170,170],[90,170]]],box:[-900,-300,900,900]};
   assert.equal(onwardOf({water:[river]},[0,0,256,256]).length,1);
+});
+
+test('looking down a river asks for no height sheet that the tile does not read anyway',()=>{
+  const sheets=ElevationBlocks.prototype.sheetsUnder;
+  for (let c=0;c<4;c++) for (let r=0;r<4;r++) {
+    const b=[c*256,r*256,c*256+256,r*256+256],river={kind:'river',points:[[b[0]-9,b[1]+99],[b[2]+9,b[1]+99]]};
+    assert.deepEqual(sheets(onwardOf({streams:[river]},b)[0]),sheets(b.map((v,i)=>i<2?v-64:v+64)));
+  }
 });

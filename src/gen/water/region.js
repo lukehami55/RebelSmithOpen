@@ -58,7 +58,7 @@ export function waterRegions(tile,streets=[]) {
   const mapped=createGrid(tile.padded,2,Uint8Array);
   for (const list of groups.values()) for (const f of list) fillPolygon(mapped,[f.outer,...f.holes],1);
   const streams=streamRegions(tile,cellAt(mapped)),taken=[];
-  if (streams.length) groups.set('stream',[...(groups.get('stream') ?? []),{lines:streams}]);
+  for (const [kind,lines] of [['river',streams.broad],['stream',streams.narrow]]) if (lines.length) groups.set(kind,[...(groups.get(kind) ?? []),{lines}]);
   const keep=groups.size && (streets.length || rails.length)?clip.union(clip.offset(streets,SHOULDER),...rails.map(r=>clip.corridor(r.points,3.2))):[];
   // Where kinds overlap (a river mapped through a lake) the stiller, larger water wins.
   for (const kind of ['ocean','bay','lake','pond','basin','canal','river','stream']) {

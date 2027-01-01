@@ -79,7 +79,8 @@ export function whiteSeen(tile,plan) {
   return seen;
 }
 
-const ONWARD=240;
+// No further: at 192 m the ground asked for lies on the height sheets (data/elevation-blocks.js) that the tile's own window is on, always.
+const ONWARD=192;
 /** Boxes of ground the descent of a tile's rivers is read from: none where no river runs, be it mapped as a surface or as a line. */
 export function onwardOf({water=[],streams=[]},[w,n,e,s]) {
   const reaches=f=>{
@@ -91,9 +92,9 @@ export function onwardOf({water=[],streams=[]},[w,n,e,s]) {
     // Banks all beyond the tile: it lies in the river whole, islands and all, or not at all.
     return Boolean(f.outer) && insideRing((w+e)/2,(n+s)/2,f.outer);
   };
-  return streams.some(f=>f.kind==='river' && reaches(f)) || water.some(f=>f.outer && kindOf(f)==='river' && reaches(f))?[[w-ONWARD-32,n-ONWARD-32,e+ONWARD+32,s+ONWARD+32]]:[];
+  return streams.some(f=>f.kind==='river' && reaches(f)) || water.some(f=>f.outer && kindOf(f)==='river' && reaches(f))?[[w-ONWARD-16,n-ONWARD-16,e+ONWARD+16,s+ONWARD+16]]:[];
 }
-// How far the river comes down within 240 m: fall(x,z) -> 0..1. Glare and weed lie white on a slow river too; rapids take a slope. The way
+// How far the river comes down within 192 m: fall(x,z) -> 0..1. Glare and weed lie white on a slow river too; rapids take a slope. The way
 // down is looked for from the water over ground no higher than it, so that a road cut behind a bank does not count. The survey holds big
 // rivers as flights with a step between: a step counts for 32 m below it, fading.
 function descent(tile,plan) {
@@ -114,7 +115,7 @@ function descent(tile,plan) {
     const own=level(i,j);
     if (own===-Infinity) return -1;
     const side=2*N+1,met=new Uint8Array(side*side),list=[N*side+N];
-    let low=own,near=own,about=own;
+    let low=own,lower=own,lowest=own,near=own,about=own;
     met[list[0]]=1;
     while (list.length) {
       const k=list.pop(),a=k%side-N,b=Math.floor(k/side)-N;
@@ -123,18 +124,19 @@ function descent(tile,plan) {
         if (u*u+v*v>N*N || met[m]) continue;
         met[m]=1;
         const y=height(i+u,j+v);
-        if (y<own+.3) {low=Math.min(low,y);list.push(m);}
+        // The third lowest: one bad reading, or two, are no way down.
+        if (y<own+.3) {list.push(m);if (y<lowest) {low=lower;lower=lowest;lowest=y;} else if (y<lower) {low=lower;lower=y;} else if (y<low) low=y;}
       }
     }
     for (let q=-2;q<=2;q++) for (let p=-2;p<=2;p++) {const y=level(i+p,j+q);about=Math.max(about,y);if (p*p+q*q<2) near=Math.max(near,y);}
-    return (ease(.5,1.2,own-low)+ease(.5,1.2,near-low)+ease(.5,1.2,about-low))/3;
+    return (ease(.4,1,own-low)+ease(.4,1,near-low)+ease(.4,1,about-low))/3;
   };
   // Most rivers come down nowhere near: nothing more is asked of those.
   const [w,n,e,s]=tile.bounds;
   let top=-Infinity,least=Infinity;
   for (let j=Math.floor(n/16)-2;j<=Math.ceil(s/16)+2;j++) for (let i=Math.floor(w/16)-2;i<=Math.ceil(e/16)+2;i++) top=Math.max(top,level(i,j));
-  for (let j=Math.floor(n/16)-N-1;least>top-.5 && j<=Math.ceil(s/16)+N+1;j++) for (let i=Math.floor(w/16)-N-1;i<=Math.ceil(e/16)+N+1;i++) least=Math.min(least,height(i,j));
-  if (!(top-least>.5)) return null;
+  for (let j=Math.floor(n/16)-N-1;least>top-.4 && j<=Math.ceil(s/16)+N+1;j++) for (let i=Math.floor(w/16)-N-1;i<=Math.ceil(e/16)+N+1;i++) least=Math.min(least,height(i,j));
+  if (!(top-least>.4)) return null;
   return (x,z)=>{
     const u=x/16,v=z/16,i=Math.floor(u),j=Math.floor(v);
     let sum=0,all=0;
@@ -174,7 +176,7 @@ export function brokenWater(tile,plan) {
   const {bridges=[],roads=[]}=tile.vectors ?? {};
   for (const list of [bridges,roads]) for (const f of list) {
     if (list===roads && !f.bridge) continue;
-    const ring=f.outer ?? f.points ?? [],reach=f.outer?6:f.foot?8:f.rail?10:Math.max(13,(f.width ?? 0)/2+6);
+    const ring=f.outer ?? f.points ?? [],reach=f.outer?6:f.foot?8:f.rail?12:Math.max(20,(f.width ?? 0)/2+12); // (a high deck leans a good way in the photograph)
     for (let i=1;i<ring.length;i++) mark(ring[i-1],ring[i],reach);
   }
   const texel=(i,j)=>{

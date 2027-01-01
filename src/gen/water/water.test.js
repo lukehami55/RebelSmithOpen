@@ -8,6 +8,8 @@ import {boundsOf} from '../recreation/geometry.js';
 import {kindOf,CODE} from './kinds.js';
 import {waterLevels} from './levels.js';
 import {channelRuns} from './lines.js';
+import {planWater} from './plan.js';
+import {fallsOf} from './falls.js';
 import {shoreClass} from './shore.js';
 import {classifyWater} from './tone.js';
 import {seeDock} from './docks.js';
@@ -109,6 +111,17 @@ test('a stream is built only where the survey shows its channel',()=>{
   assert.equal(runs.length,1);
   assert.ok(runs[0].every(([,z])=>Math.abs(z-3)<1.2));
   assert.equal(channelRuns(line,2.4,flat).length,0);
+});
+
+test('a brook beside a lake keeps to its own bed, and falls where that does, the same in both tiles',()=>{
+  // The lake stands at 100; the brook passes 20 m from it at 92 and drops to 84 at x=250, six metres short of the next tile.
+  const bed=x=>x<250?92:84,hill=(x,z)=>{const d=Math.hypot(x-200,z-60)-40;return d<0?100:Math.max(100.5-Math.max(0,z-108)*.9,bed(x))+(Math.abs(z-130)>2?Math.min(1.5,(Math.abs(z-130)-2)*.8):0);};
+  const parts={water:[body('lake',circle(200,60,40))],streams:[{kind:'stream',points:[[20,130],[500,130]],box:[20,130,500,130]}]},[a,b]=[0,1].map(tx=>tile(tx,0,hill,parts)),[p,q]=[a,b].map(t=>planWater(t,{}));
+  assert.ok(Math.abs(p.level(200,60)-100)<.1);
+  for (let x=100;x<244;x+=8) assert.ok(Math.abs(p.level(x,130)-92)<.15,`${x}: ${p.level(x,130)}`);
+  const falls=fallsOf(a,p).filter(f=>f.wild);
+  assert.ok(falls.length===1 && Math.abs(falls[0].high-falls[0].low-8)<.3 && Math.abs(falls[0].x-250)<2.5);
+  for (const x of [244,256,262]) assert.ok(Math.abs(p.level(x,130)-q.level(x,130))<1e-6);
 });
 
 test('shores read their evidence',()=>{
