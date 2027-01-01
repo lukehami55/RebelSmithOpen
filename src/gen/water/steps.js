@@ -7,10 +7,8 @@ import {area,orientedBox} from '../buildings/poly.js';
 const KINDS=/^(dam|weir|lock_gate)$/,ON=14,ASHORE=16;
 export const CUT=.3;
 
-const crosses=(ax,az,bx,bz,cx,cz,dx,dz)=>{
-  const side=(px,pz,qx,qz,x,z)=>(qx-px)*(z-pz)-(qz-pz)*(x-px);
-  return side(ax,az,bx,bz,cx,cz)>0!==side(ax,az,bx,bz,dx,dz)>0 && side(cx,cz,dx,dz,ax,az)>0!==side(cx,cz,dx,dz,bx,bz)>0;
-};
+const side=(px,pz,qx,qz,x,z)=>(qx-px)*(z-pz)-(qz-pz)*(x-px);
+const crosses=(ax,az,bx,bz,cx,cz,dx,dz)=>side(ax,az,bx,bz,cx,cz)>0!==side(ax,az,bx,bz,dx,dz)>0 && side(cx,cz,dx,dz,ax,az)>0!==side(cx,cz,dx,dz,bx,bz)>0;
 
 const drawn=new WeakMap();
 /** A mapped dam, weir or gate as a line with a width: one drawn as an area by its long middle, where it is long and straight. {points, width} or null. */
@@ -32,13 +30,14 @@ export function barriers(list) {
 function over(segments) {
   return {
     parts(x0,z0,x1,z1) {
+      if (!segments.length) return false;
       const w=Math.min(x0,x1),e=Math.max(x0,x1),n=Math.min(z0,z1),s=Math.max(z0,z1);
-      for (const [a,b,c,d] of segments) if ((a<=e || c<=e) && (a>=w || c>=w) && (b<=s || d<=s) && (b>=n || d>=n) && crosses(x0,z0,x1,z1,a,b,c,d)) return true;
+      for (const {0:a,1:b,2:c,3:d} of segments) if ((a<=e || c<=e) && (a>=w || c>=w) && (b<=s || d<=s) && (b>=n || d>=n) && crosses(x0,z0,x1,z1,a,b,c,d)) return true;
       return false;
     },
     /** The same of those alone that come within r of a point, for many questions asked round it. */
     round:(x,z,r)=>over(segments.filter(([a,b,c,d])=>Math.min(a,c)-r<=x && Math.max(a,c)+r>=x && Math.min(b,d)-r<=z && Math.max(b,d)+r>=z)),
-    near:(x,z,r)=>segments.some(([a,b,c,d])=>Math.min(a,c)-r<x && Math.max(a,c)+r>x && Math.min(b,d)-r<z && Math.max(b,d)+r>z && segmentDistance(x,z,[a,b],[c,d])<r)};
+    near:(x,z,r)=>segments.some(({0:a,1:b,2:c,3:d})=>Math.min(a,c)-r<x && Math.max(a,c)+r>x && Math.min(b,d)-r<z && Math.max(b,d)+r>z && segmentDistance(x,z,[a,b],[c,d])<r)};
 }
 
 /**

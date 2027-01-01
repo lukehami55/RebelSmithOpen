@@ -68,7 +68,7 @@ const float wExtinct[10]=${list('float',EXTINCT)};
 const float wWind[10]=${list('float',WIND)};
 const float wFreeze[10]=${list('float',FREEZE_CODES)};
 float wIce=0.,wIceSnow=0.,wDrift=.5,wMargin=0.,wBed=0.,wContact=0.;
-vec4 wBody,wMove;vec2 wLeaf=vec2(.5);float wSlack,wFoam,wSpread,wMat,wFine;
+vec4 wBody,wMove;vec2 wLeaf=vec2(.5);float wWhite=1.,wSlack,wFoam,wSpread,wMat,wFine;
 // One explicit level for every lookup, so a layer that cannot be seen can be skipped outright.
 vec4 wT(vec2 uv,float scale){return textureLod(waves,uv,max(0.,wFine-log2(scale)));}
 vec2 wSlope;
@@ -89,13 +89,19 @@ vec2 wCarried(vec2 p,float scale,vec2 flow,vec2 drift,vec2 turn){
   float span=3.2,a=fract(time/span),b=fract(time/span+.5);
   return mix(wLayer(p-flow*(a-.5)*span,scale,drift,turn),wLayer(p-flow*(b-.5)*span+scale*.37,scale,drift,turn),abs(a*2.-1.));
 }
-// Torn foam at three unrelated scales, carried by the current.
-float wLace(vec2 p,vec2 flow){
-  float span=2.6,a=fract(time/span),b=fract(time/span+.5);
-  vec2 u=p-flow*(a-.5)*span*1.6,v=p-flow*(b-.5)*span*1.6+3.7;
-  float x=wT(u/3.7,3.7).z*.4+wT(wRot(u,.6,.8)/9.1,9.1).z*.35+wT(wRot(u,.28,-.96)/29.,29.).z*.25;
-  float y=wT(v/3.7,3.7).z*.4+wT(wRot(v,.6,.8)/9.1,9.1).z*.35+wT(wRot(v,.28,-.96)/29.,29.).z*.25;
-  return mix(x,y,abs(a*2.-1.));
+// Churned water, carried by the current: white torn along the stream, milky where air is in it, dark where it wells up. w: how much
+// it is churned. Returns how white, and how bright the white is. Of noise that never repeats; each scale settles to its mean with distance.
+vec2 wTorn(vec2 p,vec2 along,vec2 seen){
+  float w=wNoise(p*.7+3.)-.5,m=0.;
+  for (int i=-1;i<2;i++) m+=wNoise(wRot((p+along*float(i))*1.25+w*1.3,.8,.6));
+  return vec2(mix(.5,m/3.,seen.x),seen.y>0.?mix(.5,wNoise(wRot(p*4.3+vec2(w,-w)*3.,.6,-.8)),seen.y):.5);
+}
+vec2 wChurn(vec2 p,vec2 flow,float w){
+  float span=2.6,a=fract(time/span),b=fract(time/span+.5),px=exp2(wFine)/256.;
+  vec2 along=flow*.75/max(length(flow),.3),seen=1.-smoothstep(vec2(.3,.08),vec2(1.2,.3),vec2(px));
+  vec2 t=mix(wTorn(p-flow*(a-.5)*span*1.6,along,seen),wTorn(p-flow*(b-.5)*span*1.6+3.7,along,seen),abs(a*2.-1.));
+  float broad=mix(.5,wNoise(p*.16+7.)*.6+wNoise(p*.37+5.)*.4,1.-smoothstep(2.,8.,px)),lace=.5+(t.x-.5)*1.2+(broad-.5)*.75+(t.y-.5)*.3;
+  return vec2(max(.2*smoothstep(0.,1.6,w)*smoothstep(.2,.7,broad),min(.88,w*1.3)*smoothstep(.4,.86,lace+w*.085+.25*smoothstep(3.,5.5,w))),.6+.4*smoothstep(.15,.85,t.y*.35+t.x*.65));
 }
 #ifndef FAR_WATER
 float wRimAt(int i){i=i&7;return i<4?vRimA[i]:vRimB[i-4];}
@@ -208,7 +214,7 @@ const WAVES=/* glsl */`
       wFoam=beach*zone*spill*smoothstep(.5,.68,lace+spill*.26)*smoothstep(.25,.5,set)*(1.-smoothstep(260.,620.,range)*.65);
       s+=grad*beach*zone*(smoothstep(.0,.06,crest)-smoothstep(.86,1.,crest)*.6-.12)*.16;
     }
-    if (wMove.z>.01) wFoam=max(wFoam,min(.8,wMove.z)*smoothstep(.47,.7,wLace(p,flow)+wMove.z*.07)*mix(1.,.6,smoothstep(120.,420.,range)));
+    if (wMove.z>.01) {vec2 churn=wChurn(p,flow,wMove.z);churn.x*=mix(1.,.6,smoothstep(120.,420.,range));if (churn.x>wFoam) {wFoam=churn.x;wWhite=churn.y;}}
     #endif
     // A breath of foam where waves lap an open shore.
     if (wBody.x<.3 && near>0.) wFoam=max(wFoam,near*.55*amp*smoothstep(.4,.9,wBody.w)*smoothstep(.17,.02,abs(wBody.x-.05-.035*sin(time*1.3+gust*21.)))*smoothstep(.46,.62,wT(p/1.3+time*.03,1.3).z));
@@ -249,7 +255,7 @@ const WAVES=/* glsl */`
       if (code==7) tone=mix(tone,vec3(.032,.105,.094),(1.-smoothstep(4.,60.,off))*.62);
       tone*=mix(.86,1.12,gust);
       if (wMat>0.) tone=mix(tone,mix(mix(vec3(.07,.112,.028),vec3(.128,.172,.045),smoothstep(.3,.7,wLeaf.x)),vec3(.145,.145,.06),smoothstep(.5,.72,wLeaf.y)*.55),wMat);
-      diffuseColor.rgb=mix(tone,vec3(.74,.77,.78),wFoam);
+      diffuseColor.rgb=mix(tone,vec3(.74,.77,.78)*wWhite,wFoam);
     #else
       // Far out the sky is nearly all that is seen of it: every water takes one colour before the outer ring, which knows none, begins.
       diffuseColor.rgb=mix(wTone(mix(vTone.xy,vec2(.5,.2),smoothstep(700.,2700.,range)))*mix(.86,1.12,gust),vec3(.098,.145,.04),vTone.z*.5);
@@ -327,6 +333,11 @@ const FINISH=/* glsl */`
     float cosine=saturate(dot(geometryNormal,geometryViewDir)),fresnel=.02+.98*pow(1.-cosine,5.)/(1.+wSpread*3.);
     if (!gl_FrontFacing) fresnel=.12;
     fresnel*=(1.-wFoam)*(1.-wMat*.85);
+    #ifndef FAR_WATER
+    // Water that falls stands upright, though it is lit as if it lay: it mirrors no sky.
+    vec3 upright=cross(dFdx(vGround),dFdy(vGround));
+    fresnel*=smoothstep(.3,.7,abs(upright.y)/max(length(upright),1e-9));
+    #endif
     vec3 gleam=radiance*fresnel+reflectedLight.directSpecular*(1.-wFoam);
     vec3 scatter=reflectedLight.directDiffuse+amb*diffuseColor.rgb;
     float haze=1.;

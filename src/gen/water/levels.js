@@ -8,6 +8,52 @@ export const LATTICE=8;
 const SPREAD=5;
 const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
+// What lies round a node as far as POOL cells is seen whole by every tile that uses the node.
+const POOL=5,HIGH=10;
+/**
+ * Where water falls ten metres and more, spray and a filled-in survey stand before it as a cone, and the cone is not water: the pool lies
+ * as low there as it does a little way out. And what the survey plainly has up with the upper river is not the pool's, whatever side of
+ * the line it is on; but a ledge below a mapped weir is no upper river: that lies across the line from it. Returns [[node, level]...].
+ */
+function pools({raw,weight,out,size,falls,mapped,parted}) {
+  const list=new Float32Array((POOL*2+1)**2),changed=[],raised=new Map();
+  for (let r=POOL;r<size-POOL;r++) for (let c=POOL;c<size-POOL;c++) {
+    const o=r*size+c;
+    if (!(weight[o]>.5) || Number.isNaN(out[o]) || !falls(o)) continue;
+    let n=0,lo=Infinity,hi=-Infinity;
+    for (let j=-POOL;j<=POOL;j++) for (let i=-POOL;i<=POOL;i++) {const k=o+j*size+i;if (weight[k]>.5) {const y=raw[k];list[n++]=y;if (y<lo) lo=y;if (y>hi) hi=y;}}
+    if (n<10 || hi-lo<HIGH || mapped(o,LATTICE*1.5)) continue;
+    const s=list.subarray(0,n).sort();
+    lo=s[Math.floor((n-1)*.08)];hi=s[Math.floor((n-1)*.92)];
+    const d=hi-lo;
+    if (d<HIGH) continue;
+    if (raw[o]>hi-d*.25) {
+      if (out[o]>=hi-d*.5) continue;
+      let least=Infinity,joined=true;
+      if (mapped(o,POOL*LATTICE+4)) for (let j=-POOL;j<=POOL;j++) for (let i=-POOL;i<=POOL;i++) {
+        const k=o+j*size+i,u=i*i+j*j;
+        if (u>least || !(weight[k]>.5) || raw[k]<=s[n-1]-d*.1) continue;
+        const own=!parted(o,k);
+        joined=u<least?own:joined || own;least=u;
+      }
+      if (joined) raised.set(o,hi-d*.5);
+      continue;
+    }
+    if (out[o]<=lo || out[o]>lo+d*.5 || mapped(o,POOL*LATTICE+4)) continue;
+    // Less and less to where the upper water is out of sight.
+    let near=Infinity;
+    for (let j=-POOL;j<=POOL;j++) for (let i=-POOL;i<=POOL;i++) {const k=o+j*size+i;if (weight[k]>.5 && raw[k]>lo+d*.5) near=Math.min(near,Math.hypot(i,j));}
+    changed.push([o,out[o]+(lo-out[o])*(1-smooth(POOL-1.5,POOL+.5,near))]);
+  }
+  // One reading up by itself is a rock in the pool.
+  for (const [o,high] of raised) {
+    let company=0;
+    for (let j=-1;j<=1;j++) for (let i=-1;i<=1;i++) {const k=o+j*size+i;if (k!==o && (raised.has(k) || out[k]>=high)) company++;}
+    if (company>1) changed.push([o,raw[o]]);
+  }
+  return changed;
+}
+
 /**
  * dem {bounds,side,step,heights}; mask: Uint8 on the same lattice, kind code of each water node; core: 1 well inside water.
  * flats: [{outer,holes,box}] small bodies wholly inside the window; sea: level of salt water; salt, rivers, still: Sets of codes.
@@ -95,6 +141,11 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     if (y<sea+1.6 || brine>.9) y+=(sea-y)*bottom;
     out[o]=y;
   }
+  if (falls?.size) {
+    const at=o=>[w+o%size*LATTICE,n+Math.floor(o/size)*LATTICE];
+    for (const [o,y] of pools({raw,weight,out,size,falls:o=>falls.has(mask[Math.min(side-1,Math.floor(o/size)*ratio)*side+Math.min(side-1,o%size*ratio)]),
+      mapped:(o,d)=>Boolean(mapped?.near(...at(o),d)),parted:(o,k)=>mapped.parts(...at(o),...at(k))})) out[o]=y;
+  }
   // Small bodies are level throughout.
   for (const body of flats) {
     if (bars?.lines.some(l=>l.some(p=>insideShape(p[0],p[1],body)))) continue;
@@ -123,12 +174,23 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
   // Beside a line only the nodes on one's own side count.
   const split=bars?new Uint8Array(size*size):null;
   if (bars) for (let r=0;r<size;r++) for (let c=0;c<size;c++) if (bars.near(w+(c+.5)*LATTICE,n+(r+.5)*LATTICE,LATTICE*.75)) split[r*size+c]=1;
-  const local=new Map();
+  const inside=new Map(),local=new Map(),about=(kept,cell,i,j,r)=>{
+    let lines=kept.get(cell);
+    if (!lines) kept.set(cell,lines=bars.round(w+(i+.5)*LATTICE,n+(j+.5)*LATTICE,r));
+    return lines;
+  };
   const mine=(x,z,i,j)=>{
     const cell=j*size+i;
-    if (!local.has(cell)) local.set(cell,bars.round(w+(i+.5)*LATTICE,n+(j+.5)*LATTICE,LATTICE*3));
-    const lines=local.get(cell);
-    let sum=0,t=0,best=Infinity,held=NaN;
+    let sum=0,t=0,best=Infinity,held=NaN,lines=about(inside,cell,i,j,LATTICE*.5+.01);
+    // The cell's own corners settle it nearly always; only a point shut off from them looks further.
+    for (let q=j;q<=j+1;q++) for (let p=i;p<=i+1;p++) {
+      const y=out[q*size+p],nx=w+p*LATTICE,nz=n+q*LATTICE;
+      if (p>=size || q>=size || Number.isNaN(y) || Math.abs(nx-x)>=LATTICE || Math.abs(nz-z)>=LATTICE || lines.parts(x,z,nx,nz)) continue;
+      const g=(1-Math.abs(nx-x)/LATTICE)*(1-Math.abs(nz-z)/LATTICE);
+      sum+=y*g;t+=g;
+    }
+    if (t>.02) return sum/t;
+    sum=t=0;lines=about(local,cell,i,j,LATTICE*3);
     for (let q=j-2;q<=j+3;q++) for (let p=i-2;p<=i+3;p++) {
       if (p<0 || q<0 || p>=size || q>=size || Number.isNaN(out[q*size+p])) continue;
       const nx=w+p*LATTICE,nz=n+q*LATTICE,g=(1-Math.abs(nx-x)/LATTICE)*(1-Math.abs(nz-z)/LATTICE),near=Math.abs(nx-x)<LATTICE && Math.abs(nz-z)<LATTICE,d=Math.hypot(nx-x,nz-z);
