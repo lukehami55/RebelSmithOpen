@@ -1,6 +1,5 @@
 // What a university's building is for and when it was built, told from its name, its tags, its outline and its roof. Pure.
 // Public buildings that are put up the same way (city halls, courthouses, theatres, large libraries) are read by the same words.
-import {floorHeight,floorsIn,mapHolds,rises} from './floors.js';
 import {inside} from './poly.js';
 import {isLetter} from './chapter.js';
 
@@ -197,17 +196,12 @@ export function unseenRoof(use,age,{wid=0,courts=false,roll=0},n) {
   return roll%7<4?'gabled':'hipped';
 }
 
-/** The usual storey, m (floors.js). */
-export const storey=(use,age,h=0)=>floorHeight('campus',age,h,use).per;
+/** The usual storey, m. Halls of today have higher ones the taller they are: 4.1 m in low ones, 4.8 at 22 m, 5.1 from 26 m (143 with height and floors on the map). */
+export const storey=(use,age,h=0)=>use==='hall'?(age==='old'?3.5:3.05):age==='old'?4.3:age==='new'?Math.max(use==='lab'?4.5:0,4.05+Math.max(0,Math.min(1.05,(h-13)*.08))):4.05;
 export function campusStoreys(use,age,height,levels,top=0,least=2.7) {
   const fh=storey(use,age,height);
   const open=/^(rec|arts|plant)$/.test(use) || use==='museum' && age!=='old';
   const h=height || (levels || (open?2:use==='hall'?3:2))*fh+.9;
-  // What the map counted stays by it: a mass of another height asks again (campusRows).
-  if (rises(use,age,h)) {
-    const F=floorHeight('campus',age,h,use),held=mapHolds(levels,h,F,least),n=held?levels:floorsIn(h,F,{cap:Math.min(open && levels || 9,Math.floor((h-.9)/least))});
-    return {n,h,counted:levels,...(held && {fh:(h-.9)/n})};
-  }
   if (open) return {n:Math.max(1,Math.min(levels || 9,Math.round((h-.9)/5.2))),h};
   // No storey is under 2.7 m (least; 2.3 m of wall where a chapter house stands with its lowest floor half in the ground): what was measured wins over the count.
   const floors=f=>Math.max(1,Math.min(Math.round((h-.9)/f),Math.floor((h-.9)/least)));
