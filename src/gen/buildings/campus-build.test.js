@@ -103,14 +103,14 @@ test('nor over a block of flats, whose wings are set to one eave and closed once
   assert.ok(m?.solids.length>2);
   for (const s of m.solids) {const w=s.rect[2]-s.rect[0],d=s.rect[3]-s.rect[1];assert.ok(ridgeOf(s)<12.3);assert.ok(s.type!=='gable' || Math.max(w,d)<Math.min(w,d)*2 || (s.axis==='u')===(w>d),`turned round: ${s.rect.map(Math.round)}`);}
 });
-test('the end of a roof is a hip where the heights there fall away, and a gable where they do not',()=>{
+test('the end of a roof is a hip where the heights there fall away, and as it was traced where they do not',()=>{
   const roof=hip=>solid({rect:[-20,-7,20,7],eave:9,slope:.7,axis:'u',type:'gable',hip,hipped:hip[0] || hip[1],walls:true,over:[.5,.5,.5,.5]}),frame={local:(x,z)=>[x,z]};
   const seen=hip=>{const s=roof(hip),y=[];for (let j=0;j<7;j++) for (let i=0;i<20;i++) y.push(1+heightAt(s,-19+i*2,-6+j*2));return {x0:-20,z0:-7,step:2,cols:20,rows:7,y};};
   const ends=(drawn,hip,tag,blank=false)=>{const cells=seen(hip);if (blank) cells.y.fill(NaN);return weighedEnds({obs:{good:true,cells},b:{roofShape:tag},reg:{frame}},[roof(drawn)],1)[0].hip;};
-  for (const hip of [[true,true],[true,false],[false,true],[false,false]]) for (const drawn of [[false,false],[true,true]]) for (const tag of [undefined,'gabled','hipped']) assert.deepEqual(ends(drawn,hip,tag),hip);
+  for (const hip of [[true,true],[true,false],[false,true],[false,false]]) for (const tag of [undefined,'gabled','hipped']) {assert.deepEqual(ends([false,false],hip,tag),hip);assert.deepEqual(ends([true,true],hip,tag),[true,true]);}
   // Nothing seen at the ends: as it was.
   assert.deepEqual(ends([true,false],[false,false],'gabled',true),[true,false]);
-  // One end under trees goes with the other; a roof a little nearer to a gable at one end of two hips stays.
+  // One end under trees goes with the other.
   const half=seen([true,true]);
   for (let n=0;n<half.y.length;n++) if (n%20<5) half.y[n]=NaN;
   assert.deepEqual(weighedEnds({obs:{good:true,cells:half},b:{},reg:{frame}},[roof([false,false])],1)[0].hip,[true,true]);
