@@ -140,5 +140,6 @@ test('walls of two floors are no shed, however small the footprint; a low one st
   assert.equal(classify(f('education',2.8)),'shed');
   assert.equal(classify(f('education',9)),'school');
   assert.equal(classify(f('industrial',9)),'warehouse');
+  assert.equal(classify({...f('education',9),len:20,wid:3}),'shed','a link between two halls is no tall wall');
   assert.equal(classify(f('education',9,false)),'shed','without a good survey nothing is known');
 });

@@ -106,7 +106,8 @@ export function classify(f) {
     return 'house';
   }
   // Walls of two floors are no shed's, however small the footprint: a home of the campus, a stair tower, a wing of the hall beside it.
-  const low=area<110 && !(f.seen?.good && f.seen.eave>4.6);
+  // A long narrow one is a link between halls, and its height does not say whether it is a wall or a bridge: left as it was.
+  const link=area/len<4.6 && len*len>area*3,low=area<110 && (link || !(f.seen?.good && f.seen.eave>4.6));
   if (zone.industrial) return low?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
   if (zone.education) return low?'shed':'school';
   if (zone.commercial || zone.retail || lot.parking>.08 || lot.aisles) {
