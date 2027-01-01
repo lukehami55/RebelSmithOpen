@@ -315,7 +315,7 @@ export function tintedPitch(p,height) {
 export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   const place=placement(p.reg.frame,floor);
   if (pitch.solids.partial || pitch.partial) cap(sink.buf('bldgRoof'),p.reg.ring,p.b.holes ?? [],floor+pitch.eave-.04,[.4,.39,.37],[ROOF.membrane*256+seed],true,p.reg.frame);
-  emitRoof(sink,{place,solids:pitch.solids,style,seed,fascia:.22});
+  emitRoof(sink,{place,solids:pitch.solids,style,seed,fascia:.22,flush:true});
   gableWalls(sink,place,pitch,{code,colour,seed});
 }
 /**
