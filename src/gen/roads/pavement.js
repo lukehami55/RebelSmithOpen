@@ -66,7 +66,7 @@ export function concreteOdds({state=0,rural=false,cls,name='',light=null,spread=
  * of the last works moves it where the inventory has one; the rest is each street's own. How great the road is does not come in here: the
  * shader says that, and a way may change its class where its pavement runs on.
  */
-function weathered({state=0,name='',light=null,pave=null,rural=false},paler=1) {
+function weathered({state=0,name='',light=null,pave=null,rural=false}) {
   const stone=DARK.has(state)?-.08:DUSKY.has(state)?-.04:PALE.has(state)?.06:SUN.has(state)?.02:0,open=rural?.2:0;
   // Not in open country: a road there is laid anew half as often, and black between pale fields it is the first thing one sees when luck is wrong.
   if (name && !rural && !pave?.year && luck(name,'seal')<.04) return .03+.1*luck(name,'sealed');
@@ -75,17 +75,17 @@ function weathered({state=0,name='',light=null,pave=null,rural=false},paler=1) {
   // Of the streets an aerial shows pale one in four is dark from the ground, of the middling ones three in five; more it does not tell.
   const seen=light==null?.03:.08*clamp((light-155)/20,0,1);
   // What nothing tells is a name's luck. Short of new black no street is taken for much darker than its region's.
-  const own=name?(since==null?.17:.12)*bell(name,'year'):0,level=.48+stone+open+known+seen+own*(own>0?paler:1);
+  const level=.48+stone+open+known+seen+(name?(since==null?.17:.12)*bell(name,'year'):0);
   return clamp(level,since!=null && since<.3?.02:.2,.88);
 }
 /**
- * The same of asphalt as it is seen. Luck had made one street in four as pale as concrete; of 15 asphalt roads in photographs none gave back half
- * of what its white paint does, the middle one a quarter. So luck makes a street paler by a third of what it makes another darker, and from .55 on the scale is drawn in, so that
- * the palest stand near .65 and still differ. How cracked and how bare of paint a street is was counted on the whole scale and stays there.
+ * The same of asphalt as it is seen. On the whole scale one street in four was as pale as concrete; of 15 asphalt roads in photographs none gave back
+ * half of what its white paint does, the quarters a fifth, a quarter and .29. So the darkest stay and the rest is drawn in evenly, the palest to .56: no
+ * street changes places with another. How cracked and how bare of paint a street is was counted on the whole scale and stays there.
  */
 export function asphaltLevel(known) {
-  const level=weathered(known,1/3);
-  return level>.55?.55+.3*(level-.55):level;
+  const level=weathered(known);
+  return level>.2?.2+.53*(level-.2):level;
 }
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
 export const asphaltTone=level=>.045+.32*level**1.3;

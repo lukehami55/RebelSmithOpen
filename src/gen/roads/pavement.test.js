@@ -26,14 +26,14 @@ test('one answer along a street, whatever its pieces; what the map says stands',
 
 test('asphalt runs from new to bleached, darker where the stone is dark',()=>{
   const names=Array.from({length:400},(_,i)=>`Street ${i}`),of=state=>names.map(name=>asphaltLevel({state,name,light:150})),mean=l=>l.reduce((a,b)=>a+b)/l.length;
-  assert.ok(mean(of(53))<mean(of(29))-.1);
-  // A country road is a whole step paler than a town's street.
-  assert.ok(mean(names.map(name=>asphaltLevel({state:26,name,light:150,rural:true})))>mean(of(26))+.12);
+  assert.ok(mean(of(53))<mean(of(29))-.05);
+  // A country road is paler than a town's street.
+  assert.ok(mean(names.map(name=>asphaltLevel({state:26,name,light:150,rural:true})))>mean(of(26))+.07);
   const all=of(26);
-  assert.ok(Math.min(...all)<.12 && all.every(v=>v>=.02 && v<=.66));
-  // The palest country road stands near .65, and even there no two need be alike.
+  assert.ok(Math.min(...all)<.12 && all.every(v=>v>=.02 && v<=.57));
+  // The palest country road stands near .56, and even there no two need be alike.
   const open=names.map(name=>asphaltLevel({state:46,name,light:180,rural:true}));
-  assert.ok(Math.max(...open)<.66 && Math.max(...open)-Math.min(...open)>.05);
+  assert.ok(Math.max(...open)<.57 && Math.max(...open)-Math.min(...open)>.05);
   // Poured concrete keeps its own shade, from afar as well.
   const slab=farPavement({at:()=>({state:46}),town:()=>false},{cls:'primary',surface:'concrete',name:'',points:[[0,0],[9,0]]},180)[0];
   assert.ok(Math.abs(slab-(.215+.06*.82))<1e-9);
@@ -51,7 +51,7 @@ test('the inventory speaks where the map is silent: its concrete and its gravel,
 
 test('works of last year are near black, and quiet country roads of the plains wear chips, never a town street or a kerbed one',()=>{
   const level=year=>asphaltLevel({state:29,name:'Oak Road',light:150,pave:{stone:2,year}});
-  assert.ok(level(2023)<level(2011)-.2 && level(2011)<=level(1990));
+  assert.ok(level(2023)<level(2011)-.1 && level(2011)<=level(1990));
   const tile=town=>({imagery:{color(x,z,c){c.fill(120);return c;}},housing:{at:()=>({state:48}),town:()=>town}});
   const roads=curbed=>Array.from({length:200},(_,i)=>({id:`r${i}`,cls:'tertiary',name:`Road ${i}`,curbed,points:[[0,0],[90,0]],reading:readingStretch([[0,0],[90,0]]),surface:'asphalt'}));
   const share=(town,curbed)=>{const list=roads(curbed);choosePavement(tile(town),list);return list.filter(e=>roadFinish(e)===CHIPS).length/200;};
@@ -67,7 +67,7 @@ test('streets break up as those of the photographs: most are sound, dark ones al
   assert.equal(share(of(27,{stone:2,year:0,worn:1}),s=>s.cracked===STATE.sound),0);
   assert.ok(share(of(27,{stone:2,year:2024,worn:0}),s=>s.cracked===STATE.sound)>.95);
   const numbered=Array.from({length:12},(_,i)=>asphaltLevel({state:27,name:`${i+4}th Street`}));
-  assert.ok(Math.max(...numbered)-Math.min(...numbered)>.2);
+  assert.ok(Math.max(...numbered)-Math.min(...numbered)>.15);
   // Loop after loop of tar: on four of 185 streets, on none of the great roads. Neighbouring streets differ, and only towns cut theirs to pieces.
   const loops=share(all,s=>s.cracked===STATE.sealed);assert.ok(loops>.008 && loops<.04,`${loops}`);
   assert.ok(share(all,s=>s.patched)>.02 && share(all,s=>s.patched)<.12);
