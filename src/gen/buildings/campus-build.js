@@ -11,6 +11,7 @@ import {FINISH,WALL,mix,rgb,scale} from './style.js';
 import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
 import {heightAt,mappedForm,solid,within} from './roof.js';
+import {inside} from './poly.js';
 
 /** Walls of a hall under a pitched roof, or null where the survey gives it none. */
 const laid=new WeakMap();
@@ -22,7 +23,7 @@ function layPitched(p,tile) {
   const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
   if (!pitch) return null;
   pitch.solids=weighedEnds(p,pitch.solids,floor);
-  const dormers=attic(p,pitch);
+  const towers=p.campus.tower?[p.campus.tower]:towersOver(p,pitch,floor),dormers=attic(p,pitch,towers);
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
   // Roofs of one hall can start at different heights: a wall goes up to the eave over it, not to the lowest of them.
@@ -30,7 +31,7 @@ function layPitched(p,tile) {
     const [u,v]=p.reg.frame.local(...e.at(e.len*k,-.3));
     return Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v)).map(s=>s.eave));
   })))])),top=e=>tops.get(e)>pitch.eave+.5?tops.get(e):pitch.eave,body=Math.max(...edges.filter(e=>e.len>6).map(top),pitch.eave);
-  return {g,edges,floor,pitch,dormers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
+  return {g,edges,floor,pitch,dormers,towers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
 }
 /**
  * The ends of a hall's roofs that are drawn as a gable and that the surveyed heights show as a hip; the map's word where the heights are even.
@@ -99,7 +100,8 @@ export function buildPitchedCampus(sink,p,tile) {
     }
     pane(sink,F,0,eave-1.32,w*.62,1.22,OPEN.hung,[.86,.84,.78],seed,.08);
   }
-  roofTower(sink,p,floor,pitch.eave);
+  const doors=[...(front?.len>4?[front.at(at,0)]:[]),...(p.campus.way?.more ?? []).filter(q=>edges[q.i]).map(q=>edges[q.i].at(q.s,0))];
+  for (const t of m.towers) roofTower(sink,p,floor,pitch.eave,t,{doors,storey:pitch.eave/look.floors});
   sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
   return true;
 }
@@ -108,14 +110,14 @@ export function buildPitchedCampus(sink,p,tile) {
  * Attic windows of the years before the war: a row of small gables, hipped where the roof is, over both long walls of a steep roof. The survey is
  * too thin to show them; six in ten such halls have them.
  */
-function attic(p,pitch) {
+function attic(p,pitch,towers) {
   const main=pitch.solids[0],{age,use}=p.campus,out=[];
   if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || pitch.partial || main.rot || main.type!=='gable' || main.slope<.4) return out;
   const long=main.axis==='u'?0:1,[lo,hi]=[main.span[long],main.span[long+2]],deep=(main.span[3-long]-main.span[1-long])/2,w=1.9,set=.9,eave=main.eave+main.slope*set+1.45,slope=main.hipped?.55:.85;
   const sides=long?[0,2]:[1,3],ridge=main.eave+main.slope*deep,put=(s,c,w,set,eave,slope,hip,front,extra)=>{
     const edge=s===0?main.span[2]:s===1?main.span[3]:s===2?-main.span[0]:-main.span[1],near=edge-set,mid=edge-deep,o=s<2?[mid,near]:[-near,-mid],over=[.2,.2,.2,.2];
     over[(s+2)%4]=0;over[s]=front;
-    if (p.campus.tower) {const [u,v]=p.reg.frame.local(p.campus.tower.x,p.campus.tower.z);if (Math.abs((long?v:u)-c)<p.campus.tower.w/2+w/2+.65) return;}
+    if (towers.some(t=>Math.abs(p.reg.frame.local(t.x,t.z)[long?1:0]-c)<(long?t.d ?? t.w:t.w)/2+w/2+.65)) return;
     out.push({c,near,s,eave,w,...extra,solid:solid({rect:long?[o[0],c-w/2,o[1],c+w/2]:[c-w/2,o[0],c+w/2,o[1]],eave,slope,axis:long?'u':'v',type:'gable',rise:null,hip:hip?[s>1,s<2]:[false,false],hipped:Boolean(hip),over,storeys:main.storeys,decor:true,dormer:true,parent:0,side:s,walls:true})});
   };
   // Half of the longer ones break the eaves with a gable over the middle of both long walls, or one towards each end, on a cornice of stone.
@@ -131,30 +133,81 @@ function attic(p,pitch) {
   return out;
 }
 
-/** The tower a survey found over a pitched roof: brick up to an open belfry, a steep roof like the one below. */
-export function roofTower(sink,p,floor,eave) {
-  const t=p.campus.tower;
+/**
+ * The towers the survey met over the sloped roofs of an old hall, where not one of them stands far over all the rest (towerOver finds that one): what rises steeply out of
+ * the roof drawn there by more than a floor, no wider than a tower is and no lower than the hall, with heights that agree as those of trees do not.
+ * -> [{x, z, w, d, top, flat, out: [whether it stands at the wall on +v, +u, -v, -u]}], the largest first.
+ */
+export function towersOver(p,{solids,eave},floor) {
+  const {obs,reg,b}=p,c=obs?.good && !(obs.tree>.25) && p.campus.age==='old' && !p.campus.greek && obs.cells,out=[];
+  if (!c) return out;
+  const area=c.step*c.step,roofs=solids.filter(s=>s.walls && !s.decor),at=new Map(),far=new Set();
+  for (let n=0;n<c.y.length;n++) {
+    const y=c.y[n]-floor,x=c.x0+(n%c.cols+.5)*c.step,z=c.z0+(Math.floor(n/c.cols)+.5)*c.step;
+    if (!(y>2) || !inside(x,z,b.outer)) continue;
+    const [u,v]=reg.frame.local(x,z);
+    at.set(n,[u,v,y]);
+    if (y>4+Math.max(0,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v)))) far.add(n);
+  }
+  const around=n=>[-1,0,1].flatMap(j=>[-1,0,1].map(i=>n+j*c.cols+i)).filter(q=>q!==n && Math.abs(q%c.cols-n%c.cols)<2);
+  for (const n of far) {
+    const lump=[n];
+    far.delete(n);
+    for (const q of lump) for (const k of around(q)) if (far.delete(k)) lump.push(k);
+    const own=new Set(lump),beside=[...new Set(lump.flatMap(around))].filter(k=>!own.has(k) && at.has(k)).map(k=>at.get(k)[2]).sort((a,b)=>a-b),roof=beside[beside.length>>1];
+    // A cell of the roof beside it is none of its own.
+    const q=lump.map(k=>at.get(k)).filter(k=>k[2]>roof+3),ys=q.map(k=>k[2]).sort((a,b)=>b-a);
+    if (beside.length<4 || q.length<4 || !ys.some((y,i)=>y-ys[i+3]<1)) continue;
+    const [u0,u1,v0,v1]=[0,1].flatMap(k=>[Math.min(...q.map(o=>o[k]))-c.step*.4,Math.max(...q.map(o=>o[k]))+c.step*.4]),w=u1-u0,d=v1-v0;
+    if (Math.min(w,d)<3 || Math.max(w,d)>15 || Math.max(w,d)>Math.min(w,d)*1.9 || q.length*area<w*d*.5) continue;
+    const top=ys[Math.min(2,ys.length-1)];
+    if (ys[ys.length>>1]-roof<3.5 || top<eave+3 || top+floor-obs.ground<obs.ridge*.8) continue;
+    // A tower near a wall stands in it.
+    const m=[(u0+u1)/2,(v0+v1)/2],half=[w/2,d/2],o=[false,false,false,false];
+    for (const [side,k,s] of [[0,1,1],[1,0,1],[2,1,-1],[3,0,-1]]) for (let t=half[k]*.5;t<half[k]+1.7;t+=.1) {
+      const e=[m[0],m[1]];e[k]+=s*t;
+      if (!inside(...reg.frame.world(...e),reg.ring)) {o[side]=t;break;}
+    }
+    const [hv,hu,lv,lu]=o.map((t,i)=>t===false?half[i%2?0:1]:t+.55),[x,z]=reg.frame.world(m[0]+(hu-lu)/2,m[1]+(hv-lv)/2);
+    out.push({x,z,w:hu+lu,d:hv+lv,top:top+floor-obs.ground,flat:ys.filter(y=>top-y<1).length>=ys.length*.6,out:o.map(t=>t!==false)});
+  }
+  return out.sort((a,b)=>b.w*b.d-a.w*a.d).slice(0,4);
+}
+
+/** A tower the survey found over a pitched roof: brick up to an open belfry, a steep roof like the one below or a level one. doors: the ways in, which a tower at the wall stands over; storey: of the hall's walls, which its rows of windows follow. */
+export function roofTower(sink,p,floor,eave,t=p.campus.tower,{doors=[],storey=0}={}) {
   if (!t) return;
-  const T=sink.buf('bldgTrim'),h=t.w/2,top=p.obs.ground+t.top,rise=t.corner?h*.9:Math.min(h*1.7,(top-floor-eave)*.45),cap=t.corner?top:top-rise,peak=cap+rise,wall=p.finish,c=wall.colour,x=k=>[k,0],[u,v]=p.reg.frame.local(t.x,t.z);
-  const F=(s,y,o)=>{const [a,b]=p.reg.frame.world(u+s,v+o);return [a,y,b];},B=(a,lo,hi,colour,finish,skip='')=>box(T,F,-a,a,lo,hi,-a,a,colour,x(finish),skip),stone=p.campus.stone;
-  B(h,t.corner?floor-.5:floor+Math.min(eave-1,2),cap,c,wall.code===WALL.brick?FINISH.brick:FINISH.concrete,'ud');
-  B(h+.12,cap-.28,cap+.02,stone,FINISH.concrete);
+  const T=sink.buf('bldgTrim'),h=t.w/2,d=(t.d ?? t.w)/2,thin=Math.min(h,d),top=p.obs.ground+t.top,rise=t.flat?0:t.corner?h*.9:Math.min(thin*1.7,(top-floor-eave)*.45),cap=t.corner?top:top-rise,peak=cap+rise,wall=p.finish,c=wall.colour,x=k=>[k,0],[u,v]=p.reg.frame.local(t.x,t.z);
+  const F=(s,y,o)=>{const [a,b]=p.reg.frame.world(u+s,v+o);return [a,y,b];},B=(a,lo,hi,colour,finish,skip='')=>box(T,F,-h-a,h+a,lo,hi,-d-a,d+a,colour,x(finish),skip),stone=p.campus.stone,skin=wall.code===WALL.brick?FINISH.brick:FINISH.concrete;
+  const wallOut=t.out?.some(Boolean),over=wallOut && doors.some(([x,z])=>{const [a,b]=p.reg.frame.local(x,z);return Math.abs(a-u)<h+1.8 && Math.abs(b-v)<d+1.8;}),foot=t.corner || wallOut && !over?floor-.5:over?Math.min(floor+5.2,floor+eave):floor+Math.min(eave-1,2);
+  B(0,foot,cap,c,skin,over?'u':'ud');
+  B(.12,cap-.28,cap+.02,stone,FINISH.concrete);
+  const face=(k,G)=>{const q=k*Math.PI/2,co=Math.round(Math.cos(q)),si=Math.round(Math.sin(q)),[a,b]=k%2?[h,d]:[d,h];return G((s,y,o)=>F(s*co+(a+o)*si,y,(a+o)*co-s*si),b,co,si);};
+  const sash=(G,s,y,w,tall,k)=>pane(sink,G,s,y,w,tall,OPEN.punched,p.style.trim ?? [.86,.84,.78],p.seed+k,.12);
   if (t.corner) {
     // A tall sash a floor on its free sides, three under the eaves, a string course between.
     const n=Math.max(2,Math.round((cap-floor-2.6)/3.9)),H=(cap-floor-2.9)/n;
-    B(h+.08,cap-3.2,cap-2.95,stone,FINISH.concrete);B(h+.1,floor-.5,floor+.55,stone,FINISH.concrete,'d');
-    for (let k=0;k<4;k++) {
-      const q=k*Math.PI/2,co=Math.round(Math.cos(q)),si=Math.round(Math.sin(q)),G=(s,y,o)=>F(s*co+(h+o)*si,y,(h+o)*co-s*si);
+    B(.08,cap-3.2,cap-2.95,stone,FINISH.concrete);B(.1,floor-.5,floor+.55,stone,FINISH.concrete,'d');
+    for (let k=0;k<4;k++) face(k,(G,b,co,si)=>{
       for (const s of [-1,0,1]) pane(sink,G,s*h*.5,cap-2.6,h*.32,1.75,OPEN.arched ?? OPEN.punched,p.style.trim ?? [.86,.84,.78],p.seed+k,.12);
-      if (si*t.corner[0]+co*t.corner[1]>0) for (let i=0;i<n;i++) pane(sink,G,0,floor+H*i+1.1,h*.62,Math.min(2.2,H-1.7),OPEN.punched,p.style.trim ?? [.86,.84,.78],p.seed+i,.12);
-    }
-  } else if (cap-floor-eave>4) for (let k=0;k<4;k++) {
-    const q=k*Math.PI/2,co=Math.cos(q),si=Math.sin(q),G=(s,y,o)=>F(s*co+(h+o)*si,y,(h+o)*co-s*si);
-    for (const s of [-1,1]) pane(sink,G,s*h*.36,cap-3.1,h*.5,2.3,OPEN.louver,[.12,.11,.1],p.seed,.2);
+      if (si*t.corner[0]+co*t.corner[1]>0) for (let i=0;i<n;i++) sash(G,0,floor+H*i+1.1,h*.62,Math.min(2.2,H-1.7),i);
+    });
+  } else if (cap-floor-eave>4) for (let k=0;k<4;k++) face(k,(G,b)=>{
+    const n=b>4?3:2;
+    for (let i=0;i<n;i++) pane(sink,G,n>2?(i-1)*b*.58:(i*2-1)*b*.36,cap-3.1,n>2?b*.36:b*.5,2.3,OPEN.louver,[.12,.11,.1],p.seed,.2);
+  });
+  if (wallOut) {
+    // At the wall it is a part of the front: a string course under the belfry and a sash a floor below it.
+    const to=cap-floor-eave>4?cap-3.9:cap-1.2,from=foot<floor?floor:foot+.3,even=storey>2.8 && storey<5.2,n=Math.max(1,even?Math.floor((to-from+.3)/storey):Math.round((to-from)/3.9)),H=even && foot<floor?storey:(to-from)/n;
+    B(.1,to,to+.25,stone,FINISH.concrete);
+    if (foot<floor) B(.1,floor-.5,floor+.55,stone,FINISH.concrete,'d');
+    for (let k=0;k<4;k++) if (t.out[k]) face(k,(G,b)=>{for (let i=0;i<n;i++) for (const s of b>3?[-.42,.42]:[0]) sash(G,s*b,from+H*i+.95,Math.min(1.5,b*.5),Math.min(2.2,H-1.6),i);});
   }
-  const e=h+.35,q=[[-e,-e],[e,-e],[e,e],[-e,e]].map(([a,b])=>F(a,cap,b)),apex=F(0,peak,0),r=p.style.roof;
+  if (t.flat) return cover(T,F,h+.12,d+.12,cap+.02,stone);
+  const e=h+.35,g=d+.35,q=[[-e,-g],[e,-g],[e,g],[-e,g]].map(([a,b])=>F(a,cap,b)),apex=F(0,peak,0),r=p.style.roof;
   for (let i=0;i<4;i++) polygon(T,[q[(i+1)%4],q[i],apex],r,null,[FINISH.concrete,0]);
 }
+const cover=(T,F,a,b,y,colour)=>{polygon(T,[F(-a,y,b),F(a,y,b),F(a,y,-b),F(-a,y,-b)],colour,null,[FINISH.concrete,0]);};
 
 const PANE=rgb('#c3d0d0'),FRAME=rgb('#dfe2de'),KERB=rgb('#a9a69d');
 /** Greenhouses stand gutter to gutter: gables of glass seven or eight metres wide over the length of the house. */

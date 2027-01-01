@@ -4,7 +4,7 @@ import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings} from './index.js';
 import {belowRidge,blockPitch,measuredPitch,outbuildingSolids} from './massroof.js';
 import {heightAt,ridgeOf,solid} from './roof.js';
-import {pitchedCampus,weighedEnds} from './campus-build.js';
+import {pitchedCampus,towersOver,weighedEnds} from './campus-build.js';
 import {hydrate} from './plan.js';
 
 function hall(name,width,depth,height,levels,year,o={}) {
@@ -117,4 +117,27 @@ test('the end of a roof is a hip where the heights there fall away, and as it wa
   // Not where another roof stands against that end.
   const wing=solid({rect:[-34,-12,-20,12],eave:9,slope:.5,axis:'v',type:'gable',hip:[false,false],walls:true,over:[.5,.5,.5,.5]});
   assert.deepEqual(weighedEnds({obs:{good:true,cells:half},b:{},reg:{frame}},[roof([false,false]),wing],1)[0].hip,[false,true]);
+});
+test('towers over the sloped roof of an old hall stand where the survey met them, and trees over it make none',()=>{
+  const roof=solid({rect:[0,0,60,16],eave:10,slope:.6,axis:'u',type:'gable',hip:[false,false],walls:true,over:[.5,.5,.5,.5]}),ring=[[0,0],[60,0],[60,16],[0,16]],frame={local:(x,z)=>[x,z],world:(u,v)=>[u,v]};
+  const seen=(over,{age='old',tree=.02,ridge=15,greek=false}={})=>{
+    const y=[];for (let j=0;j<8;j++) for (let i=0;i<30;i++) {const x=1+i*2,z=1+j*2;y.push(100+(over(x,z) || heightAt(roof,x,z)));}
+    return towersOver({obs:{good:true,tree,ground:100,ridge,cells:{x0:0,z0:0,step:2,cols:30,rows:8,y}},reg:{frame,ring},b:{outer:ring},campus:{age,greek}},{solids:[roof],eave:10},100);
+  };
+  assert.equal(seen(()=>0).length,0);
+  // One at each end of the front, of different heights: neither stands far over all the rest.
+  const two=seen((x,z)=>z<7 && (x<7?28:x>53?24:0));
+  assert.deepEqual(two.map(t=>[Math.round(t.top),t.flat]).sort((a,b)=>a[0]-b[0]),[[24,true],[28,true]]);
+  for (const t of two) {
+    assert.ok(t.w>5 && t.w<8 && t.d>5 && t.d<8,`${t.w} ${t.d}`);
+    assert.deepEqual(t.out,[false,t.x>30,true,t.x<30],'it stands in the walls of its corner');
+  }
+  const [mid]=seen((x,z)=>x>26 && x<34 && z>4 && z<12?30:0);
+  assert.ok(Math.abs(mid.x-30)<1 && Math.abs(mid.z-8)<1 && !mid.out.some(Boolean));
+  // Returns at every height, a long upper floor, a small step, a chimney, a hall of today, a roof under trees.
+  assert.equal(seen((x,z)=>x>26 && x<34 && z<7?[29,18,24,21,33,26.5][(x*3+z*5)%6|0]+x*.9:0).length,0,'crowns');
+  assert.equal(seen((x,z)=>x>20 && x<44 && z>4 && z<12?24:0).length,0,'a floor set back');
+  assert.equal(seen((x,z)=>x>26 && x<34 && z>4 && z<12?17:0).length,0);
+  assert.equal(seen((x,z)=>x===31 && z===7?26:0).length,0);
+  for (const o of [{age:'new'},{tree:.4},{greek:true},{ridge:40}]) assert.equal(seen((x,z)=>x>26 && x<34 && z>4 && z<12?30:0,o).length,0);
 });
