@@ -245,6 +245,8 @@ export function campusWall(look,w) {
   // A wall that stands free over a lower roof by a storey, though no whole one of its side's fits: the row that roof cuts begins above it and ends where it does elsewhere.
   const head=Math.min(top,org+k1*R.fh);
   if (rows<1 && !w.ground && head-y0>=FREE) {lo=y0+FREE-2.4;hi=head;R.fh=hi-lo;rows=1;}
+  // A long low wall between two roofs is a clerestory: one row of low windows, never fifty square metres of bare wall.
+  else if (rows<1 && !w.ground && head-y0>=1.3 && S.len*tall>50 && len>=3.4) {lo=y0+.3;hi=head;R.fh=hi-lo;rows=1;}
   const all=to-from,out={fields,trims,lobby:null};
   // Edge of the roof: a stone cornice under a parapet, a thin metal fascia, a flat eave that stands out.
   if (w.crown && len>.6 && !look.chapter) {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pitchedParts} from './pitchparts.js';
+import {pitchedParts,unbuilt} from './pitchparts.js';
 import {frame as makeFrame,inside,area} from './poly.js';
 import {measureRoof} from '../../data/lidar/roofs.js';
 import {readRoof} from './read.js';
@@ -78,4 +78,15 @@ test('a cut that loses slopes is still offered where it may gain a metre, but on
   assert.equal(pitchedParts(flat,none,.5,.15),null);
   const bare=pitchedParts(flat,none,.5,.15,1);
   assert.ok(bare.thin && bare.few && bare.is<.3);
+});
+test('no cut leaves what nobody builds: a long bare strip, or two roofs side by side at odds',()=>{
+  const frame=makeFrame(0,0,0),part=(x0,x1,z0,z1,y1)=>({ring:[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],holes:[],y1}),sloped=(s,eave)=>({...s,pitch:{eave,solids:[]}});
+  // Under two metres over forty: a strip without a window. A storey more has its windows; a short strip is a parapet.
+  assert.equal(unbuilt([part(0,40,0,20,11.9),part(0,40,20,40,10)],frame),'bare');
+  assert.equal(unbuilt([part(0,40,0,20,15),part(0,40,20,40,10)],frame),'');
+  assert.equal(unbuilt([part(0,12,0,20,12),part(0,12,20,40,10)],frame),'');
+  // One roof is cut through where the eaves go on at one height but the ridges do not.
+  assert.equal(unbuilt([sloped(part(0,20,0,15,18),11),sloped(part(20,40,0,15,15),10.5)],frame),'torn');
+  assert.equal(unbuilt([sloped(part(0,20,0,15,18),11),sloped(part(20,40,0,15,18),11)],frame),'');
+  assert.equal(unbuilt([sloped(part(0,20,0,15,18),11),sloped(part(20,40,0,15,11),6)],frame),'');
 });

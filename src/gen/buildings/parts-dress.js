@@ -94,7 +94,7 @@ export function cornice(sink,e,s0,s1,y,ent,stone,balustrade=false) {
 /** Ring of columns and windows around a drum. v: {c (circle), y0,y1, floor, wall, fin, seed} */
 export function drum(sink,v) {
   const {c,fin,seed}=v,H=v.y1-v.y0,stone=fin.brick?fin.trim:mix(v.wall.colour,[.74,.72,.67],.25);
-  const big=c.r>3.6,spacing=c.r>11?3.3:c.r>6?2.7:2.1,N=Math.max(6,Math.round(Math.PI*2*c.r/spacing)),ped=H>12?H*.3:Math.min(1.4,H*.16),ent=Math.max(.5,Math.min(1.8,H*.12)),a=v.y0+ped,b=v.y1-ent,span=Math.PI*2*c.r/N;
+  const big=c.r>3.6 && !v.bare,spacing=c.r>11?3.3:c.r>6?2.7:2.1,N=Math.max(6,Math.round(Math.PI*2*c.r/spacing)),ped=H>12?H*.3:Math.min(1.4,H*.16),ent=Math.max(.5,Math.min(1.8,H*.12)),a=v.y0+ped,b=v.y1-ent,span=Math.PI*2*c.r/N;
   const rc=Math.min(.5,span*.15,(b-a)/13),tall=Math.min((b-a)*.66,6.5);
   for (let i=0;i<N;i++) {
     const t=(i+.5)/N*Math.PI*2,F=around(c,t,c.r*Math.cos(Math.PI/v.sides)+.02);

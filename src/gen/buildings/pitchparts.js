@@ -7,8 +7,9 @@ import {polygonRegion} from '../ground/clip.js';
 import {measuredPitch} from './massroof.js';
 import {BAY,STOREY,massesOf,regionIn,roofLattice,shapeParts} from './masses.js';
 import {extentOf} from './regularize.js';
+import {heightOf} from './capparts.js';
 
-const STEEP=9,PIECES=14,FAR=6,PLAIN=6;
+const WINDOW=2.3,CLERESTORY=1.3,COPING=.8,BARE=60,STEEP=9,PIECES=14,FAR=6,PLAIN=6;
 const yOf=(p,u,v)=>p.a*u+p.b*v+p.c;
 
 /**
@@ -172,7 +173,7 @@ export function pitchedParts(r,now,least=0,loss=1,worth=Infinity) {
     if (s.pitch) kept+=up;else lost+=up;
     for (const p of own) is+=Math.min(FAR,Math.abs(top(p.u,p.v)-p.y));
   }
-  return {parts:solids,was:was/count,is:is/count,kept,lost,slopes,thin,few,steep:steeps/list.reduce((n,q)=>n+sum(q.planes),1e-9),done:()=>massesOf(shut(solids,frame),frame.angle,ground)};
+  return {parts:solids,was:was/count,is:is/count,kept,lost,slopes,thin,few,odd:unbuilt(solids,frame),steep:steeps/list.reduce((n,q)=>n+sum(q.planes),1e-9),done:()=>massesOf(shut(solids,frame),frame.angle,ground)};
 }
 /**
  * An outline whose bays, cut corners, slight skews and small steps are drawn square, never smaller, so that one plain roof covers them; null
@@ -211,9 +212,35 @@ function formOf(r,s,planes,own) {
   const found=measuredPitch({b:{holes:[]},f:{area:s.area,seed:r.f.seed},kind:r.kind,finish:{},massing:{storeys:Math.max(1,Math.round(seen.eave/3.6))},reg:{...reg,ring:s.ring,local,box:extentOf(local),orthogonal:Boolean(drawn)},obs:{...seen,ridge:Math.max(seen.ridge,seen.eave+.5)}},obs.ground,{over:.5,least:2.9});
   return found && !found.solids.some(across)?{solids:found.solids,eave:found.eave}:null;
 }
+/** Height of a part's roof over a place, without its parapet where it has none to speak of. */
+export const topOf=(s,x,z,frame)=>s.cap?heightOf(s.cap,x,z):s.pitch?Math.max(s.pitch.eave,high(s.pitch.solids,...frame.local(x,z))):s.y1;
+/**
+ * What nobody builds in parts, however near they are to the survey, or ''. 'torn': two roofs side by side whose eaves are less than a storey apart and their ridges are not, one of
+ * which ends half way against the other. 'bare': a wall over a neighbour's roof too low for windows (a row of low ones between two decks) that covers more than BARE m2.
+ */
+export function unbuilt(list,frame) {
+  let odd='';
+  for (const s of list) for (const q of list) if (s!==q) {
+    let area=0,run=0,foot=-Infinity,head=Infinity;
+    for (let i=0;i<s.ring.length;i++) {
+      const a=s.ring[i],b=s.ring[(i+1)%s.ring.length],l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.round(l);
+      for (let k=0;k<n;k++) {
+        const t=(k+.5)/n,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t,nx=(b[1]-a[1])/l*.5,nz=-(b[0]-a[0])/l*.5,out=inside(x+nx,z+nz,q.ring)?1:inside(x-nx,z-nz,q.ring)?-1:0;
+        if (!out) continue;
+        const up=topOf(s,x-nx*out,z-nz*out,frame),low=topOf(q,x+nx*out,z+nz*out,frame);
+        run+=l/n;
+        if (up-low<.8) continue;
+        area+=(up-low)*l/n;foot=Math.max(foot,low);head=Math.min(head,s.pitch?Math.max(s.pitch.eave,Math.min(up,low+WINDOW)):up-COPING);
+      }
+    }
+    if (area>BARE && head-foot<(s.pitch || q.pitch?WINDOW:CLERESTORY)-.01) odd='bare';
+    if (run>=4 && s.pitch && q.pitch && Math.abs(s.pitch.eave-q.pitch.eave)<STOREY && s.y1-q.y1>1.5) return 'torn';
+  }
+  return odd;
+}
 /** A roof that runs into the wall of a taller part ends there: no overhang, board or gutter on that side. */
 function shut(list,frame) {
-  const top=(s,x,z)=>s.pitch?Math.max(s.pitch.eave,high(s.pitch.solids,...frame.local(x,z))):s.y1;
+  const top=(s,x,z)=>topOf(s,x,z,frame);
   for (const s of list) if (s.pitch) s.pitch.solids=s.pitch.solids.map(w=>{
     const [a,b,c,d]=w.rect,at=(u,v)=>frame.world(...(w.rot?[u*w.cos-v*w.sin,u*w.sin+v*w.cos]:[u,v]));
     const over=w.over.map((o,k)=>{

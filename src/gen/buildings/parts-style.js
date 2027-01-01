@@ -54,7 +54,7 @@ const FLATS=['#b3aea4','#9d978d','#878279','#c6c2b9'].map(rgb);
 
 /** Covering of one solid's shaped roof. sample: linear colour the picture shows of it, or null. */
 export function roofFinish(s,finish,sample=null) {
-  const said=stated(s.roof),dome=/dome|onion|cone/.test(s.shape) || s.shape==='pyramidal' && s.round;
+  const said=stated(s.roof),dome=/dome|onion|cone/.test(s.shape) || s.cap?.k>0 || s.shape==='pyramidal' && s.round;
   if (said) {
     // Pure screen colours are somebody's shorthand for tile or copper.
     const pure=spread(said)>.97 && Math.max(...said)>.9;

@@ -22,7 +22,7 @@ import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './housep
 import {readRoof} from './read.js';
 import {roofUnder} from './roofmasses.js';
 import {decompose} from './wings.js';
-import {heightAt,mappedForm,SIDE,within} from './roof.js';
+import {ridgeOf,heightAt,mappedForm,SIDE,within} from './roof.js';
 import {planLandmarks} from '../landmarks/index.js';
 import {commercialEvidence,roadPads,historicRows,streetBlock} from './commercial.js';
 import {assignPlaces,isFuel,recipeFor,tenant} from '../brands/match.js';
@@ -44,11 +44,12 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {massParts,nearer,STOREY,oneMass,roofLattice} from './masses.js';
+import {capOf,setCap,withoutCap} from './capparts.js';
+import {massesOf,massParts,nearer,STOREY,oneMass,roofLattice} from './masses.js';
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
 import {lowEave,measuredPitch,pitchRefused,roofLevels,withDeck} from './massroof.js';
-import {pitchedParts} from './pitchparts.js';
+import {pitchedParts,topOf} from './pitchparts.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -294,14 +295,23 @@ export function planBuildings(tile) {
   }
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
+  // A shop or a block under a flat roof with trees over its corners: the survey took their crowns for slopes, and a great hip came of it.
+  for (const r of records) if (!r.parts && !r.campus && MASSED.has(r.kind) && !r.b.part && r.f.area>150 && owned.has(key(r.b)) && r.obs?.good && !r.obs.flat && r.obs.cells) {
+    const deck=deckUnder(r);
+    if (deck) {r.obs={...r.obs,flat:true,eave:deck,ridge:deck+.5,p95:deck+.5,pitch:0,planes:r.obs.planes.filter(p=>p.pitch<9)};r.f.height=deck+.5;r.f.seen={eave:deck,ridge:deck+.5,flat:true,good:true};}
+  }
+  // A dome, a shell or a round hall is one piece of its own (capparts.js); the rest of the building is read from the survey without it.
+  for (const r of records) if (!r.parts && MASSED.has(r.kind) && !r.b.part && !r.campus?.vault && r.f.area>150 && owned.has(key(r.b)) && r.obs?.cells) {
+    const cap=capOf(r.obs,r.b.outer,r.b.holes ?? []);
+    if (cap) r.cap=cap;
+  }
+  // A dome the map draws gets its top from the survey where that met one.
+  for (const r of records) if (r.b.parts?.length && owned.has(key(r.b)) && r.obs?.cells && r.parts?.solids.some(s=>s.shape==='dome' && s.area>60)) {
+    const cap=capOf(r.obs,r.b.outer,r.b.holes ?? []),s=cap?.k && r.parts.solids.find(s=>s.shape==='dome' && inside(cap.x,cap.z,s.ring)),top=cap && cap.eave+cap.rise;
+    if (s && Math.abs(s.y1-top)>1.5 && top-s.rh>s.y0) {s.y1=top;r.parts.top=Math.max(...r.parts.solids.map(s=>s.y1));}
+  }
   // Only what this tile draws is cut into masses.
-  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) {r.parts=massParts(r.b,r.reg,r.obs,inside);if (r.parts) r.parts.cut=true;}
-  // Under slopes, only where the survey's roof jumps by a storey, and never at the price of a slope (pitchparts.js).
-  for (const r of records) if ((!r.parts || r.parts.cut) && MASSED.has(r.kind) && !r.campus?.vault && !r.b.part && owned.has(key(r.b)) && r.obs?.good) r.parts=stepped(r) ?? r.parts;
-  // A hall with slopes no roof can be fitted to is cut by its heights like one the survey read badly; else it would stand as a plain block with bare sides.
-  const bare=new Set(records.filter(r=>r.campus?.age && !r.parts && !r.campus.vault && !r.b.part && owned.has(key(r.b)) && r.obs?.good && !pitchRefused(r) && !measuredPitch({...r,finish:{},massing:{storeys:2}},r.obs.ground)));
-  for (const r of bare) {r.parts=r.f.area>420?massParts(r.b,r.reg,r.obs,inside):null;if (r.parts) r.parts.cut=true;}
-  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r) || bare.has(r) || boxNearer(r))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
+  for (const r of records) if (owned.has(key(r.b))) r.parts=r.cap?capped(r):cutOf(r);
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
@@ -760,9 +770,53 @@ function readCampus(r,tile,mine,slopes) {
   if (!obs || r.b.parts?.length) return;
   if (!obs.flat) c.tower=towerOver(obs,r.reg);
 }
+/** The parts a building is drawn in, each at its own height and under its own roof, or null where it is one house under one roof. */
+function cutOf(r) {
+  const {campus:c,obs,b,reg}=r,massed=MASSED.has(r.kind) && !c?.vault,cut=()=>{const m=massParts(b,reg,obs,inside);if (m) m.cut=true;return m;};
+  let parts=r.parts;
+  if (!parts && massed && r.f.area>(c?420:700) && obs && (obs.flat || !obs.good)) parts=cut();
+  // Under slopes, only where the survey's roof jumps by a storey, and never at the price of a slope (pitchparts.js).
+  if ((!parts || parts.cut) && massed && !b.part && obs?.good) parts=stepped({...r,parts}) ?? parts;
+  if (!c?.age || parts) return parts;
+  // A hall with slopes no roof can be fitted to is cut by its heights like one the survey read badly; else it would stand as a plain block with bare sides.
+  const bare=!c.vault && !b.part && obs?.good && !pitchRefused(r) && !measuredPitch({...r,finish:{},massing:{storeys:2}},obs.ground);
+  return bare && r.f.area>420 && cut() || (c.vault || bare || pitchRefused(r) || boxNearer(r)?oneMass(b,reg,obs,Math.max(3,obs?.good?r.f.height:c.h),c.vault):null);
+}
+/**
+ * The parts of a building with a cap among them: of two ways to read the rest, from the survey without the cap or out of the parts it would have had, the nearer to the survey.
+ * Where neither is as near as those parts alone the cap is none.
+ */
+function capped(r) {
+  const {b,reg,cap}=r,{frame}=reg,holes=b.holes ?? [],plain=cutOf(r),rest={...r,obs:withoutCap(r.obs,cap,frame)};
+  const seen=(roofLattice(r.obs.cells,frame,b.outer,holes) ?? []).filter(p=>p.seen).map(p=>({u:p.u,v:p.v,at:frame.world(p.u,p.v),y:r.obs.cells.y[p.index]-r.obs.ground}));
+  const miss=parts=>{
+    const roof=parts?null:under(ownRoof(r) ?? {solids:[],eave:r.f.height-.55});
+    return seen.reduce((t,{u,v,at,y})=>{const s=parts?.solids.find(s=>inside(...at,s.ring) && !s.holes.some(h=>inside(...at,h)));return t+Math.min(6,Math.abs((roof?roof(u,v):s?topOf(s,...at,frame)-(s.cap || s.pitch?0:.55):0)-y));},0)/(seen.length || 1);
+  };
+  let solids=cutOf(rest)?.solids;
+  // The rest is as high as the roof about the cap; it has its own roof or its own decks where the survey shows them.
+  if (!solids || solids.length===1 && !solids[0].pitch) {
+    const roof=rest.obs.good && !rest.obs.flat && !cap.whole?ownRoof(rest):null;
+    solids=!roof?.solids.length && !cap.whole && massParts(b,reg,rest.obs,inside,STOREY)?.solids || oneMass(b,reg,rest.obs,Math.max(3,(cap.base ?? r.f.height-.55)+.55)).solids;
+    if (roof?.solids.length) {const ridge=Math.max(...roof.solids.map(ridgeOf));Object.assign(solids[0],{shape:'gabled',y1:ridge,rh:ridge-roof.eave,flatSaid:false,roofed:true,pitch:{solids:roof.solids,eave:roof.eave,frame:[frame.cx,frame.cz,frame.angle]}});}
+  }
+  const sets=[solids,plain?.solids].map(q=>q && setCap(q,cap,b.outer,holes)).filter(Boolean).map(q=>massesOf(q,frame.angle,r.obs.ground)).map(parts=>({parts,off:miss(parts)})).sort((p,q)=>p.off-q.off);
+  if (sets.length && sets[0].off<=miss(plain)) return sets[0].parts;
+  delete r.cap;
+  return plain;
+}
 /** The one roof a building would be drawn with, and how high it is over the ground at u, v. */
 const ownRoof=r=>{const roof=measuredPitch({...r,finish:{},massing:{storeys:2}},r.obs.ground);return r.campus?.age?withDeck(r,r.obs.ground,roof):roof;};
 const under=({solids,eave})=>(u,v)=>{let h=eave;for (const s of solids) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));return h;};
+/** Height of the deck over more than half of a building whose slopes, drawn as one roof, would stand much farther from the survey than that deck does; else 0. */
+function deckUnder(r) {
+  const seen=roofLattice(r.obs.cells,r.reg.frame,r.b.outer,r.b.holes ?? [])?.filter(p=>p.seen).map(p=>({...p,y:r.obs.cells.y[p.index]-r.obs.ground}));
+  if (!(seen?.length>30)) return 0;
+  const deck=seen.map(p=>p.y).sort((a,b)=>a-b)[seen.length>>1],near=seen.filter(p=>Math.abs(p.y-deck)<.7).length/seen.length;
+  if (near<.5 || deck<2.6) return 0;
+  const roof=ownRoof(r),at=roof && under(roof),off=f=>seen.reduce((t,p)=>t+Math.min(6,Math.abs(f(p.u,p.v)-p.y)),0)/seen.length,flat=off(()=>deck),sloped=at?off(at):9;
+  return flat<sloped*.75 && sloped-flat>.4?deck:0;
+}
 /** Whether a level roof at the height the hall is given is nearer to the survey than the slopes of one whose eave is low for that height. */
 function boxNearer(r) {
   const {obs,b,f,reg}=r;
@@ -785,10 +839,12 @@ function stepped(r) {
   };
   // Where the eave is that low three are weighed: one box, one roof and parts. The nearest stands.
   const [g,k,loss]=flat?[.3,.75,1]:lowEave(r.b,r.f,obs)?[0,1,1]:[.5,.6,.15],m=pitchedParts(r,now,g,loss,1);
-  if (!m) return null;
+  // A ridge that goes on stays one roof, where the building can have one; what stands in parts already is no worse for slopes.
+  if (!m || m.odd==='torn' && !r.parts && !flat && ownRoof(r)) return null;
   if (!m.thin && m.slopes && m.was-m.is>g && m.is<m.was*k && m.lost<=loss*(m.kept+m.lost)) return m.done();
   // Or what it gains speaks for itself: a metre, and half of the miss. A hall under slopes does not become a heap of boxes for it.
-  return m.few && m.was-m.is>=1 && m.is<=m.was*.5 && (m.slopes || flat || r.parts || m.steep<=.5)?m.done():null;
+  // Only halls: their kit goes round every part, where a shop or a block of flats would lose its fronts.
+  return r.campus?.age && !m.odd && m.few && m.was-m.is>=1 && m.is<=m.was*.5 && (m.slopes || flat || r.parts || m.steep<=.5)?m.done():null;
 }
 function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const {b,f,roads,aisles,reg,skew}=r,random=rng((f.seed^0x51ab)>>>0);
