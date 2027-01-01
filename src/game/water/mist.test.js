@@ -16,7 +16,7 @@ test('a high fall stands in spray, a low or a far one in little or none, and the
   const great=run(Array.from({length:80},(_,i)=>({...high,z:i*12})),eye(),30);
   const first=great.filter(p=>p.delay<0).length;
   assert.ok(first>20 && first<=44 && (great.length-first)/30*8.5<46,`${first} ${great.length}`);
-  for (const p of great) assert.ok(p.weak && p.y>=high.y && p.sizeEnd<46 && p.alpha<.4);
+  for (const p of great) assert.ok(p.weak && p.y>=high.y && p.sizeEnd<46 && p.alpha<.75);
   assert.ok(sprayOf(high,50).size>sprayOf({...high,drop:10},50).size);
 });
 

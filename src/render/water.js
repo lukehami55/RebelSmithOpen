@@ -111,7 +111,7 @@ float wClump(vec2 c,float v,float s,float u,float seen){
   float a=wNoise(q+fract(i*k)*57.),b=wNoise(q+fract((i+1.)*k)*57.);
   return mix(.5,mix(a,b,b>a?smoothstep(0.,.34,f):f),seen);
 }
-float wPour=-1.; // how much falling water hides, film and all; -1: this lies
+float wPour=-1.,wMist=0.; // wPour: how much falling water hides, film and all; -1: this lies. wMist: how much of it its own spray hides
 #ifndef FAR_WATER
 float wRimAt(int i){i=i&7;return i<4?vRimA[i]:vRimB[i-4];}
 #endif
@@ -292,7 +292,12 @@ const WAVES=/* glsl */`
         float veil=smoothstep(1.3,2.4,last)*smoothstep(.91,1.,tau/max(last,.01)+(broad-.5)*.1)*step(tau,last*1.01);
         white=mix(white,1.,veil*.9);there=mix(there,max(there,smoothstep(.3,.7,full)),veil);light=mix(light,.62,veil*.7);
         vec3 clear=mix(vec3(.03,.082,.064),vec3(.10,.21,.17),strand*.5+lump*.5);
-        float shows=there*mix(.74,.96,white);
+        // Before the lowest fifth hangs a cloud of it, in billows that climb and sink.
+        if (pours && last>1.5) {
+          float h=min(1.,tau/last),billow=wNoise(c*.055+vec2(time*.06,-time*.045))*.6+wNoise(c*.16+vec2(-time*.11,time*.09)+h*2.5)*.4;
+          wMist=.92*smoothstep(1.5,2.9,last)*smoothstep(.66,.97,h*h+(billow-.5)*.5)*smoothstep(.1,.6,full);
+        }
+        float shows=max(there*mix(.74,.96,white),wMist);
         // Where none runs the rock is wet.
         wPour=max(shows,.25*smoothstep(-.5,-.1,full));
         diffuseColor.rgb=mix(clear,mix(vec3(.10,.135,.165),vec3(.53,.55,.55),light),white)*(shows/max(wPour,.001));
@@ -392,7 +397,7 @@ const FINISH=/* glsl */`
     vec3 scatter=reflectedLight.directDiffuse+amb*diffuseColor.rgb;
     #if !defined(FAR_WATER) && !defined(DEEP_WATER)
     // Light goes into a cloud of drops and comes out all round: less of it on the sunny side, more on the other.
-    if (wPour>=0.) scatter=reflectedLight.directDiffuse*.5+amb*diffuseColor.rgb*1.9;
+    if (wPour>=0.) scatter=mix(reflectedLight.directDiffuse*.5+amb*diffuseColor.rgb*1.9,(sunColor*RECIPROCAL_PI*.42+amb)*vec3(.66,.69,.70),wMist);
     #endif
     float haze=1.;
     #if !defined(FAR_WATER) && !defined(DEEP_WATER)

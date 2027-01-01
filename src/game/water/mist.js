@@ -11,7 +11,7 @@ const ease=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2
 export function sprayOf({drop,l,full},away) {
   const strong=ease(6,45,drop)*full;
   // Few and large: over each other they hide the lowest fifth or tenth of a high fall.
-  return {size:2.4+Math.min(19,drop*.32),rise:.6+Math.min(3,drop*.05),alpha:.07+.27*strong,
+  return {size:2.4+Math.min(19,drop*.32),rise:.6+Math.min(3,drop*.05),alpha:.1+.5*strong,
     // Far off fewer, larger ones do: none at the end of their reach.
     share:strong*Math.min(1,l/12)*(1-ease(REACH*.6,REACH,away))/(1+away/160)};
 }
