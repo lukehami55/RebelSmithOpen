@@ -58,6 +58,7 @@ test('at an open end in mid-river the rock goes down well under the pool, for th
     const low=new Map(),size=new Map();
     for (let k=0;k<p.length/3;k++) {const q=root(spot(k));low.set(q,Math.min(low.get(q) ?? Infinity,p[k*3+1]));if (p[k*3+2]<60 || p[k*3+2]>140) size.set(q,(size.get(q) ?? 0)+1);}
     const all=[...size.values()].reduce((a,b)=>a+b,0),hung=[...size].reduce((n,[q,c])=>n+(low.get(q)>98?c:0),0);
-    assert.ok(all>40 && hung<all*.02,`drop ${drop}: ${hung} of ${all} corners hang`);
+    if (drop<8) {let past=0;for (let k=0;k<p.length/3;k++) if (p[k*3+2]<58.5 || p[k*3+2]>141.5) past++;assert.equal(past,0,'beside a low fall stands no block');}
+    else assert.ok(all>40 && hung<all*.02,`drop ${drop}: ${hung} of ${all} corners hang`);
   }
 });

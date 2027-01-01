@@ -5,7 +5,7 @@ import {lengthOf,samples} from '../../core/line.js';
 import {hashPoint} from '../../core/rng.js';
 import {overlaps} from '../../data/geography.js';
 import {brinksOf} from './brink.js';
-import {cragOf,cragged} from './crag.js';
+import {cragOf,cragged,thins} from './crag.js';
 import {CUT,lineOf} from './steps.js';
 import {whiteSeen} from './white.js';
 
@@ -331,7 +331,7 @@ export function fallRock(falls,bounds,origin,beside=()=>NaN,under=.9) {
   const position=[],normal=[],index=[];
   for (const f of falls) {
     if (!f.wild || !owns(f,bounds)) continue;
-    const o=position.length/3,columns=columnsOf(f,origin),face=faceOf(f);
+    const o=position.length/3,columns=columnsOf(f,origin).map(c=>c.tail && f.crag && thins(f,c.k<0?0:1)?{...c,tail:.4}:c),face=faceOf(f); // (no rock beside what thins out into the river)
     const across=columns.length;
     for (const [u,t,level] of face) for (const c of columns) {
       const p=fixedOf(f.x+f.dx*c.k*f.l/2,f.z+f.dz*c.k*f.l/2,origin),d=c.top-c.foot,at=(size,salt)=>noise([p[0]+t*d*.7,p[1]-t*d*.7],size,salt),rough=at(2.6,11)*.6+at(1.1,12)*.4;
