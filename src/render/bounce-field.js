@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import {FIELD,SHELTER} from './light-field.js';
 import {look} from '../core/look.js';
+import {measured} from '../core/albedo.js';
 
 // ?look=deep: what is under crowns stands in their light too.
 const CROWNS=look.has('deep');
@@ -17,6 +18,8 @@ const QUAD='in vec3 position;\nvoid main() {gl_Position=vec4(position.xy,0.,1.);
 const PLAN_VERTEX=/* glsl */`
 in vec3 position;uniform vec4 box;uniform vec2 corner;out vec2 vUv;
 void main() {vUv=position.xy*.5+.5;vec2 at=box.xy+vUv*box.zw;gl_Position=vec4((at-corner)/${SPAN}.*2.-1.,0.,1.);}`;
+/** Paving in the middle, half of it concrete. */
+const PAVED=measured('road')?[.22,.214,.2]:[.27,.262,.243];
 // The mean colours of the ground kit (ground-materials.js): classes, then paving where the plan has it.
 const PLAN=/* glsl */`
 precision highp float;precision highp sampler2DArray;
@@ -26,7 +29,7 @@ void main() {
   float total=max(.001,dot(A,vec4(1.))+dot(B,vec4(1.)));
   vec3 turf=mix(mix(pal[1],pal[0],smoothstep(.12,.8,C.r)),rest,dormant);
   vec3 soft=(turf*A.x*.86+mix(pal[1],turf,.5)*A.y+pal[2]*A.z+pal[3]*A.w+pal[4]*B.x+pal[5]*B.y+pal[6]*B.z+pal[7]*B.w)/total;
-  vec3 c=mix(vec3(.27,.262,.243),soft,smoothstep(.44,.52,C.b));
+  vec3 c=mix(vec3(${PAVED}),soft,smoothstep(.44,.52,C.b));
   colour=vec4(mix(c,vec3(.7,.72,.75),snow),1.);
 }`;
 const HIGH_VERTEX=/* glsl */`
@@ -166,7 +169,7 @@ export function createBounceField({renderer,world,target,place}) {
   const walls=add(highs,new THREE.BufferGeometry(),make(HIGH_VERTEX,HIGH,{...u,crown:{value:0}},max)),crowns=add(highs,new THREE.InstancedBufferGeometry().copy(quad),make(HIGH_VERTEX,HIGH,{...u,crown:{value:1}},max));
   add(lits,quad,make(QUAD,LIT));add(fields,quad,make(QUAD,FIELD_PASS));add(hands,quad,make(QUAD,HAND_ON));
   let dirty=true,known=new WeakMap(),razed=0,at='',stage=0,next=null,ready=false;
-  const lastSun=new THREE.Vector4(),paved=new THREE.Color().setRGB(.27,.262,.243),none=new THREE.Color(0);
+  const lastSun=new THREE.Vector4(),paved=new THREE.Color().setRGB(...PAVED),none=new THREE.Color(0);
   world.onTile?.(()=>{dirty=true;});
   const sheets=new WeakMap(),heights=new Map(),saved=new THREE.Color();
   const fill=(geometry,name,size,parts,kind)=>{

@@ -10,6 +10,7 @@ import {carried} from './light-field.js';
 import {declination,season,updateWetness} from './season.js';
 import {SKIES} from './sky-kinds.js';
 import {CELLS,PHOTOS,REACH} from './sky-photos.js';
+import {measured} from '../core/albedo.js';
 
 const rad=THREE.MathUtils.degToRad,deg=THREE.MathUtils.radToDeg;
 export const DEFAULT_HOUR=10.2;
@@ -28,6 +29,8 @@ const TABLE=[
   [20,[.055,.17,.42],[.36,.52,.68],[1.0,.93,.8]],
   [90,[.055,.17,.42],[.36,.53,.69],[.95,.92,.86]],
 ];
+/** What the ground about a street gives back on average: lawn, road and concrete. Less since the road is darker, as in the field nearby (bounce-field.js), so that no wall steps where that ends. */
+const GROUND=[.205,.19,.155].map(v=>v*(measured('road')?.9:1));
 // What the open sky lays on level ground, with the little that walls and trees about a street send back into its shade: neutral
 // for a sky, never magenta. By day it is about a fifth of what the sun gives; it falls slower than the sun does, and the eye opens.
 const SKYLIGHT=[
@@ -393,7 +396,7 @@ export async function createSky(renderer,scene,{base=null,hour=DEFAULT_HOUR,lat=
     const gain=sum.toArray().map((w,k)=>state.light[k]/Math.max(w,1e-5));
     // Walls and all that faces down are lit off the ground: about half of a street's ground lies in the sun.
     const sun=sky.light,rgb=sun.colour.toArray(),level=sun.intensity*Math.max(0,sun.direction.y)*.55;
-    const ground=[.205,.19,.155].map((g,k)=>(g+([.7,.725,.76][k]-g)*white)*(state.light[k]+level*rgb[k]));
+    const ground=GROUND.map((g,k)=>(g+([.7,.725,.76][k]-g)*white)*(state.light[k]+level*rgb[k]));
     sky.skylight=state.light;sky.below=ground.slice();
     for (let k=0;k<3;k++) ground[k]*=4/total;
     c.forEach((q,j)=>q.set(q.x*gain[0]+below[j]*ground[0],q.y*gain[1]+below[j]*ground[1],q.z*gain[2]+below[j]*ground[2]));
