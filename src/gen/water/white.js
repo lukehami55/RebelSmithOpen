@@ -1,7 +1,7 @@
 // Where the photograph shows white water. Read from the 4 m mosaic on a lattice fixed to the world, and no farther from a point than
 // every tile that uses the point can see its water, so that neighbours read the same.
 import {evidenceOf} from '../../world/feature-evidence.js';
-import {insideShape} from '../recreation/geometry.js';
+import {insideRing} from '../recreation/geometry.js';
 import {kindOf} from './kinds.js';
 
 const NEAR=8,WIDE=40,STEP=4;
@@ -88,7 +88,8 @@ export function onwardOf({water=[],streams=[]},[w,n,e,s]) {
       const a=ring[(i || ring.length)-1],b=ring[i];
       if (Math.max(a[0],b[0])>w-32 && Math.min(a[0],b[0])<e+32 && Math.max(a[1],b[1])>n-32 && Math.min(a[1],b[1])<s+32) return true;
     }
-    return Boolean(f.outer) && insideShape((w+e)/2,(n+s)/2,f);
+    // Banks all beyond the tile: it lies in the river whole, islands and all, or not at all.
+    return Boolean(f.outer) && insideRing((w+e)/2,(n+s)/2,f.outer);
   };
   return streams.some(f=>f.kind==='river' && reaches(f)) || water.some(f=>f.outer && kindOf(f)==='river' && reaches(f))?[[w-ONWARD-32,n-ONWARD-32,e+ONWARD+32,s+ONWARD+32]]:[];
 }
@@ -128,6 +129,12 @@ function descent(tile,plan) {
     for (let q=-2;q<=2;q++) for (let p=-2;p<=2;p++) {const y=level(i+p,j+q);about=Math.max(about,y);if (p*p+q*q<2) near=Math.max(near,y);}
     return (ease(.5,1.2,own-low)+ease(.5,1.2,near-low)+ease(.5,1.2,about-low))/3;
   };
+  // Most rivers come down nowhere near: nothing more is asked of those.
+  const [w,n,e,s]=tile.bounds;
+  let top=-Infinity,least=Infinity;
+  for (let j=Math.floor(n/16)-2;j<=Math.ceil(s/16)+2;j++) for (let i=Math.floor(w/16)-2;i<=Math.ceil(e/16)+2;i++) top=Math.max(top,level(i,j));
+  for (let j=Math.floor(n/16)-N-1;least>top-.5 && j<=Math.ceil(s/16)+N+1;j++) for (let i=Math.floor(w/16)-N-1;i<=Math.ceil(e/16)+N+1;i++) least=Math.min(least,height(i,j));
+  if (!(top-least>.5)) return null;
   return (x,z)=>{
     const u=x/16,v=z/16,i=Math.floor(u),j=Math.floor(v);
     let sum=0,all=0;
@@ -151,10 +158,11 @@ const streaks=new WeakMap(),EDGE=72;
  */
 export function brokenWater(tile,plan) {
   if (streaks.has(plan)) return streaks.get(plan);
-  if (!tile.onward) {const none=(x,z,d,out=[0,0])=>{out[0]=out[1]=0;return out;};streaks.set(plan,none);return none;}
+  const runs=tile.onward?descent(tile,plan):null;
+  if (!runs) {const none=(x,z,d,out=[0,0])=>{out[0]=out[1]=0;return out;};streaks.set(plan,none);return none;}
   const color=evidenceOf(tile).coarseColor,[w,n,e,s]=tile.bounds,i0=Math.floor((w-EDGE)/STEP),j0=Math.floor((n-EDGE)/STEP),cols=Math.ceil((e+EDGE)/STEP)-i0,rows=Math.ceil((s+EDGE)/STEP)-j0;
   // state: 0 not read, 1 nothing to go by, 2 land, 3 water; flats: 0 not read, 1 no, 2 yes.
-  const state=new Uint8Array(cols*rows),light=new Float32Array(cols*rows),warmth=new Float32Array(cols*rows),flats=new Uint8Array(cols*rows),wide=new Map(),runs=descent(tile,plan),c=[0,0,0],L=new Float32Array(400),W=new Float32Array(400);
+  const state=new Uint8Array(cols*rows),light=new Float32Array(cols*rows),warmth=new Float32Array(cols*rows),flats=new Uint8Array(cols*rows),wide=new Map(),c=[0,0,0],L=new Float32Array(400),W=new Float32Array(400);
   const mark=(a,b,reach)=>{
     const bx=b[0]-a[0],bz=b[1]-a[1],l=bx*bx+bz*bz || 1;
     for (let j=Math.max(0,Math.floor((Math.min(a[1],b[1])-reach)/STEP)-j0);j<rows && (j+j0)*STEP<Math.max(a[1],b[1])+reach;j++)
@@ -221,7 +229,9 @@ export function brokenWater(tile,plan) {
     for (let k=0;k<4;k++) {const g=(k&1?u-i:1-u+i)*(k>>1?v-j:1-v+j),r=g>0?river(i+(k&1),j+(k>>1)):null;if (r) {dark+=r[0]*g;warm+=r[1]*g;t+=g;}}
     if (t<.3) return out;
     dark/=t;warm=Math.max(-.03,warm/t);out[1]=ease(36,58,dark);
-    if (!broken || high<dark+10) return out;
+    const comes=broken || out[1]>0?runs(x,z):0;
+    out[1]*=Math.min(1,comes*3);
+    if (!comes || !broken || high<dark+10) return out;
     let sum=0,g0=0;
     for (let q=-2;q<=2;q++) for (let p=-2;p<=2;p++) {
       const g=1-Math.hypot((a+p+.5)*STEP-x,(b+q+.5)*STEP-z)/7,k=g>0?texel(a+p,b+q):-1;
@@ -229,7 +239,7 @@ export function brokenWater(tile,plan) {
     }
     if (!g0) return out;
     out[0]=sum/g0*ease(14,34,high-low)*ease(4,10,-d);
-    if (out[0]>.02) out[0]*=runs(x,z);
+    out[0]*=comes;
     if (out[0]>.02 || falling) {
       let pale=0,dry=0,bar=0;
       for (let q=-4;q<=4;q++) for (let p=-4;p<=4;p++) {

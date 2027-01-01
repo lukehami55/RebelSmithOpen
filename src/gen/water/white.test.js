@@ -73,3 +73,8 @@ test('smooth green water beside white tells nothing; grey rock beside it is bare
   assert.ok(face([62,110,100])[1]<.1);
   assert.ok(face([95,92,88])[1]>.9);
 });
+
+test('a tile in the middle of a river reads the way down even where its own middle is an island',()=>{
+  const river={kind:'river',outer:[[-900,-300],[900,-300],[900,900],[-900,900]],holes:[[[90,90],[170,90],[170,170],[90,170]]],box:[-900,-300,900,900]};
+  assert.equal(onwardOf({water:[river]},[0,0,256,256]).length,1);
+});

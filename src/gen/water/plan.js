@@ -66,13 +66,20 @@ export function planWater(tile,ground={}) {
     out.fill(0);
     const code=kindAt(x,z);
     if (!moving.has(code)) return out;
-    const [gx,gz]=levels.steep(x,z),fall=Math.hypot(gx,gz),dir=lines?.(x,z) ?? (fall>.002?[-gx/fall,-gz/fall]:null);
+    const [gx,gz]=levels.steep(x,z),fall=Math.hypot(gx,gz),line=lines?.(x,z),dir=line ?? (fall>.002?[-gx/fall,-gz/fall]:null);
     if (!dir) return out;
     // Slack along the banks, quicker down the middle and where the bed falls.
     const speed=(code===CODE.canal?.12:code===CODE.stream?.45:.6+Math.min(2,fall*70))*smooth(0,code===CODE.stream?.8:7,-distance(x,z));
     out[0]=dir[0]*speed;out[1]=dir[1]*speed;
     // How steeply it runs down along its course, for who has room for it: across it the survey holds bars and banks.
-    if (out.length>2) out[2]=Math.abs(gx*dir[0]+gz*dir[1]);
+    if (out.length>2) {
+      out[2]=Math.abs(gx*dir[0]+gz*dir[1]);
+      // Far from any mapped course only what it falls along the bank counts.
+      if (!line && out[2]>.014 && distance(x,z)>-20) {
+        const nx=distance(x+3,z)-distance(x-3,z),nz=distance(x,z+3)-distance(x,z-3),l=Math.hypot(nx,nz);
+        if (l>3) out[2]=Math.abs(gx*nz-gz*nx)/l;
+      }
+    }
     return out;
   };
   // The land's own height some metres behind the edge: the survey rounds the edge off.
