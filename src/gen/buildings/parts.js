@@ -16,7 +16,7 @@ import {gradeAlong,groundAt,neighbourClearance} from './site.js';
 import {pane,OPEN} from './openings.js';
 import {polygon,post} from './mesh.js';
 import {FADE,emitRoof,placement} from './shell.js';
-import {heightAt,ridgeOf,solid,within as roofed} from './roof.js';
+import {ridgeOf,solid} from './roof.js';
 import {gableWalls,pitchStyle} from './massroof.js';
 import {attic,drawDormers,roofTops} from './campus-build.js';
 import {against,lettering,ownName} from './signs.js';
@@ -304,17 +304,9 @@ function frontSpan(p,list,walls) {
   }
   return best;
 }
-/** The eave of the one of a part's roofs that stands over a stretch of its wall, if that is a storey or more over the lowest. */
-function eaveOver(roofs,frame,at,q,low) {
-  const [u,v]=frame.local(...at);let best=null,top=-Infinity;
-  for (const o of roofs) if (o.walls && roofed(o,u,v,.1)) {const y=heightAt(o,u,v);if (y>top) {top=y;best=o;}}
-  const own=best?Math.min(best.eave,q.t0,q.t1):low;
-  return own>low+2.4?own:low;
-}
 /**
  * The stretches of one side of a mass share its storeys: each is told how far the whole side runs. Where the roof rises over a wall, as an arch or
- * a gable, the pieces its slope cuts that wall into are one stretch up to the eave; caps: what stands over it, plain wall. Under several
- * roofs of their own heights each stretch has the eave of the one over it, a storey or more above the lowest: a hall behind a porch keeps its windows.
+ * a gable, the pieces its slope cuts that wall into are one stretch up to the eave; caps: what stands over it, plain wall.
  */
 export function campusSides(list,walls) {
   const sides=new Map();
@@ -323,14 +315,14 @@ export function campusSides(list,walls) {
     if (s.steps || s.seating || s.column || s.finial || s.skirt) continue;
     if (s.roofed) for (const q of w.spans) q.roofed=true;
     if (s.top.kind!=='flat' && s.shape!=='skillion' && w.spans.some(q=>Math.max(q.t0,q.t1)>eave+.12)) {
-      const out=[],roofs=s.pitch?.solids.some(o=>o.eave>eave+2.4)?s.pitch.solids:null;
+      const out=[];
       for (const q of w.spans) {
-        const last=out[out.length-1],own=roofs?eaveOver(roofs,s.top.frame,w.edge.at((q.s0+q.s1)/2,-.25),q,eave):eave;
+        const last=out[out.length-1];
         if (Math.max(q.t0,q.t1)<eave+.12) out.push(q);
         // Over the roof of a lower wing there may be no wall left under the eave.
-        else if (Math.abs(q.b0-q.b1)>.06 || Math.min(q.t0,q.t1)<own-.06 || own-q.b0<2.4) out.push({...q,plain:true});
-        else if (last?.caps && Math.abs(last.s1-q.s0)<.05 && Math.abs(last.b0-q.b0)<.06 && last.ground===q.ground && Math.abs(last.t0-own)<.3) {last.s1=q.s1;last.caps.push(q);}
-        else out.push({...q,t0:own,t1:own,caps:[q],eave:own>eave?own:null});
+        else if (Math.abs(q.b0-q.b1)>.06 || Math.min(q.t0,q.t1)<eave-.06 || eave-q.b0<2.4) out.push({...q,plain:true});
+        else if (last?.caps && Math.abs(last.s1-q.s0)<.05 && Math.abs(last.b0-q.b0)<.06 && last.ground===q.ground) {last.s1=q.s1;last.caps.push(q);}
+        else out.push({...q,t0:eave,t1:eave,caps:[q]});
       }
       w.spans=out;
     }
@@ -345,11 +337,11 @@ export function campusSides(list,walls) {
       }
     }
     const key=[w.solid,w.hole,Math.round(nx*12),Math.round(nz*12)].join();
+    let side=sides.get(key);
+    if (!side) sides.set(key,side={y0:Infinity,y1:0,ground:false,len:0});
     for (const q of w.spans) {
-      const y0=Math.max(q.b0,q.b1),y1=Math.min(q.t0,q.t1),own=q.eave?`${key},${Math.round(q.eave)}`:key;
+      const y0=Math.max(q.b0,q.b1),y1=Math.min(q.t0,q.t1);
       if (y1-y0<2.4 || q.plain) continue;
-      let side=sides.get(own);
-      if (!side) sides.set(own,side={y0:Infinity,y1:0,ground:false,len:0});
       side.y0=Math.min(side.y0,y0);side.y1=Math.max(side.y1,y1);side.ground||=q.ground;side.len+=q.s1-q.s0;q.side=side;
     }
   }
@@ -400,7 +392,7 @@ export function buildParts(sink,p,tile,ctx) {
     if (s.finial || s.column) continue;
     const n=s.ring.length,wall=s.wallF,round=Boolean(s.round);
     for (const q of w.spans) {
-      const level=Math.abs(q.b0-q.b1)<.06 && Math.abs(q.t0-q.t1)<.06,y0=floor+Math.max(q.b0,q.b1),y1=floor+Math.min(q.t0,q.t1),under=q.eave ?? s.top.eave,eave=floor+Math.min(under,Math.min(q.t0,q.t1));
+      const level=Math.abs(q.b0-q.b1)<.06 && Math.abs(q.t0-q.t1)<.06,y0=floor+Math.max(q.b0,q.b1),y1=floor+Math.min(q.t0,q.t1),eave=floor+Math.min(s.top.eave,Math.min(q.t0,q.t1));
       // To the ground, however it falls. A row of shops lays its own foot.
       if (q.ground && parts.masses && !rows.has(q)) storeysBelow(sink,e,q.s0,q.s1,{base,floor:floor+Math.min(q.b0,q.t0),grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},look:parts.use==='campus'?campusBelow(p.campus,parts.body):parts.use?parts.use==='school' || parts.use==='terminal'?lookOf(parts.use,skinOf(p),seed):null:{floorH:parts.tower.floorH,bay:parts.tower.bay,style:parts.tower.style+parts.tower.clad*16,colour:parts.tower.colour},
         skin:parts.use?skinOf(p):{code:[WALL.eifs,WALL.brick,WALL.panel,WALL.concrete][parts.tower.clad],colour:parts.tower.style===3?scale(parts.tower.colour,.8):parts.tower.colour},seed,top:y1});
@@ -410,7 +402,7 @@ export function buildParts(sink,p,tile,ctx) {
         stationFront(sink,p,tile,bayWall(e,q),floor,eave,wall.colour,station);
         continue;
       }
-      const o={e,s0:q.s0,s1:q.s1,y0,y1,ground:q.ground,floor,wall:wall.code===WALL.concrete && style!=='tower'?{...wall,code:STONE}:wall,fin,seed,budget,crown:crowned(s) && Math.abs(Math.min(q.t0,q.t1)-under)<.12,
+      const o={e,s0:q.s0,s1:q.s1,y0,y1,ground:q.ground,floor,wall:wall.code===WALL.concrete && style!=='tower'?{...wall,code:STONE}:wall,fin,seed,budget,crown:crowned(s) && Math.abs(Math.min(q.t0,q.t1)-s.top.eave)<.12,
         sign:q2=>{w.sign=q2;},temple:style==='classical' && s.y1>parts.body*.7 && e.len<46 && (doors.get(w)?.some(d=>d.stairs && d.s>q.s0 && d.s<q.s1) || pediment(list,e,q,s)),
         grade:t=>{const [x,z]=e.at(t,.5);return groundAt(tile,x,z);},main:q===mainSpan?.q,q,doors:doors.get(w)?.map(d=>({...d,y:floor+d.y}))};
       // Exposed walls start at the neighbouring parapet. The actual deck
