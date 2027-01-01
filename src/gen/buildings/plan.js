@@ -298,7 +298,10 @@ export function planBuildings(tile) {
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) {r.parts=massParts(r.b,r.reg,r.obs,inside);if (r.parts) r.parts.cut=true;}
   // Under slopes, only where the survey's roof jumps by a storey, and never at the price of a slope (pitchparts.js).
   for (const r of records) if ((!r.parts || r.parts.cut) && MASSED.has(r.kind) && !r.campus?.vault && !r.b.part && owned.has(key(r.b)) && r.obs?.good) r.parts=stepped(r) ?? r.parts;
-  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
+  // A hall with slopes no roof can be fitted to is cut by its heights like one the survey read badly; else it would stand as a plain block with bare sides.
+  const bare=new Set(records.filter(r=>r.campus?.age && !r.parts && !r.campus.vault && !r.b.part && owned.has(key(r.b)) && r.obs?.good && !pitchRefused(r) && !measuredPitch({...r,finish:{},massing:{storeys:2}},r.obs.ground)));
+  for (const r of bare) {r.parts=r.f.area>420?massParts(r.b,r.reg,r.obs,inside):null;if (r.parts) r.parts.cut=true;}
+  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r) || bare.has(r))) r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
   wharves(records,tile.vectors);
   for (const r of records) if (pumpRoof(r,tile.vectors)) r.kind='canopy';
   stationRoofs(records,tile.vectors.places ?? [],tile.vectors.roads);
