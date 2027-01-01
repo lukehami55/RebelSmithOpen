@@ -188,8 +188,17 @@ export function blockPitch(p,floor) {
   const low=found.solids.filter(s=>s.eave<main-2.5),lift=floor-obs.ground,ring=p.reg.local;
   const samples=roofSamples(obs,(u,v)=>inside(u,v,ring) && !low.some(s=>within(s,u,v,-.3)));
   if (samples.length<14) return null;
+  const miss=level=>{
+    let sum=0,n=0;
+    for (const [u,v,y,w] of samples) {sum+=w*Math.min(6,Math.abs(level(u,v)-y));n+=w;}
+    return sum/n;
+  };
   const heights=samples.map(q=>q[2]).sort((a,b)=>a-b),deck=heights[heights.length>>1];
-  const missOf=list=>missUnder(samples,list,lift,found.partial);
+  const missOf=list=>{const low=Math.min(...list.map(s=>s.eave));return miss((u,v)=>{
+    let h=found.partial?low:-Infinity;
+    for (const s of list) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));
+    return h===-Infinity?-Infinity:h+lift;
+  });};
   let best=solids,sloped=missOf(solids);
   // Slopes that run up to a wide flat deck, as on many old hotels and public buildings, are lower at the wall and steeper than one plane
   // through both, and go round the ends. Cut level at the deck, as low and as steep as the returns say.
@@ -202,61 +211,7 @@ export function blockPitch(p,floor) {
     }),m=missOf(cut);
     if (m<sloped-.02) {best=cut;sloped=m;}
   }
-  return sloped<Math.max(1,.15*(obs.ridge-obs.eave)) && sloped<missed(samples,()=>deck)*.62?{solids:best,partial:found.partial,eave:Math.min(...best.map(s=>s.eave))}:null;
-}
-/** Mean distance, m, of a roof from what the survey saw. level(u, v): its height there. */
-function missed(samples,level) {
-  let sum=0,n=0;
-  for (const [u,v,y,w] of samples) {sum+=w*Math.min(6,Math.abs(level(u,v)-y));n+=w;}
-  return sum/n;
-}
-function missUnder(samples,list,lift,partial) {
-  const low=Math.min(...list.map(s=>s.eave));
-  return missed(samples,(u,v)=>{
-    let h=partial?low:-Infinity;
-    for (const s of list) if (s.walls && within(s,u,v,.02)) h=Math.max(h,heightAt(s,u,v));
-    return h===-Infinity?-Infinity:h+lift;
-  });
-}
-/**
- * The roof of a hall, each mass of it cut level where the survey saw a wide deck on top of its slopes, or flat where it saw no slope at all,
- * if the whole is nearer to what it saw by .15 m or more. No wall gets lower by more than a fifth.
- */
-export function withDeck(p,floor,pitch) {
-  const {obs}=p,ring=p.reg.local,lift=floor-(obs?.ground ?? 0);
-  if (!pitch || !obs?.good) return pitch;
-  const samples=roofSamples(obs,(u,v)=>inside(u,v,ring));
-  if (samples.length<14) return pitch;
-  const missOf=list=>missUnder(samples,list,lift,pitch.partial),first=missOf(pitch.solids),flats=obs.planes.filter(q=>Math.hypot(q.a,q.b)<.21);
-  let best=pitch.solids,cost=first;
-  if (first<.2 || !flats.length) return pitch;
-  for (const [i,s] of pitch.solids.entries()) {
-    if (!s.walls || s.type==='flat') continue;
-    const mine=samples.filter(([u,v])=>within(s,u,v)),own=mine.map(q=>q[2]-lift).sort((a,b)=>a-b);
-    const even=mine.filter(([u,v,y])=>flats.some(q=>inside(u,v,q.poly) && Math.abs(q.a*u+q.b*v+q.c-y)<.4)).map(q=>q[2]-lift);
-    if (own.length<10) continue;
-    const others=best.filter((o,k)=>k!==i),walled=others.filter(o=>o.walls),low=Math.min(...others.map(o=>o.eave)),here=samples.map(([u,v])=>within(s,u,v,.02));
-    const rest=samples.map(([u,v])=>{let h=-Infinity;for (const o of walled) if (within(o,u,v,.02)) h=Math.max(h,heightAt(o,u,v));return h;});
-    const from=best,put=(t,drop)=>{
-      const base=pitch.partial?Math.min(low,t.eave):-Infinity;let k=0;
-      const m=missed(samples,(u,v)=>{const h=Math.max(base,rest[k],here[k]?heightAt(t,u,v):-Infinity);k++;return h+lift;})+.05*drop;
-      if (m<cost-.02) {best=from.map((o,j)=>j===i?t:o);cost=m;}
-    };
-    for (const part of [.3,.5,.7,.85]) {
-      const level=own[Math.floor(part*own.length)];
-      // A deck holds a quarter of the returns, and the survey met them as an even piece of under 12 degrees: a cut slope alone can fit by chance.
-      if (even.filter(y=>Math.abs(y-level)<.4).length<.25*own.length) continue;
-      if (level>=.8*s.eave && level<s.eave+.8) put(solid({...s,type:'flat',hip:[false,false],hipped:false,slope:0,eave:level}),0);
-      for (const hip of [false,true]) for (const drop of [0,1,2,3]) for (const k of [1,1.5,2.2,3.2]) {
-        const eave=s.eave-drop;
-        if (eave<Math.max(2.9,.8*s.eave) || level<eave+.8) continue;
-        const t=solid({...s,eave,slope:s.slope*k,over:s.over.map(o=>o/k),...(hip?{hip:[true,true],hipped:true}:{})});
-        t.planes.push([0,0,level]);put(t,drop);
-      }
-    }
-  }
-  const least=missOf(best);
-  return least<first-.15?{...pitch,solids:best,eave:Math.min(...best.map(s=>s.eave)),deck:true}:pitch;
+  return sloped<Math.max(1,.15*(obs.ridge-obs.eave)) && sloped<miss(()=>deck)*.62?{solids:best,partial:found.partial,eave:Math.min(...best.map(s=>s.eave))}:null;
 }
 /** The height of a level deck in the upper part of a roof, or null. On a plain slope no tenth of the rise holds a quarter of the returns. */
 export function deckLevel(samples,eave,ridge) {
