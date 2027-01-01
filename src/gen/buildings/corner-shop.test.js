@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {goesRound,openToCorner,cutTo} from './corner-shop.js';
 import {shopOpening} from './storefront.js';
-import {generateBuildings,generateFarBuildings} from './index.js';
+import {generateBuildings} from './index.js';
 import {planBuildings} from './plan.js';
 import {longCover} from './long-cover.js';
 import {mainstreetMass} from './mainstreet.js';
@@ -33,7 +33,6 @@ test('a shop on a corner has glass on its second street too, and nothing there l
   for (const [i,id] of IDS.entries()) {
     const o=town(id,{cls:['residential','tertiary','secondary'][i%3],levels:1+i%3,height:4.6+3.4*(i%3),shops:i%2*3}),g=generateBuildings(o),d=planBuildings(o).byId.get(id);
     assert.deepEqual(g.meta.errors,[]);
-    assert.deepEqual(generateFarBuildings(o).meta.errors,[]);
     assert.equal(d.kind,'mainstreet');
     assert.ok(d.corner.length===1,'the corner is found');
     const open=east(g);
@@ -131,7 +130,8 @@ test('one canopy along a wide front goes round its corner without a gap, near an
     assert.equal(longCover(p,m.edges,m,{...t,surfaceAt:(x,z)=>z>.7?'road':t.surfaceAt(x,z)}),null,'over a road');
     const short=longCover(p,m.edges,m,{...t,surfaceAt:(x,z)=>z>1.7?'road':t.surfaceAt(x,z)});
     assert.ok(short && short.d<1.2,'shallower over a short pavement');
-    if (seen<4) for (const g of [generateBuildings(t),generateFarBuildings(t)]) {
+    if (seen<4) {
+      const g=generateBuildings(t);
       assert.deepEqual(g.meta.errors,[]);
       assert.ok(g.meshes.some(M=>{for (let j=0;j<M.position.length;j+=3) if (Math.hypot(M.position[j]-q.d,M.position[j+2]-q.d)<.02) return true;return false;}),`${id}: the corner of the canopy`);
     }

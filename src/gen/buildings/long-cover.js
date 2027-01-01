@@ -51,4 +51,3 @@ export function drawLongCover(sink,q) {
     for (const m of [.02,-.02]) polygon(N,[e.F(s-m,y,q.d-.14),e.F(s+m,y,q.d-.14),e.F(s+m,y+1.16,.05),e.F(s-m,y+1.16,.05)],[.08,.08,.08],null,[FINISH.metal,FADE.trim]);
   }
 }
-export const farLongCover=(q,emit)=>pieces(q,emit);

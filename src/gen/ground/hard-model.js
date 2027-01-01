@@ -26,6 +26,8 @@ export function paveScore(f) {
     p*=.5;
   }
   if (rw>.26 && town<.03 && hall<.2) return 0;
+  // Without infrared red leaves are as little green as asphalt; but they are coloured, and it is not.
+  if (f[18]) p*=1-ramp(f[4],.16,.28);
   if (rw>.3 && shade>.25 && hall<.1) p*=.4;
   // Stone yards of dry country, patios and leaning walls.
   if (!work && arid && house>.1) p*=.4;

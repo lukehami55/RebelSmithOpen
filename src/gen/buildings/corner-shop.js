@@ -8,6 +8,7 @@ import {FINISH,scale} from './style.js';
 import {shopOpening,shopGlass,shopSign,slant} from './storefront.js';
 import {touchesWall} from './public-wall.js';
 import {awning} from './retail.js';
+import {shopSide} from './street-wall.js';
 
 const PAINT=[FINISH.paint,0],PAVED=/^(sidewalk|hard|path|court|plaza)$/,STONE=[FINISH.concrete,0],CUT=1.5,STEP=[.3,.27,.23];
 /** Fronts of before the war. */
@@ -32,6 +33,7 @@ function shopAt(p,i) {
  *  more and one with three shops or more on the map are glazed on both. */
 export function goesRound(p,s,own) {
   if (s.party>=s.len*.12 || s.lot) return false;
+  if (shopSide(s) && !counter(p)) return true;
   if (s.street.weight>=1.1 && shopAt(p,s.side)) return true;
   if (counter(p)) return false;
   const low=p.massing.storeys<2;

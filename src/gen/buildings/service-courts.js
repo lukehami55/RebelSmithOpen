@@ -98,7 +98,8 @@ export function planServiceCourts(records,tile) {
   }
 }
 
-export function divisionCaps(sink,p,y,avoid) {
+/** ring: the part of a split roof these belong to; a division ends where that part does. */
+export function divisionCaps(sink,p,y,avoid,ring=null) {
   const buf=sink.buf('bldgTrim'),finish=[FINISH.metal,0];
   for (const q of p.f.roofBreaks) {
     const c=Math.cos(q.angle),s=Math.sin(q.angle),F=(u,h,v)=>[q.x+c*u-s*v,h,q.z+s*u+c*v];
@@ -107,8 +108,17 @@ export function divisionCaps(sink,p,y,avoid) {
       const [x,z]=p.reg.frame.world(u,v);
       return blocked((x-q.x)*c+(z-q.z)*s,(z-q.z)*c-(x-q.x)*s,r);
     })) continue;
-    box(buf,F,-q.w/2,q.w/2,y-.03,y+.44,-.11,.11,[.31,.29,.27],finish,'du');
-    box(buf,F,-q.w/2,q.w/2,y+.44,y+.52,-.18,.18,[.5,.49,.46],finish,'d');
+    const runs=ring?[]:[[-q.w/2,q.w/2]],n=Math.max(1,Math.ceil(q.w/.4));
+    if (ring) for (let i=0,on=false;i<n;i++) {
+      const u=-q.w/2+(i+.5)*q.w/n,[x,,z]=F(u,0,0),hit=inside(x,z,ring) && edgeDistance(x,z,ring)>.3;
+      if (hit && !on) runs.push([u-q.w/n/2,0]);
+      if (hit) runs.at(-1)[1]=u+q.w/n/2;
+      on=hit;
+    }
+    for (const [from,to] of runs.filter(([a,b])=>b-a>1.5 || !ring)) {
+      box(buf,F,from,to,y-.03,y+.44,-.11,.11,[.31,.29,.27],finish,'du');
+      box(buf,F,from,to,y+.44,y+.52,-.18,.18,[.5,.49,.46],finish,'d');
+    }
   }
 }
 

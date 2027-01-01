@@ -17,6 +17,8 @@ test('only the lost street map makes a tile bare',()=>{
 
 test('a tile made again is better with less missing, or with another photograph where there was none',()=>{
   assert.ok(better(['photographs: none'],['photographs: stand-in']));
+  assert.ok(better(['photographs: none'],['photographs: no infrared']) && better(['photographs: no infrared'],['photographs: stand-in']));
+  assert.ok(!better(['photographs: stand-in'],['photographs: no infrared']) && !better(['photographs: no infrared'],['photographs: no infrared']));
   assert.ok(!better(['photographs: stand-in'],['photographs: stand-in']));
   assert.ok(better(['photographs: stand-in','lidar'],['photographs: stand-in']));
   assert.ok(!better(['photographs: stand-in','lidar'],['road facts']));

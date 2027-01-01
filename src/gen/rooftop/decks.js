@@ -1,6 +1,6 @@
 import {join} from '../recreation/geometry.js';
 import {STOREY} from '../buildings/houseplan.js';
-import {area} from '../buildings/poly.js';
+import {area,centroid,inside} from '../buildings/poly.js';
 import {schoolGym} from '../buildings/civic.js';
 import {rng} from '../../core/rng.js';
 import {gradeAlong,houseFloor} from '../buildings/site.js';
@@ -12,6 +12,7 @@ import {roofSpots,ringEdges} from '../buildings/flat.js';
 import {groundAtFront} from '../buildings/retail.js';
 import {baseGround,penthouse} from '../buildings/highrise.js';
 import {mainstreetMass} from '../buildings/mainstreet.js';
+import {tradeTop} from '../buildings/trades.js';
 import {blockPitch,roofLevels,wallTop,measuredPitch,tintedPitch} from '../buildings/massroof.js';
 import {partFloor} from '../buildings/parts.js';
 import {deckRim,raise,settleParts,openDeck} from '../buildings/parts-walls.js';
@@ -73,7 +74,10 @@ export function decksOf(p,tile) {
     return [deck(y,ring,[...holes,...voids])];
   }
   const front=groundAtFront(tile,ringEdges(ring,p),g),raised=roofLevels(p)?.raised ?? [];
+  const over=y=>raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
   let y;
+  // The low kits of a trade have a height of their own and one deck: what the survey saw above it is not built, and nothing stands there.
+  if (p.trade && p.trade!=='fire') return [deck(tradeTop(p,front+.06)-(p.trade==='motel'?.6:.7))];
   if (p.kind==='canopy' && !p.fuel) return [deck(g.hi+(p.f.area>60?3.1:2.6)+.32)];
   if (tower) {
     const floor=Math.max(front+.05,g.hi-1.5),min=p.b.minHeight || 0,top=Math.max(floor+min+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,seen:Boolean(p.f.seen)}},floor));
@@ -107,9 +111,13 @@ export function decksOf(p,tile) {
     if (p.finish.form==='mansard') return [];
     const pitch=p.kind!=='mainstreet' && measuredPitch(p,floor);
     if (pitch) return surfacePlanes(pitch.solids,floor);
-    y=p.kind==='mainstreet'?mainstreetMass(p,tile).roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
+    if (p.steps) return mainstreetMass(p,tile).parts.flatMap(q=>{
+      const up=over(q.roofY).filter(d=>inside(...centroid(d.outer),q.ring));
+      return [deck(q.roofY,q.ring,[...q.holes,...up.map(d=>d.outer)]),...up];
+    });
+    y=p.kind==='mainstreet'?mainstreetMass(p,tile).parts[0].roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
   } else return [];
-  const upper=p.b.part?[]:raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
+  const upper=p.b.part?[]:over(y);
   return [deck(y,ring,[...holes,...upper.map(q=>q.outer)]),...upper];
 }
 export const level=(deck,x,z)=>deck.y+(deck.gx ?? 0)*(x-(deck.cx ?? 0))+(deck.gz ?? 0)*(z-(deck.cz ?? 0));

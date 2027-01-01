@@ -9,7 +9,7 @@ import {Sink} from './mesh.js';
 import {emitRoof,placement} from './shell.js';
 import {classify,massing} from './classify.js';
 import {ringRoof} from './residential.js';
-import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
+import {generateBuildings,planBuildings} from './index.js';
 import {regionAt} from '../../core/region.js';
 import {rng} from '../../core/rng.js';
 import {STRIDE} from '../../core/packets.js';
@@ -180,17 +180,17 @@ test('a row of an odd outline is flat, unless the survey shows its slopes',()=>{
   assert.equal(ringRoof({kind:'townhouse',obs:{good:true,flat:false}}),'poly');assert.equal(ringRoof({kind:'house'}),'poly');assert.equal(ringRoof({kind:'house',flat:true}),'flat');
 });
 
-test('garages, barns and houses of odd outline have one roof from near and from afar',()=>{
+test('garages, barns and houses of odd outline are roofed all over, no lower than their eaves',()=>{
   const t=tile();t.buildingPlan=planBuildings(t);
-  const near=generateBuildings(t).meshes,far=generateFarBuildings(t).meshes,of=(list,re)=>list.filter(m=>re.test(m.material)).flatMap(m=>Array.from({length:m.index.length/3},(_,i)=>[0,1,2].map(k=>{const j=m.index[i*3+k]*3;return [m.position[j],m.position[j+1],m.position[j+2]];})));
-  const N=of(near,/bldgRoof/),F=of(far,/bldgFar/),top=(l,x,z)=>{let h=-1e3;for (const [a,b,c] of l) {
+  const near=generateBuildings(t).meshes,of=(list,re)=>list.filter(m=>re.test(m.material)).flatMap(m=>Array.from({length:m.index.length/3},(_,i)=>[0,1,2].map(k=>{const j=m.index[i*3+k]*3;return [m.position[j],m.position[j+1],m.position[j+2]];})));
+  const N=of(near,/bldgRoof/),top=(l,x,z)=>{let h=-1e3;for (const [a,b,c] of l) {
     const A=(b[0]-a[0])*(c[2]-a[2])-(c[0]-a[0])*(b[2]-a[2]);if (Math.abs(A)<1e-3) continue;
     const p=((x-a[0])*(c[2]-a[2])-(c[0]-a[0])*(z-a[2]))/A,q=((b[0]-a[0])*(z-a[2])-(x-a[0])*(b[2]-a[2]))/A;
     if (p>=0 && q>=0 && p+q<=1) h=Math.max(h,a[1]+p*(b[1]-a[1])+q*(c[1]-a[1]));}return h;};
   let seen=0;
   for (const id of ['k1','k10','slanted']) {
     const b=t.buildingPlan.buildings.find(b=>b.id===id),[x0,z0,x1,z1]=b.b.box;
-    for (let x=x0+.4;x<x1;x+=1.1) for (let z=z0+.4;z<z1;z+=1.1) if (inside(x,z,b.reg.ring) && edgeDistance(x,z,b.reg.ring)>.3) {seen++;assert.ok(Math.abs(top(N,x,z)-top(F,x,z))<.35,`${id} ${b.kind} ${top(N,x,z)} ${top(F,x,z)}`);}
+    for (let x=x0+.4;x<x1;x+=1.1) for (let z=z0+.4;z<z1;z+=1.1) if (inside(x,z,b.reg.ring) && edgeDistance(x,z,b.reg.ring)>.3) {const y=top(N,x,z);seen++;assert.ok(y>t.height(x,z)+2,`${id} ${b.kind} ${y}`);}
   }
   assert.ok(seen>100);
 });

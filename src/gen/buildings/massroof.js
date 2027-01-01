@@ -260,10 +260,15 @@ export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   const place=placement(p.reg.frame,floor);
   if (pitch.solids.partial || pitch.partial) cap(sink.buf('bldgRoof'),p.reg.ring,p.b.holes ?? [],floor+pitch.eave-.04,[.4,.39,.37],[ROOF.membrane*256+seed],true,p.reg.frame);
   emitRoof(sink,{place,solids:pitch.solids,style,seed,fascia:.22});
+  gableWalls(sink,place,pitch,{code,colour,seed});
+}
+/** The walls above `eave` under a set of roof solids. wanted(solid, u, v): whether that of a solid is, by a spot just outside its middle. */
+export function gableWalls(sink,place,pitch,{code,colour,seed},wanted=null) {
   for (const face of wallFaces(pitch.solids)) {
     // A gable that stands out over the wall ends on top of it, however low another roof of the building begins.
     const F=place.face(face.line),foot=pitch.solids[face.solid].foot ?? pitch.eave;
     for (const q of face.spans) {
+      if (wanted) {const {line:l}=face,s=(q.s0+q.s1)/2;if (!wanted(face.solid,l.u+l.ru*s+l.nu*.2,l.v+l.rv*s+l.nv*.2)) continue;}
       const b0=q.ground?foot-.03:Math.max(q.b0-.05,foot-.03),b1=q.ground?foot-.03:Math.max(q.b1-.05,foot-.03);
       let pts=[[q.s0,b0],[q.s1,b1],[q.s1,q.t1-.015],[q.s0,q.t0-.015]];
       pts=clip(pts,0,1,-(foot-.03));
@@ -272,14 +277,14 @@ export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   }
 }
 
-/** Decks measured above the main one. o: {y0 (world roof height), ground, code, colour, roof:{code,colour}, facade|null} */
+/** Decks measured above the main one. o: {y0 (world roof height), on (r) -> whether it stands on this roof, ground, code, colour, roof:{code,colour}, facade|null} */
 export function raisedDecks(sink,p,o) {
   const levels=roofLevels(p),avoid=[];
   if (!levels) return avoid;
   const f=p.reg.frame;
   for (const r of levels.raised) {
     const top=p.obs.ground+r.y+.45;
-    if (top<o.y0+1.4) continue;
+    if (top<o.y0+1.4 || o.on && !o.on(r)) continue;
     const ring=[[r.u-r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v-r.d/2],[r.u+r.w/2,r.v+r.d/2],[r.u-r.w/2,r.v+r.d/2]].map(q=>f.world(...q));
     flatRoof(sink,{ring,y:top-.45,parapet:.45,thick:.2,code:o.roof.code,colour:o.roof.colour,coping:scale(o.colour,.6),seed:p.seed,frame:f,inner:scale(o.colour,.8)});
     const windows=o.facade && top-o.y0>5 && r.w*r.d>110,levelsUp=windows?Math.max(1,Math.round((top-.8-o.y0)/o.facade.floorH)):0;

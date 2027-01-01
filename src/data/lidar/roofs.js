@@ -1,6 +1,6 @@
 // Roof shape of one footprint from its returns: robust heights and up to eight fitted planes.
 import {hashPoint,hashString,rng} from '../../core/rng.js';
-import {heightCells} from './cells.js';
+import {heightCells,NAMED} from './cells.js';
 
 const MAX_PLANES=8,TOLERANCE=.16;
 
@@ -258,11 +258,13 @@ export function measureRoof(points,list,building,ground,profile) {
   const coverage=Math.min(1,used*Math.min(3,perPoint)/Math.max(12,footprint*.8));
   const enough=Math.min(1,used/40);
   const confidence=Math.max(0,Math.min(1,(.25+.75*fitted)*(1-.75*Math.max(0,multi-.1))*(.4+.6*enough)*(classed?1:.9)*coverage));
+  // A small flat roof is looked at closely only where part of it stands higher.
+  const cells=heightCells(points,hard,building),low=!cells && flat && quantile(all,.92)-quantile(all,.08)>2.1?heightCells(points,hard,building,NAMED):null;
   const minimum=Math.max(ground+11,ridgeY+5);
   return {ground,eave:eaveY-ground,ridge:ridgeY-ground,p95:quantile(all,.95)-ground,eaveY,ridgeY,
     ...(all.at(-1)>=minimum?{peaks:towerPeaks(points,hard,minimum)}:{}),
     shape:flat?'flat':'pitched',flat,axis:flat?null:ridgeAxis(pitched),pitch:pitched[0]?.pitch ?? described[0]?.pitch ?? 0,
-    planes:described,cells:heightCells(points,hard,building),dots:dotsOf(points,hard,footprint,ground),confidence,points:used,treeCover:multi,fitted};
+    planes:described,cells,...(low && {low}),dots:dotsOf(points,hard,footprint,ground),confidence,points:used,treeCover:multi,fitted};
 }
 
 /**

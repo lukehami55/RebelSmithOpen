@@ -30,7 +30,7 @@ export function readRoof(roof,frame,footArea) {
   const pitched=own.filter(p=>p.pitch>=9),flat=through?pitched.reduce((s,p)=>s+p.area,0)<.45*cover*footArea:roof.flat;
   return {ground:roof.ground,eave,ridge:Math.max(top,eave),p95:roof.p95,flat,pitch:through?(pitched[0] ?? own[0]).pitch:roof.pitch,axis,peaks:roof.peaks,
     density:roof.points/footArea,uncertainTip:roof.uncertainTip,
-    confidence:roof.confidence,good,through:through || undefined,tree:roof.treeCover ?? 0,planes,own,cells:roof.cells ?? null,dots:good && roof.dots?dotsIn(roof.dots,frame):null,loose:!good && home && roof.dots?dotsIn(roof.dots,frame):null,levels:flat && good?readLevels(planes,footArea):null};
+    confidence:roof.confidence,good,through:through || undefined,tree:roof.treeCover ?? 0,planes,own,cells:roof.cells ?? null,...(roof.low && {low:roof.low}),dots:good && roof.dots?dotsIn(roof.dots,frame):null,loose:!good && home && roof.dots?dotsIn(roof.dots,frame):null,levels:flat && good?readLevels(planes,footArea):null};
 }
 
 /** Single returns of a roof in the building's own frame: [[u,v,metres above its ground]...]. */

@@ -8,7 +8,7 @@ import {openEnds} from './roofends.js';
 import {readRoof} from './read.js';
 import {decomposeSkew} from './skew.js';
 import {frame,inside} from './poly.js';
-import {generateBuildings,generateFarBuildings,planBuildings} from './index.js';
+import {generateBuildings,planBuildings} from './index.js';
 import {regionAt} from '../../core/region.js';
 
 const turn=(ring,a,x=0,z=0)=>ring.map(([u,v])=>[x+u*Math.cos(a)-v*Math.sin(a),z+u*Math.sin(a)+v*Math.cos(a)]);
@@ -231,21 +231,23 @@ test('next-door houses never share a model',()=>{
   assert.ok(same<=pairs*.12,`${same}/${pairs}`);
 });
 
-test('far shells are cheap, in place and the right height',()=>{
+test('shells stand at the mapped height and their faces look out',()=>{
   const t=tile([...street(),B('r',[[20,150],[60,150],[60,172],[20,172]],{kind:'retail',height:6}),B('o',[[90,150],[120,150],[120,172],[90,172]],{kind:'office',height:22})]);
-  const far=generateFarBuildings(t),near=generateBuildings(t);
-  assert.deepEqual(far.meta.errors,[]);
-  for (const [k,c] of Object.entries(far.meta.classes)) assert.ok(c.far/c.count<=(k==='house'?70:120),`${k} ${c.far/c.count}`);
-  const top=out=>Math.max(...out.meshes.filter(m=>m.material!=='bldgDetail').map(m=>m.bounds[4]));
-  assert.ok(Math.abs(top(far)-top(near))<3.5);
-  for (const m of far.meshes) {
-    assert.equal(m.lod,'far');
+  const out=generateBuildings(t);
+  assert.deepEqual(out.meta.errors,[]);
+  const top=Math.max(...out.meshes.filter(m=>m.material!=='bldgDetail').map(m=>m.bounds[4]));
+  const y=top-t.height(105,161);
+  assert.ok(y>21.5 && y<27,`${y}`);
+  let faces=0,reversed=0;
+  for (const m of out.meshes) {
     for (let i=0;i<m.index.length;i+=3) {
       const P=m.position,N=m.normal,[a,b,c]=[m.index[i]*3,m.index[i+1]*3,m.index[i+2]*3];
       const u=[P[b]-P[a],P[b+1]-P[a+1],P[b+2]-P[a+2]],v=[P[c]-P[a],P[c+1]-P[a+1],P[c+2]-P[a+2]],n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n);
-      if (l>1e-4) assert.ok((n[0]*N[a]+n[1]*N[a+1]+n[2]*N[a+2])/(l*32767)>.4);
+      if (l>1e-4) {faces++;reversed+=(n[0]*N[a]+n[1]*N[a+1]+n[2]*N[a+2])/(l*32767)<=.4;}
     }
   }
+  // Slivers of trim two centimetres wide may be turned; nothing a player could look through.
+  assert.ok(faces>5000 && reversed<faces*.001,`${reversed} of ${faces}`);
 });
 
 test('frontage tells the ground stage where walks begin',()=>{

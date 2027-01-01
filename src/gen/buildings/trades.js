@@ -29,6 +29,8 @@ export function tradeOf(p) {
   if (!place || p.brand && !/bank|credit_union/.test(cat)) return '';
   for (const [t,re] of TRADES) if (cats.some(c=>re.test(c))) {
     const A=p.f.area;
+    // These are low buildings on a lot of their own: a taller one, or one in a row of shops, has the trade behind a front of another kind.
+    if (HEIGHTS[t] && t!=='fire' && ((p.massing?.storeys ?? 1)>2 || p.f.height>HEIGHTS[t][1]+2.5) || t==='bank' && p.kind==='mainstreet') return '';
     if (t==='carwash' && (A<70 || A>1400)) return '';
     if (t==='dealer' && (A<(p.premises==='dealer'?150:300) || A>9000)) return '';
     if (t==='autoshop' && (A<80 || A>2500)) return '';

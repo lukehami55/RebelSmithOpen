@@ -79,7 +79,7 @@ test('the first service is asked for the newest flight of a spot, for colour and
   t.mock.method(globalThis,'fetch',(url,options)=>{rules.push(JSON.parse(new URL(url).searchParams.get('mosaicRule')));return real(url,options);});
   await (await worker()).prepare(31,17,origin,signal);
   assert.equal(rules.length,2);
-  for (const r of rules) assert.deepEqual([r.sortField,r.sortValue,r.ascending,r.mosaicOperation],['year','3000',true,'MT_FIRST']);
+  for (const r of rules) assert.deepEqual([r.sortField,r.sortValue,r.ascending,r.mosaicOperation],['year','0',false,'MT_FIRST']);
 });
 
 test('a different aligned origin reuses both bands only for the same ground',async()=>{
@@ -208,6 +208,21 @@ test('a tile made again gets the photograph that should have come first, and so 
   assert.equal((await (await worker()).block(19,0,origin,signal)).survey,'GeoPlatformNAIP');
   await setVisit('standin 2');
   assert.deepEqual(await held(19,0),['GeoPlatformNAIP','GeoPlatformNAIP']);
+});
+
+test('infrared that comes later is taken while the first service is still down, and is not the last word',async t=>{
+  await setVisit('no infrared');
+  answer=(who,band)=>({status:who==='nmI' && band==='rgb'?200:503});
+  const first=await (await worker()).block(23,0,origin,signal);
+  assert.equal(first.source,'naip without infrared');assert.equal(first.standin,true);
+  answer=who=>({status:who==='geo'?503:200});
+  let now=Date.now()+60000;
+  t.mock.method(Date,'now',()=>now);
+  const second=await (await worker()).block(23,0,origin,signal,{again:true});
+  assert.equal(second.source,'naip');assert.equal(second.survey,'USGSNAIPImagery');assert.equal(second.standin,true);
+  assert.equal((await (await worker()).block(23,0,origin,signal)).source,'naip','a tile made after it agrees');
+  answer=()=>({status:200});now+=60000;
+  assert.equal((await (await worker()).block(23,0,origin,signal,{again:true})).survey,'GeoPlatformNAIP');
 });
 
 test('separate legacy bands, even with conflicting provenance, cannot complete an atomic pair',async ()=>{

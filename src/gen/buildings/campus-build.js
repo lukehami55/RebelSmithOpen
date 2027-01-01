@@ -6,7 +6,7 @@ import {hallFloor,mainFront,plinth} from './retail.js';
 import {emitPitch,measuredPitch} from './massroof.js';
 import {entranceSteps} from './civic.js';
 import {decompose} from './wings.js';
-import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,farCampusWall,glassEnd,shifted,streetWall,farFront} from './campus-kit.js';
+import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,glassEnd,shifted,streetWall} from './campus-kit.js';
 import {FINISH,WALL,mix,rgb,scale} from './style.js';
 import {rng} from '../../core/rng.js';
 import {WALLS} from './palette.js';
@@ -63,7 +63,15 @@ export function buildPitchedCampus(sink,p,tile) {
     const e=m.find(i,s),q=s-e?.from;
     if (e?.len>5 && !(e===front && Math.abs(q-at)<8)) (grand?campusDoor:campusSideDoor)(sink,e,grand?{s:q}:q,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
   }
-  for (const {c,near,s,eave,w,gable} of m.dormers) {
+  drawDormers(sink,p,floor,m.dormers);
+  roofTops(sink,p,floor,pitch);
+  sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
+  return true;
+}
+/** The windows of those small gables. */
+export function drawDormers(sink,p,floor,dormers) {
+  const look=p.campus,{seed}=p;
+  for (const {c,near,s,eave,w,gable} of dormers) {
     // F runs along the wall below: its middle, up, and out.
     const F=(a,y,o)=>{const u=s%2?c+a*(s===1?1:-1):(near+o)*(s?-1:1),v=s%2?(near+o)*(s===1?1:-1):c-a*(s===0?1:-1),[x,z]=p.reg.frame.world(u,v);return [x,floor+y,z];};
     if (gable) {
@@ -76,16 +84,13 @@ export function buildPitchedCampus(sink,p,tile) {
     }
     pane(sink,F,0,eave-1.32,w*.62,1.22,OPEN.hung,[.86,.84,.78],seed,.08);
   }
-  roofTops(sink,p,floor,pitch);
-  sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
-  return true;
 }
 
 /**
  * Attic windows of the years before the war: a row of small gables, hipped where the roof is, over both long walls of a steep roof. The survey is
  * too thin to show them; six in ten such halls have them.
  */
-function attic(p,pitch) {
+export function attic(p,pitch) {
   const main=pitch.solids[0],{age,use}=p.campus,out=[];
   if (age!=='old' || !/^(class|hall|main|lab|library|union)$/.test(use) || pitch.partial || main.rot || main.type!=='gable' || main.slope<.4) return out;
   const long=main.axis==='u'?0:1,[lo,hi]=[main.span[long],main.span[long+2]],deep=(main.span[3-long]-main.span[1-long])/2,w=1.9,set=.9,eave=main.eave+main.slope*set+1.45,slope=main.hipped?.55:.85;
@@ -128,16 +133,16 @@ export function chimneys(p,pitch) {
   }
   return out;
 }
-/** Chimneys and the tower: what stands over a pitched roof, near and far. */
-export function roofTops(sink,p,floor,pitch,far=null) {
-  roofTower(sink,p,floor,pitch.eave,far);
-  const T=far?sink.buf('bldgFar','far',false):sink.buf('bldgTrim'),wall=p.finish,brick=wall.code===WALL.brick,own=brick?scale(wall.colour,.92):BRICK,c=far?far(WALL.brick,own):own,X=k=>far?[0,0,0,0]:[k,0];
+/** Chimneys and the tower: what stands over a pitched roof. clear(x, z, foot): whether no taller part of the hall is there. */
+export function roofTops(sink,p,floor,pitch,frame=p.reg.frame,clear=null) {
+  roofTower(sink,p,floor,pitch.eave);
+  const T=sink.buf('bldgTrim'),wall=p.finish,brick=wall.code===WALL.brick,own=brick?scale(wall.colour,.92):BRICK,X=k=>[k,0];
   for (const [u,v,hu,hv,lo,hi] of chimneys(p,pitch)) {
-    const B=(e,y0,y1,colour,k,skip)=>box(T,(a,y,b)=>{const [x,z]=p.reg.frame.world(u+a,v+b);return [x,floor+y,z];},-hu-e,hu+e,y0,y1,-hv-e,hv+e,colour,X(k),skip);
-    B(0,lo,hi,c,FINISH.brick,far?'d':'ud');
-    if (far) continue;
+    if (clear && !clear(...frame.world(u,v),lo)) continue;
+    const B=(e,y0,y1,colour,k,skip)=>box(T,(a,y,b)=>{const [x,z]=frame.world(u+a,v+b);return [x,floor+y,z];},-hu-e,hu+e,y0,y1,-hv-e,hv+e,colour,X(k),skip);
+    B(0,lo,hi,own,FINISH.brick,'ud');
     // Courses that step out, a cap of stone, and the dark of the flues.
-    B(.07,hi-.42,hi-.12,c,FINISH.brick,'');B(.12,hi-.12,hi+.04,p.campus.stone,FINISH.concrete,'');B(-.16,hi+.04,hi+.07,SOOT,FINISH.concrete,'d');
+    B(.07,hi-.42,hi-.12,own,FINISH.brick,'');B(.12,hi-.12,hi+.04,p.campus.stone,FINISH.concrete,'');B(-.16,hi+.04,hi+.07,SOOT,FINISH.concrete,'d');
   }
 }
 /** The tower a survey found over a pitched roof: brick up to an open belfry, a steep roof like the one below. */
@@ -248,4 +253,3 @@ export function buildBellTower(sink,p,tile,far=null) {
   const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>p.reg.frame.world(cu+a*half,cv+b*half));
   sink.colliders.push({type:'prism',ring,y0:g.lo-1,y1:floor+top,kind:'building'});
 }
-export {farCampusWall,farFront};
