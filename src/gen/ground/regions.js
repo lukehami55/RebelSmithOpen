@@ -595,7 +595,9 @@ export function* regionSteps(tile,network,frontage,site) {
   // resumes behind it, and where an aisle or a drive crosses the walk the kerbs either side of it are lowered (openings, below).
   const pads=polygonRegion(plan.pads.flatMap(p=>p.rings).map(outer=>({outer})));
   const verge=polygonRegion(plan.verges.map(outer=>({outer}))),pavedVerge=polygonRegion(plan.pavedVerges.map(outer=>({outer})));
-  const front=union(through,pads,pavedVerge,accessWalks,...landed.walks);
+  // A strip paved with the walk beside it is one floor with it: what a car park shows in the crack between the two would stand there as a kerb.
+  const floor=pavedVerge.length?fillet(union(through,pavedVerge),.5):through;
+  const front=union(floor,pads,pavedVerge,accessWalks,...landed.walks);
   const paved0=dropSmall(subtract(clean(fillet(union(mapped,reserveDrives(own0.length?subtract(offset(seen,.3),own0):offset(seen,.3),edges,padded)),1.8)),all,water,track,median.whole),2);
   // Stop a lot at the back of the verge. Only an actual aisle can carry its pavement
   // across the planting strip. A lot polygon touching the street is not a driveway.

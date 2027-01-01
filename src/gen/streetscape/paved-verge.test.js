@@ -70,12 +70,13 @@ test('a walk that runs under a building is beside it',()=>{
 
 test('the cuts of a walk go on over the paved strip beside it to the kerb, and nowhere else',()=>{
   // A walk 2 m wide along x; the strip reaches from its edge to the kerb `wide` metres off, on the side of +z.
-  const cuts=wide=>{const out=[];stripJoints({polygon:(o,dx,dz,shape)=>out.push(shape)},{x:0,z:0,dx:1,dz:0},{x:2,z:0,dx:1,dz:0},1,2,(x,z)=>z>=1 && z<1+wide);return out;};
+  const cuts=(wide,drive=()=>false)=>{const out=[];stripJoints({polygon:(o,dx,dz,shape)=>out.push(shape)},{x:0,z:0,dx:1,dz:0},{x:2,z:0,dx:1,dz:0},1,2,(x,z)=>z>=1 && z<1+wide,(x,z)=>drive(z)?false:z<1+wide-.3);return out;};
   const across=list=>list.filter(s=>s[1][0]-s[0][0]<.1),along=list=>list.filter(s=>s[1][0]-s[0][0]>1);
   assert.equal(cuts(0).length,0);
   const far=Math.max(...across(cuts(5)).flat().map(q=>q[1]));
-  assert.ok(far>5.5 && far<=6,`reaches the kerb: ${far}`);
+  assert.ok(far>5.7 && far<=6,`reaches the kerb: ${far}`);
   assert.ok(cuts(5).flat().every(q=>q[1]>.9));
   assert.equal(along(cuts(5)).length,2);
   assert.equal(along(cuts(.6)).length,0);
+  assert.ok(Math.max(...across(cuts(5,z=>z>3 && z<5)).flat().map(q=>q[1]))<3.6,'a drive ends them');
 });
