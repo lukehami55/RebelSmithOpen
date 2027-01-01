@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FEATURES,boxSum,sayless} from './hard-read.js';
+import {FEATURES,boxSum,pictureFields,sayless} from './hard-read.js';
 import {createGroundTone} from '../../world/evidence-ground.js';
 import {imagerySampler,pseudoInfrared} from '../../data/imagery.js';
 import {believable,beyondVerge} from './hard-shape.js';
@@ -33,6 +33,14 @@ test('a thin lawn in the sun is not paved where the picture\'s grey is green its
   const dim=values=>paveScore(of({...values,light:-.3}));
   assert.equal(dim(lawn),dim({...lawn,ndvi:0,greyNdvi:0}),'shade');
   assert.equal(paveScore(of({...lawn,blind:1})),paveScore(of({...lawn,blind:1,ndvi:0,greyNdvi:0})),'infrared guessed from colour');
+});
+
+test('a washed-out picture, its grey far darker than the whole of it, gives no green grey to judge lawns by',()=>{
+  const grid={cols:4,rows:4,step:1,bounds:[0,0,4,4]},at=(pave,photo)=>pictureFields((x,z,f)=>Object.assign(f,{paved:.2,turf:.4,pave,photo,cast:0,fresh:.02}),grid);
+  const sound=at(110,120),washed=at(100,160);
+  assert.ok(sound.grey.every((v,i)=>v===sound.paved[i]) && Math.abs(sound.grey[5]-.2)<1e-6);
+  assert.ok(washed.grey.every(v=>v===0));
+  for (const k of ['paved','span','pave','cast','fresh']) assert.equal(washed[k][5],at(100,90)[k][5],k);
 });
 
 test('nothing is paved far from everything built',()=>{

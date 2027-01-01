@@ -43,22 +43,25 @@ export function boxSum(src,cols,rows,r,every=1) {
   return out;
 }
 
-/** The smooth figures of the picture (world/evidence-ground.js) on the grid: {paved,span,pave,cast,fresh} as Float32Arrays. */
+// Pavement is about as light as its picture or lighter. Where the grey of one is much darker than the whole of it, the picture is washed out and
+// its grey was found in the shade: how green that looks says nothing of pavement.
+const WASHED=.7;
+/** The smooth figures of the picture (world/evidence-ground.js) on the grid: {paved,span,pave,cast,fresh,grey} as Float32Arrays; grey: paved where the picture is not washed out, or 0. */
 export function pictureFields(ground,{cols,rows,step,bounds:[w,n]}) {
-  const Q=LATTICE,w0=Math.floor(w/Q)*Q,n0=Math.floor(n/Q)*Q,qc=Math.ceil((w+cols*step-w0)/Q)+2,qr=Math.ceil((n+rows*step-n0)/Q)+2,nodes=new Float32Array(qc*qr*5),f={};
-  for (let j=0;j<qr;j++) for (let i=0;i<qc;i++) {ground(w0+i*Q,n0+j*Q,f);nodes.set([f.paved,Math.max(.16,f.turf-f.paved),f.pave,f.cast,f.fresh ?? .02],(j*qc+i)*5);}
-  const size=cols*rows,out=[0,1,2,3,4].map(()=>new Float32Array(size)),[A,B,C,D,E]=out;
+  const Q=LATTICE,w0=Math.floor(w/Q)*Q,n0=Math.floor(n/Q)*Q,qc=Math.ceil((w+cols*step-w0)/Q)+2,qr=Math.ceil((n+rows*step-n0)/Q)+2,N=6,nodes=new Float32Array(qc*qr*N),f={};
+  for (let j=0;j<qr;j++) for (let i=0;i<qc;i++) {ground(w0+i*Q,n0+j*Q,f);nodes.set([f.paved,Math.max(.16,f.turf-f.paved),f.pave,f.cast,f.fresh ?? .02,f.pave<WASHED*f.photo?0:f.paved],(j*qc+i)*N);}
+  const size=cols*rows,out=[0,1,2,3,4,5].map(()=>new Float32Array(size)),[A,B,C,D,E,G]=out;
   for (let r=0;r<rows;r++) {
     const v=(n+(r+.5)*step-n0)/Q,j=Math.floor(v),fz=v-j;
     for (let k=0;k<cols;k++) {
-      const u=(w+(k+.5)*step-w0)/Q,i=Math.floor(u),fx=u-i,p=(j*qc+i)*5,q=p+qc*5,o=r*cols+k;
+      const u=(w+(k+.5)*step-w0)/Q,i=Math.floor(u),fx=u-i,p=(j*qc+i)*N,q=p+qc*N,o=r*cols+k;
       const a=(1-fx)*(1-fz),b=fx*(1-fz),c=(1-fx)*fz,d=fx*fz;
-      A[o]=nodes[p]*a+nodes[p+5]*b+nodes[q]*c+nodes[q+5]*d;B[o]=nodes[p+1]*a+nodes[p+6]*b+nodes[q+1]*c+nodes[q+6]*d;
-      C[o]=nodes[p+2]*a+nodes[p+7]*b+nodes[q+2]*c+nodes[q+7]*d;D[o]=nodes[p+3]*a+nodes[p+8]*b+nodes[q+3]*c+nodes[q+8]*d;
-      E[o]=nodes[p+4]*a+nodes[p+9]*b+nodes[q+4]*c+nodes[q+9]*d;
+      A[o]=nodes[p]*a+nodes[p+6]*b+nodes[q]*c+nodes[q+6]*d;B[o]=nodes[p+1]*a+nodes[p+7]*b+nodes[q+1]*c+nodes[q+7]*d;
+      C[o]=nodes[p+2]*a+nodes[p+8]*b+nodes[q+2]*c+nodes[q+8]*d;D[o]=nodes[p+3]*a+nodes[p+9]*b+nodes[q+3]*c+nodes[q+9]*d;
+      E[o]=nodes[p+4]*a+nodes[p+10]*b+nodes[q+4]*c+nodes[q+10]*d;G[o]=nodes[p+5]*a+nodes[p+11]*b+nodes[q+5]*c+nodes[q+11]*d;
     }
   }
-  return {paved:out[0],span:out[1],pave:out[2],cast:out[3],fresh:out[4]};
+  return {paved:out[0],span:out[1],pave:out[2],cast:out[3],fresh:out[4],grey:out[5]};
 }
 
 const spreads=new WeakMap(),DULL=50,GUESSED='naip without infrared';
@@ -136,7 +139,7 @@ export function readHard(tile,grid,pavement,{near:NEAR_=NEAR,wide:WIDE_=WIDE,eve
       out[17]=region.arid?1:0;out[18]=guess(x,z)?1:0;
       out[19]=dark[i]/(dark[i]+q);out[20]=Math.exp(-house(x,z)/9);out[21]=Math.exp(-hall(x,z)/22);out[22]=Math.exp(-coast(x,z)/120);out[23]=town(x,z);out[24]=fields.pave[i]*Math.exp(out[5]);out[25]=fields.fresh[i]-fields.cast[i];
       // Its infrared as the picture has it, and what the picture's own pavement is taken to have here.
-      out[28]=fields.paved[i];out[27]=out[28]+out[0]*fields.span[i];
+      out[27]=fields.paved[i]+out[0]*fields.span[i];out[28]=fields.grey[i];
       // A shed or barn can still have a real yard outside the field.
       if (margin && !out[12] && !out[13] && out[20]<.16 && out[21]<.35 && out[23]<.10 && maskAt(margin,i)<=14) out[14]=1;
       return out;
