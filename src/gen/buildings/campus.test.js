@@ -8,6 +8,7 @@ import {area,frame,inside} from './poly.js';
 import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
+import {heightAt,ridgeOf,solid,within} from './roof.js';
 import {heightOf} from '../../data/building-footprints.js';
 import {archEnd,campusFront,campusLook,campusRows,campusWall,middleBay,portalAt,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
@@ -127,6 +128,30 @@ test('one side of a mass has one set of storeys, and none over the eave of an ar
     }
   }
   assert.ok(split>50 && ends>50,`${split} ${ends}`);
+});
+
+test('a part under several roofs has windows up to the eave of the roof over each wall, and none over an eave or in a gable',()=>{
+  // A gabled hall, a low porch before its front and a wing of middle height at one end.
+  const ring=[[0,0],[15,0],[15,-5],[25,-5],[25,0],[40,0],[40,3],[50,3],[50,13],[40,13],[40,16],[0,16]],gable=(rect,eave,axis)=>solid({rect,eave,slope:.5,axis,type:'gable',hip:[false,false],over:[.5,.5,.5,.5]});
+  for (const [porch,wing] of [[3.6,8],[3.6,3.6],[8,3.6]]) {
+    const solids=[gable([0,0,40,16],13,'u'),gable([15,-5,25,2],porch,'v'),gable([38,3,50,13],wing,'u')],eave=Math.min(porch,wing),y1=Math.max(...solids.map(ridgeOf));
+    const list=settleParts(raise([{id:'hall',ring,holes:[],y0:0,y1,shape:'gabled',rh:y1-eave,roofed:true,pitch:{solids,eave,frame:[0,0,0]},wallF:{},roofF:{}}])),walls=exposedWalls(list);
+    campusSides(list,walls);
+    for (const look of looks.filter((l,i)=>/^(class|hall|library|lab)$/.test(l.use) && i%5===0)) {
+      const up={};
+      for (const w of walls) for (const q of w.spans) {
+        if (q.plain) continue;
+        const y0=Math.max(q.b0,q.b1),y1=Math.min(q.t0,q.t1),l=campusWall(look,{len:q.s1-q.s0,y0,y1,body:17,role:'side',ground:q.ground,crown:true,main:false,door:null,long:44,glassAt:null,side:q.side,gabled:Boolean(q.caps),pitched:true});
+        for (const f of l.fields) if (f.style!=null) {
+          const at=s=>w.edge.at(q.s0+s,-.25),roofs=[f.a+.1,(f.a+f.b)/2,f.b-.1].map(s=>{const [x,z]=at(s);return solids.filter(o=>within(o,x,z,.1)).sort((a,b)=>heightAt(b,x,z)-heightAt(a,x,z))[0];});
+          for (const o of roofs) assert.ok(f.hi<=o.eave+.01,`${porch} ${wing}: window up to ${f.hi} under an eave at ${o.eave}`);
+          const [x,z]=at((f.a+f.b)/2),k=z>15 && x<40?'back':z<-4?'porch':x<1?'end':x>49?'wing':'';up[k]=Math.max(up[k] ?? 0,f.hi);
+        }
+      }
+      assert.ok(up.back>10.5 && up.end>10.5,`${look.use} ${look.age} ${porch} ${wing}: windows of the hall end at ${up.back} and ${up.end}`);
+      assert.ok(up.porch>2 && up.wing>2,`${up.porch} ${up.wing}`);
+    }
+  }
 });
 
 test('a walk that ends at a wall marks the door; one that passes by does not',()=>{
