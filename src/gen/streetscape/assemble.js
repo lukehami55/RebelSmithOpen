@@ -236,9 +236,9 @@ export function assembleStreet(tile,plan) {
   const laid=tile.regions?.laid?.length?createGrid(tile.bounds,1,Uint8Array):null,[west,north]=tile.bounds;
   if (laid) for (const l of tile.regions.laid) fillRegion(laid,l.region,1);
   // A strip paved to the kerb is poured with the walk: its joints go on over it.
-  const strips=tile.walkPlan?.pavedVerges ?? [],strip=strips.length?createGrid(tile.bounds,.5,Uint8Array):null;
+  const strips=tile.walkPlan?.pavedVerges ?? [],strip=strips.length?createGrid(tile.bounds,.25,Uint8Array):null;
   if (strip) fillRegion(strip,polygonRegion(strips.map(outer=>({outer}))),1);
-  const poured=(x,z)=>paint.inside(x,z) && Boolean(strip.data[Math.floor((z-north)*2)*strip.cols+Math.floor((x-west)*2)]) && !laid?.data[Math.floor(z-north)*laid.cols+Math.floor(x-west)] && tile.surfaceAt(x,z)==='sidewalk';
+  const within=(x,z)=>paint.inside(x,z) && Boolean(strip.data[Math.floor((z-north)*4)*strip.cols+Math.floor((x-west)*4)]) && !laid?.data[Math.floor(z-north)*laid.cols+Math.floor(x-west)],poured=(x,z)=>tile.surfaceAt(x,z)==='sidewalk';
   if (!roadLook('worn')) for (const {points,half,kind,crossing,path} of tile.walkPlan?.lines ?? []) {
     if (kind!=='walk' || crossing || path?.cls==='steps') continue;
     const l=lengthOf(points),along=walker(points),pitch=Math.max(1.5,Math.min(3,2*half));
@@ -252,7 +252,7 @@ export function assembleStreet(tile,plan) {
       // survives beyond the first few panels without a black hairline.
       if (!(a>.25 && b>.25)) continue;
       paint.polygon([p.x,p.z],p.dx,p.dz,[[-.016,-a],[.016,-a],[.016,b],[-.016,b]],[.29,.282,.269]);
-      if (strip) stripJoints(paint,p,along(Math.min(l,s+pitch)),half,pitch,poured);
+      if (strip) stripJoints(paint,p,along(Math.min(l,s+pitch)),half,pitch,within,poured);
       if (tile.housing) agedSlab(paint,tile,p,along(Math.min(l,s+pitch-.02)),a,b,pitch);
     }
   }

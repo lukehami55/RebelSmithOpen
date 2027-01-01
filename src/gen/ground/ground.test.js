@@ -226,3 +226,27 @@ test('a car park stands behind a strip of grass, and opens on to the street only
   assert.ok(paved(75,110)<.02 && paved(140,185)<.02,'closed on both sides');
   assert.ok(paved(123,127)>.98,'open at the entrance');
 });
+
+test('no kerb stands between a walk and the strip paved with it, though a car park is drawn right through both',()=>{
+  const shops=Array.from({length:18},(_,i)=>({...house(20+i*12,139),id:`s${i}`})),outer=[[10,128],[246,128],[246,175],[10,175]],kinds=new Map(shops.map(b=>[b.id,{kind:'mainstreet'}]));
+  let seen=0;
+  for (const bow of [0,.4,1.1]) {
+    const line=Array.from({length:60},(_,i)=>[4*i+10,136.6+bow*Math.sin(i/6)]),walk={id:'w',points:line,cls:'footway',sidewalk:true,surface:'',box:[10,135,246,138]};
+    const t=tile(0,0,{roads:cross.map(r=>({...r,curbed:true})),paths:[walk],parking:[{id:'p',kind:'parking',outer,holes:[],box:[10,128,246,175]}],buildings:shops});
+    t.vectors.built=shops.map(b=>({...b,solid:true}));t.buildingPlan={byId:kinds,buildings:[]};
+    const {meshes}=generateGround(t),{walk:floor,lots}=t.regions,strips=t.walkPlan.pavedVerges;
+    assert.ok(strips.length>0,'a paved strip');
+    for (const r of strips) for (let i=2;i<r.length/2-2;i++) {
+      const a=r[i],c=r[r.length-1-i];
+      // The cross street and its corners are no walk.
+      if (Math.abs(a[0]-128)<16) continue;
+      seen++;
+      const L=Math.hypot(c[0]-a[0],c[1]-a[1]),u=[(c[0]-a[0])/L,(c[1]-a[1])/L];
+      const probe=polygonRegion([{outer:[[a[0]+u[0]*.4-.05,a[1]+u[1]*.4],[a[0]+u[0]*.4+.05,a[1]+u[1]*.4],[c[0]+u[0]*.5+.05,c[1]+u[1]*.5],[c[0]+u[0]*.5-.05,c[1]+u[1]*.5]]}]);
+      assert.ok(areaOf(intersect(probe,lots))<1e-6,`bow ${bow}: a sliver of car park at ${c}`);
+      assert.ok(areaOf(subtract(probe,floor))<1e-6,`bow ${bow}: a hole at ${c}`);
+    }
+    assert.ok(meshes.length);
+  }
+  assert.ok(seen>150,`${seen} places asked`);
+});
