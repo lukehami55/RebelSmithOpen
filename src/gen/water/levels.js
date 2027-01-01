@@ -2,7 +2,7 @@
 // survey cells within 50 m, so adjoining tiles agree without talking to each other:
 // flattened lakes come out level, rivers follow their fall, dams keep their step.
 import {insideShape} from '../recreation/geometry.js';
-import {AROUND,barriers,fallsInSurvey} from './steps.js';
+import {AROUND,barriers,fallsInSurvey,weld} from './steps.js';
 
 export const LATTICE=8;
 const SPREAD=5;
@@ -105,7 +105,7 @@ export function waterLevels(dem,mask,core,{flats=[],sea=0,salt=new Set(),rivers=
     // (One piece alone is no answer: at the rim of what is in sight here it may be a boulder to the neighbour, who sees round it.)
     const seen=found.map(([a,b])=>[(a[0]+b[0])/2,(a[1]+b[1])/2]),shown=([[[x,z]]])=>seen.filter(p=>Math.hypot(p[0]-x,p[1]-z)<40).length>1;
     found.push(...spare.filter(l=>!shown(l.slice(l.length>>1))).flat());
-    if (found.length) {own=barriers(found);bars=barriers([...(mapped?.lines ?? []),...found]);}
+    if (found.length) {weld(found);own=barriers(found);bars=barriers([...(mapped?.lines ?? []),...found]);}
   }
   const out=new Float32Array(size*size).fill(NaN),WIDE=2*SPREAD+1,cut=new Uint8Array(WIDE*WIDE),fade=new Float64Array(WIDE*WIDE),middle=(a,n)=>{rise(a,n);return a[n>>1];};
   for (let j=-SPREAD,k=0;j<=SPREAD;j++) for (let i=-SPREAD;i<=SPREAD;i++) fade[k++]=Math.exp(-(i*i+j*j)/7);

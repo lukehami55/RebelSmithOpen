@@ -6,7 +6,7 @@ import {whiten} from './surface.js';
 import {clearOf} from './brink.js';
 import {farLevel} from './far.js';
 import {waterLevels} from './levels.js';
-import {barriers,fallsInSurvey,lineOf,mappedSteps} from './steps.js';
+import {barriers,fallsInSurvey,lineOf,mappedSteps,weld} from './steps.js';
 import {freshBays,holdStill,placesOf,surveyedLevel} from './still.js';
 
 // A river 60 m wide falling 5 m, as a survey has it: a slope 24 m wide.
@@ -238,4 +238,14 @@ test('a weir at the edge of a high fall is drawn as water over rock, an ordinary
   assert.ok(high.length>10 && high.every(f=>f.wild && f.full && f.wet.length===2));
   const sheets=fallSheets(high,[0,0,256,256]);
   assert.ok(Number.isFinite(sheets.pour[0]) && Number.isNaN(fallSheets(low,[0,0,256,256]).pour[0]));
+});
+
+test('two stretches of a crest that miss each other by a little are joined, and nothing is seen through the joint',()=>{
+  const made=()=>[[[0,0],[8,0]],[[8.15,.1],[16,0]],[[16,0],[24,2]],[[30,2],[38,2]]],open=made(),shut=weld(made());
+  assert.ok(!barriers(open).parts(8.05,-4,8.1,4) && barriers(shut).parts(8.05,-4,8.1,4));
+  assert.deepEqual(shut[0][1],shut[1][0]);
+  assert.deepEqual(shut[3],open[3]);
+  assert.deepEqual([shut[1][1],shut[2]],[open[1][1],open[2]]);
+  const other=weld(made().reverse().map(([a,b])=>[b,a]));
+  assert.deepEqual(other[3][0],shut[0][1]);
 });

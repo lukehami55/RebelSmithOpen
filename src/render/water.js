@@ -393,7 +393,7 @@ const FINISH=/* glsl */`
     if (wPour>=0.) fresnel*=smoothstep(.25,.9,wPour); // (a wet rock is no mirror)
     #endif
     #endif
-    vec3 gleam=radiance*fresnel+reflectedLight.directSpecular*(1.-wFoam)*(wPour>=0.?.2:1.);
+    vec3 gleam=radiance*fresnel+reflectedLight.directSpecular*(1.-wFoam)*(wPour>=0.?.05:1.);
     vec3 scatter=reflectedLight.directDiffuse+amb*diffuseColor.rgb;
     #if !defined(FAR_WATER) && !defined(DEEP_WATER)
     // Light goes into a cloud of drops and comes out all round: less of it on the sunny side, more on the other.
