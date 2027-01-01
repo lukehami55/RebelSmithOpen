@@ -6,6 +6,8 @@ import {belowRidge,blockPitch,emitPitch,measuredPitch,outbuildingSolids,slopesTo
 import {ridgeOf,solid} from './roof.js';
 import {attic,chimneys,pieces,pitchedCampus} from './campus-build.js';
 import {campusWall} from './campus-kit.js';
+import {campusSides} from './parts.js';
+import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {hydrate} from './plan.js';
 import {frame} from './poly.js';
 import {Sink} from './mesh.js';
@@ -219,4 +221,24 @@ test('nor over a block of flats, whose wings are set to one eave and closed once
   p.parts=null;const m=blockPitch(p,0);
   assert.ok(m?.solids.length>2);
   for (const s of m.solids) {const w=s.rect[2]-s.rect[0],d=s.rect[3]-s.rect[1];assert.ok(ridgeOf(s)<12.3);assert.ok(s.type!=='gable' || Math.max(w,d)<Math.min(w,d)*2 || (s.axis==='u')===(w>d),`turned round: ${s.rect.map(Math.round)}`);}
+});
+
+test('a low storey all alone on a high roof is a room for machines: panels and louvres, no windows; what reaches the ground or stands low is not',()=>{
+  const box=(id,x0,z0,x1,z1,y0,y1)=>({id,ring:[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],holes:[],y0,y1,shape:'flat',rh:0,wallF:{},roofF:{}});
+  const huts=(...solids)=>{const list=settleParts(raise(solids.map(s=>({...s,area:(s.ring[1][0]-s.ring[0][0])*(s.ring[2][1]-s.ring[1][1]),box:[...s.ring[0],...s.ring[2]]})))),walls=exposedWalls(list);campusSides(list,walls);return [...new Set(walls.flatMap(w=>w.spans.map(q=>q.hut?list[w.solid].id:null)).filter(Boolean))];};
+  const hall=h=>box('hall',0,0,50,30,0,h);
+  assert.deepEqual(huts(hall(12),box('top',10,8,35,20,12,15.5)),['top']);
+  assert.deepEqual(huts(hall(4),box('top',10,8,35,20,4,7.5)),[],'over one low storey');
+  assert.deepEqual(huts(hall(12),box('top',10,8,35,20,12,20)),[],'two storeys of it');
+  assert.deepEqual(huts(hall(12),box('wing',50,0,70,30,0,15.5)),[],'stands on the ground');
+  assert.deepEqual(huts(hall(12),box('top',5,2,45,28,12,15.5)),[],'a whole floor');
+  const brick={code:1,colour:[.4,.2,.15]},look=(age,seed)=>({use:'class',age,scheme:.4,seed,floors:3,fh:4.1,wall:brick,stone:[.6,.57,.5],metal:[.4,.4,.4],glass:[.3,.35,.4],win:{style:2,bay:3.2}});
+  const wall=(age,seed,hut,o={})=>campusWall({...look(age,seed),...o},{len:25,y0:12,y1:15.5,body:12,role:'side',ground:false,crown:true,main:false,door:null,long:50,glassAt:null,hut,side:{y0:12,y1:15.5,ground:false,len:25}});
+  for (const age of ['mid','new']) for (let seed=0;seed<40;seed++) {
+    const w=wall(age,seed,true);
+    assert.ok(w.fields.every(f=>f.style==null));assert.equal(w.louvres.length,3);
+    assert.ok(w.louvres.every((l,i)=>l.a>0 && l.b<25 && l.lo>12 && l.hi<15.5 && !(w.louvres[i+1]?.a<l.b)));
+    assert.equal(w.fields[0].code===brick.code,seed%5===0);
+  }
+  assert.deepEqual(wall('old',3,true),wall('old',3,false));assert.deepEqual(wall('new',3,true,{town:true}),wall('new',3,false,{town:true}));
 });
