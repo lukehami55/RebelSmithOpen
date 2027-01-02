@@ -10,6 +10,7 @@ import {frame,inside,edgeDistance} from '../buildings/poly.js';
 import {coverHeight} from '../buildings/covers.js';
 import {flatTop} from '../buildings/residential.js';
 import {flatMeasured,outbuildingSolids} from '../buildings/massroof.js';
+import {ridgeOf} from '../buildings/roof.js';
 import {claimedByRanges} from '../ranges/read.js';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
 import {decksOf,level} from './decks.js';
@@ -176,6 +177,19 @@ test('a garage as high as two floors has windows to the room over the cars; a lo
     const near=(x,z)=>v>0 && Math.hypot(x,z)<12,t=lot({kind:'garage',w:9,d:7,roof:roof(8.4),imagery:{color:(x,z)=>near(x,z)?[70,100,60]:[120,118,115],ndvi:(x,z)=>near(x,z)?v:-.2,nir:()=>null,blockAt:()=>null}}),g=generateBuildings(t);
     assert.deepEqual(g.meta.errors,[]);assert.equal(Math.max(...over(g.meshes,0,0))>107,high,`${v}`);
   }
+});
+
+test('a garage with rooms under a long and a short slope has its low wall low, and one met over a part only gets a pitched roof, not a flat top',()=>{
+  const plane=(u0,u1,a,c,z=3.5)=>({a,b:0,c:100+c,area:(u1-u0)*2*z,pitch:Math.atan(Math.abs(a))*180/Math.PI,polygon:[[u0,-z],[u1,-z],[u1,z],[u0,z]]});
+  const of=roof=>{const t=lot({kind:'garage',w:8,d:7,roof:{points:900,confidence:.9,ground:100,axis:null,peaks:[],...roof}}),g=generateBuildings(t),p=hydrate(t.buildingPlan.byId.get('one'));assert.deepEqual(g.meta.errors,[]);return {g,p};};
+  // The ridge 2 m from one wall: 7.3 m there, 5.3 m at the other.
+  const {g,p}=of({eave:5.3,ridge:8.3,p95:8.2,flat:false,pitch:26.6,planes:[plane(-4,-2,.5,9.3),plane(-2,4,-.5,7.3)]});
+  const [s]=outbuildingSolids(p,100.1);
+  assert.ok(s.lift && Math.abs(s.eave-5.2)<.4,`${s.eave} ${s.lift}`);assert.ok(Math.abs(Math.max(...over(g.meshes,-2,0))-108.3)<.4);
+  // In the middle it stays in the middle.
+  assert.ok(!outbuildingSolids(of({eave:6.3,ridge:8.3,p95:8.2,flat:false,pitch:26.6,planes:[plane(-4,0,.5,8.3),plane(0,4,-.5,8.3)]}).p,100.1)[0].lift);
+  const bare=of({eave:8.4,ridge:8.5,p95:8.5,flat:true,pitch:0,planes:[plane(-2,2,0,8.4,2)]}).p,[q]=outbuildingSolids(bare,100.1);
+  assert.equal(q.type,'gable');assert.ok(q.eave<6 && Math.abs(ridgeOf(q)-8.3)<.2,`${q.eave} ${ridgeOf(q)}`);
 });
 
 test('a hall with a turret is as high as most of its roof, not as the turret; a glass tower of which only the foot was seen keeps its height',()=>{

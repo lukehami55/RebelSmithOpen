@@ -649,7 +649,8 @@ const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(
 
 /** Rooms over the cars, where the walls are high enough for them: a board at their floor and a row of sash windows to each. */
 function roomsAbove(sink,F,s0,s1,h,style,seed) {
-  const floors=Math.min(2,Math.floor((h-2.55)/2.25)),each=(h-2.65)/Math.max(1,floors),len=s1-s0,trim={kind:'board',colour:style.trim};
+  // A second floor only where both are full ones; the first may have its windows right under the eave.
+  const floors=h>=7.85?2:h>=4.8?1:0,each=(h-2.65)/Math.max(1,floors),len=s1-s0,trim={kind:'board',colour:style.trim};
   if (floors<1 || len<2) return;
   const n=Math.max(1,Math.min(4,Math.round(len/3))),w=Math.min(.95,len/n-.7);
   box(sink.buf('bldgTrim','all',false),F,s0,s1,2.5,2.66,0,.03,style.trim,[FINISH.paint,0],'ud');
@@ -670,7 +671,8 @@ export function buildOutbuilding(sink,p,tile) {
   for (const f of faces) {
     const q=f.spans.filter(v=>v.ground),F=place.face(f.line);
     if (!q.length || f.solid) continue;
-    if (kind==='garage') roomsAbove(sink,F,q[0].s0,q.at(-1).s1,h,style,seed);
+    // Each wall by its own height: under a long and a short slope they differ.
+    if (kind==='garage') roomsAbove(sink,F,q[0].s0,q.at(-1).s1,solids[f.solid]?.lift?Math.min(...q.flatMap(v=>[v.t0,v.t1])):h,style,seed);
     const s0=q[0].s0,s1=q.at(-1).s1,len=s1-s0,mid=(s0+s1)/2,at=s=>{const l=f.line,[x,z]=reg.frame.world(l.u+l.ru*s+l.nu*.3,l.v+l.rv*s+l.nv*.3);return tile.height(x,z)-floor;};
     if (shed) {
       if (f.side===front && len>1.3) pane(sink,F,mid,.03,Math.min(1.5,len-.4),1.75,len>2?OPEN.service:OPEN.service,scale(style.trim,.9),seed,.03);

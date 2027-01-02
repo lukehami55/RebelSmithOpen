@@ -3,7 +3,7 @@ import {decompose} from './wings.js';
 import {decomposeSkew} from './skew.js';
 import {solid,ridgeOf,mappedForm,mappedProfile,heightAt,sideNormal,within} from './roof.js';
 import {roofSamples} from './read.js';
-import {fitRoofs} from './rooffit.js';
+import {fitRoofs,cost,snapSlope} from './rooffit.js';
 import {closeEnds} from './roofends.js';
 import {rng} from '../../core/rng.js';
 import {inside,area,clip} from './poly.js';
@@ -67,6 +67,31 @@ const once=(p,make)=>{
 };
 /** The highest eave of a garage: two floors of rooms over the cars. Not where the photo shows trees over it: that height may be theirs. */
 const ROOMS_ABOVE=9.6;
+/** The eave of a garage with one floor of rooms. */
+const ONE_FLOOR=5.4;
+/**
+ * The roof of a garage with rooms whose ridge the survey has nearer one side, a long slope and a short one: fitted with the ridge in the middle it stands on walls as high all
+ * round as the higher one. Taken where the points lie a third nearer to it.
+ */
+function unevenRoof(p,solids,finish) {
+  const {obs}=p,lift=p.lift ?? .1,[s]=solids;
+  if (solids.length>1 || s.rot || s.type!=='gable' || s.eave<4.8) return solids;
+  const seen=roofSamples(obs,(u,v)=>within(s,u,v,-.15)).map(([u,v,y,w])=>[u,v,y-lift,w]),now=cost([s],seen),slopes=new Set([s.slope,...obs.planes.filter(q=>q.pitch>=8).map(q=>snapSlope(Math.hypot(q.a,q.b)))]);
+  if (seen.length<14) return solids;
+  slopes.add(snapSlope([...slopes].reduce((a,b)=>a+b)/slopes.size));
+  let best=null,least=Math.min(now*.67,now-.1);
+  for (const axis of ['u','v']) {
+    const k=axis==='u'?1:0,lo=s.rect[k],hi=s.rect[k+2];
+    for (const slope of slopes) for (let t=.2;t<.81;t+=.05) {
+      if (Math.abs(t-.5)<.09) continue; // the outline may lie that far off the roof
+      const at=lo+(hi-lo)*t,tops=seen.map(q=>q[2]+slope*Math.abs(q[k]-at)).sort((a,b)=>a-b),ridge=tops[tops.length>>1],a=ridge-slope*(at-lo),b=ridge-slope*(hi-at),eave=Math.min(a,b);
+      if (eave<2.6) continue;
+      const q=finish({rect:s.rect.slice(),eave,slope,axis,type:'gable',storeys:1,lift:[a-eave,b-eave]}),c=cost([q],seen);
+      if (c<least) {least=c;best=q;}
+    }
+  }
+  return best?[best]:solids;
+}
 /** Roof of a garage or shed on `floor`: solids over it, or null where the outline gives no wings. */
 export const outbuildingSolids=(p,floor)=>once(p,p=>shedRoof(p,floor));
 function shedRoof(p,floor) {
@@ -78,8 +103,14 @@ function shedRoof(p,floor) {
   // A level roof as the survey has it: no gable is made up for it.
   const level=obs?.good && obs.flat?flatMeasured(p,floor ?? obs.ground+(p.lift ?? .1)):0;
   const most=kind==='garage' && !p.underTrees?ROOMS_ABOVE:6;
+  // Level at two floors or more, but met over part of it only: one floor of rooms, and a pitched roof with its ridge at that height.
+  if (kind==='garage' && level>ONE_FLOOR+.6 && level<most && dec.wings.length===1 && obs.planes.reduce((a,q)=>a+q.area,0)<p.f.area*.6) {
+    const half=Math.min(W,D)/2,eave=Math.max(level-half,Math.min(ONE_FLOOR,level-half*.35));
+    return [finish({rect:r.slice(),eave,slope:(level-eave)/half,axis:long,type:'gable',storeys:1})];
+  }
   if (level>1.6 && level<most) return dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:Math.max(least,level)-(i?.02:0),slope:0,axis:long,type:'flat',storeys:1}));
-  return asSeen(p,solids,finish,least,o,most);
+  const fit=asSeen(p,solids,finish,least,o,most);
+  return kind==='garage' && obs?.good && !obs.flat && !p.underTrees?unevenRoof(p,fit,finish):fit;
 }
 /** A barn: one steep body and lower wings; null where the outline is no barn's. */
 export const barnSolids=p=>once(p,barnRoof);
