@@ -83,9 +83,11 @@ test('construction year and material outrank regional hints for office grids',()
   assert.equal(constructionYear({sourceYear:2018}),0);
   assert.equal(constructionYear({start_date:'1968-01-01'}),1968);
   const p={kind:'office',b:{id:'a'},f:{...base(),area:950,wid:26},massing:{height:52}};
-  for (const [year,form,style] of [[1924,'punched',0],[1971,'brutalist',4],[2013,'curtain',3]]) {
+  // What is likeliest of a year is not all there is of it (tower-skin.js): shares over many buildings.
+  for (const [year,form,least,most] of [[1924,'curtain',0,0],[1924,'brutalist',0,0],[1971,'brutalist',.25,.6],[1971,'curtain',.02,.3],[2013,'curtain',.45,.85]]) {
     p.f.year=year;
-    const s=towerFinish(p);assert.equal(s.form,form);assert.equal(s.style,style);
+    const share=Array.from({length:200},(_,i)=>towerFinish({...p,b:{id:'tower '+i},f:{...p.f,area:1500,wid:30}}).form===form).filter(Boolean).length/200;
+    assert.ok(share>=least && share<=most,`${year} ${form} ${share}`);
   }
   p.massing.height=14;p.f.lot.aisles=3;
   assert.equal(towerFinish(p).form,'suburban');
@@ -103,7 +105,7 @@ test('compact street walls and small-lot corners favour punched openings unless 
   p.built={year:2004,replaced:true};
   assert.equal(towerFinish(p).style,0);
   p.f.year=2010;
-  assert.equal(towerFinish(p).style,3);
+  assert.ok(Array.from({length:100},(_,i)=>towerFinish({...p,b:{id:'wall '+i}}).style===3).filter(Boolean).length>30,'a date on the building itself outweighs its block');
   Object.assign(p.f,{year:0,downtown:false,near:{count:8,medianArea:160},lot:{aisles:1,parking:.2}});
   p.corner=[1];p.massing.height=15;
   assert.equal(towerFinish(p).style,0);

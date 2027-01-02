@@ -147,6 +147,7 @@ export function surfaceMaterial(name,{vertexPars='',vertexMain='',pars='',surfac
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <color_pars_fragment>',`varying vec3 vWPos;\nvarying vec3 vWNrm;\nvarying vec3 vTone;
 float gRough,gMetal,gAO,gSun,gF0;
+vec3 gCoat;
 vec3 gEmissive,gT,gB,gN,gNm;
 uniform float uNight;
 uniform vec4 uAnchor; // world.xz*xy+zw: fixed on the Earth (render/anchor.js)
@@ -157,7 +158,7 @@ ${NOISE}${COVERS?COVER+(pars.includes('uniform vec4 localBox')?'':'uniform vec4 
       .replace('#include <lights_pars_begin>',`#include <lights_pars_begin>
 ${pars}`)
       .replace('#include <color_fragment>',`
-gRough=.8;gMetal=0.;gAO=1.;gSun=1.;gF0=.04;gEmissive=vec3(0.);gNm=vec3(0.,0.,1.);
+gRough=.8;gMetal=0.;gAO=1.;gSun=1.;gF0=.04;gCoat=vec3(1.);gEmissive=vec3(0.);gNm=vec3(0.,0.,1.);
 gN=normalize(vWNrm);
 #ifdef DOUBLE_SIDED
 if (!gl_FrontFacing) gN=-gN;
@@ -171,8 +172,8 @@ ${surface}`)
       .replace('#include <normal_fragment_maps>','normal=normalize((viewMatrix*vec4(normalize(gT*gNm.x+gB*gNm.y+gN*gNm.z),0.)).xyz);')
       .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=gEmissive;')
       .replace('#include <lights_physical_fragment>',`#include <lights_physical_fragment>
-material.specularColor=vec3(gF0);
-material.specularColorBlended=mix(vec3(gF0),diffuseColor.rgb,metalnessFactor);`)
+material.specularColor=gF0*gCoat;
+material.specularColorBlended=mix(gF0*gCoat,diffuseColor.rgb,metalnessFactor);`)
       // Rough surfaces take the probe's light as their reflection; only glass, metal and paint look at the sky map.
       .replace('#include <lights_fragment_maps>',`if (gRough>.45 && gMetal<.3) {
 #if defined( RE_IndirectSpecular )

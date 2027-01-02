@@ -14,6 +14,7 @@ import {STANDIN,sizeInPicture} from './entry.js';
 import {inSight,topsOf} from './sight.js';
 import {installingKeys,restAfter} from './scheduler.js';
 import {tell} from '../render/casters.js';
+import {COATED} from '../gen/buildings/shaders/coated.js';
 
 const RINGS=[3000,14000],CELLS=64,HOME=[2400,6000],MELT=900,COMING=4; // MELT: ms
 /** Has a tile taken the far country's place whole? */
@@ -49,6 +50,8 @@ const OPENED=/* glsl */`
     vec2 at=vec2(vBays.y,vBays.z*.5-.3),w=max(bayPx*vec2(1.,.5),vec2(.0001)),id=floor(at),f=fract(at);
     // Breadth and height of the opening in its bay, and its middle from above.
     vec4 r=style<1.5?vec4(home?.5:.44,.42,.5,.5):style<2.5?vec4(.72,.46,.5,.52):style<3.5?vec4(1.,.46,.5,.5):style<4.5?vec4(.95,.74,.5,.38):style<5.5?vec4(.87,.7,.5,.4):vec4(.96,.44,.5,.42);
+    bool curtain=style>3.5 && style<4.5;
+    vec3 tone=diffuseColor.rgb;
     float body=step(0.,at.y)*step(at.y,rows),street=step(rows,at.y);
     if (street>.5 && style<5.5) {f.y=(at.y-rows)/1.45;w.y/=1.45;r=vec4(.74,.62,.5,.58);}
     vec2 c=clamp((r.xy*.5-abs(f-r.zw))/w+.5,0.,1.);
@@ -59,10 +62,11 @@ const OPENED=/* glsl */`
     vec3 wall=diffuseColor.rgb*(glassy?mix(1.,.34,body*(style>4.5?c.x:1.)):1.);
     vec3 glass=style>5.5?vec3(.055):mix(vec3(.062,.07,.078),vec3(.1,.135,.165),glassy?.3:style>2.5?.5:.1);
     glass+=vec3(.2,.19,.17)*mix(.12,step(.72,room)*(.35+.4*fract(room*17.)),fine)*(glassy?.3:style>5.5?0.:1.);
+    if (curtain) glass*=coatTint(tone)*mix(.45,1.,smoothstep(.02,.2,coatLight(tone)));
     diffuseColor.rgb=mix(wall,glass,pane);
 #if NUM_RECT_AREA_LIGHTS > 3
     // Coated glass gives back the sky about it, by day and by night.
-    if (glassy) totalEmissiveRadiance+=mix(vec3(dot(rectAreaLights[0].color,vec3(.3,.59,.11))),rectAreaLights[0].color,.65)*pane*.26*(.85+.3*who);
+    if (glassy) totalEmissiveRadiance+=mix(vec3(dot(rectAreaLights[0].color,vec3(.3,.59,.11))),rectAreaLights[0].color,.65)*pane*(curtain?coatGain(tone)*coatTint(tone):vec3(.14*(.8+.4*who)));
 #endif
     if (uNight>.02 && style<5.5) {
       float shift=tenantLight(bHash(floor(id*vec2(.33,1.))+who*7.),home),lit=step(mix(home?.95:.92,home?.48:.62,shift),room),mean=mix(.05,.45,tenantLight(.5,home));
@@ -229,7 +233,7 @@ export class Horizon {
       p.uniforms.uNight=whole?{value:0}:env.uNight;
       // A block that reaches over the line of a finished tile is not cut there (it stood open like a building without its corner): it goes and comes whole, by its index.
       if (whole || faced) p.uniforms.finished={value:this.none};
-      p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\nuniform float uNight;\n${attribute==='color'?BUILDING_HASH+WINDOW_LIGHT:''}`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:faced?FACADES:FAR_WINDOWS}`);
+      p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\nuniform float uNight;\n${attribute==='color'?BUILDING_HASH+WINDOW_LIGHT+COATED:''}`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:faced?FACADES:FAR_WINDOWS}`);
       if (attribute==='color' && !faced) {
         // (A bridge has no such bytes and reads noughts: it is never opened.)
         p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aBays;varying vec4 vBays;').replace('#include <begin_vertex>','#include <begin_vertex>\nvBays=aBays;');

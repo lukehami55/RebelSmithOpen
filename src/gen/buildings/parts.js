@@ -114,10 +114,11 @@ function massFinish(p,fin) {
 function towerOf(p,read,solids,fin) {
   if (read.masses) return p.finish.floorH?p.finish:towerFinish({...p,massing:{...p.massing,height:read.top}});
   const f=towerFinish({...p,massing:{...p.massing,height:read.top}}),mat=`${p.b.facadeMaterial ?? ''} ${solids.map(s=>s.wallMat).join(' ')}`;
-  if (!/glass|metal/.test(p.b.facadeMaterial ?? '') && stepped(solids)>3 && read.top>35) {
+  // Towers of every age step back: those the odds make glass stay so (tower-skin.js).
+  if (f.style!==3 && !/glass|metal/.test(p.b.facadeMaterial ?? '') && stepped(solids)>3 && read.top>35) {
     const brick=/brick/.test(mat) || !/stone|concrete|limestone/.test(mat) && (p.f.seed&3)===0;
-    Object.assign(f,{style:(p.f.seed&4) && read.top<160?0:4,clad:brick?1:3,bay:brick?2.6:2.9});
-    f.colour=brick?fin.brick?fin.wall.colour:BRICKS[p.f.seed%BRICKS.length]:mix(STONES[p.f.seed%STONES.length],fin.wall.colour,.25);
+    Object.assign(f,{style:(p.f.seed&12)===12?4:(p.f.seed&12)===8?1:0,clad:brick?1:3,bay:brick?2.6:2.9});
+    if (!p.b.facadeColor) f.colour=brick?fin.brick?fin.wall.colour:BRICKS[p.f.seed%BRICKS.length]:mix(STONES[p.f.seed%STONES.length],fin.wall.colour,.25);
   } else if (/metal|steel/.test(mat) && !/brick|stone|concrete/.test(mat) && solids.filter(s=>/metal|steel/.test(s.wallMat)).reduce((t,s)=>t+s.area*(s.y1-s.y0),0)>solids.reduce((t,s)=>t+s.area*(s.y1-s.y0),0)*.06) Object.assign(f,{clad:2,colour:SILVER});
   return f;
 }
