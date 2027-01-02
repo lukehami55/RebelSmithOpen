@@ -13,8 +13,9 @@ import {createVeil} from './veil.js';
 import {LOGS,createLinkCheck} from './shader-check.js';
 
 const EXPOSURE=.92;
-// Extinction per metre: dry western air lets a range stand clear at thirty miles, humid summer air does not.
-const CLEAR={default:.000105,desert:.00004,highdesert:.00004,mountain:.000045,california:.00008,northwest:.00008,plains:.00008,southeast:.00012,florida:.00011};
+// Extinction per metre on a clear day, before season and height (sky.js atmosphereAt). Measured on photographs of things whose distance is known, and on
+// far trees in street photographs: one sees some 60 km in the humid east in July, 80 on the plains, 150 and more in the dry west.
+const CLEAR={default:.00006,desert:.000026,highdesert:.000026,mountain:.000028,california:.000052,northwest:.000052,plains:.000048,southeast:.000064,florida:.00006};
 
 /** Pictures the scene's materials use go to the card now: the first sight of a kind must not stop the frame. With a limit of time no more than
  *  a large one goes at a time either: handing it over takes the page no time, but the card's process copies it while the page stands. */

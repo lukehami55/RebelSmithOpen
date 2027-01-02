@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import {look} from '../core/look.js';
 import {FILM} from './camera-look.js';
-import {installChunks} from './chunks.js';
+import {RIM,installChunks} from './chunks.js';
 import {env} from './environment.js';
 import {carried} from './light-field.js';
 import {declination,season,updateWetness} from './season.js';
@@ -118,7 +118,7 @@ vec2 skyAt(vec3 d,float far){
   d=normalize(vec3(d.xz-vec2(.871,.491)*far*max(d.y,0.),d.y).xzy);
   return vec2((atan(d.z,d.x)-turn)*mirror*.15915494+.5,asin(clamp(d.y,.004,1.))*.63661977);
 }
-vec3 skyColour(vec3 d){
+${RIM}vec3 skyColour(vec3 d){
   float up=max(d.y,.004);
   // The picture is the upper half of the sky with its sun in the middle column, and taken out (tools/sky-photos.py). Only the
   // astronomical sun should produce a hot spot, including when it sits below the clouds.
@@ -156,7 +156,7 @@ vec3 skyColour(vec3 d){
   if (front>0.) roof=mix(roof,ceiling*vec3(.93,.98,1.05)*mix(.3,.88,stormFolds(d,mist.yz))*mix(1.,.84,smoothstep(.05,.6,up)),front);
   c=mix(c,roof,cover);
   // The same air the distance is drawn through (chunks.js), so the country ends in the sky it stands before.
-  vec3 haze=mix(mix(lowAway,lowToward,t*t),mix(highAway,highToward,t*t),smoothstep(0.,.17,d.y));
+  vec3 haze=mix(rimOf(mix(lowAway,lowToward,t*t),d.y),mix(highAway,highToward,t*t),smoothstep(0.,.17,d.y));
   c=mix(haze,c,smoothstep(-.005,thick,d.y));
   // Fog on the ground lies before the sky as well: the longer the look through it, the less of what is above comes through.
   if (mist.x>0.) c=mix(mix(lowAway,lowToward,t*t)*(1.+.1*up),c,exp(-mist.x/max(d.y,.012)));
