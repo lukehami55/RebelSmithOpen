@@ -9,14 +9,16 @@ import {LATTICE,waterLevels} from './levels.js';
 import {holdStill,keyOf} from './still.js';
 import {evidenceOf} from '../../world/feature-evidence.js';
 import {overlaps} from '../../data/geography.js';
-import {flowLines} from './lines.js';
+import {bedOf,brookLevel,crossings,settle} from './brook.js';
+import {acrossRun,flowLines,linedWater} from './lines.js';
 import {waterRegions} from './region.js';
 import {waterRim} from './rim.js';
 import {readShores} from './shore.js';
 import {barriers,mappedSteps} from './steps.js';
 
 // WALL, QUAY: least and greatest height of a wall over the water. FOOT: how far out the land's height is held, so that the smooth ground is up by the edge.
-const EASE=10,SHUT=200,WALL=.75,QUAY=4.2,FOOT=1.7,smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+// SLIM: a line river narrower than this falls in threads, as a brook does.
+const SLIM=12,EASE=10,SHUT=200,WALL=.75,QUAY=4.2,FOOT=1.7,smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 
 /**
  * ground: {hard(x,z)} 1 pavement, 2 a walk, already known (optional). null where the window is dry. Otherwise
@@ -51,26 +53,46 @@ export function planWater(tile,ground={}) {
     .map(p=>({outer:p.outer.map(q=>[q.X/clip.SCALE,q.Y/clip.SCALE]),holes:p.holes.map(h=>h.map(q=>[q.X/clip.SCALE,q.Y/clip.SCALE]))}))
     .map(p=>({...p,box:boundsOf(p.outer)})).filter(p=>p.box[2]-p.box[0]<54 && p.box[3]-p.box[1]<54 && p.box[0]>w+1 && p.box[1]>n+1 && p.box[2]<tile.padded[2]-1 && p.box[3]<tile.padded[3]-1);
   const mapped=barriers(mappedSteps(tile,(x,z)=>x>box[0] && x<box[2] && z>box[1] && z<box[3] && mask.data[Math.floor((z-box[1])/step)*side+Math.floor((x-box[0])/step)]>0));
-  const salt=new Set([...SALT].map(k=>CODE[k])),levels=waterLevels(dem,mask.data,core,{flats,sea:seaLevel(tile.region.lon),salt,rivers:new Set([CODE.river]),still:new Set(['pond','lake','basin'].map(k=>CODE[k])),bars:mapped,falls:new Set([CODE.river,CODE.canal])}),{bars}=levels;
+  const {runs,spare}=linedWater(tile),unmapped=list=>list.filter(l=>l.length && !mapped?.near(...l[l.length>>1][0],36));
+  const salt=new Set([...SALT].map(k=>CODE[k])),levels=waterLevels(dem,mask.data,core,{flats,sea:seaLevel(tile.region.lon),salt,rivers:new Set([CODE.river]),still:new Set(['pond','lake','basin'].map(k=>CODE[k])),bars:mapped,falls:new Set([CODE.river,CODE.canal]),spare:unmapped(spare)}),{bars}=levels;
   // Swell reaches a shore that is open to the sea and not shut in by what lies round it.
   const surf=(x,z)=>tile.exposure?tile.exposure(x,z)*smooth(190,290,fetch(x,z)):0;
   if (tile.still?.size) {
     const ev=evidenceOf(tile);
     holdStill(levels,[w,n],LATTICE,tile.vectors.water.flatMap(f=>{const held=overlaps(f.box,tile.padded)?tile.still.get(keyOf(f.id,ev.shape(f).box)):null;return held?[{outer:f.outer,holes:f.holes,box:f.box,level:held.y,firm:held.firm}]:[];}),bars);
   }
+  // What is a line on the map stands as high as its own bed.
+  const lined=runs.length?brookLevel(runs.map(({run,falls})=>{
+    const over=mapped?crossings(run,mapped.lines):[],wild=falls.filter(f=>!mapped?.near(f.x,f.z,14)),from=f=>Math.hypot(f.x-run[f.i-1][0],f.z-run[f.i-1][1]);
+    const made=bedOf(run,[...over,...wild].sort((a,b)=>a.i-b.i || from(a)-from(b)),tile.rawHeight);
+    levels.found.push(...made.falls.filter(f=>!f.mapped).flatMap(f=>{const slim=run[f.i][2]*2<SLIM?{x:f.x,z:f.z}:null;return acrossRun(run,f).map(p=>Object.assign(p,{slim}));}));
+    return settle(made.bed,(x,z)=>{const c=kindAt(x,z);return c && c!==CODE.stream && distance(x,z)<0?levels.sample(x,z):NaN;});
+  })):null;
+  const ofLine=(x,z)=>{const c=lined?kindAt(x,z):0;return c===CODE.stream || c===CODE.river?c:0;};
+  const level=(x,z)=>{const c=ofLine(x,z),y=c?lined.level(x,z,c===CODE.river):NaN;return y===y?y:levels.sample(x,z);},
+    steep=(x,z)=>{const c=ofLine(x,z);return c && lined.steep(x,z,c===CODE.river) || levels.steep(x,z);};
   // The bank, launch slab and collision surface all use the settled level.
-  fitLaunches(tile,levels.sample);
-  const shore=readShores(tile,{distance,kindAt:(x,z)=>KINDS[kindAt(x,z)],hard:ground.hard,surf,fetch,level:levels.sample});
+  fitLaunches(tile,level);
+  const shore=readShores(tile,{distance,kindAt:(x,z)=>KINDS[kindAt(x,z)],hard:ground.hard,surf,fetch,level});
   const lines=flowLines(tile),moving=new Set([...MOVING].map(k=>CODE[k]));
   const flow=(x,z,out)=>{
-    out[0]=out[1]=0;
+    out.fill(0);
     const code=kindAt(x,z);
     if (!moving.has(code)) return out;
-    const [gx,gz]=levels.steep(x,z),fall=Math.hypot(gx,gz),dir=lines?.(x,z) ?? (fall>.002?[-gx/fall,-gz/fall]:null);
+    const [gx,gz]=steep(x,z),fall=Math.hypot(gx,gz),line=lines?.(x,z),dir=line ?? (fall>.002?[-gx/fall,-gz/fall]:null);
     if (!dir) return out;
     // Slack along the banks, quicker down the middle and where the bed falls.
     const speed=(code===CODE.canal?.12:code===CODE.stream?.45:.6+Math.min(2,fall*70))*smooth(0,code===CODE.stream?.8:7,-distance(x,z));
     out[0]=dir[0]*speed;out[1]=dir[1]*speed;
+    // How steeply it runs down along its course, for who has room for it: across it the survey holds bars and banks.
+    if (out.length>2) {
+      out[2]=Math.abs(gx*dir[0]+gz*dir[1]);
+      // Far from any mapped course only what it falls along the bank counts.
+      if (!line && out[2]>.014 && distance(x,z)>-20) {
+        const nx=distance(x+3,z)-distance(x-3,z),nz=distance(x,z+3)-distance(x,z-3),l=Math.hypot(nx,nz);
+        if (l>3) out[2]=Math.abs(gx*nz-gz*nx)/l;
+      }
+    }
     return out;
   };
   // The land's own height some metres behind the edge: the survey rounds the edge off.
@@ -86,28 +108,29 @@ export function planWater(tile,ground={}) {
   const carve=(x,z,y,road)=>{
     const d=distance(x,z);
     if (d>=EASE) return y;
-    const level=levels.sample(x,z);
-    if (Number.isNaN(level)) return y;
+    // A brook lies in its own bed as surveyed: little of the land beside it has to give way.
+    const at=level(x,z),slim=ofLine(x,z)===CODE.stream,near=slim?.6:1.8,far=slim?5:EASE;
+    if (Number.isNaN(at)) return y;
     const slope=shore.slope(x,z),sheer=shore.sheer(x,z);
     let target;
     if (d>=0) {
-      const bank=level+slope*d,k=1-smooth(1.8,EASE,d);
+      const bank=at+slope*d,k=1-smooth(near,far,d);
       target=y+(bank-y)*k;
       // Ease the minimum bank height back into low floodplains too. A hard
       // floor right up to EASE leaves a second cliff inland of the shore.
-      target+=Math.max(0,level+slope*d*.4-target)*(1-smooth(5,EASE,d));
+      target+=Math.max(0,at+slope*d*.4-target)*(1-smooth(far/2,far,d));
     } else {
       const most=deep(x,z),off=Math.min(40,-d);
       if (still(kindAt(x,z)) && most>2.2) {
         const shelf=Math.min(1.7,most*.4),drop=smooth(7+3*slope,22+6*slope,off);
-        target=level-shelf*(1-Math.exp(-slope*off/shelf))-(most-shelf)*drop;
-      } else target=level-most*(1-Math.exp(-slope*off/most));
+        target=at-shelf*(1-Math.exp(-slope*off/shelf))-(most-shelf)*drop;
+      } else target=at-most*(1-Math.exp(-slope*off/most));
     }
     // Behind a wall the land stands at its own height up to the edge (the wall's cap and face: walls.js).
-    const land=sheer>0?inland(x,z,d,y):level;
+    const land=sheer>0?inland(x,z,d,y):at;
     // No wall is raised round land that lies under the water's level: below a dam the lattice still holds some of the pool.
-    if (sheer>0 && land>level-.6) {
-      const most=deep(x,z),top=Math.min(Math.max(land,level+WALL),level+QUAY),up=d>-FOOT?top:level-Math.max(1.1,most*(1-Math.exp(.9*Math.max(-40,d)/most)));
+    if (sheer>0 && land>at-.6) {
+      const most=deep(x,z),top=Math.min(Math.max(land,at+WALL),at+QUAY),up=d>-FOOT?top:at-Math.max(1.1,most*(1-Math.exp(.9*Math.max(-40,d)/most)));
       target+=(up-target)*sheer;
       // It stands where it is drawn, whatever paves it.
       if (d<2) return y+(target-y)*Math.max(sheer,smooth(.3,3.4,road));
@@ -119,12 +142,12 @@ export function planWater(tile,ground={}) {
   const bed=(x,z,y)=>{
     const k=shore.sheer(x,z),d=distance(x,z);
     if (k<.01 || d>.6) return y;
-    const level=levels.sample(x,z);
-    return Number.isNaN(level)?y:y+(Math.min(y,level-Math.min(1.15,deep(x,z)*.6))-y)*smooth(.25,.75,k);
+    const at=level(x,z);
+    return Number.isNaN(at)?y:y+(Math.min(y,at-Math.min(1.15,deep(x,z)*.6))-y)*smooth(.25,.75,k);
   };
-  const plan={origin:tile.origin,mapped,found:levels.found,fetch,surf,bed,rim:rimAt,hasSalt,regions,distance,level:levels.sample,steep:levels.steep,kindAt,shore,flow,carve,deep};
+  const plan={origin:tile.origin,mapped,found:levels.found,fetch,surf,bed,rim:rimAt,hasSalt,regions,distance,level,steep,kindAt,shore,flow,carve,deep};
   tile.water=plan;
-  tile.waterLevel=levels.sample;
+  tile.waterLevel=level;
   return plan;
 }
 

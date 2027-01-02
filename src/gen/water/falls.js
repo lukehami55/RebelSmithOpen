@@ -5,9 +5,11 @@ import {lengthOf,samples} from '../../core/line.js';
 import {hashPoint} from '../../core/rng.js';
 import {overlaps} from '../../data/geography.js';
 import {brinksOf} from './brink.js';
+import {cragOf,cragged,thins} from './crag.js';
 import {CUT,lineOf} from './steps.js';
+import {whiteSeen} from './white.js';
 
-const PIECE=2,LONGEST=1.8,LEAST=.35,LOW=4.5,LONG=220,ROWS=[-.35,0,.3,.55,.8,1],BROKEN=[-.35,0,.1,.22,.36,.52,.68,.84,1],held=new WeakMap();
+const PIECE=2,LONGEST=1.8,LEAST=.35,LOW=4.5,BUILT=6,LONG=220,ROWS=[-.35,0,.3,.55,.8,1],BROKEN=[-.35,0,.1,.22,.36,.52,.68,.84,1],held=new WeakMap();
 export const HALF={dam:2.6,weir:.7,lock_gate:.45};
 /** Half the width of what is built along a mapped line. */
 export const halfOf=f=>f.half ?? (f.width>1 && f.width<40?f.width/2:HALF[f.kind] ?? .7);
@@ -87,7 +89,8 @@ export function fallsOf(tile,plan) {
       const a=list[i-1],b=list[i],l=Math.hypot(b.x-a.x,b.z-a.z),x=(a.x+b.x)/2,z=(a.z+b.z)/2;
       if (l<.2) continue;
       const s=stepAt(plan,f,x,z,(b.x-a.x)/l,(b.z-a.z)/l);
-      const piece=s?.spill?pieceOf(s,x,z,(b.x-a.x)/l,(b.z-a.z)/l,l):null;
+      // No weir is that high: it stands at the edge of a fall over rock.
+      const piece=s?.spill?pieceOf(f.kind==='weir' && s.high-s.low>BUILT?{...s,wild:true}:s,x,z,(b.x-a.x)/l,(b.z-a.z)/l,l):null;
       if (piece) out.push(piece);else if (s?.both && s.high-s.low>1) gates.push(pieceOf(s,x,z,(b.x-a.x)/l,(b.z-a.z)/l,l));
       if (piece && last?.o===piece.o) mitre(last,piece);
       last=piece;
@@ -95,11 +98,12 @@ export function fallsOf(tile,plan) {
   }
   // Where no line is mapped nothing is built either: the water goes over the rock.
   const key=p=>p.map(v=>Math.round(v*50)).join(),starts=new Map(),ends=new Map();
-  for (let [a,b] of plan.found ?? []) {
-    const l=Math.hypot(b[0]-a[0],b[1]-a[1]),x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l,s=stepAt(plan,{kind:'weir',width:0,half:.3},x,z,dx,dz,true);
+  for (const pair of plan.found ?? []) {
+    let [a,b]=pair;
+    const {slim}=pair,l=Math.hypot(b[0]-a[0],b[1]-a[1]),x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,dx=(b[0]-a[0])/l,dz=(b[1]-a[1])/l,s=stepAt(plan,{kind:'weir',width:0,half:.3},x,z,dx,dz,true);
     if (!s?.spill) continue;
     // All of them the same way round, the lower water on one side: so each finds the next by where it ends.
-    const piece=pieceOf({...s,o:1,wild:true},x,z,dx*s.o,dz*s.o,l);
+    const piece=pieceOf({...s,o:1,wild:true,slim},x,z,dx*s.o,dz*s.o,l);
     if (s.o<0) [a,b]=[b,a];
     out.push(piece);starts.set(key(a),piece);ends.set(key(b),piece);
   }
@@ -110,9 +114,65 @@ export function fallsOf(tile,plan) {
     const [high,low]=both.map(v=>v.sort((p,q)=>p-q)[v.length>>1]);
     if (both[0].length>2 && high-low>LEAST) Object.assign(f,{high,low,run:.68*Math.sqrt(high-low),tops:[high,high],feet:[low,low]});
   }
+  // Beside a bank the level above runs down into the one below within a few metres. The edge of a fall does not.
+  for (let k=0;k<2;k++) for (const [a,b] of pairs) for (const [f,g] of [[a,b],[b,a]]) {const y=g.high-.35*(f.l+g.l)/2;if (y>f.high && f.high>f.low) Object.assign(f,{high:y,run:.68*Math.sqrt(y-f.low),tops:[y,y]});}
+  const brooks=new Map();
+  for (const f of level.keys()) if (f.slim) brooks.set(f.slim,[...(brooks.get(f.slim) ?? []),f]);
+  for (const [at,list] of brooks) cascade(tile,at,list);
   for (const [a,b] of pairs) mitre(a,b);
+  // Past an open end: does water go down there too, or is it the bank?
+  const rocky=out.filter(f=>f.wild);
+  for (const f of rocky) f.wet=[-1,1].map(k=>plan.distance(...endOf(f,k,f.half+1,2))<-1);
   out.brinks=brinksOf([...out,...gates]);
+  const full=rocky.length?fullness(whiteSeen(tile,plan),plan):null;
+  for (const f of rocky) {f.full=full;f.crag=cragged(tile,f);}
   return out;
+}
+/** The rock behind a tile's falls, for the kit of cliffs (rock/index.js), or null. */
+export const cragsOf=(tile,plan)=>cragOf(fallsOf(tile,plan).filter(f=>f.crag),f=>strands(f,tile.origin));
+
+/**
+ * A brook seldom falls free: it comes down over ledges. Those of the survey, down the middle of it; where that shows a steep slide, a few of its
+ * height. All pieces across it take them: steps [{u, top, foot}], u metres out from the line.
+ */
+function cascade(tile,at,list) {
+  const mid=k=>list.map(f=>f[k]).sort((a,b)=>a-b)[list.length>>1],high=mid('high'),low=mid('low'),f=list[0],vx=-f.dz*f.o,vz=f.dx*f.o;
+  for (const q of list) Object.assign(q,{high,low,tops:[high,high],feet:[low,low],run:.68*Math.sqrt(Math.max(0,high-low))});
+  if (!tile.rawHeight || high-low<1.5) return;
+  const y=[];
+  for (let u=-7;u<=12;u++) {
+    let least=Infinity;
+    for (let k=-1.5;k<=1.5;k+=.75) least=Math.min(least,tile.rawHeight(at.x+vx*u-vz*k,at.z+vz*u+vx*k));
+    y.push(Math.min(y.at(-1) ?? high,high,Math.max(low,least)));
+  }
+  let a=0,b=y.length-1;
+  while (a<b && y[a+1]>high-.35) a++;
+  while (b>a && y[b-1]<low+.2) b--;
+  const steps=[];
+  for (let i=a;i<b;i++) {
+    if (y[i]-y[i+1]<.8) continue;
+    let j=i+1;
+    while (j<b && y[j]-y[j+1]>=.8) j++;
+    steps.push({u:i+(j-i)*.35-a,top:y[i],foot:y[j],slide:j-i>2 && y[i]-y[j]<(j-i)*1.5});i=j-1;
+  }
+  // A slide, or a few metres of it between two ledges: no survey of a metre shows how it is broken.
+  const sheer=steps.reduce((s,q)=>s+(q.slide?0:q.top-q.foot),0),long=b-a;
+  if (sheer<(high-low)*.6 && long>3) {
+    // The steeper, the fewer; no two alike, and the same for whoever looks.
+    const p=fixedOf(at.x,at.z,tile.origin),n=Math.max(2,Math.min(4,Math.round(long/(2+1.7*(high-low)/long)))),share=Array.from({length:n},(_,k)=>.35+1.9*noise([p[0]+k*23,p[1]],2.3,20)),sum=share.reduce((a,b)=>a+b,0);
+    const read=v=>{const i=Math.min(y.length-2,Math.floor(v));return y[i]+(y[i+1]-y[i])*(v-i);};
+    steps.length=0;
+    let from=a;
+    for (let k=0;k<n;k++) {
+      const to=from+long*share[k]/sum,top=read(from),foot=read(to);
+      if (top-foot>.35) steps.push({u:from-a,top,foot:top+(foot-top)*(.97-.35*noise([p[0],p[1]+k*23],2.3,21))});
+      from=to;
+    }
+  }
+  if (steps.length<2) return;
+  steps[0].u=0;steps[0].top=high;steps.at(-1).foot=low;
+  const last=steps.at(-1);
+  for (const q of list) Object.assign(q,{steps,run:last.u+.68*Math.sqrt(Math.max(.1,last.top-last.foot))});
 }
 
 // The end (k: -1 or 1) of a piece, u metres out from its line.
@@ -134,7 +194,8 @@ export function whiteAt(falls,x,z,[w,n,e,s]=[-1e9,-1e9,1e9,1e9]) {
   for (const f of falls) {
     const px=x-f.x,pz=z-f.z,u=(pz*f.dx-px*f.dz)*f.o,a=px*f.dx+pz*f.dz,q=Math.abs(a)-f.l/2-(a>0?f.turn[1]:-f.turn[0])*Math.max(0,u),end=carries(f),soft=1.5+(f.wild?Math.max(0,u)*SPREAD:0);
     if (u<f.half || u>end || q>soft) continue;
-    const v=2.6*(1-(u-f.half)/(end-f.half))**(f.wild?1.5:1)*Math.min(1,.5+(f.high-f.low)*.4)*(1-Math.max(0,q)/soft);
+    const boil=f.wild?3*Math.min(1,(f.high-f.low)/5)*(1-ease(.5,2.5+(f.high-f.low)*.13,Math.abs(u-f.half-f.run))):0; // where it strikes all is foam
+    const v=Math.max(boil,2.6*(1-(u-f.half)/(end-f.half))**(f.wild?1.5:1)*Math.min(1,.5+(f.high-f.low)*.4)+boil*.9)*(1-Math.max(0,q)/soft)*(f.slim?.5:1); // (a brook has not the weight to churn its bed white)
     if (v>most) most=Math.max(most,f.wild?v*shared(x,f.x,w,e)*shared(z,f.z,n,s):v);
   }
   return most;
@@ -146,6 +207,8 @@ export const whites=falls=>falls.filter(f=>f.wild).map(f=>[[-1,0],[1,0],[1,carri
 /** The same round falls the survey alone shows: their line may break off in the river, and the slope past its end is steep. Fine and coarse meshes must meet on level water. */
 export const around=falls=>falls.filter(f=>f.wild).map(f=>[[-1,-14],[1,-14],[1,Math.max(16,lands(f))],[-1,Math.max(16,lands(f))]].map(([k,u])=>[f.x-f.dz*f.o*u+f.dx*k*(f.l/2+18),f.z+f.dx*f.o*u+f.dz*k*(f.l/2+18)]));
 
+/** The point a share t along a piece and u metres out: where two pieces meet, the same for both. */
+const along=(f,t,u)=>{const a=endOf(f,-1,u),b=endOf(f,1,u);return [mix(a[0],b[0],t),mix(a[1],b[1],t)];};
 const mix=(a,b,t)=>a+(b-a)*t,ease=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
 /** Smooth noise 0..1 on the Earth itself, `size` metres to a cell. */
 function noise(p,size,salt) {
@@ -153,81 +216,137 @@ function noise(p,size,salt) {
   return mix(mix(at(i,j),at(i+1,j),u),mix(at(i,j+1),at(i+1,j+1),u),v);
 }
 /**
+ * How full of water a fall is at a point of its crest, 0 rock with a thread or two .. 1 closed: full(crest, landing, drop). As the photograph
+ * shows it, at the crest or, where that leans out of the way, where the water lands. Where it tells nothing a high fall is closed, most
+ * of all far from the banks.
+ */
+const fullness=(seen,plan)=>{
+  const a=[0,0],b=[0,0];
+  return (crest,landing,drop)=>{
+    seen(...crest,a);seen(...landing,b);
+    const white=Math.max(a[0]*a[1],b[0]*b[1]),told=Math.max(a[1],b[1]),form=.5+.5*ease(5,14,drop)*(.45+.55*ease(4,16,-plan.distance(...crest)));
+    return form+(white/Math.max(told,1e-3)-form)*told;
+  };
+};
+/**
  * Where a fall goes over rock, metre by metre along a piece: {k: -1..1 along it, tail: metres past its end, top, foot, lip: how far the edge juts out,
- * much: 0..1 how thick the water runs, ledge: how far a step in the rock throws it out}. Two pieces have the same where they meet.
+ * full: 0..1 how full of water the fall is there, much: 0..1 how thick the water runs, ledge: how far a step in the rock throws it out}. Two pieces have the same where they meet.
+ * A brook (slim) comes down in threads a hand or two wide, thinnest at its sides (edge), with rock to be seen between them.
  */
 function strands(f,origin) {
   if (f.strands) return f.strands;
-  const drop=f.high-f.low,n=Math.max(3,Math.min(14,Math.round(f.l/Math.max(.7,Math.min(1.6,drop*.14))))),out=[];
+  const drop=f.high-f.low,slim=f.slim,n=Math.max(3,Math.min(14,Math.round(f.l/(slim?.34:Math.max(.7,Math.min(1.6,drop*.14)))))),out=[];
   for (let i=0;i<=n;i++) {
     const t=i/n,k=t*2-1,p=fixedOf(f.x+f.dx*k*f.l/2,f.z+f.dz*k*f.l/2,origin),top=mix(f.tops[0],f.tops[1],t),foot=mix(f.feet[0],f.feet[1],t),d=Math.max(0,top-foot),size=Math.min(1,d/6);
-    const wide=noise(p,11,3),mid=noise(p,3.7,4),fine=noise(p,1.5,5),raw=wide*.25+mid*.45+fine*.3,much=ease(.2,.47,raw);
-    out.push({k,tail:0,much,raw,p,lip:size*(noise(p,5,6)*1.1+fine*.35),ledge:size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(1-much)*(.4+.6*mid)});
+    const wide=noise(p,slim?3.1:11,3),mid=noise(p,slim?1.3:3.7,4),fine=noise(p,slim?.6:1.5,5),seen=f.full?f.full(along(f,t,0),along(f,t,f.half+f.run+Math.min(18,d*.25)),d):.5,full=slim?.34+.35*seen:seen,raw=wide*.25+mid*.45+fine*.3+(full-.5)*.7,much=ease(.2,.47,raw);
+    const rough=slim?.4:1,ends=[0,1].map(e=>{const a=f.free[e]?(e?1-t:t)*f.l:9;return slim?.3*(1-ease(0,.8,a)):f.wet?.[e]?.5*(1-ease(0,Math.min(3,f.l),a)):.3*(1-ease(0,Math.min(1.2,f.l),a));}); // (spent before the next piece begins)
+    // The edge lies lowest in notches, and below those the water gathers: the further down, the more. Of a high fall more again, but not at its foot, where spray closes it.
+    const notch=ease(.3,.7,noise(p,6.5,9)*.6+mid*.4);
+    out.push({k,tail:0,much,raw,full,p,fine,edge:Math.max(...ends),gather:slim?0:(notch-.5)*size*(1-.45*full),more:slim?0:.8*ease(12,45,d),lip:rough*size*(noise(p,5,6)*1.1+fine*.35),ledge:rough*size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(slim?(1-much)*(.4+.6*mid):notch)});
   }
   return f.strands=out;
 }
+/**
+ * The rows of a sheet over rock, from behind the edge to the foot: [{t, tau, u?, y?}]. t: the share of the fall, as time goes; tau: seconds since the
+ * water left the edge; of a cascade u, metres out from the line, and y, its height.
+ */
+function rowsOf(f) {
+  if (f.rows) return f.rows;
+  const fell=d=>Math.sqrt(Math.max(.01,d)/4.9);
+  if (!f.steps) {const all=fell(f.high-f.low);return f.rows=BROKEN.map(t=>({t,tau:Math.max(0,t)*all}));}
+  const out=[{t:-.35,tau:0}],all=f.steps.length;
+  let tau=0;
+  f.steps.forEach((s,j)=>{
+    const next=f.steps[j+1],d=s.top-s.foot,far=Math.min(.68*Math.sqrt(Math.max(0,d)),next?Math.max(.2,next.u-s.u-.3):9);
+    for (const t of [0,.3,.55,.8,1]) out.push({t:(j+t)/all,tau:tau+t*fell(d),u:s.u+far*t,y:s.top-d*t*t,ledge:j>0 && t===0});
+    tau+=fell(d)+(next?Math.max(0,next.u-s.u-far)/2.2:0);
+  });
+  return f.rows=out;
+}
+/** Where high falls of a tile's own throw spray, for the game (game/water/mist.js): [{x,y,z,dx,dz,l,drop,full}], where each lands; dx,dz along it, the water on its left. */
+export function sprayAt(falls,bounds) {
+  const out=[],cells=new Map();
+  for (const f of falls) {
+    const drop=f.high-f.low;
+    if (!f.wild || drop<6 || !owns(f,bounds)) continue;
+    const u=f.half+f.run,x=f.x-f.dz*f.o*u,z=f.z+f.dx*f.o*u,full=f.full?f.full([f.x,f.z],[x,z],drop):.5,key=`${Math.floor(x/12)},${Math.floor(z/12)}`,c=cells.get(key);
+    // One place for some twelve metres of it.
+    if (c) {const t=f.l/(c.l+f.l);for (const [k,v] of [['x',x],['y',f.low],['z',z],['drop',drop],['full',full]]) c[k]+=(v-c[k])*t;c.l+=f.l;}
+    else {const s={x,y:f.low,z,dx:f.dx*f.o,dz:f.dz*f.o,l:f.l,drop,full};cells.set(key,s);out.push(s);}
+  }
+  return out;
+}
 // Metres a sheet stands out from its line at a share t of its fall.
 const outAt=(f,c,t)=>f.half-.12+(c.lip ?? 0)*(1-t)+.68*Math.sqrt(Math.max(0,c.top-c.foot))*t+(c.ledge?c.ledge*ease(c.at-.12,c.at,t)*(1-t):0);
-// Strands part and join on the way down.
-const muchAt=(c,t)=>{const d=t*(c.top-c.foot);return ease(.2,.47,c.raw+Math.min(1,t*3)*.5*(noise([c.p[0]+d*.4,c.p[1]-d*.3],3.1,9)-.5));};
-// Past an end that no other piece joins the sheet turns down into what lies beside it, water or bank, so that nobody looks in behind it.
+// Past an end that no other piece joins the sheet turns down into what lies beside it, water or bank, so that nobody looks in behind it. It
+// thins out there to the wet rock.
 function columnsOf(f,origin) {
-  const own=f.wild?strands(f,origin):[-1,1].map((k,i)=>({k,tail:0,top:f.tops[i],foot:f.feet[i]})),tail=(c,d)=>({...c,tail:d}),free=f.free ?? [];
-  return [...(free[0]?[tail(own[0],f.wild?3:.9)]:[]),...own,...(free[1]?[tail(own.at(-1),f.wild?3:.9)]:[])];
+  const own=f.wild?strands(f,origin):[-1,1].map((k,i)=>({k,tail:0,top:f.tops[i],foot:f.feet[i]})),tail=(c,d)=>({...c,tail:d}),free=f.free ?? [],far=e=>!f.wild?.9:f.crag && thins(f,e)?.8:3; // (short where no rock stands beside it)
+  return [...(free[0]?[tail(own[0],far(0))]:[]),...own,...(free[1]?[tail(own.at(-1),far(1))]:[])];
 }
-const spot=(f,c,u)=>{const a=endOf(f,-1,u,c.k===-1?.03+c.tail:0),b=endOf(f,1,u,c.k===1?.03+c.tail:0),t=(c.k+1)/2;return [mix(a[0],b[0],t),mix(a[1],b[1],t)];};
+const spot=(f,c,u,tail=c.tail)=>{const a=endOf(f,-1,u,c.k===-1?.03+tail:0),b=endOf(f,1,u,c.k===1?.03+tail:0),t=(c.k+1)/2;return [mix(a[0],b[0],t),mix(a[1],b[1],t)];};
 const owns=(f,[w,n,e,s])=>f.x>=w && f.x<e && f.z>=n && f.z<s;
 // Triangles of a grid of points: rows down the fall, columns along it.
 function weave(index,o,rows,across,back) {
   for (let r=0;r<rows-1;r++) for (let c=0;c<across-1;c++) {const a=o+r*across+c,b=a+across;if (back) index.push(a,a+1,b,a+1,b+1,b);else index.push(a,b,a+1,a+1,b,b+1);}
 }
 
-/** The sheets of the falls a tile owns, as a part of its water: {p:[x,z], i, y, white, depth, flow}. null where nothing falls. beside(x,z): what lies there, water or ground. */
+/** The sheets of the falls a tile owns, as a part of its water: {p:[x,z], i, y, white, depth, flow, pour}. null where nothing falls. beside(x,z): what lies there, water or ground. */
 export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
-  const p=[],y=[],white=[],flow=[],depth=[],index=[];
+  const p=[],y=[],white=[],flow=[],depth=[],pour=[],index=[];
   for (const f of falls) {
     if (!owns(f,bounds)) continue;
-    const o=y.length,columns=columnsOf(f,origin),rows=f.wild?BROKEN:ROWS;
-    const free=c=>f.wild && (c.tail || c.k===-1 && f.free[0] || c.k===1 && f.free[1]);
-    for (const t of rows) for (const c of columns) {
-      const q=spot(f,c,t<0?-f.half-.4:outAt(f,c,t)),much=f.wild?muchAt(c,Math.max(0,t)):1,by=t===1 || c.tail?beside(...q):NaN;
-      let h=t<0?(f.wild?mix(...f.tops,(c.k+1)/2):c.top)+.01:c.top+.02-(c.top-c.foot+.12)*t*t;
+    const o=y.length,columns=columnsOf(f,origin),rows=f.wild?rowsOf(f):ROWS;
+    const last=!f.wild?0:f.steps?Math.max(...f.steps.map(s=>Math.sqrt(Math.max(.01,s.top-s.foot)/4.9))):rows.at(-1).tau; // (of a cascade that of its highest ledge)
+    for (const r of rows) for (const c of columns) {
+      const t=f.wild?r.t:r;
+      const fan=c.tail && f.slim?.3+Math.min(1.8,(f.high-f.low)*.12)*Math.max(0,t):c.tail; // (a brook spreads a little on its way down)
+      const q=spot(f,c,t<0?-f.half-.4:r.u===undefined?outAt(f,c,t):f.half-.1+r.u+(r.ledge?.5*(c.fine-.5):0)+(c.lip ?? 0)*(1-t)*.5,fan),by=t===1 || c.tail?beside(...q):NaN;
+      let h=t<0?(f.wild?mix(...f.tops,(c.k+1)/2):c.top)+.01:r.y===undefined?c.top+.02-(c.top-c.foot+.12)*t*t:r.y-.1*t+(t<1?(c.fine-.5)*.3:0);
       if (c.tail && Number.isFinite(by)) h=Math.min(h,Math.max(c.foot,by)-.25);
       // No foot hangs over the water it falls into.
       else if (by<h) h=by-.1;
       p.push(...q);y.push(h);
-      white.push(t<0?free(c)?5:.2:f.wild?5.8*ease(.02,.36,much)*Math.min(1,.4+t*4):1.4+2.6*Math.min(1,t*2));
-      // A film a few centimetres deep, which the shader has clear: rock shows where it is thin. What is not clear is white, or it would mirror the sky.
-      depth.push(t<0 && free(c)?.083:f.wild && t>=0?.008+.075*ease(.1,.6,much):1);
+      white.push(t<0?.2:1.4+2.6*Math.min(1,t*2));
+      depth.push(1);
+      // What falls over rock is drawn by the shader (render/water.js): where its crest is, the seconds since it left that (past an end by how
+      // far down it lies), how full it is there, and
+      // the seconds to its foot. Nothing where that is NaN.
+      const dry=c.tail && !f.wet?.[c.k<0?0:1];
+      if (f.wild) pour.push(f.x+f.dx*(c.k*f.l/2+Math.sign(c.k)*c.tail),f.z+f.dz*(c.k*f.l/2+Math.sign(c.k)*c.tail),c.tail?Math.max(r.tau,Math.min(rows.at(-1).tau,Math.sqrt(Math.max(0,c.top-h)/4.9))):r.tau,c.tail && !f.slim || dry?-.35:(c.tail?Math.min(.3,c.full):c.full)+(c.raw-.5)*.8*(1-.7*c.full)+(c.gather ?? 0)*(.25+.75*Math.max(0,t))*(1+(c.more ?? 0)*(1-t*t))-(c.edge ?? 0)*1.6*(1-(f.slim?.8:.3)*Math.max(0,t)),last);
+      else pour.push(NaN,0,0,0,0);
       flow.push(-f.dz*f.o*(1+t),f.dx*f.o*(1+t));
     }
     weave(index,o,rows.length,columns.length,f.o<0);
   }
-  return index.length?{p,i:index,y,white,depth,flow}:null;
+  return index.length?{p,i:index,y,white,depth,flow,pour}:null;
 }
 
 // The rock's rows are the sheet's own, so that it lies behind the water all the way down, with two more to close it above.
 const FACE=[[-.34,-1],[-.28,0],...BROKEN.slice(1).map(t=>[null,t])];
+// Of a cascade: ledge after ledge, each face upright a little behind the water, each tread just under it. [u, t, y]
+const faceOf=f=>f.steps?[[-.34,-1],[-.28,0],...f.steps.flatMap(({u,top,foot},j)=>[[u-.1,0,top-.12],[u-.3,.5,(top+foot)/2],[u-.05,1,foot-.35]].map(([a,t,y])=>[f.half+a,(j+t)/f.steps.length,y]))]:FACE;
 /** The rock behind the falls of the survey that a tile owns, as part of the bed, which is cut along them: {position, normal, index}. under: how far the bed lies under the water. */
 export function fallRock(falls,bounds,origin,beside=()=>NaN,under=.9) {
   const position=[],normal=[],index=[];
   for (const f of falls) {
     if (!f.wild || !owns(f,bounds)) continue;
-    const o=position.length/3,columns=columnsOf(f,origin);
+    const o=position.length/3,columns=columnsOf(f,origin).map(c=>c.tail && f.crag && thins(f,c.k<0?0:1)?{...c,tail:.4}:c),face=faceOf(f); // (no rock beside what thins out into the river)
     const across=columns.length;
-    for (const [u,t] of FACE) for (const c of columns) {
+    for (const [u,t,level] of face) for (const c of columns) {
       const p=fixedOf(f.x+f.dx*c.k*f.l/2,f.z+f.dz*c.k*f.l/2,origin),d=c.top-c.foot,at=(size,salt)=>noise([p[0]+t*d*.7,p[1]-t*d*.7],size,salt),rough=at(2.6,11)*.6+at(1.1,12)*.4;
-      // Where next to no water runs the rock stands up through the edge.
-      const out=u ?? Math.max(CUT+.02,outAt(f,c,t)-.14-(.1+.75*rough)*Math.min(1,d/4)*(t<.02?.4:1)),q=spot(f,c,out),high=c.top-.1-.12*rough+(c.much<.1?.55*(1-c.much*10)*Math.min(1,d/5):0),by=t===1 || c.tail?beside(...q):NaN,y=t<0?mix(...f.tops,(c.k+1)/2)-under-.05:t===1?Math.min(c.foot,Number.isFinite(by)?by:c.foot)-under-.3:high-(high-c.foot)*t*t;
+      // (In a brook it stands up through the edge where next to no water runs. A wide fall has one lip.)
+      const stands=level!==undefined?Math.max(CUT+.02,u-.45*rough*(t%1?1:.4)):u ?? Math.max(CUT+.02,outAt(f,c,t)-.14-(.1+.75*rough)*Math.min(1,d/4)*(t<.02?.4:1)-(f.crag?2.2*Math.min(1,t*3):0)),out=c.tail && u!==-.34 && u!==-.28 && !f.wet?.[c.k<0?0:1]?CUT+.02+(stands-CUT-.02)*.3:stands, // (into the bank, where there is one)
+        q=spot(f,c,out),high=c.top-.1-.12*rough+(f.slim && c.much<.1?.55*(1-c.much*10)*Math.min(1,d/5):0),by=t===1 || c.tail?beside(...q):NaN,y=level!==undefined && t<1?level-.25*rough:t<0?mix(...f.tops,(c.k+1)/2)-under-.05:t===1?Math.min(c.foot,Number.isFinite(by)?by:c.foot)-under-.3:high-(high-c.foot)*t*t;
       position.push(q[0],c.tail && Number.isFinite(by)?Math.min(y,Math.max(c.foot,by)-.4):y,q[1]);
     }
     // Lit as it is shaped.
-    for (let r=0;r<FACE.length;r++) for (let c=0;c<across;c++) {
-      const P=(a,b)=>{const k=(o+Math.max(0,Math.min(FACE.length-1,a))*across+Math.max(0,Math.min(across-1,b)))*3;return position.slice(k,k+3);},[a,b,g,h]=[P(r,c-1),P(r,c+1),P(r-1,c),P(r+1,c)],e=b.map((v,k)=>v-a[k]),w=h.map((v,k)=>v-g[k]);
+    for (let r=0;r<face.length;r++) for (let c=0;c<across;c++) {
+      const P=(a,b)=>{const k=(o+Math.max(0,Math.min(face.length-1,a))*across+Math.max(0,Math.min(across-1,b)))*3;return position.slice(k,k+3);},[a,b,g,h]=[P(r,c-1),P(r,c+1),P(r-1,c),P(r+1,c)],e=b.map((v,k)=>v-a[k]),w=h.map((v,k)=>v-g[k]);
       const n=[w[1]*e[2]-w[2]*e[1],w[2]*e[0]-w[0]*e[2],w[0]*e[1]-w[1]*e[0]],m=(n[0]*-f.dz+n[2]*f.dx)*f.o<0?-1:1,l=Math.hypot(...n) || 1;
       normal.push(...n.map(v=>v/l*m));
     }
-    weave(index,o,FACE.length,columns.length,f.o<0);
+    weave(index,o,face.length,columns.length,f.o<0);
   }
   return index.length?{position,normal,index}:null;
 }

@@ -12,6 +12,7 @@ import {deckBoxes,underBridge} from './docks.js';
 import {inLaunch,launchLanes} from './launch.js';
 import {clearOf} from './brink.js';
 import {fallsOf} from './falls.js';
+import {brokenWater} from './white.js';
 
 // length, beam, water needed, freeboard for the collider. Hulls point along +z.
 export const BOATS={
@@ -248,7 +249,16 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
 
   // Reeds in the shallows of soft shores, stones along hard ones, lily pads on still ponds.
   function banks() {
-    const {shore}=plan;
+    const {shore}=plan,broken=brokenWater(tile,plan),white=[0,0];
+    // Nothing roots where the water tears: near a step, on a slope, beside white water.
+    const slack=(x,z,kind)=>{
+      if (clearOf(brinks,x,z)<30) return false;
+      if (kind!==CODE.river && kind!==CODE.stream) return true;
+      if (Math.hypot(...plan.steep(x,z))>.012) return false;
+      const gx=plan.distance(x+3,z)-plan.distance(x-3,z),gz=plan.distance(x,z+3)-plan.distance(x,z-3),l=Math.hypot(gx,gz) || 1,ax=x-gx/l*11,az=z-gz/l*11;
+      broken(ax,az,plan.distance(ax,az),white,false);
+      return white[0]*white[1]<.2;
+    };
     for (let k=0;k<shore.data.length;k++) {
       const name=SHORE[shore.data[k]];
       if (!/marsh|rock|wall|mud|wild|bare/.test(name)) continue;
@@ -266,18 +276,18 @@ export function planMoorings(tile,plan,docks,{put,collide}) {
           const k2=.28+size*.5;
           put({kind:'water.stone',x,y:bed(x,z)-.08,z,yaw,sx:k2,sy:k2*(.6+pickOne*.4),sz:k2*1.15,tint:[.8+size*.3,.79+size*.28,.76+size*.26]});
         } else if (name==='marsh' && kind!==CODE.ocean) {
-          if (d<-4.5 || d>1.4 || depth(x,z)>.55) continue;
+          if (d<-4.5 || d>1.4 || depth(x,z)>.55 || !slack(x,z,kind)) continue;
           const tall=.75+size*.6;
           put({kind:kind===CODE.bay?'water.cordgrass':'water.reeds',x,y:bed(x,z)-.05,z,yaw,sx:.9+pickOne*.4,sy:tall,sz:.9+pickOne*.4,tint:[.85+pickOne*.3,.9+size*.2,.8]});
         } else if (name==='wild' && kind!==CODE.ocean && kind!==CODE.stream) {
           // Stands of reed in slack water under a grown bank.
-          if (d<-2 || d>.5 || depth(x,z)>.6 || kind===CODE.river && plan.fetch(x,z)>180) continue;
+          if (d<-2 || d>.5 || depth(x,z)>.6 || kind===CODE.river && plan.fetch(x,z)>180 || !slack(x,z,kind)) continue;
           put({kind:kind===CODE.bay?'water.cordgrass':'water.reeds',x,y:bed(x,z)-.05,z,yaw,sx:.8+pickOne*.4,sy:.6+size*.5,sz:.8+pickOne*.4,tint:[.85+pickOne*.25,.95,.8]});
         } else if (name==='bare') {
           if (d<-1.5 || d>6) continue;
           const k2=.12+size*size*.4;
           put({kind:'water.stone',x,y:bed(x,z)-k2*.2,z,yaw,sx:k2,sy:k2*.6,sz:k2*1.2,tint:[.86+size*.2,.84+size*.2,.8+size*.2]});
-        } else if (name==='mud' && d<0 && d>-.9 && pickOne<.5 && kind!==CODE.ocean && kind!==CODE.bay) {
+        } else if (name==='mud' && d<0 && d>-.9 && pickOne<.5 && kind!==CODE.ocean && kind!==CODE.bay && slack(x,z,kind)) {
           put({kind:'water.reeds',x,y:bed(x,z)-.05,z,yaw,sx:.6,sy:.5+size*.35,sz:.6,tint:[.9,1,.8]});
         }
         if (name==='marsh' && (kind===CODE.pond || kind===CODE.lake) && i%3===0) {

@@ -8,4 +8,5 @@
 export {waterRegion,waterRegions} from './region.js';
 export {planWater} from './plan.js';
 export {waterMeshes,waterMeta} from './surface.js';
+export {cragsOf} from './falls.js';
 export {shoreCover,shoreCode} from './cover.js';
