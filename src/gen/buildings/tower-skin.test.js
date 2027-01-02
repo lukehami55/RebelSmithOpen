@@ -10,10 +10,10 @@ const share=(n,make,is)=>Array.from({length:n},(_,i)=>is(towerFinish(make('t'+i)
 const glass=f=>f.style===3;
 
 test('glass all over is the exception, and hangs on height, plate and the year on the building itself',()=>{
-  const high=share(600,id=>tower(id,140,2400),glass),mid=share(600,id=>tower(id,70,2400),glass),slim=share(600,id=>tower(id,140,700),glass);
-  assert.ok(high>.3 && high<.46,`${high}`);
-  assert.ok(mid>.07 && mid<.2,`${mid}`);
-  assert.ok(slim<.15,`${slim}`);
+  const high=share(600,id=>tower(id,180,2400),glass),less=share(600,id=>tower(id,115,2400),glass),mid=share(600,id=>tower(id,70,2400),glass),slim=share(600,id=>tower(id,180,700),glass);
+  assert.ok(high>.58 && high<.78,`${high}`);
+  assert.ok(less<.25 && mid<.13 && mid<less,`${less} ${mid}`);
+  assert.ok(slim<high*.5,`${slim}`);
   const dated=year=>share(400,id=>tower(id,90,1800,{f:{year}}),glass);
   assert.equal(dated(1928),0);
   assert.ok(dated(1970)<.3 && dated(2012)>.58,`${dated(1970)} ${dated(2012)}`);
@@ -37,7 +37,7 @@ test('what the map states comes before the odds',()=>{
     assert.equal(towerFinish(tower('t'+i,140,2400,{b:{facadeColor:'#476B6B'}})).style,3);
     assert.equal(towerFinish(tower('t'+i,60,900,{b:{facadeMaterial:'glass'}})).style,3);
     assert.ok([1,2,4].includes(towerFinish(tower('t'+i,140,2400,{b:{facadeMaterial:'glass',facadeColor:'#D2B48C'}})).style),'glass the colour of stone is a grid of stone');
-    assert.equal(towerFinish(tower('t'+i,140,2400,{b:{facadeMaterial:'glass',facadeColor:'#A9A9A9'}})).style,3);
+    for (const facadeColor of ['#A9A9A9','#4E402C']) assert.equal(towerFinish(tower('t'+i,140,2400,{b:{facadeMaterial:'glass',facadeColor}})).style,3);
     assert.notEqual(towerFinish(tower('t'+i,140,2400,{b:{facadeMaterial:'stone'}})).style,3);
   }
 });
