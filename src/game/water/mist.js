@@ -30,7 +30,7 @@ export function createMist({world,particles}) {
   function gather(eye) {
     near=[];sum=0;fresh=[];
     const all=[];
-    for (const tile of world.tiles?.values?.() ?? []) for (const f of tile.meta?.waterBodies?.spray ?? []) {
+    for (const tile of world.tiles?.values?.() ?? []) if (tile.shown!==false) for (const f of tile.meta?.waterBodies?.spray ?? []) {
       const away=Math.hypot(f.x-eye.x,f.y-eye.y,f.z-eye.z);
       if (away<REACH) all.push({f,away});
     }

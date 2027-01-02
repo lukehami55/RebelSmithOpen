@@ -54,3 +54,9 @@ test('a tile tells of the spray of its own high falls alone, one place for some 
   assert.equal(out.length,2);
   assert.ok(Math.abs(out[0].x-5)<.01 && out[0].l===12 && out[0].z>12);
 });
+
+test('no spray rises from a tile that is not shown yet',()=>{
+  const w=world([high]),tile=w.tiles.get('0,0'),out=[],mist=createMist({world:w,particles:{smoke:p=>out.push(p)}}),go=()=>{for (let t=0;t<5;t+=.1) mist.update(.1,eye());};
+  tile.shown=false;go();assert.equal(out.length,0);
+  tile.shown=true;go();assert.ok(out.length>0);
+});
