@@ -19,21 +19,50 @@ export function pitchedCampus(p,tile) {
   if (!laid.has(p)) laid.set(p,layPitched(p,tile));
   return laid.get(p);
 }
+/** Whether roof ends are turned to the hips the surveyed heights show (weighedEnds). Off: on photographs of halls it was not set on 13 of 19 ends were right, 16 of 20 were asked for. */
+export const HIPS_SEEN=false;
 function layPitched(p,tile) {
   const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
   if (!pitch) return null;
   const partial=pitch.partial;
-  pitch.solids=weighedEnds(p,pitch.solids,floor);
+  if (HIPS_SEEN) pitch.solids=weighedEnds(p,pitch.solids,floor);
   if (partial) pitch.decks=decksBetween(p,pitch.solids,floor,pitch.eave);
   const towers=p.campus.tower?[p.campus.tower]:towersOver(p,pitch.solids,floor),dormers=attic(p,pitch,towers);
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
   // Roofs of one hall can start at different heights: a wall goes up to the eave over it, not to the lowest of them.
-  const roofs=pitch.solids.filter(s=>s.walls && !s.decor),tops=new Map(edges.map(e=>[e,Math.max(pitch.eave,Math.min(...[.08,.3,.5,.7,.92].map(k=>{
-    const [u,v]=p.reg.frame.local(...e.at(e.len*k,-.3));
+  const roofs=pitch.solids.filter(s=>s.walls && !s.decor),over=(e,s)=>{
+    const [u,v]=p.reg.frame.local(...e.at(s,-.3));
     return Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v,.15)).map(s=>s.eave),...(pitch.decks ?? []).filter(q=>inside(u,v,q.outer)).map(q=>q.y));
-  })))])),top=e=>tops.get(e)>pitch.eave+.5?tops.get(e):pitch.eave,body=Math.max(...edges.filter(e=>e.len>6).map(top),pitch.eave);
-  return {g,edges,floor,pitch,dormers,towers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
+  },tops=new Map(edges.map(e=>{
+    const runs=eaveRuns(e.len,s=>over(e,s),e===front?at:null);
+    return [e,(runs.length>1?runs:[{s0:0,s1:e.len,y:Math.min(...[.08,.3,.5,.7,.92].map(k=>over(e,e.len*k)))}]).map(r=>({...r,y:r.y>pitch.eave+.5?r.y:pitch.eave}))];
+  })),body=Math.max(...[...tops.values()].flat().filter(r=>r.s1-r.s0>6).map(r=>r.y),pitch.eave);
+  // The stretches of a wall, each with its layout; a door belongs to the one it stands in.
+  const spans=e=>tops.get(e).map(({s0,s1,y})=>{
+    const len=s1-s0,door=e===front && e.len>4 && at>=s0 && at<=s1?at-s0:null;
+    return {s0,s1,y,door,face:y>pitch.eave?shifted(e,.03):e,wall:campusWall(look,{len,y0:0,y1:y,body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door,long:p.f.len,glassAt:glassEnd(look,e,s0,s1)})};
+  });
+  return {g,edges,floor,pitch,dormers,towers,front,at,look,spans,topAt:(e,s)=>(tops.get(e).find(r=>s<=r.s1) ?? tops.get(e).at(-1)).y};
+}
+/**
+ * The stretches of a wall that roofs of one height stand over: [{s0, s1, y}]. over: the eave at a place along it; door: the way in, which has one wall about it.
+ * A short piece under a higher roof goes with the lower wall beside it, as a wall may end below its eave but not above it.
+ */
+export function eaveRuns(len,over,door=null) {
+  const n=Math.max(1,Math.round(len)),step=len/n,ys=Array.from({length:n},(_,i)=>over((i+.5)*step)),runs=[];
+  if (door!=null) {
+    const by=ys.flatMap((_,i)=>Math.abs((i+.5)*step-door)<3?[i]:[]),low=Math.min(...by.map(i=>ys[i]));
+    for (const i of by) ys[i]=low;
+  }
+  const put=r=>{const l=runs.at(-1);if (l && Math.abs(l.y-r.y)<.5) {l.s1=r.s1;l.y=Math.min(l.y,r.y);} else runs.push({...r});};
+  ys.forEach((y,i)=>put({s0:i*step,s1:(i+1)*step,y}));
+  for (;;) {
+    const i=runs.findIndex((r,i)=>r.s1-r.s0<4 && [runs[i-1],runs[i+1]].some(q=>q && q.y<r.y));
+    if (i<0) return runs;
+    runs[i].y=Math.max(...[runs[i-1],runs[i+1]].filter(q=>q && q.y<runs[i].y).map(q=>q.y));
+    for (const r of runs.splice(0)) put(r);
+  }
 }
 /**
  * The ends of a hall's roofs that are drawn as a gable and that the surveyed heights show as a hip; the map's word where the heights are even.
@@ -85,10 +114,10 @@ export function buildPitchedCampus(sink,p,tile) {
   if (pitch.partial) courtyards(sink,p.b.holes,{y0:g.lo-.4,floor,top,code,colour,seed,facade:{floorH:pitch.eave/look.floors,bay:look.win.bay,style:look.win.style+16}});
   for (const e of edges) {
     plinth(sink,e,tile,g.lo-.6,floor,code,colour,seed,top);
-    drawCampusWall(sink,m.face(e,.03),0,floor,m.span(e),seed);
+    for (const q of m.spans(e)) drawCampusWall(sink,q.face,q.s0,floor,q.wall,seed);
   }
-  const v=front?.len>4 && m.span(front).forward;
-  if (front?.len>4) campusDoor(sink,front,{s:at,main:true},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:m.top(front),steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
+  const v=front?.len>4 && m.spans(front).find(q=>q.door!=null)?.wall.forward;
+  if (front?.len>4) campusDoor(sink,front,{s:at,main:true},{p,arch:v?.arch,o:v?.o ?? 0,floor,tile,look,top:m.topAt(front,at),steps:(q,s,half,y)=>entranceSteps(sink,q,s,half,y,tile)});
   for (const q of p.campus.way?.more ?? []) if (edges[q.i]?.len>5 && !(edges[q.i]===front && Math.abs(q.s-at)<8)) (q.grand?campusDoor:campusSideDoor)(sink,edges[q.i],q.grand?{s:q.s}:q.s,{p,floor,tile,look,top:pitch.eave,steps:(f,s,half,y)=>entranceSteps(sink,f,s,half,y,tile)});
   for (const {c,near,s,eave,w,gable} of m.dormers) {
     // F runs along the wall below: its middle, up, and out.

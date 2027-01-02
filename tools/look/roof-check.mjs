@@ -89,7 +89,7 @@ function measure(M,text,place) {
           const low=h.pitch.solids.filter(s=>s.walls && !s.decor);let run=0;
           for (const e of h.edges) if (e.i===h.front?.i) {
             let now=0;
-            for (let i=0;i<Math.floor(e.len);i++) {const [u,v]=p.reg.frame.local(...e.at(i+.5,-.3)),bare=Math.max(h.pitch.eave,...low.filter(s=>M.within(s,u,v)).map(s=>s.eave))-h.top(e)>2.5;now=bare?now+1:0;run=Math.max(run,now);}
+            for (let i=0;i<Math.floor(e.len);i++) {const [u,v]=p.reg.frame.local(...e.at(i+.5,-.3)),bare=Math.max(h.pitch.eave,...low.filter(s=>M.within(s,u,v)).map(s=>s.eave))-(h.topAt?.(e,i+.5) ?? h.top(e))>2.5;now=bare?now+1:0;run=Math.max(run,now);}
           }
           if (run>=5) l.blank=run;
         }

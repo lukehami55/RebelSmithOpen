@@ -527,3 +527,11 @@ test('the parts of a hall share one height of a storey where it fits them all',(
   assert.equal(commonStorey(look,13.6,[side(13.6),side(13.6)]),0);
   assert.equal(commonStorey(look,13.6,[side(13.6),{...side(18),ground:false}]),0);
 });
+
+test('a low wing has the windows of its one storey, under a sloped roof and under a level one',()=>{
+  for (const look of looks) if (!look.chapter && /^(class|hall|lab|library|union|main|arts)$/.test(look.use)) for (const h of [2.9,3,3.3,3.9]) for (const pitched of [true,false]) for (const body of [h,13]) {
+    const {fields}=campusWall(look,{len:30,y0:0,y1:h,body,role:'front',ground:true,crown:true,pitched,main:true,door:15,long:60,glassAt:null});
+    assert.ok(fields.some(f=>f.bay),`${look.use} ${look.age} ${h} ${pitched} ${body}`);
+    for (const f of fields) assert.ok(f.hi<=h+1e-6);
+  }
+});

@@ -234,19 +234,23 @@ export function decksBetween(p,solids,floor,low) {
 }
 /**
  * The pieces of a roof of many, each as the heights over it say: which way its ridge runs, hips or gables, how steep, and where its eave lies. The traced planes
- * tell little of such a roof, for few of its slopes are large. A piece stays as it was where that is not clearly nearer.
+ * tell little of such a roof, for few of its slopes are large. A piece stays as it was where that is not clearly nearer. all: false for a roof whose planes
+ * tell enough: only its long pieces with the ridge the short way are weighed.
  */
-function asMet(p,solids,floor,least) {
+function asMet(p,solids,floor,least,all=true) {
   const seen=cellsOver(p,floor),top=p.obs.ground+p.obs.ridge-floor+1;
   return solids.map(s=>{
     if (!s.walls || s.decor || s.type!=='gable') return s;
-    const all=seen.filter(q=>within(s,q[0],q[1],-.5)),alone=all.filter(q=>!solids.some(o=>o!==s && o.walls && !o.decor && within(o,q[0],q[1]))),own=alone.length>all.length*.4?alone:all;
+    const W=s.rect[2]-s.rect[0],D=s.rect[3]-s.rect[1],across=Math.max(W,D)>14 && (s.axis==='u'?W<D*.65:D<W*.65);
+    if (!all && !across) return s;
+    const over=seen.filter(q=>within(s,q[0],q[1],-.5)),alone=over.filter(q=>!solids.some(o=>o!==s && o.walls && !o.decor && within(o,q[0],q[1]))),own=alone.length>over.length*.4?alone:over;
     if (own.length<10) return s;
-    const W=s.rect[2]-s.rect[0],D=s.rect[3]-s.rect[1],miss=t=>off(own,q=>heightAt(t,q[0],q[1]));
-    let best=s,least1=miss(s)-.2;
+    const miss=t=>off(own,q=>heightAt(t,q[0],q[1]));
+    // A ridge the short way over a long piece shows one huge gable: it is kept only where no roof along the piece is as near.
+    let best=s,least1=miss(s)+(across?0:-.2);
     for (const axis of ['u','v']) for (const hip of [false,true]) for (const slope of [.06,.2,.35,.5,.7,.95,1.25,1.6]) {
       const half=(axis==='u'?D:W)/2;
-      if (slope*half>14 || (axis==='u'?W<D*.6:D<W*.6)) continue;
+      if (slope*half>14 || (axis==='u'?W<D*.65:D<W*.65)) continue;
       const at=e=>solid({...s,axis,slope,eave:e,hip:[hip,hip],hipped:hip}),low=at(0),t=at(Math.max(least,Math.min(top-slope*half,middle(own.map(q=>q[2]-heightAt(low,q[0],q[1])))))),m=miss(t);
       if (m<least1) {best=t;least1=m;}
     }
@@ -287,7 +291,7 @@ function measured(p,floor,{over,least}) {
   if (!solids) return null;
   const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
   // Halls and churches have walls that go up to each eave, other kinds walls of one height.
-  const fitted=wide(p) && (solids.loose || farUnder(p)),now=fitted?asMet(p,tall,floor,least):tall,met=fitted && !p.campus?.age && p.kind!=='church'?evened(now,1).solids:now;
+  const fitted=wide(p) && (solids.loose || farUnder(p)),now=wide(p)?asMet(p,tall,floor,least,Boolean(fitted)):tall,met=fitted && !p.campus?.age && p.kind!=='church'?evened(now,1).solids:now;
   met.loose=solids.loose;
   return {solids:met,partial:solids.partial,eave:Math.min(...met.map(s=>s.eave))};
 }

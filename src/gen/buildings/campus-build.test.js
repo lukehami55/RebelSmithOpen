@@ -6,7 +6,7 @@ import {belowRidge,blockPitch,decksBetween,hallRoof,measuredPitch,notArched,outb
 import {blocksSeen,massParts} from './masses.js';
 import {area,frame,inside} from './poly.js';
 import {heightAt,ridgeOf,solid,within} from './roof.js';
-import {pitchedCampus,towersOver,weighedEnds} from './campus-build.js';
+import {eaveRuns,pitchedCampus,towersOver,weighedEnds} from './campus-build.js';
 import {hydrate} from './plan.js';
 
 function hall(name,width,depth,height,levels,year,o={}) {
@@ -202,4 +202,26 @@ test('what the pieces of a roof leave of a hall is a deck at the eave beside it,
   // A porch a storey lower stays low; a tree over it or a tower beside it does not raise it.
   const wide=[[-20,-8],[-10,-8],[-10,-16],[10,-16],[10,-8],[20,-8],[20,8],[-20,8]],of=h=>{const q=metRoof(()=>NaN,{b:{outer:wide},p:{reg:{ring:wide,local:wide,orthogonal:true,box:[-20,-16,20,8],frame:frame(0,0,0)}}});q.obs.cells={x0:-20,z0:-16,step:1,cols:40,rows:8,y:Array(320).fill(100+h)};return decksBetween(q,[s],100,3)[0].y;};
   assert.equal(of(4),4);assert.equal(of(8.5),8);assert.equal(of(19),8);
+});
+
+test('a wall goes up to the eave over each stretch of it, and never above one',()=>{
+  const by=(...steps)=>s=>steps.find(([to])=>s<to)[1],say=r=>r.map(q=>[q.s0,q.s1,q.y].map(v=>+v.toFixed(2)).join());
+  assert.deepEqual(say(eaveRuns(40,()=>6)),['0,40,6']);
+  // Heights that differ by less than a hand are one wall, the lower.
+  assert.deepEqual(say(eaveRuns(40,by([20,6.3],[40,6]))),['0,40,6']);
+  assert.deepEqual(say(eaveRuns(40,by([22,4],[40,11]))),['0,22,4','22,40,11']);
+  // A short piece goes with the lower wall, a short low one stays by itself.
+  assert.deepEqual(say(eaveRuns(40,by([3,11],[20,4],[40,11]))),['0,20,4','20,40,11']);
+  assert.deepEqual(say(eaveRuns(40,by([18,11],[20,4],[40,11]))),['0,18,11','18,20,4','20,40,11']);
+  // The door has one wall about it.
+  assert.deepEqual(say(eaveRuns(40,by([22,4],[40,11]),21)),['0,24,4','24,40,11']);
+  assert.deepEqual(say(eaveRuns(40,by([22,4],[40,11]),23)),['0,26,4','26,40,11']);
+  for (let k=0;k<300;k++) {
+    const r=n=>Math.abs(Math.sin(k*12.9+n*78.2)*43758.5)%1,len=3+r(0)*70,cuts=[r(1)*len,r(2)*len,len+1].sort((a,b)=>a-b),over=s=>[4,7,11][Math.floor(r(3+cuts.findIndex(c=>s<c))*3)],runs=eaveRuns(len,over,k%2?len*r(7):null);
+    assert.ok(Math.abs(runs[0].s0)<1e-9 && Math.abs(runs.at(-1).s1-len)<1e-9);
+    for (const [i,q] of runs.entries()) {
+      if (i) assert.ok(Math.abs(q.s0-runs[i-1].s1)<1e-9);
+      for (let s=q.s0+len/Math.max(1,Math.round(len))/2;s<q.s1;s+=len/Math.max(1,Math.round(len))) assert.ok(q.y<=over(s)+1e-9,`${k}`);
+    }
+  }
 });

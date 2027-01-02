@@ -140,6 +140,8 @@ function cornerOf(p,way) {
 /** Rows of a building whose main walls are H high: {n, fh, cap}. */
 /** No storey is lower than this, whatever the map counts. */
 const LOWEST=2.7,lowest=look=>look.chapter?2.2:LOWEST;
+/** What the edge of the roof takes of a side h high: on a low wing it gives way to the one storey under it. */
+const edgeOf=(look,cap,h)=>Math.min(cap,h*.4,Math.max(.2,h-lowest(look)));
 export function campusRows(look,H,pitched=false) {
   const cap=pitched || look.chapter?.late?.35:Math.min(H*.2,look.age==='old'?1.15:look.age==='mid'?.8:.95),free=H-cap,own=free/look.floors,least=lowest(look);
   // The count fits the highest part of the building: its storeys, over this one too.
@@ -178,7 +180,7 @@ export function archEnd(look,caps,eave) {
 export const campusBelow=(look,H,fh=0)=>({floorH:fh || campusRows(look,H).fh,bay:look.win.bay,style:look.win.style+(CLAD[look.wall.code] ?? 0),colour:look.wall.colour});
 
 /** Of a side so high (free) in storeys of fh: the storeys that fit, and whether a blank strip would be left that calls for rows of its own. */
-const fits=(look,fh,free,got,left)=>{const want=free>=lowest(look)?Math.max(1,Math.floor(Math.min(free/fh+.4,free/lowest(look)))):0;return {want,own:want>0 && (got<want || left>fh*.3)};};
+const fits=(look,fh,free,got,left)=>{const want=free>=lowest(look)-.01?Math.max(1,Math.floor(Math.min(free/fh+.4,free/lowest(look)+.01))):0;return {want,own:want>0 && (got<want || left>fh*.3)};};
 /**
  * One height of a storey for all parts of a hall, which are of several heights: the nearest to the one its main walls ask for, by .7 m at the most,
  * that leaves the least of its walls with rows of their own. sides: {y1, ground, len} of every side of every part. 0: what each works out by itself.
@@ -192,7 +194,7 @@ export function commonStorey(look,body,sides) {
     if (fh<Math.max(lowest(look),3) || fh>6.2) continue;
     let odd=0;
     for (const s of walls) {
-      const free=s.y1-s.y0-Math.min(R.cap,(s.y1-s.y0)*.4),n=Math.floor((free+.2)/fh);
+      const free=s.y1-s.y0-edgeOf(look,R.cap,s.y1-s.y0),n=Math.floor((free+.2)/fh);
       if (fits(look,fh,free,n,free-n*fh).own) odd+=s.len;
     }
     if (!best || odd<best.odd-.1) best={fh,odd};
@@ -225,7 +227,7 @@ export function campusWall(look,w) {
     if (!n) return flat(a,b,lo,hi,skin);
     for (let i=0;i<n;i++) {const s=a+d*(i+.5);flat(s-d/2,s-q,lo,hi,skin);if (age==='old') win(s-q,s+q,lo,hi,{style:SASH,bay:2},skin);else glass(s-q,s+q,lo,hi);flat(s+q,s+d/2,lo,hi,skin);}
   };
-  const S=w.side ?? {y0,y1,ground:w.ground,len},cap=w.crown?Math.min(R.cap,(S.y1-S.y0)*.4):0,top=y1-cap,high=w.side?S.y1-Math.min(R.cap,(S.y1-S.y0)*.4):top;
+  const S=w.side ?? {y0,y1,ground:w.ground,len},edge=edgeOf(look,R.cap,S.y1-S.y0),cap=w.crown?edge:0,top=y1-cap,high=w.side?S.y1-edge:top;
   let org=0,from=Math.max(0,Math.ceil((S.y0-.15)/R.fh)),to=Math.floor((high+.2)/R.fh);
   // The floors of one hall run on from mass to mass. Where that would leave a blank strip under a roof, or over the roof of a lower wing, that wall has rows of its own.
   const free=high-S.y0-(S.ground?0:.3),{want,own}=fits(look,R.fh,free,to-from,w.side || w.crown?high-to*R.fh:0);
