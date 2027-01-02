@@ -87,6 +87,18 @@ test('one level deck seen over most of a shop is its height, whatever the floors
   assert.equal(massing('mainstreet',{...f,levels:3,height:20.7,seen:{good:true,flat:false,eave:14.4,ridge:19.5}},()=>.5).height,14.9);
 });
 
+test('floors nobody counted go by the deck that was seen, however high the map has the shop',()=>{
+  const f={region:{},area:600,near:{}},seen={good:true,flat:true,deck:10.8,eave:10.3,ridge:11.4},of=(o,s={})=>massing('mainstreet',{...f,levels:0,height:14.5,seen:{...seen,...s},...o},()=>.5);
+  assert.equal(of({}).storeys,3);assert.ok(Math.abs(of({}).height-11.25)<1e-6,String(of({}).height));
+  assert.ok(Math.abs(of({height:7.2},{deck:5.7}).height-6.15)<1e-6);
+  assert.ok(Math.abs(of({levels:3,height:8.4},{deck:8.4}).height-8.85)<1e-6,'floors that were counted may be low ones');
+  assert.ok(Math.abs(of({cornice:{storeys:2,floors:2,height:9.5},height:9.5},{deck:9.5}).height-9.95)<1e-6,'nor does a row of old fronts change what was seen');
+  assert.ok(Math.abs(of({},{flat:false,deck:0,mid:9}).height-9.45)<1e-6,'the middle of a roof that is not level');
+  assert.ok(Math.abs(of({},{deck:0,mid:9}).height-9.45)<1e-6,'or that has no one deck over most of it');
+  assert.ok(Math.abs(of({levels:2,height:3.5},{deck:3.9}).height-4.35)<1e-6,'two floors do not fit under it');
+  assert.equal(of({cornice:{storeys:2,floors:2,height:9.5}},{good:false}).height,9.5);
+});
+
 test('a strip of something low beside a flat roof is not its eave',()=>{
   const plane=(x0,x1,y)=>({a:0,b:0,c:y,area:(x1-x0)*8,pitch:0,polygon:[[x0,0],[x1,0],[x1,8],[x0,8]]}),roof=planes=>({points:400,confidence:.8,ground:0,eave:3.1,ridge:15.2,p95:15,flat:true,pitch:0,axis:null,planes});
   const F=frame(0,0,0);

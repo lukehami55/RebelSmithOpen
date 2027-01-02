@@ -177,13 +177,17 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
   }
   if (kind==='parking') return {storeys:levels || (f.height>3?Math.max(1,Math.round(f.height/3.2)):area>2500?4:2),mapped};
   if (kind==='mainstreet') {
-    if (f.cornice) return {...f.cornice,mapped};
-    const tall=f.height || (f.typical?Math.min(12,f.typical*(.85+random()*.25)):0),s=levels || (!mapped && f.adjacentLevels) || (tall?Math.max(1,Math.min(5,Math.round((tall-.6)/3.9))):f.region.arid || f.region.warm?1+Math.floor(random()*1.4):1+Math.floor(random()*1.9));
+    // How high a shop is that was clearly seen: its level deck, or the middle of a roof without one deck over most of it (plan.js), half a metre over it.
+    const clear=seen?.good && (seen.flat && seen.deck || seen.mid);
+    if (f.cornice && !clear) return {...f.cornice,mapped};
+    const tall=f.height || (f.typical?Math.min(12,f.typical*(.85+random()*.25)):0),s=f.cornice?.storeys || levels || (!mapped && f.adjacentLevels) || (tall?Math.max(1,Math.min(5,Math.round((tall-.6)/3.9))):f.region.arid || f.region.warm?1+Math.floor(random()*1.4):1+Math.floor(random()*1.9));
     // One level deck over most of the footprint is how high it is: a tall hall on one floor, or more floors than the map counts.
-    if (seen?.good && seen.flat && seen.deck) {
-      const h=seen.deck,n=s===1 && h<14 || h<s*6.2+1.5?s:Math.min(12,Math.round((h-.6)/3.9));
+    if (clear) {
+      const h=clear,most=s===1 && h<14 || h<s*6.2+1.5?s:Math.min(12,Math.round((h-.6)/3.9));
+      // Floors guessed from a height on the map far over the deck, or counted for a house that is no longer there or never was: the deck tells.
+      const n=h>most*(levels?2.5:3)?most:Math.max(1,Math.round((h-.6)/3.9));
       // Rows of windows: what the map counted where that holds, else the count on photographs, which goes by h and up to 22 m.
-      if (h>n*3) return {storeys:n,floors:levels && n===levels || h>22?n:Math.min(n,floorsIn(h,floorHeight(kind))),mapped,height:h+.45,seen:true}; // the wall stands .95 over the roof, and h is .5 over it
+      if (h>n*(levels?2.5:3)) return {storeys:n,floors:levels && n===levels || h>22?n:Math.min(n,floorsIn(h,floorHeight(kind))),mapped,height:h+.45,seen:true}; // the wall stands .95 over the roof, and h is .5 over it
     }
     // Older attached shops can have a high sales floor plus a parapet.
     // Keep their measured cornice instead of shortening an entire block
