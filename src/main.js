@@ -808,10 +808,11 @@ function updateLoading(now) {
 let frames=0;
 const forward=new THREE.Vector3(),focus=new THREE.Vector3(),free={on:false,x:0,y:120,z:0,yaw:0,pitch:-.3};
 let vx=0,vz=0,px=0,pz=0,frameTime=0;
-// Background linking (render/prepare.js slow lane: what broken things look like, kinds of ground not met yet) goes on only while no tile is
-// wanted, one program at a time: on a laptop a drive or a flight needs every core for the ground ahead. How long it rests after each, as a
-// share of what that took: 0 is not now. ?calm=0: always (perf audit).
-const CALM=params.get('calm')!=='0',calm=()=>state==='settle'?0:!CALM?.5:world.hushed || world.queue.length || world.pending.size?0:Math.hypot(vx,vz)<6?.5:2;
+// Background linking (render/prepare.js slow lane: what broken things look like, kinds of ground not met yet) goes one program at a time: on a
+// laptop a drive or a flight needs every core for the ground ahead. How long it rests after each, as a share of what that took: least where the
+// player stands and no tile is wanted, long while some are, which on a drive is always; 0, not now, before play and on the way down into the car.
+// ?calm=0: always the least (perf audit).
+const CALM=params.get('calm')!=='0',calm=()=>state==='settle'?0:!CALM?.5:world.hushed?0:world.queue.length || world.pending.size?4:Math.hypot(vx,vz)<6?.5:2;
 function step(now) {
   const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
   last=now;
