@@ -284,6 +284,16 @@ export function roofSample(tile,ring,insideFn,box) {
   return sum.map(v=>Math.max(.006,(v-.012)*gain));
 }
 
+/** Whether the photo shows mostly leaves over an outline: what the survey met there may be the trees. False without a photo that tells. */
+export function underTrees(tile,insideFn,box) {
+  const im=tile.imagery;
+  if (!im?.ndvi) return false;
+  const leaf=leafLine(readEvidence(tile)?.stats((box[0]+box[2])/2,(box[1]+box[3])/2));
+  let n=0,green=0;
+  for (let z=box[1]+.5;z<box[3];z++) for (let x=box[0]+.5;x<box[2];x++) if (insideFn(x,z)) {const v=im.ndvi(x,z) ?? null;if (v!==null) {n++;if (v>leaf) green++;}}
+  return green>n/2;
+}
+
 const from=(random,entries)=>pick(random,entries);
 export const adobeColour=random=>from(random,WALLS.adobe);
 export const commercialWall=random=>from(random,WALLS.commercial);

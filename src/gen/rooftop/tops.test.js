@@ -14,13 +14,14 @@ import {claimedByRanges} from '../ranges/read.js';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
 import {decksOf,level} from './decks.js';
 
-function lot({kind='',name='',category='',w=40,d=24,levels=0,height=0,slope=0,roof=null}) {
+function lot({kind='',name='',category='',w=40,d=24,levels=0,height=0,slope=0,roof=null,imagery=null}) {
   const t=site(),b={...rectangle(w,d),id:'one',kind,name,height,minHeight:0,levels,part:false};
   t.vectors.buildings=[b];t.vectors.nearBuildings=[b];
   if (category) t.vectors.places=[{id:'pin',name:name || 'Somebody',brand:'',category,kinds:[category],confidence:.99,x:0,z:0}];
   t.vectors.roads=[road([[-80,d/2+25],[80,d/2+25]],{cls:'secondary'})];
   t.height=t.rawHeight=(x,z)=>100+z*slope;
   if (roof) t.lidar={roofs:{one:roof},stats:{}};
+  if (imagery) t.imagery=imagery;
   t.buildingPlan=planBuildings(t);
   return t;
 }
@@ -167,6 +168,12 @@ test('a garage as high as two floors has windows to the room over the cars; a lo
     assert.ok(over(g.meshes,0,0).some(v=>Math.abs(v-100-eave)<.3),`${eave}: ${over(g.meshes,0,0).map(v=>v.toFixed(1))}`);
     const panes=g.meshes.filter(m=>m?.material==='bldgOpening').flatMap(m=>Array.from({length:m.position.length/3},(_,i)=>m.position[i*3+1]));
     assert.equal(panes.some(y=>y>103.1),some,`${eave}`);
+  }
+  // Under trees the height may be theirs: the photo has to show the roof.
+  const roof=eave=>({points:900,confidence:.9,ground:100,eave,ridge:eave+.1,p95:eave+.1,flat:true,pitch:0,axis:null,peaks:[],planes:[{a:0,b:0,c:100+eave,area:63,pitch:0,polygon:[[-4.5,-3.5],[4.5,-3.5],[4.5,3.5],[-4.5,3.5]]}]});
+  for (const [v,high] of [[-.2,true],[.6,false]]) {
+    const near=(x,z)=>v>0 && Math.hypot(x,z)<12,t=lot({kind:'garage',w:9,d:7,roof:roof(8.4),imagery:{color:(x,z)=>near(x,z)?[70,100,60]:[120,118,115],ndvi:(x,z)=>near(x,z)?v:-.2,nir:()=>null,blockAt:()=>null}}),g=generateBuildings(t);
+    assert.deepEqual(g.meta.errors,[]);assert.equal(Math.max(...over(g.meshes,0,0))>107,high,`${v}`);
   }
 });
 

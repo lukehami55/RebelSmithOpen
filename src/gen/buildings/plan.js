@@ -14,7 +14,7 @@ import {kindOf,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
 import {blocksOf,mallPlan} from './mall.js';
 import {roofWings} from './roof-wings.js';
-import {biomeGroup,districtStyle,roofSample,MODELS,ROOF} from './style.js';
+import {biomeGroup,districtStyle,roofSample,underTrees,MODELS,ROOF} from './style.js';
 import {finishOf} from './finishes.js';
 import {giveType,porchSeen,raisedFloor,rowTypeLook,rowYear,townLook,wear} from './types.js';
 import {flatLook} from './flats.js';
@@ -807,6 +807,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
   if (raise) p.raise=raise;
+  if (kind==='garage' && obs?.good && underTrees(tile,(x,z)=>inside(x,z,reg.ring),b.box)) p.underTrees=true;
   if (r.steps && kind==='mainstreet') p.steps=r.steps;
   if (kind==='rowhouse' && built?.year<1946) p.porchSeen=porchSeen(tile.lidar?.vehicles,reg,side);
   if (eligibleWaterTank(p) && !r.parts) p.waterTank=true;
