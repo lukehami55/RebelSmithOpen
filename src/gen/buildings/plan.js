@@ -815,20 +815,22 @@ function cutOf(r,tile) {
  * A hall under slopes keeps its one roof, and the dome stands on that. Where neither is as near as the building without its cap, the cap is none.
  */
 function capped(r,tile) {
-  const {b,reg,cap,obs}=r,{frame}=reg,holes=b.holes ?? [],of=o=>{const q={...r,obs:o,f:{...r.f},campus:r.campus && {...r.campus}};q.parts=cutOf(q,tile);return q;},plain=of(obs),rest=of(withoutCap(obs,cap,frame));
+  const {b,reg,cap,obs}=r,{frame}=reg,holes=b.holes ?? [],of=o=>{const q={...r,obs:o,f:{...r.f},campus:r.campus && {...r.campus}};q.parts=cutOf(q,tile);return q;},plain=of(obs),sloped=!plain.parts && !obs.flat && Boolean(hallRoof(plain)?.at),bare=withoutCap(obs,cap,frame);
+  // What stands under slopes with its cap has slopes without it, however little of them the planes about the cap tell.
+  const rest=of(sloped && !cap.whole?{...bare,flat:false}:bare);
   const seen=(roofLattice(obs.cells,frame,b.outer,holes) ?? []).filter(p=>p.seen).map(p=>({u:p.u,v:p.v,at:frame.world(p.u,p.v),y:obs.cells.y[p.index]-obs.ground}));
   const off=h=>seen.reduce((t,q)=>t+Math.min(6,Math.abs(h(q)-q.y)),0)/(seen.length || 1),over=parts=>{const list=raise(parts.solids);return ({at})=>{const s=list.find(s=>inside(...at,s.ring) && !s.holes.some(h=>inside(...at,h)));return !s?0:s.top.kind==='flat'?s.y1-.55:s.top.at(...at);};};
   const own=q=>{const roof=q.parts?null:hallRoof(q);return q.parts?over(q.parts):roof?.at?({u,v})=>roof.at(u,v):()=>q.f.height-.55;};
   const keep=q=>{Object.assign(r.f,q.f);if (r.campus) {delete r.campus.fh;delete r.campus.tall;Object.assign(r.campus,q.campus);}return q.parts;},ways=[];
-  const full=!cap.whole && !(cap.span<5.5),pitched=!rest.parts && Boolean(r.campus?.age) && hallRoof(rest);
+  const full=!cap.whole && !(cap.span<5.5),pitched=!rest.parts && (r.campus?.age || /^(school|civic)$/.test(r.kind)) && hallRoof(rest);
   if (pitched && pitched.at && full) ways.push({q:rest,miss:off(({u,v,at})=>Math.hypot(at[0]-cap.x,at[1]-cap.z)<cap.r?Math.max(heightOf(cap,...at),pitched.at(u,v)):pitched.at(u,v)),dome:true});
   // The rest is as high as the roof about the cap, in its own decks where the survey shows them.
   const flat=rest.parts && !(rest.parts.solids.length===1 && rest.parts.solids[0].shape==='flat')?rest.parts.solids:!pitched && !cap.whole && massParts(b,reg,rest.obs,inside,STOREY)?.solids || oneMass(b,reg,rest.obs,Math.max(3,(cap.base ?? r.f.height-.55)+.55)).solids;
   for (const [q,solids] of [[rest,flat],[plain,plain.parts?.solids]]) {const set=solids && setCap(solids,cap,b.outer,holes),parts=set && massesOf(set,frame.angle,obs.ground);if (parts) ways.push({q:{...q,parts},miss:off(over(parts))});}
-  const best=ways.sort((a,b)=>a.miss-b.miss)[0];
+  const best=ways.sort((a,b)=>a.miss-b.miss).find(w=>w.dome || !sloped || cap.whole);
   if (!best || best.miss>off(own(plain))) {delete r.cap;return keep(plain);}
   keep(best.q);
-  if (best.dome) {r.obs=rest.obs;r.campus.dome=cap;}
+  if (best.dome) {r.obs=rest.obs;r.dome=cap;}
   return best.q.parts;
 }
 /** Height over the ground of the top of a dome the map draws, as the survey met it over its inner half; 0 where that met too little. */
@@ -913,8 +915,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<(brand.maxLength ?? 38));
   p.brand=shell && brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.fuel && kind==='canopy' || brand?.hotel && kind==='hotel'?brand.id:'';
   if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box,/^(culvers|mcdonalds|pizzahut|burgerking|wendys|tacobell)$/.test(p.brand),sloping || null);
-  const dome=mine && r.campus?.dome;
-  if (dome) {const {x,z,r}=dome;dome.tone=roofSample(tile,reg.ring,(a,b)=>Math.hypot(a-x,b-z)<r*.9,[x-r,z-r,x+r,z+r]);}
+  if (mine && r.dome) {const {x,z,r:R}=r.dome;p.dome={...r.dome,tone:roofSample(tile,reg.ring,(a,b)=>Math.hypot(a-x,b-z)<R*.9,[x-R,z-R,x+R,z+R])};}
   if (deck) p.deckTone=deckTone(roofSample(tile,reg.ring,(x,z)=>inside(x,z,reg.ring) && edgeDistance(x,z,reg.ring)>deck.wide+.6,b.box));
   if (seen && (RESIDENTIAL.has(kind) && kind!=='apartment' || kind==='garage' || kind==='shed')) p.tone=homeTone(tile,b.box,seen,tile.region.lat);
   p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat || /adobe/.test(b.facadeMaterial));

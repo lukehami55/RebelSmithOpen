@@ -12,12 +12,7 @@ import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
 import {heightAt,mappedForm,solid,within} from './roof.js';
 import {inside} from './poly.js';
-import {setCap} from './capparts.js';
-import {raise} from './parts-walls.js';
-import {loft,panel,STONE} from './parts-emit.js';
-import {drum} from './parts-dress.js';
-import {roofFinish} from './parts-style.js';
-import {capTop} from './parts.js';
+import {domeOver} from './dome.js';
 
 /** Walls of a hall under a pitched roof, or null where the survey gives it none. */
 const laid=new WeakMap();
@@ -33,7 +28,7 @@ function layPitched(p,tile) {
   const partial=pitch.partial;
   if (HIPS_SEEN) pitch.solids=weighedEnds(p,pitch.solids,floor);
   if (partial) pitch.decks=decksBetween(p,pitch.solids,floor,pitch.eave);
-  const towers=p.campus.tower?[p.campus.tower]:towersOver(p,pitch.solids,floor).filter(t=>!(p.campus.dome && Math.hypot(t.x-p.campus.dome.x,t.z-p.campus.dome.z)<p.campus.dome.r+2)),dormers=attic(p,pitch,towers);
+  const towers=p.campus.tower?[p.campus.tower]:towersOver(p,pitch.solids,floor).filter(t=>!(p.dome && Math.hypot(t.x-p.dome.x,t.z-p.dome.z)<p.dome.r+2)),dormers=attic(p,pitch,towers);
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
   // Roofs of one hall can start at different heights: a wall goes up to the eave over it, not to the lowest of them.
@@ -140,22 +135,9 @@ export function buildPitchedCampus(sink,p,tile) {
   }
   const doors=[...(front?.len>4?[front.at(at,0)]:[]),...(p.campus.way?.more ?? []).filter(q=>edges[q.i]).map(q=>edges[q.i].at(q.s,0))];
   for (const t of m.towers) roofTower(sink,p,floor,pitch.eave,t,{doors,storey:pitch.eave/look.floors});
-  if (p.campus.dome) domeOver(sink,p,floor,pitch);
+  if (p.dome) domeOver(sink,p,floor,pitch);
   sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
   return true;
-}
-/** A dome the survey met over the sloped roofs of a hall: its drum from the roof up, as over halls of several blocks, and the dome. */
-function domeOver(sink,p,floor,pitch) {
-  const lift=p.obs.ground-floor,cap={...p.campus.dome,eave:p.campus.dome.eave+lift},[q]=setCap([],cap,p.reg.ring) ?? [];
-  if (!q?.round) return;
-  const [s]=raise([q]),roofs=pitch.solids.filter(o=>o.walls && !o.decor),at=(x,z)=>{const [u,v]=p.reg.frame.local(x,z);return Math.max(pitch.eave,...roofs.filter(o=>within(o,u,v)).map(o=>heightAt(o,u,v)));};
-  const wall=p.finish,edges=ringEdges(s.ring),foot=Math.max(...s.ring.map(c=>at(...c))),eave=s.top.eave;
-  s.roofF=roofFinish(s,wall,p.campus.dome.tone);
-  for (const e of edges) panel(sink,e,0,e.len,floor+Math.min(at(...e.a),at(...e.b))-.4,floor+Math.min(at(...e.a),at(...e.b))-.4,floor+eave,floor+eave,{code:STONE,colour:wall.colour},{floor,seed:p.seed});
-  if (eave-foot>2.2) drum(sink,{c:s.round,y0:floor+foot,y1:floor+eave,floor,wall:{colour:wall.colour,code:STONE},fin:{...wall,trim:p.campus.stone,frame:p.style.trim,brick:wall.code===WALL.brick,seed:p.seed},seed:p.seed,sides:s.ring.length,edges,bare:p.campus.age!=='old'});
-  loft(sink,s,s.top,floor,{...s.roofF,smoothStone:!s.roofF.metal},p.seed);
-  capTop(sink,s,floor,[]);
-  sink.colliders.push({type:'cylinder',x:cap.x,z:cap.z,r:s.round.r,y0:floor,y1:floor+eave+s.rh*.6,kind:'building'});
 }
 
 /**
