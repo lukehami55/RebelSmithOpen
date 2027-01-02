@@ -90,7 +90,7 @@ const measure=b=>{
 
 function features(b,ctx,shape,tile) {
   const x=(b.box[0]+b.box[2])/2,z=(b.box[1]+b.box[3])/2,m=shape.get(b);
-  let touching=0,bigger=false,gap=40,count=0;
+  let touching=0,halls=0,bigger=false,gap=40,count=0;
   const areas=[];
   for (const n of ctx.nearBuildings(x,z,40)) {
     if (n===b || n.id===b.id) continue;
@@ -106,6 +106,7 @@ function features(b,ctx,shape,tile) {
       for (const p of b.outer) close=Math.min(close,edgeDistance(p[0],p[1],n.outer));
       gap=Math.min(gap,close);
       if (close<.7) touching++;
+      if (close<1.5 && n.area>400) halls++;
     }
   }
   const roads=ctx.roadsNear(x,z,REACH_ROAD+Math.max(m.len,10)/2);
@@ -114,7 +115,7 @@ function features(b,ctx,shape,tile) {
   if (b.area>560 && b.area<1500) for (const q of ctx.nearBuildings(x,z,90)) if (q!==b && Math.hypot((q.box[0]+q.box[2])/2-x,(q.box[1]+q.box[3])/2-z)<90 && q.id!==b.id && !q.name && Math.abs(q.area-b.area)<b.area*.3) alike++;
   const aisles=ctx.aislesNear(b.box,20),zone=ctx.zoneAt(x,z),medianArea=median(areas);
   const f={id:b.id,area:b.area,...m,verts:b.outer.length,height:b.height,levels:Math.round(b.levels || 0),kind:b.kind,part:b.part,
-    round:round(b),zone,near:{count,medianArea,bigger,gap,touching,alike},lonely:ctx.nearBuildings(x,z,60).size<9 && !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-x,q.z-z)<80),
+    round:round(b),zone,near:{count,medianArea,bigger,gap,touching,halls,alike},lonely:ctx.nearBuildings(x,z,60).size<9 && !(tile.vectors.places ?? []).some(q=>Math.hypot(q.x-x,q.z-z)<80),
     lot:{parking:0,aisles:aisles.length},road:{cls:main?.road.cls==='service'?main.road.service || 'service':main?.road.cls ?? '',dist:main?.d ?? 99},
     alley:roads.some(r=>r.road.service==='alley' && r.d<30),dense:count>=7 && medianArea<165,region:tile.region,x,z,fix:fixedOf(x,z,tile.origin),seed:hashString(String(b.family ?? b.id))};
   let perimeter=0;
