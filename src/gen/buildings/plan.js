@@ -784,6 +784,7 @@ function readCampus(r,tile,mine,slopes) {
   if (c.greek && r.obs?.eave<5.2 && r.obs.ridge>8.5) {f.height=r.b.height>0?r.b.height:r.obs.ridge*.67+.01;r.obs=null;}
   const {obs}=r;
   if (obs && !r.b.parts?.length) c.vault=vaultOf(obs,r.reg,/\b(armou?ry|military|drill|field ?house|gymnasium|hangar|ice (arena|rink))\b/i.test(r.b.name ?? ''));
+  if (c.vault && roundOver(r)) c.vault=null;
   const guess=obs && (obs.good || c.town)?0:unseenHeight(c.use,{height:f.height,levels:f.levels,area:f.area,greek:c.greek});
   if (guess) f.height=guess;
   // One pitched roof wider than any classroom block needs: a hall to play in.
@@ -856,6 +857,12 @@ function capped(r,tile) {
   keep(best.q);
   if (best.dome) {r.obs=rest.obs;r.dome={...cap,twin,seat:seat || null};}
   return best.q.parts;
+}
+/** Whether most of a building lies under one round roof, a dome or a cone, clearly nearer to the survey than the arch read from it: a strip through the middle of a round hall is arched too. */
+export function roundOver(r) {
+  const {b,reg,obs,campus:c}=r,cap=obs.cells && capOf(obs,b.outer,b.holes ?? []);
+  if (!cap || cap.span<5.5 || !cap.whole && Math.PI*cap.r**2<r.f.area*.5) return false;
+  return notArched(r,c.vault,{at:(u,v)=>{const [x,z]=reg.frame.world(u,v);return cap.whole || Math.hypot(x-cap.x,z-cap.z)<cap.r?heightOf(cap,x,z):cap.base ?? cap.eave;}});
 }
 /** The survey without the level block under a dome: the slopes about it are read from the rest. */
 function withoutSeat(obs,seat,frame) {
