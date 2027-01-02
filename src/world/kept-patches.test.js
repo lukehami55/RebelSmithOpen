@@ -62,3 +62,17 @@ test('far country without windows is not stored for a game that looks from on hi
   assert.equal(await cache.patch(map,origin,'0:7,0',{facades:true}),null,'made anew');
   assert.ok((await cache.patch(map,origin,'0:8,0',{facades:true})).blocks[0].face);
 });
+
+test('far country of an older visit, its high-rises without windows, is not read back by any game; what is made now keeps them',async()=>{
+  const cache=new PacketCache(),{patches}=await import('./tile-store.js'),db=await patches.open(),{origin}=frameOf(41,-91);
+  const block=bays=>({complete:true,blocks:[{tx:0,tz:0,position:new Float32Array(3),...(bays?{bays:Uint8Array.from([1,9,0,20])}:{})}]});
+  const store=(version,key,packet)=>new Promise(settled=>patches.put(db,packetKey(version,'r1',origin,key,{}),{saved:Date.now(),packet},10,{settled}));
+  // Another generator made it: the name of ours is worked out from the code that makes the walls (tile-version.test.js).
+  await store('the release before','0:5,0',block(false));
+  await store('made by this','0:6,0',block(true));
+  // A suburb where nothing stands tall has no such bytes, and is as good as any.
+  await store('made by this','0:6,1',block(false));
+  assert.equal(await cache.patch(map,origin,'0:5,0',{}),null);
+  assert.deepEqual([...(await cache.patch(map,origin,'0:6,0',{})).blocks[0].bays],[1,9,0,20]);
+  assert.ok(await cache.patch(map,origin,'0:6,1',{}));
+});

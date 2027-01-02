@@ -50,7 +50,9 @@ test('houses, sheds, churches and what is low stay as they were',()=>{
   assert.equal(wallBytes({style:FACE.punched,bay:3,floorH:3},20,7,5),null);
   for (const b of [rect('h',0,0,12,10,'house',7),rect('w',0,0,60,40,'warehouse',18)]) assert.equal(blocks([b],flat,at,[],null,0,region)[0].bays,undefined);
   const b=rect('t',0,0,40,40,'office',60),p=blocks([b],flat,at,[],null,0,region)[0];
-  assert.equal(p.position.length,90,'not a triangle more');assert.equal(p.bays.length,120);assert.equal(blocks([b],flat,at,[],null,1,region)[0].bays,undefined);
+  assert.equal(p.position.length,90,'not a triangle more');assert.equal(p.bays.length,120);
+  // One way of telling it or the other, never both and never neither: face where a game looks from on high, bays everywhere else.
+  for (const facades of [0,1,2]) {const q=blocks([b],flat,at,[],null,facades,region)[0];assert.equal(Boolean(q.face),facades>0);assert.equal(Boolean(q.bays),facades===0);}
 });
 test('the page opens them by day too, and a picture from on high keeps its own way',()=>{
   for (const facades of [false,true]) {
