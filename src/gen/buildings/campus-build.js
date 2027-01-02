@@ -153,8 +153,8 @@ export function buildGlasshouse(sink,p,tile) {
 
 /** A campus's bell tower: a tall shaft, an open belfry between corner piers, a pyramid or a flat crown. */
 export function buildBellTower(sink,p,tile) {
-  const g=gradeAlong(tile,p.reg.ring),[u0,v0,u1,v1]=p.reg.box,cu=(u0+u1)/2,cv=(v0+v1)/2,foot=Math.min(u1-u0,v1-v0),half=Math.min(foot/2,4.4)*(foot>9?.8:.92);
-  const seen=p.obs?.ridge ?? 0,H=Math.max(14,Math.min(62,p.b.height>10?p.b.height:seen>12?seen:half*2*6.2)),floor=g.hi+.05,stock=stockOf(p),wall=wallFrom(stock.kind>1 && p.seed%3?0:stock.kind,stock.shade);
+  const g=gradeAlong(tile,p.reg.ring),[u0,v0,u1,v1]=p.reg.box,cu=(u0+u1)/2,cv=(v0+v1)/2,foot=Math.min(u1-u0,v1-v0),tall=p.b.height>10?Math.min(110,p.b.height):0,half=Math.min(foot/2,4.4*Math.max(1,tall/62))*(foot>9?.8:.92);
+  const seen=p.obs?.ridge ?? 0,H=Math.max(14,tall || Math.min(62,seen>12?seen:half*2*6.2)),floor=g.hi+.05,stock=stockOf(p),wall=wallFrom(stock.kind>1 && p.seed%3?0:stock.kind,stock.shade);
   const T=sink.buf('bldgTrim'),stone=mix(WALLS.ashlar[1],[.7,.67,.6],.3),X=c=>[c,0],body=wall.colour,shaft=X(wall.code===WALL.brick?FINISH.brick:FINISH.concrete);
   // Three ways to end one: a pyramid, a lantern of eight sides under a small dome, a flat crown between pinnacles.
   const end=p.seed%5<2?0:p.seed%5<4?1:2,base=Math.min(7,H*.14),crown=end?end===1?Math.min(9,H*.17):1.4:Math.min(8,half*2.2),top=H-crown,bell=top-Math.min(8,H*.17),slim=half*(H>half*8?.84:.94);

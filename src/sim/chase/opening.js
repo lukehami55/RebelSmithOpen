@@ -1,9 +1,9 @@
 // The robbery and the one long look at it: down out of the air to the door, along with the one who runs, and to the truck that waits for him. From
 // there the same look goes on over the cab into the bed (visuals.js). Nothing is cut, and a throw makes all of it go by quickly.
 import {clamp,lerp,smoothstep,wrap} from '../../game/core/math.js';
-import {lengthOf} from './scene.js';
+import {doorSwing,lengthOf} from './scene.js';
 
-const FLY=3.7,STRIDE=5,BOARD=.8;
+const FLY=3.7,STRIDE=5,BOARD=1.25;
 /** How much faster it goes once the player wants to play. */
 const HURRY=3.6;
 const ease=u=>u*u*u*(u*(6*u-15)+10);
@@ -48,6 +48,20 @@ export function planLook({plan,truck,ground,see,open,sightOnly=false}) {
   }
   if (sightOnly) return {sight:best?.cost ?? null};
   const down=best?.p ?? rel(10,3,truck.y+4.5);
+  // The open door stands between the front quarter and the seat. So with him the look comes round to the driver's side, where one sees into the cab.
+  const polar=p=>{const x=p.x-truck.x,z=p.z-truck.z,ahead=x*s+z*c,left=x*c-z*s;return {a:Math.atan2(left,ahead),r:Math.hypot(left,ahead),h:p.y-truck.y};};
+  const seat=[rel(.35,1,truck.y+1.35),rel(.5,1.5,truck.y+1)],from0=polar(down);
+  let round=null;
+  // Between two walls it comes close first and round after.
+  for (const tight of [false,true]) for (const a of [1.72,1.56,1.88,1.42,2.05]) for (const r of [6.6,7.6,5.7,4.7,4,3.5]) for (const h of [2.7,3.3]) {
+    const to={a,r,h},p=polarAt(truck,to);
+    let cost=Math.abs(a-1.72)*1.5+Math.abs(r-6.6)*.3+Math.abs(h-2.7)*.4+(tight?.3:0);
+    if (!open(p)) continue;
+    for (const q of seat) if (see(p,q)) cost+=3;
+    for (let k=1;k<10;k++) {const q=turnTo(from0,to,k/10,tight);if (!open(polarAt(truck,q))) cost+=1;}
+    if (!round || cost<round.cost) round={from:from0,to,tight,cost};
+  }
+  if (round?.cost>3) round=null;
   // Up and away from there, wherever the air is free, best along the road or over open ground.
   const out=Math.atan2(down.x-middle.x,down.z-middle.z);
   let arc=null;
@@ -68,8 +82,11 @@ export function planLook({plan,truck,ground,see,open,sightOnly=false}) {
     cost+=blocked;
     if (!arc || cost<arc.cost) arc={from,b,e,cost,blocked};
   }
-  return {down,middle,...arc,sight:best?.cost ?? null};
+  return {down,middle,round,...arc,sight:best?.cost ?? null};
 }
+/** About the truck: a, the way round from its nose to the left; r, how far; h, how high above it. */
+const polarAt=(truck,{a,r,h})=>{const s=Math.sin(truck.yaw),c=Math.cos(truck.yaw),ahead=Math.cos(a)*r,left=Math.sin(a)*r;return {x:truck.x+s*ahead+c*left,y:truck.y+h,z:truck.z+c*ahead-s*left};};
+const turnTo=(p,q,k,tight=false)=>({a:lerp(p.a,q.a,tight?k*k*(1.6-.6*k):k),r:lerp(p.r,q.r,tight?1-(1-k)**2.4:k),h:lerp(p.h,q.h,k)});
 const at=(a,b,c,d,u)=>({x:bend(a.x,b.x,c.x,d.x,u),y:bend(a.y,b.y,c.y,d.y,u),z:bend(a.z,b.z,c.z,d.z,u)});
 function along(path,k) {
   let left=lengthOf(path)*k;
@@ -85,9 +102,9 @@ function along(path,k) {
 export function createOpening({plan,look,cast,game,camera,ground,emit=()=>{},still=false}) {
   const {truck}=game,length=lengthOf(plan.path),fov=camera.fov;
   // He runs so that he reaches the door a moment after the look has come down.
-  const run=length/STRIDE+.35,there=Math.max(FLY+.7,1.1+run),runs=there-run;
+  const run=length/STRIDE+.35,there=Math.max(FLY+.7,1.1+run),runs=there-run,round0=Math.max(FLY*.8,there-2.3);
   const {robber,victim}=cast.begin(plan);
-  let time=0,hurry=1,boarding=null,called=false,done=false,door=0,opened=false,shut=false,yaw=null,pitch=0,wish=null;
+  let time=0,hurry=1,boarding=null,called=false,done=false,door=0,opened=false,shut=false,lit=false,yaw=null,pitch=0,wish=null;
   const focus={x:look.middle.x,y:look.middle.y,z:look.middle.z};
   const heard=(name,p=truck)=>emit(name,{x:p.x,y:(p.y ?? truck.y)+1,z:p.z});
   // Shops, offices and vans have an alarm. It rings on after they have left.
@@ -98,10 +115,13 @@ export function createOpening({plan,look,cast,game,camera,ground,emit=()=>{},sti
   function aim(dt) {
     const u=clamp(time/FLY,0,1),k=ease(u),p=at(look.from,look.b,look.e,look.down,k);
     // Once down it keeps walking in on them, so it never stands still before it leaves with the truck.
-    const late=Math.max(0,time-FLY*.8),creep=1.7*late*late/(1.6+late),dx=truck.x-look.down.x,dz=truck.z-look.down.z,l=Math.hypot(dx,dz) || 1,go=Math.min(creep,Math.max(0,l-7.2));
-    camera.position.set(p.x+dx/l*go,p.y,p.z+dz/l*go);
+    const late=Math.max(0,time-FLY*.8),creep=(look.round?.55:1.7)*late*late/(1.6+late),dx=truck.x-look.down.x,dz=truck.z-look.down.z,l=Math.hypot(dx,dz) || 1,go=Math.min(creep,Math.max(0,l-7.2));
+    const w=look.round?ease(clamp((time-round0)/(there+.45-round0),0,1)):0;
+    if (w) {const {x,y,z}=polarAt(truck,turnTo(look.round.from,{...look.round.to,r:look.round.to.r-go*Math.min(.6,(look.round.to.r-3.4)*.3)},w,look.round.tight)),lead=Math.min(1,w*6);
+      camera.position.set(lerp(p.x+dx/l*go,x,lead),lerp(p.y,y,lead),lerp(p.z+dz/l*go,z,lead));
+    } else camera.position.set(p.x+dx/l*go,p.y,p.z+dz/l*go);
     // From the whole place to the man, and with him to the truck.
-    const m=smoothstep(.35,1,u)*.62,near=robber && !robber.held?{x:lerp(robber.x,truck.x,.38),y:robber.y+1.15,z:lerp(robber.z,truck.z,.38)}:{x:truck.x,y:truck.y+1.2,z:truck.z};
+    const m=lerp(smoothstep(.35,1,u)*.62,1,w),near=robber && !robber.held?{x:lerp(robber.x,truck.x,.38),y:robber.y+1.15,z:lerp(robber.z,truck.z,.38)}:{x:truck.x,y:truck.y+1.2,z:truck.z};
     wish={x:lerp(look.middle.x,near.x,m),y:lerp(look.middle.y,near.y,m),z:lerp(look.middle.z,near.z,m)};
     const f=1-Math.exp(-4.2*dt);
     focus.x+=(wish.x-focus.x)*f;focus.y+=(wish.y-focus.y)*f;focus.z+=(wish.z-focus.z)*f;
@@ -128,12 +148,14 @@ export function createOpening({plan,look,cast,game,camera,ground,emit=()=>{},sti
       if (boarding===null && left<.1 && door>.8) boarding=0;
       if (boarding!==null) {
         boarding+=dt/BOARD;
-        if (!shut && boarding>1.02) {shut=true;heard('door');}
+        if (!shut && boarding>.97) {shut=true;heard('door');}
+        // The key as he sits; the truck pulls away on the first turn of the engine.
+        if (!lit && boarding>1.04) {lit=true;emit('ignition',{x:truck.x,y:truck.y+1,z:truck.z,at:truck});}
       }
-      door=opened && !shut?Math.min(1.12,door+dt*3.9):Math.max(0,door-dt*7);
+      door=boarding!==null?Math.min(door,doorSwing(boarding)):opened?Math.min(1.12,door+dt*3.9):0;
       if (still) {if (time>.6) boarding=2;opened=shut=true;door=0;}
       aim(dt);
-      if (boarding!==null && boarding>1.3 && door===0) {cast.seat(truck);heard('ignition');done=true;}
+      if (boarding!==null && boarding>1.45 && door===0) {cast.seat(truck);done=true;}
       return dt;
     },
     /** The town after they have left: whoever was robbed stands there and calls; he sits behind dark glass until nobody sees the cab. */

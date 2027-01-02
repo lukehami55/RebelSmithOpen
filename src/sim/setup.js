@@ -148,6 +148,10 @@ export function createSetup(options) {
   const choose=p=>{
     clearTimeout(timer);query?.abort();
     input.value=p.name;close();input.blur();say('');
+    // Chosen before the map was there: as soon as it is, unless something else was asked for meanwhile.
+    if (map) head(p);else mapping?.then(()=>{if (map && input.value===p.name) head(p);});
+  };
+  const head=p=>{
     if (disc && p.routes) {disc.pick(p);return;}
     disc?.clear();
     map?.fly(p,p.exact || !p.kind || p.kind==='house' || p.kind==='other'?16.2:p.kind==='street'?15.5:p.kind==='city' || p.kind==='locality'?13.4:14.5);
@@ -166,8 +170,9 @@ export function createSetup(options) {
     results=[];
     if (list.dataset.notice) {say('');list.dataset.notice='';}
     if (text.length<3 || /^[-\d.,\s]+$/.test(text)) {close();return;}
-    timer=setTimeout(()=>{
+    timer=setTimeout(async ()=>{
       const mine=query=new AbortController(),c=map?.centre();
+      if (disc) {await disc.listed;if (mine.signal.aborted) return;}
       const local=disc?.search(text) ?? [];
       if (local.length) show(local);
       const take=({items,outside})=>{if (!mine.signal.aborted && document.activeElement===input) show([...local,...items],outside);};
@@ -191,6 +196,7 @@ export function createSetup(options) {
     const mine=lookup=new AbortController();
     form.classList.add('busy');
     try {
+      if (disc) {await disc.listed;if (mine.signal.aborted) return;}
       const local=disc?.search(text) ?? [];
       if (local.length) {show(local);input.focus();return;}
       const {items,outside,confirm}=await search(text,{signal:mine.signal});

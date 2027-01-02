@@ -37,6 +37,19 @@ test('homes, set back or pitched or in their own zone, and buildings of a use of
   assert.equal(among({kind:'office'},{height:30}),'office');
 });
 
+test('a theatre among shops is one of them under any roof, a small or low room of that name is not',()=>{
+  const hall=(f,b='Bijou Theatre',near={gap:0})=>among({kind:'civic',b:{part:false,id:'h',kind:'entertainment',name:b}},{kind:'entertainment',area:600,len:40,height:12,seen:{good:true,flat:false},near,...f},0);
+  assert.equal(hall({}),'mainstreet');
+  assert.equal(hall({area:200,len:20}),'civic');
+  assert.equal(hall({height:5}),'civic');
+  assert.equal(hall({},'Bijou Hall'),'civic');
+  assert.equal(hall({},'Bijou Theatre',{gap:12}),'civic','by itself under a gable');
+  // With a lane beside it, where a shop would be left alone.
+  const lane={near:{gap:3},seen:{good:true,flat:true}};
+  assert.equal(hall(lane),'mainstreet');
+  assert.equal(hall(lane,'Bijou Hall'),'civic');
+});
+
 test('a building that touches nothing stays what it was; one wall to wall or close beside another joins',()=>{
   const at=(gap,o={},f={})=>among({kind:'pad',...o},{near:{gap,houses:0},...f});
   for (const gap of [2,3.3,12,40]) assert.equal(at(gap),'pad',`${gap} m`);
@@ -47,6 +60,16 @@ test('a building that touches nothing stays what it was; one wall to wall or clo
   assert.equal(at(1,{kind:'retail'},{seen:null}),'retail');
   assert.equal(at(1,{kind:'office'},{lot:{parking:.4}}),'office');
   assert.equal(at(0,{kind:'retail'},pitched),'mainstreet');
+});
+
+test('a large or high block that shares no wall is no shop of the row, unless something is sold there for certain',()=>{
+  const at=(f,run=1,trade=0)=>{const r=lot(0,{kind:'office'},{near:{gap:1,houses:0},...f},trade);r.face.run=run;joinWall([r,...street()]);return r.kind;};
+  assert.equal(at({}),'mainstreet');
+  assert.equal(at({area:1800}),'office');
+  assert.equal(at({height:13.2}),'office');
+  assert.equal(at({levels:3}),'office');
+  assert.equal(at({area:1800,height:13.2},3),'mainstreet','wall to wall with others');
+  assert.equal(at({area:1800,height:13.2},1,1),'mainstreet','shops in it');
 });
 
 test('a chain keeps the building of its kit, also wall to wall in a row; a trade without one is a front of the row',()=>{
@@ -112,9 +135,13 @@ test('on a corner of two such streets the shops go on round it',()=>{
   const cross={d:10,weight:.92,cls:'residential',score:1},r=lot(0,{cross}),x=5+10;
   const side=[1,-1].flatMap(way=>[-1,1,2,3,4].map(i=>{const q=lot(0),z=24+i*12;q.b.id=`s${way}${i}`;Object.assign(q.face.sides[0],{x:x-way*10,z,nx:way,nz:0,street:{d:10,weight:.92,cls:'residential',score:1}});return q;}));
   readStreetWall([r,...side,...street()]);
-  const s=r.face.sides[1],p={b:{kind:'',name:''},biz:null,massing:{storeys:2},seed:7};
+  const s=r.face.sides[1],p={b:{kind:'',name:''},biz:null,massing:{storeys:2},seed:7},wide={...r.face.sides[0],width:14};
   assert.ok(shopSide(s));
-  assert.ok(goesRound(p,{...s,side:1},r.face.sides[0]));
+  assert.ok(goesRound(p,{...s,side:1},wide));
+  // One business in a narrow old block has its glass in front and brick down the side; two businesses, or one floor, are another matter.
+  assert.ok(!goesRound(p,{...s,side:1},r.face.sides[0]));
+  assert.ok(goesRound({...p,biz:{tenants:[{},{}]}},{...s,side:1},r.face.sides[0]));
+  assert.ok(goesRound({...p,massing:{storeys:1}},{...s,side:1},r.face.sides[0]));
   assert.ok(!goesRound(p,{...s,lined:null,side:1},r.face.sides[0]));
 });
 

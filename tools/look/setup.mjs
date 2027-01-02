@@ -61,6 +61,7 @@ async function look(name,high) {
     // Nothing runs out of its place.
     const loose=await page.evaluate(()=>[...document.querySelectorAll('.rs-panel h1,.rs-panel h2,.rs-in b')].filter(n=>n.scrollWidth>n.clientWidth+1 && getComputedStyle(n).position!=='absolute' || n.matches('.rs-in b') && n.scrollWidth>n.clientWidth+1).map(n=>n.textContent));
     assert.deepEqual(loose,[],'no word is cut off');
+    await page.waitForFunction(()=>/OpenStreetMap/.test(document.querySelector('.maplibregl-ctrl-attrib')?.textContent),null,{timeout:10000}).catch(()=>{}); // it comes with the map's first tiles
     const credit=await page.locator('.maplibregl-ctrl-attrib').textContent();
     assert.match(credit,/OpenStreetMap/);
     assert.deepEqual(errors,[]);
@@ -68,6 +69,28 @@ async function look(name,high) {
   } catch (error) {bad++;console.error('BAD ',name,high,error.message.slice(0,500),errors.slice(0,4));}
   finally {await page.close();}
 }
+/** A place chosen while the map is still on its way: it is not lost, and the course that bears the name is found. */
+async function early(name) {
+  const g=GAMES[name],page=await browser.newPage({viewport:{width:1280,height:720}});
+  await page.addInitScript(launcher);
+  let free;const held=new Promise(done=>{free=done;});
+  await page.route(/setup-map/,async route=>{await held;await route.continue().catch(()=>{});});
+  try {
+    await page.goto(`${root}simulator.html?qa&quality=low${g.query?'&'+g.query:''}`);
+    const api=()=>(window.first ?? window.sim ?? window.sandbox ?? window.chase ?? window.monster ?? window.fire)?.setup;
+    await page.waitForSelector('#place');
+    await page.fill('#place',name==='disc'?'Wabun':'41.7508, -88.1535');
+    if (name==='disc') await page.locator('.suggest li').first().click();else await page.locator('#place').press('Enter');
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(`Boolean((${api})()?.map)`),false,'the map is not there yet');
+    free();
+    if (name==='disc') await page.waitForSelector('.play:enabled',{timeout:20000}).catch(()=>{throw new Error('no Play');});
+    else await page.waitForFunction(`(()=>{const c=(${api})()?.map?.centre();return c && Math.hypot(c.lat-41.7508,c.lon+88.1535)<.05;})()`,null,{timeout:20000}).catch(()=>{throw new Error('the map never went there');});
+    console.log('ok  ',name,'chosen before the map came');
+  } catch (error) {bad++;console.error('BAD ',name,'chosen before the map came:',error.message.split('\n')[0]);}
+  finally {free();await page.close();}
+}
+for (const name of only) await early(name);
 for (const high of highs) for (const name of only) await look(name,high);
 await browser.close();await server?.close();
 process.exitCode=bad?1:0;

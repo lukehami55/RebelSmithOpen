@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {freeBlock} from './mainstreet-style.js';
 import {attachedHeight,keepFront,mappedOr,planBuildings,surveyed} from './plan.js';
 import {rectangle,site} from '../../catalogue/existing/sample-site.js';
 import {massing} from './classify.js';
@@ -49,6 +50,25 @@ test('a shop of one tall floor stands as high as it was measured',()=>{
   assert.equal(massing('mainstreet',{...f,seen:{...f.seen,flat:false}},()=>0).height,4.7,'under a pitched roof that is the ridge, not the front');
 });
 
+test('the count changes the floors drawn, never the height',()=>{
+  const f={area:300,levels:0,region:{},near:{},seen:{good:true,flat:true,eave:5.6,ridge:6}},of=(height,o={})=>{const {floors,height:h}=massing('mainstreet',{...f,height,...o},()=>0);return [floors,h];};
+  assert.deepEqual([6.1,7.2,10.8,14.5,20].map(h=>of(h)),[[1,6.1],[1,7.2],[2,10.8],[3,14.5],[4,20]]);
+  assert.deepEqual(of(7.2,{levels:2}),[2,7.2],'floors on the map stand');
+});
+
+test('a shop has the rows of windows of the wall that is built, with a level deck seen and without one',()=>{
+  const f={area:300,levels:0,region:{},near:{}},of=(height,seen,levels=0)=>{const m=massing('mainstreet',{...f,height,levels,seen},()=>0);return [m.storeys,m.floors,+m.height.toFixed(2)];},flat=(deck,eave=deck-.5)=>({good:true,flat:true,deck,eave,ridge:deck});
+  // The deck tells height and rows, a little off the map's height; the wall stands .45 over the figure the rows go by.
+  assert.deepEqual(of(10.8,flat(10.8)),[3,2,11.25]);assert.deepEqual(of(11.9,flat(10.8)),[3,2,11.25]);
+  assert.deepEqual(of(10.8,flat(0,10.3)),[3,2,10.8],'without one deck');
+  // Floors on the map stand where the deck can hold them, and go where it cannot.
+  assert.deepEqual(of(10.8,flat(10.8),3),[3,3,11.25]);assert.deepEqual(of(16,flat(16),2),[4,3,16.45]);
+  // A height no shop of so few floors has is not built: the rows go by the wall that is.
+  assert.deepEqual(of(40,{good:false,flat:true,eave:30,ridge:40}),[5,4,19.9]);
+  // Under a slope the wall ends at the eave and the storeys stand.
+  assert.deepEqual(of(7,{good:true,flat:false,eave:4.8,ridge:7},1),[1,1,5.3]);
+});
+
 test('the front of a shop of the main street hides its roof: it keeps the map up to a storey over what the survey saw',()=>{
   const of=(mapHeight,height,ridge,kind='mainstreet',brand='')=>{const r={kind,mapHeight,f:{height},obs:{ridge},biz:{anchor:{brand}}};keepFront(r);return r.f.height;};
   assert.equal(of(6.7,5.8,5.8),6.7);
@@ -57,6 +77,13 @@ test('the front of a shop of the main street hides its roof: it keeps the map up
   assert.equal(of(6.7,5.8,5.8,'retail'),5.8);
   assert.equal(of(4.8,4,4,'pad','papajohns'),4.8,'a chain has its sign up there');
   assert.equal(of(undefined,5.8,5.8),5.8);
+});
+
+test('a block no neighbour touches is of one brick all round, one in a row keeps its party brick',()=>{
+  const of=(contacts,look='pier')=>{const p={contacts,finish:{pal:{code:1,wall:'party'},main:{fronts:[{look,code:2,colour:'front'}],side:{code:1,colour:'party'}}}};freeBlock(p);return p.finish;};
+  assert.deepEqual([of({}).main.side.colour,of({0:[]}).pal.wall,of(undefined).main.free],['front','front',true]);
+  assert.equal(of({1:[[0,8]]}).main.side.colour,'party');
+  assert.equal(of({},'stucco').main.side.colour,'party');
 });
 
 test('halls, schools, club houses and offices keep the map\'s height where the survey saw less; a warehouse takes the survey\'s',()=>{

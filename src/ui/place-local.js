@@ -11,6 +11,15 @@ function line() {
 /** Starts reading the blocks round a point, so the first letters typed find them at hand. */
 export function warmPlaces(near) {if (near) line().postMessage({type:'warm',lat:near.lat,lon:near.lon});}
 
+/** The nearest of them to a point, whatever they are: [{n,t,s,lat,lon,m}] with t, s their town and state. */
+export function placesAbout(near) {
+  const id=++next;
+  return new Promise((resolve,reject)=>{
+    waiting.set(id,data=>{waiting.delete(id);if (data.error) reject(new Error(data.error));else resolve(data.list);});
+    line().postMessage({type:'about',id,lat:near.lat,lon:near.lon});
+  });
+}
+
 /**
  * Businesses and landmarks within some twenty kilometres that answer q: [{n,b,c,t,s,a,lat,lon,k,m,score}], best first.
  * onMore(list) as more of the country is read; resolves with the first answer.

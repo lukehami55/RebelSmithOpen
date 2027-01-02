@@ -3,6 +3,7 @@
 // The graphics card's own time for a picture is asked for in every fourth one of the chase (card, ms).
 // Every gap is told with what the game itself did in it: its own work (ms, in the page's thread), new shaders, shapes, textures, road sections.
 // An empty page is timed for 15 s first: what gaps it has are the machine's, not the game's (--empty 0 to leave it out).
+// --sound: with its sounds (the browser is mute), to see that they cost no gap.
 // --profile: also who works in every stretch of more than 30 ms, from the browser's own samples (a build with --minify false has the names);
 // 'missing' is time in it without a sample: the machine had taken the thread away.
 // Prints the longest gaps between pictures with the moment and the state they fell in. A throw goes out every 2.5 seconds.
@@ -47,7 +48,7 @@ try {
     const tick=now=>{const s=window.chase?.state;const w=window.work();if (last && s) window.ticks.push([now,now-last,s,...w]);last=now;raf(tick);};
     raf(tick);
   });
-  await page.goto(session.url.replace(/index\.html$/,'')+'simulator.html?mode=chase&qa&sound=off&quality='+arg('quality','high'),{timeout:180000});
+  await page.goto(session.url.replace(/index\.html$/,'')+'simulator.html?mode=chase&qa'+(flag('sound')?'':'&sound=off')+'&quality='+arg('quality','high'),{timeout:180000});
   await page.waitForFunction(()=>window.chase?.setup.map,null,{timeout:120000});
   await page.evaluate(([a,b])=>{
     window.chase.setup.map.fly({lat:a[0],lon:a[1]},15);

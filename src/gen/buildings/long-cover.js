@@ -4,6 +4,7 @@ import {FADE} from './shell.js';
 import {FINISH,rgb,scale} from './style.js';
 import {coveredAt} from './covers.js';
 import {cutFace,onWalk,shut} from './corner-shop.js';
+import {bayHall} from './landmark-fronts.js';
 
 // [share, kind, colour, depth, height of the front edge, rise to the wall, height of the lip]
 const KINDS=[[5,'flat','#34363a',2.1,3.05,0,.3],[2,'flat','#8d9092',2.1,3.05,0,.34],[1,'flat','#d9d5ca',2.1,3.05,0,.4],[3,'slope','#2f4a3c',1.5,2.6,.72,.24],[2,'slope','#5b2b2c',1.5,2.6,.72,.24],[3,'slope','#2d3138',1.5,2.6,.72,.24],
@@ -15,6 +16,8 @@ const SHARE=22;
 export function longCover(p,edges,{floor,top},tile) {
   const main=p.finish.main,f=main.fronts[0],n=(p.seed*7+(p.f.seed>>>3))%100;
   if (n>=SHARE || p.gallery || p.auditorium || p.wharf || f.look==='adobe' || top-floor<4.4 || !tile.surfaceAt) return null;
+  // The marquee of a theatre hangs where such a cover would.
+  if (p.biz?.tenants?.some(t=>bayHall(p,t))) return null;
   const street=e=>e.len>2.6 && !shut(p,e) && (e.role==='front' || e.role==='side' && p.corner?.includes(e.side) && onWalk(p,e,tile) || cutFace(p,e,edges));
   const own=edges.filter(street);
   if (own.reduce((t,e)=>t+(e.role==='front'?e.len:0),0)<11) return null;

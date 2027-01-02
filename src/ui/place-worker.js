@@ -3,12 +3,11 @@
 // browser's cache, and searched here, off the page.
 import {PMTiles,FetchSource,findTile,zxyToTileId} from 'pmtiles';
 import {decodeMvtTile,latLonToTileXY} from '../data/upstream-geo.js';
-import {MapSource} from '../data/sources.js';
+import {isGone,MapSource,overtureUrl} from '../data/sources.js';
 import {withinLower48} from '../data/lower48.js';
 import {kindOf,score} from './place-match.js';
 import {metres} from '../game/nav/geo.js';
 
-const BASES=['https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles','https://tiles.overturemaps.org'];
 const STORE='rebelsmith-places-2',BLOCK=12,MOST=3.5e6,HELD=60;
 const blocks=new Map(); // `${z}/${x}/${y}` -> records | Promise
 let archive=null,release=null,store=null;
@@ -20,11 +19,12 @@ async function open() {
   store ??=await caches.open(STORE).catch(()=>null);
   for (;;) {
     let gone=0;
-    for (const base of BASES) {
-      const source=new FetchSource(`${base}/${release}/places.pmtiles`),p=new PMTiles(source);
-      try {const header=await p.getHeader();return archive={p,source,header};} catch (error) {gone+=/40[34]|410/.test(error.message);}
+    for (let round=0;round<2;round++) {
+      if (round) await new Promise(done=>setTimeout(done,700));
+      const source=new FetchSource(overtureUrl(release,'places')),p=new PMTiles(source);
+      try {const header=await p.getHeader();return archive={p,source,header};} catch (error) {gone+=isGone(error);}
     }
-    const next=gone===BASES.length?await map.nextRelease(release,{signal:new AbortController().signal,count() {}}):null;
+    const next=gone===2?await map.nextRelease(release,{signal:new AbortController().signal,count() {}}):null;
     if (!next) break;
     release=next;
   }
@@ -122,7 +122,18 @@ async function search({id,q,lat,lon,limit=14}) {
   send(true);
 }
 
+/** Whoever is about a point, nearest first: the block it lies in, then those round it while there are too few. */
+async function about({id,lat,lon,limit=8}) {
+  const near={lat,lon},all=rings(lat,lon,2),found=[];
+  for (let r=0;r<=2 && found.length<limit;r++) {
+    const lists=await Promise.all(all.filter(b=>b.r===r).map(b=>block(BLOCK,b.x,b.y).catch(error=>{if (!r) throw error;return [];})));
+    found.push(...lists.flat().filter(p=>p.t && p.s).map(p=>({...p,m:metres(near,p)})));
+  }
+  postMessage({id,list:found.sort((a,b)=>a.m-b.m).slice(0,limit),done:true});
+}
+
 self.onmessage=({data})=>{
+  if (data.type==='about') {about(data).catch(error=>postMessage({id:data.id,error:String(error.message ?? error)}));return;}
   if (data.type==='search') {asked=data.id;search(data).catch(error=>postMessage({id:data.id,error:String(error.message ?? error)}));}
   else if (data.type==='warm') for (const b of rings(data.lat,data.lon,1).slice(0,data.count ?? 4)) block(BLOCK,b.x,b.y).catch(()=>{});
 };

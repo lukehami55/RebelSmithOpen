@@ -1,18 +1,19 @@
 import {join} from '../recreation/geometry.js';
-import {STOREY} from '../buildings/houseplan.js';
 import {area,centroid,inside} from '../buildings/poly.js';
 import {schoolGym} from '../buildings/civic.js';
 import {rng} from '../../core/rng.js';
 import {gradeAlong,houseFloor} from '../buildings/site.js';
 import {isSlab} from '../buildings/plan.js';
 import {settle} from '../buildings/house.js';
+import {coverHeight} from '../buildings/covers.js';
+import {flatTop,flatParapet} from '../buildings/residential.js';
 import {envelope} from '../buildings/roof.js';
 import {apartmentSolids} from '../buildings/apartment.js';
 import {roofSpots,ringEdges} from '../buildings/flat.js';
-import {groundAtFront} from '../buildings/retail.js';
+import {groundAtFront,hallFloor} from '../buildings/retail.js';
 import {baseGround,penthouse} from '../buildings/highrise.js';
 import {mainstreetMass} from '../buildings/mainstreet.js';
-import {tradeTop} from '../buildings/trades.js';
+import {stationShell,tradeStands,tradeTop} from '../buildings/trades.js';
 import {blockPitch,roofLevels,wallTop,measuredPitch,tintedPitch} from '../buildings/massroof.js';
 import {partFloor} from '../buildings/parts.js';
 import {deckRim,raise,settleParts,openDeck} from '../buildings/parts-walls.js';
@@ -33,6 +34,8 @@ export function decksOf(p,tile) {
         plantRoom:s.roofMat==='glass' || /penthouse|plant_room/.test(s.kind)}));
     });
   }
+  // A bell tower ends in a belfry, whatever its plan says of a hall.
+  if (p.campus?.use==='bell') return [];
   if (p.design) {
     const {design,floor}=settle(p,houseFloor(tile,ring,p.door,isSlab(tile.region),p.raise)),m=design.solids[0];
     const [u0,v0,u1,v1]=m.rect,along=m.axis==='u';
@@ -59,11 +62,12 @@ export function decksOf(p,tile) {
         slope,angle:slope?Math.atan2(gx,-gz):f.angle,y:floor+k,cx:f.cx,cz:f.cz,gx,gz}));
     });
   }
+  const raised=roofLevels(p)?.raised ?? [];
+  const over=y=>raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
+  const stepped=y=>{const upper=p.b.part?[]:over(y);return [deck(y,ring,[...holes,...upper.map(q=>q.outer)]),...upper];};
   if (p.flat && p.kind==='house') {
-    const {floor}=houseFloor(tile,ring,p.door,isSlab(tile.region)),n=Math.max(1,Math.round(p.massing.storeys));
-    const measured=p.obs?.good?p.obs.eave-p.lift:0;
-    const storey=p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/n):STOREY;
-    return [deck(floor+(measured>2.6?measured+.3:n*storey+.35)-.5)];
+    const {floor}=houseFloor(tile,ring,p.door,isSlab(tile.region),p.raise);
+    return stepped(floor+flatTop(p,floor)-flatParapet(p));
   }
   const tower=['tower','midrise','office','hotel'].includes(p.kind),g=tower?baseGround(p,tile,tile.buildingPlan):gradeAlong(tile,ring);
   if (p.kind==='parking') {
@@ -73,12 +77,15 @@ export function decksOf(p,tile) {
     for (const other of tile.buildingPlan?.buildings ?? []) if (other.id!==p.id && other.b.box[0]<p.b.box[2] && other.b.box[2]>p.b.box[0] && other.b.box[1]<p.b.box[3] && other.b.box[3]>p.b.box[1] && other.f.height>p.f.height+1) voids.push(other.reg.ring);
     return [deck(y,ring,[...holes,...voids])];
   }
-  const front=groundAtFront(tile,ringEdges(ring,p),g),raised=roofLevels(p)?.raised ?? [];
-  const over=y=>raised.filter(q=>p.obs.ground+q.y+.45>=y+1.4).map(q=>({...deck(p.obs.ground+q.y,rectangle(q.u,q.v,q.w,q.d).map(pt=>f.world(...pt)),[]),plantRoom:true}));
+  const edges=ringEdges(ring,p),front=groundAtFront(tile,edges,g);
   let y;
   // The low kits of a trade have a height of their own and one deck: what the survey saw above it is not built, and nothing stands there.
-  if (p.trade && p.trade!=='fire') return [deck(tradeTop(p,front+.06)-(p.trade==='motel'?.6:.7))];
-  if (p.kind==='canopy' && !p.fuel) return [deck(g.hi+(p.f.area>60?3.1:2.6)+.32)];
+  if (p.trade && tradeStands(p,edges)) {
+    if (p.trade!=='fire') return [deck(tradeTop(p,front+.06)-(p.trade==='motel'?.6:.7))];
+    const {pitch,top}=stationShell(p,front+.06);
+    return pitch?surfacePlanes(pitch.solids,front+.06):[deck(top-.7)];
+  }
+  if (p.kind==='canopy' && !p.fuel) return [deck(g.hi+coverHeight(p,g.hi)+.32)];
   if (tower) {
     const floor=Math.max(front+.05,g.hi-1.5),min=p.b.minHeight || 0,top=Math.max(floor+min+2.6,p.b.part?floor+(p.massing.height ?? 12):wallTop({...p,massing:{...p.massing,seen:Boolean(p.f.seen)}},floor));
     const pitch=blockPitch(p,floor);
@@ -88,17 +95,17 @@ export function decksOf(p,tile) {
     if (plant?.tank) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))])];
     if (plant) return [deck(y,ring,[...holes,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q))]),{...deck(top+plant.rise,rectangle(plant.u,plant.v,plant.w,plant.d).map(q=>f.world(...q)),[]),plantRoom:true}];
   } else if (p.kind==='apartment') {
-    const floor=Math.max(front+.16,g.hi-.9),{solids,eave}=apartmentSolids(p);
+    const floor=Math.max(front+.16,g.hi-.9),{solids,eave}=apartmentSolids(p,floor);
     if (solids) return surfacePlanes(solids,floor);
     y=floor+eave;
   } else if (p.kind==='warehouse') {
-    const floor=Math.max(front+.08,g.hi-.8);
+    const floor=hallFloor(p,tile,edges,g);
     const pitch=!holes.length && measuredPitch(p,floor,{over:.15,least:3});
     if (pitch) return surfacePlanes(pitch.solids,floor);
     if (!holes.length && p.finish.metal && !p.f.courts && !p.obs?.good && p.reg.orthogonal && p.reg.local.length<=8 && p.f.wid<38) return [];
     y=wallTop(p,floor)-.6;
   } else if (p.kind==='civic' || p.kind==='school') {
-    const floor=Math.max(front+.12,g.hi-.8),top=wallTop(p,floor);
+    const floor=hallFloor(p,tile,edges,g),top=wallTop(p,floor);
     const pitch=measuredPitch(p,floor) ?? tintedPitch(p,top-floor);
     if (pitch) return surfacePlanes(pitch.solids,floor);
     y=top-.7;
@@ -117,8 +124,7 @@ export function decksOf(p,tile) {
     });
     y=p.kind==='mainstreet'?mainstreetMass(p,tile).parts[0].roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
   } else return [];
-  const upper=p.b.part?[]:over(y);
-  return [deck(y,ring,[...holes,...upper.map(q=>q.outer)]),...upper];
+  return stepped(y);
 }
 export const level=(deck,x,z)=>deck.y+(deck.gx ?? 0)*(x-(deck.cx ?? 0))+(deck.gz ?? 0)*(z-(deck.cz ?? 0));
 export const onDeck=(p,d,margin=.8)=>fits(p.x,p.z,p.w,p.d,p.angle,d.outer,d.holes,margin);

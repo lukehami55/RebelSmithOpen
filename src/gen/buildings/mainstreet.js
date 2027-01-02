@@ -22,6 +22,8 @@ import {coveredAt} from './covers.js';
 import {buildGallery} from './gallery.js';
 import {wharfWall} from './waterfront.js';
 import {touchesWall} from './public-wall.js';
+import {hallWall,marquee,bayHall} from './landmark-fronts.js';
+import {soleCounter} from './street-wall.js';
 import {fireEscape,windowUnit} from './upstairs.js';
 import {cutFace,cornerPiece,roundCorner,openToCorner,cutTo,drawCorner,returnWall,onWalk,oldLook,shut} from './corner-shop.js';
 import {longCover,drawLongCover} from './long-cover.js';
@@ -30,12 +32,14 @@ import {inside} from './poly.js';
 import {clearRuns,clearRows,keptClosed} from './lot-line.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
-/** parts: a roof at two heights or more (shop-steps.js), else the one there is; of: whose part each wall is. */
+/** parts: a roof at two heights or more (shop-steps.js), else the one there is; of: whose part each wall is. rows: the floors its windows show,
+ *  at most storeys, by which all the rest is made. */
 export function mainstreetMass(p,tile) {
   const ring=p.reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=sill(tile,edges,g)+.05,top=wallTop(p,floor,3.9);
   const upper=p.gallery && !p.b.levels?1+Math.round((top-p.gallery[0].y-1)/3.8):p.massing.storeys;
   const own=(most,y)=>Math.max(1,Math.min(most,Math.round((y-floor-1.2)/2.7))),one={ring,holes:p.b.holes ?? [],top,roofY:top-PARAPET,storeys:own(Math.min(upper,p.massing.storeys),top)};
-  const parts=p.steps?.parts.map(q=>{const y=Math.max(floor+3.9,p.obs.ground+q.h+PARAPET);return {...q,top:y,roofY:y-PARAPET,storeys:own(q.storeys,y)};}) ?? [one];
+  one.rows=Math.min(one.storeys,p.massing.floors ?? one.storeys);
+  const parts=p.steps?.parts.map(q=>{const y=Math.max(floor+3.9,p.obs.ground+q.h+PARAPET),storeys=own(q.storeys,y);return {...q,top:y,roofY:y-PARAPET,storeys,rows:Math.min(storeys,q.rows ?? storeys)};}) ?? [one];
   return {ring,g,edges,floor,top:Math.min(...parts.map(q=>q.top)),parts,of:i=>parts[p.steps?.of[i] ?? 0]};
 }
 
@@ -55,6 +59,7 @@ export const busySide=(p,e)=>e.role==='side' && e.len>3.2 && Boolean(p.busy?.inc
 
 export function frontCount(p,e,primary) {
   if (busySide(p,e)) return Math.max(1,Math.round(e.len/8.4));
+  if (soleCounter(p)) return 1;
   const total=p.reg.box[p.front%2?2:3]-p.reg.box[p.front%2?0:1],count=p.finish.main.fronts.length;
   return primary || e.len>9?Math.max(1,Math.min(count,Math.round(count*e.len/Math.max(1,total)))):1;
 }
@@ -86,8 +91,12 @@ function shopRow(p,e,edges,n) {
   const tenants=tenantsOn(p,walls[e.i] ?? e,walls,n*per),cuts=frontCuts(p,e,n);
   // A bay round the corner that holds the pin of a shop is that shop's.
   const other=end=>{const q=e.role==='front' && roundCorner(p,e,edges,end);return Boolean(q && busySide(p,q) && shopRow(p,q,edges,frontCount(p,q)).at(end?0:-1).shops.at(end?0:-1).t);};
-  return Array.from({length:n},(_,i)=>shopsOf(p,e,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i),
+  const row=Array.from({length:n},(_,i)=>shopsOf(p,e,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i),
     [i===0 && cornerPiece(p,e,edges,0,cuts[1],other(0)),i===n-1 && cornerPiece(p,e,edges,1,cuts[n]-cuts[n-1],other(1))]));
+  // Who has the building alone has one door in its front, in the middle where the map does not say, and windows beside it.
+  const one=soleCounter(p),bays=one && row.flatMap(q=>q.shops);
+  if (one && !busySide(p,e) && !bays.some(q=>q.t)) bays[bays.length>>1].t=one;
+  return row;
 }
 // ends: how the corners of the block at either end of this front are made (corner-shop.js). A cut corner holds the door of its shop.
 function shopsOf(p,e,i,start,end,per,mine,ends=[]) {
@@ -108,7 +117,7 @@ export function mainstreetDoor(p,paths) {
   const edges=ringEdges(p.reg.ring,p),e=mainFront(edges.filter(q=>p.frontUses?.[q.i]!=='closed'));
   if (!e || e.len<=2.6) return null;
   const n=frontCount(p,e,true);
-  const doors=shopRow(p,e,edges,n).flatMap(q=>q.shops).filter(q=>q.s1-q.s0>=2.04 && !touchesWall(p,e,q.s0+.42,q.s1-.42));
+  const one=soleCounter(p),doors=shopRow(p,e,edges,n).flatMap(q=>q.shops).filter(q=>(!one || q.t) && q.s1-q.s0>=2.04 && !touchesWall(p,e,q.s0+.42,q.s1-.42));
   for (const d of doors) diningBay(p,e,d.t,d.s,d.width,d.s0+.45,d.s1-.45);
   return nearestDoor(p,e,paths,doors);
 }
@@ -142,8 +151,8 @@ export function buildMainstreet(sink,p,tile,ctx) {
   });
   nameWalls(p,edges.filter(e=>rows.has(e.i)).map(e=>({e,row:rows.get(e.i),fill:sites[e.i].stands && !sites[e.i].gallery,slant:sites[e.i].slant})),cornerShop,edges.length);
   for (const e of edges) {
-    const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},{open,slant,gallery,walk,stands}=sites[e.i],{top,roofY,storeys}=of(e.i);
-    const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i],long:Boolean(long?.runs.some(q=>q.e.i===e.i))};
+    const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},{open,slant,gallery,walk,stands}=sites[e.i],{top,roofY,storeys,rows:shown}=of(e.i);
+    const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,rows:shown,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i],long:Boolean(long?.runs.some(q=>q.e.i===e.i))};
     const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top,{s0,s1,to});
     o.under=under;
     const second=!stands && !walk && !gallery && !p.auditorium && !shut(p,e) && (street || use==='public' || e.role==='rear' && p.corner?.includes(e.side)) && e.len>3 && open>2.5;
@@ -224,61 +233,13 @@ export function nameWalls(p,walls,cornerShop,n) {
     q.t=v?.row.flatMap(r=>r.shops).at(v.e.i===(w.e.i+1)%n?-1:0).t ?? null;
     q.quiet=Boolean(q.t);
   }
-}
-
-// A single lobby and marquee serve the volume of the auditorium. Keep
-// its dark room closed, even where a sidewalk continues along the wall.
-function hallWall(sink,p,e,f,{floor,top,grade,open,seed}) {
-  const T=sink.buf('bldgTrim'),ink=scale(f.shop,.7),header=Math.min(top-.46,floor+3.62);
-  wallQuad(sink,e,0,e.len,floor,top,f.code,f.colour,seed,{top,floor});
-  copingEdge(sink,e,top,f.trim);
-  if (open<1.25 || e.len<3 || p.frontUses?.[e.i]==='closed') return;
-  blindBays(sink,p,e,f,{from:header+.55,top});
-  if (e.i!==p.auditorium.edge) {
-    if (e.len>8 && !touchesWall(p,e,e.len/2-1,e.len/2+1)) {
-      const s=e.len/2,y=Math.max(floor-.5,grade(s)+.04);
-      pane(sink,e.F,s,y,1.65,2.28,OPEN.service,ink,seed,.13);
-      box(T,e.F,s-1.04,s+1.04,y+2.36,y+2.49,0,.85,f.trim,PAINT,'b');
-    }
-    return;
-  }
-  const s=p.auditorium.s,w=Math.min(s-.28,e.len-s-.28,4.6),y=Math.max(floor-.48,grade(s)+.04);
-  pane(sink,e.F,s,y,2.4,2.7,OPEN.entrance,ink,seed,.19);
-  for (const dir of [-1,1]) if (w>2) pane(sink,e.F,s+dir*(w+1.28)/2,y+.3,w-1.36,2.4,OPEN.lobby,ink,seed,.19);
-  if (p.entryCovers?.length || header-y<3.1) return;
-  const depth=Math.min(open-.3,2.2);
-  box(T,e.F,s-w,s+w,header-.55,header,0,depth,ink,PAINT,'b');
-  box(T,e.F,s-w,s+w,header,header+.11,0,depth+.06,f.trim,STONE,'bd');
-  const title=ownName({b:p.b}).split(/\s+\/\s+/)[0] || p.biz?.tenants?.find(t=>/theat|cinema/.test(t.place?.category))?.text;
-  if (title) {
-    const q=new Face(e).place(title,[region(s-w+.12,s+w-.12,header-.52,header-.02,{o:depth+.018})],{h:.36,min:.13});
-    if (q) drawSign(sink,e.F,q,{ink:[.94,.88,.68]});
-  }
-}
-
-/** The closed wall of a hall over its lobby, as such halls were built: piers, a course over the lobby, and blind windows on their sills between. */
-function blindBays(sink,p,e,f,{from,top}) {
-  const T=sink.buf('bldgTrim'),high=top-.75-from;
-  if (high<2.4 || e.len<6) return;
-  const n=Math.max(1,Math.round((e.len-.8)/5.2)),bay=(e.len-.8)/n,rows=Math.max(1,Math.round(high/4.3)),tall=high/rows,pier=scale(f.colour,.9),deep=scale(f.colour,.62),clear=(a,b)=>!touchesWall(p,e,a,b);
-  if (clear(0,e.len)) box(T,e.F,0,e.len,from-.3,from-.05,0,.12,f.trim,STONE,'bd');
-  for (let i=0;i<=n;i++) {const s=.4+i*bay;if (clear(s-.34,s+.34)) box(T,e.F,s-.34,s+.34,from-.05,top-.55,0,.14,pier,PAINT,'b');}
-  for (let i=0;i<n;i++) {
-    const s=.4+(i+.5)*bay,w=Math.min(1.05,bay*.24);
-    if (!clear(s-w-.2,s+w+.2)) continue;
-    for (let k=0;k<rows;k++) {
-      const y=from+k*tall+tall*.24,h=tall*.56;
-      box(T,e.F,s-w,s+w,y,y+h,0,.025,deep,PAINT,'b');
-      box(T,e.F,s-w-.16,s+w+.16,y-.17,y,0,.13,f.trim,STONE,'b');
-      box(T,e.F,s-w-.16,s+w+.16,y+h,y+h+.24,0,.09,f.trim,STONE,'b');
-    }
-  }
+  if (soleCounter(p)) for (const w of walls) for (const q of bays(w)) if (!q.t) q.mute=true;
 }
 
 /** Back and party walls. */
-function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open,ctx,tile}) {
+function blank(sink,p,e,side,{floor,top,storeys,rows=storeys,random,seed,grade,open,ctx,tile}) {
   // Over a lower neighbour a tall wall has its windows (lot-line.js): a band of them in the shader, a plain wall about it.
-  const runs=open<2.5 && ctx?clearRuns((x,z)=>ctx.nearBuildings(x,z,1),(x,z)=>tile.height(x,z),p.id,e,{floor,top}).map(q=>({...q,band:clearRows(q.y,{floor,top,storeys})})).filter(q=>q.band):[];
+  const runs=open<2.5 && ctx?clearRuns((x,z)=>ctx.nearBuildings(x,z,1),(x,z)=>tile.height(x,z),p.id,e,{floor,top}).map(q=>({...q,band:clearRows(q.y,{floor,top,storeys:rows})})).filter(q=>q.band):[];
   const plain=(s0,s1,y0,y1)=>wallQuad(sink,e,s0,s1,y0,y1,side.code,side.colour,seed,{top,floor}),shut=runs.length>0 && keptClosed(seed,e.i);
   let done=0;
   if (!shut) for (const {s0,s1,band:{y0,y1,rows}} of runs) {
@@ -296,7 +257,8 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open,ctx,tile}
   // Painted near the street end, where it is read from the walk.
   const t=p.biz?.anchor,ends=[e.b,e.a].map(([x,z])=>{const [u,v]=p.reg.frame.local(x,z);return [u,v,-u,-v][p.front];}),art=t && e.role==='side' && side.code===WALL.brick && open>4 && e.len>9 && p.seed%5<2 && !p.contacts?.[e.i]?.length?
     paintedWall(sink,e,t,{y0:floor,top,seed,at:ends[0]>ends[1]?0:e.len}):null;
-  const rear=e.role==='rear',fh=(top-1.2-floor)/storeys,n=Math.max(1,Math.round(e.len/3.6));
+  // The side of a block that stands free is a wall with rooms behind it: a window to each.
+  const rear=e.role==='rear',rooms=p.finish.main.free && open>4,fh=(top-1.2-floor)/storeys,step=(top-1.2-floor)/rows,n=Math.max(1,Math.round(e.len/3.6));
   for (let k=rear?0:1;k<storeys;k++) for (let i=0;i<n;i++) {
     const s=e.len*(i+.5)/n;
     if (touchesWall(p,e,s-.85,s+.85) || art && s>art[0] && s<art[1] && floor+k*fh+2.6>art[2]) continue;
@@ -312,13 +274,15 @@ function blank(sink,p,e,side,{floor,top,storeys,random,seed,grade,open,ctx,tile}
     // Masonry openings line up over one another. A staggered load-bearing
     // wall reads as scattered holes even if the count is plausible.
     const sample=random();
-    if (exposed?((i*3+seed)%7<(rear?2:4)):sample<(rear?.25:.55)) continue;
-    pane(sink,e.F,s,floor+k*fh+.9,.95,1.6,OPEN.hung,[.2,.19,.17],(seed+i*7+k*31)&255,.12);
-    casing(sink,e.F,s,floor+k*fh+.9,.95,1.6,{kind:'sill',colour:scale(side.colour,1.15)});
+    if (!rooms && (exposed?((i*3+seed)%7<(rear?2:4)):sample<(rear?.25:.55))) continue;
+    const y=floor+k*step+.9;
+    if (k>=rows || art && s>art[0] && s<art[1] && y+1.7>art[2]) continue;
+    pane(sink,e.F,s,y,.95,1.6,OPEN.hung,[.2,.19,.17],(seed+i*7+k*31)&255,.12);
+    casing(sink,e.F,s,y,.95,1.6,{kind:'sill',colour:scale(side.colour,1.15)});
   }
 }
 
-/** Tall or very long upper walls carry their windows in the shader: [from, to] of that band, or null. */
+/** Tall or very long upper walls carry their windows in the shader: [from, to] of that band, or null. By storeys: the rows seen change the windows in the band, never whether there is one. */
 function shaded(f,{top,storeys,contacts},from,w) {
   if (contacts?.length) return null;
   const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1);
@@ -370,6 +334,10 @@ function facade(sink,p,e,s0,s1,f,o) {
   // Shops: one or two to a front, each with its own door.
   const {stair,shops}=o.unit,low=Math.min(y0,floor),old=oldLook(f),open=[];
   if (!adobe && !o.gallery && !o.walk) for (const q of shops) if (!hall(p,e,q,o) && !touchesWall(p,e,q.s0+.42,q.s1-.42)) q.opening=(q.pieces ?? []).reduce((v,c)=>openToCorner(v,q.s0,q.s1,c),shopOpening(q,{seed,old}));
+  // Who has the building alone has one shopfront in it, of one make and colour.
+  if (soleCounter(p)) for (const q of shops) if (q.opening) q.opening.k=p.seed>>>0;
+  // A bay beside the one door of a bank is a window.
+  for (const q of shops) if (q.mute && q.opening) Object.assign(q.opening,{d:q.opening.in1,m0:0,m1:0,depth:0,plain:true});
   for (const q of shops) if (q.opening) open.push((q.pieces ?? []).reduce(([a,b],c)=>{const [l,r]=cutTo(q.opening,q.s0,q.s1,c);return [Math.min(a,l),Math.max(b,r)];},[q.opening.in0,q.opening.in1]));
   if (!o.gallery && !o.walk) o.under(s0,s1,open.length?low:floor);
   if (y0<floor && !open.length) wallQuad(sink,e,s0,s1,y0,floor,f.code,f.colour,seed,{top,floor});
@@ -406,11 +374,19 @@ function facade(sink,p,e,s0,s1,f,o) {
         pane(sink,e.F,(a+b)/2,y0+.77,b-a,head-y0-.98,OPEN.lobby,f.shop,seed,.23);
     } else if (q.opening) {
       const t=q.t ?? (e.role==='front' && o.primary && shops.length*n===1 && !p.biz?.tenants?.length && ownName(p)?{text:ownName(p)}:null),covered=coveredAt(p,e,(q.s0+q.s1)/2);
-      const glass=shopGlass(sink,e.F,q.opening,{y0,low,head,old,seed,tenant:q.t,colour:shops.length>1?null:f.shop,wall:f.code===WALL.brick?scale(f.colour,.8):null});
+      const glass=shopGlass(sink,e.F,q.opening,{y0,low,head,old,seed,tenant:q.mute?soleCounter(p):q.t,colour:shops.length>1?null:f.shop,wall:f.code===WALL.brick?scale(f.colour,.8):null});
       for (const c of e.role==='front'?q.pieces ?? []:[]) drawCorner(sink,e,c,{y0,low,head,wood:f.shop,frame:glass.frame,k:q.opening.k,tenant:q.t});
       const canopy=o.long || !covered && f.cover==='canopy' && !recipeById(q.t?.brand)?.awning;
       const reach=covered || o.primary===false || tile.surfaceAt?.(...e.at((q.s0+q.s1)/2,1.3))==='building'?0:o.open?Math.min(1.25,o.open-.4):1.25;
-      const s=shopSign(sink,e.F,{s0:q.s0+inset,s1:q.s1-inset,head,y1:signTop,y0,t:q.quiet?null:t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
+      if (q.mute) continue;
+      const hallName=bayHall(p,q.t);
+      if (hallName && e.role==='front' && !covered && !o.long && reach>.8 && q.s1-q.s0>4) {
+        marquee(sink,p,e,{s:(q.s0+q.s1)/2,w:Math.min((q.s1-q.s0)/2-.12,4.6),y:y0+3.02,depth:Math.min(o.open-.3,2.6),top,name:hallName,seed});
+        continue;
+      }
+      // The name of a business that has the whole front stands over the middle of it.
+      const all=shops.length>1 && soleCounter(p),c=(s0+s1)/2;
+      const s=shopSign(sink,e.F,{s0:all?c-3.4:q.s0+inset,s1:all?c+3.4:q.s1-inset,...all && {mix:[40,40,75]},head,y1:signTop,y0,t:q.quiet?null:t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
       if (canopy && !o.long) canopyOver(sink,e,q.s0,q.s1,glass.bar!=null && glass.bar>y0+2.65?glass.bar+.04:Math.min(head-.02,y0+3.15),f,tile);
       if (q.t && !q.quiet && !recipeById(q.t.brand) && !canopy && (seed+Math.round(q.s0))%3===0) {
         const {field,ink}=signColours(q.t,q.opening.k),as=c=>'#'+c.map(v=>Math.round(255*Math.min(1,v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)).toString(16).padStart(2,'0')).join('');
@@ -500,15 +476,18 @@ function livedIn(p,f,{i,open,gallery,primary}) {
   return {units:u%10<5 && !/^(california|northwest|hawaii|mountain)$/.test(biome),escape:primary!==false && open>2.5 && u<({northeast:45,midwest:9}[biome] ?? 0)};
 }
 /** Windows above the shops. */
-function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,contacts,gallery,lived=null}) {
-  const n=storeys-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0;
-  if (n<1 || H<1.9 || w<2) return;
-  const fh=H/n;
+function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,side=false,contacts,gallery,lived=null}) {
+  const n=rows-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0,adobe=f.look==='adobe';
+  if (storeys<2 || H<1.9 || w<2) return;
+  const belt=()=>{if (!side && !adobe) box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,from-.16,from-.02,0,.07,f.trim,STONE,'bd');};
+  const band=shaded(f,{top,storeys,contacts},from,w);
+  if (n<1 && !band) {belt();return;}
+  const fh=H/Math.max(1,n);
   // Long or tall walls carry theirs in the shader.
-  if (shaded(f,{top,storeys,contacts},from,w)) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
+  if (band) {facadeQuad(sink,e,s0+.45,s1-.45,from,y1,{floorH:fh,bay:2.3,style:(f.code===WALL.brick?16:0),colour:f.colour,seed});return;}
   const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:gallery?2.65:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(gallery?1.27:1.05,step-.5);
   if (ww<.5) return;
-  const N=sink.near('bldgTrim',FADE.trim),adobe=f.look==='adobe';
+  const N=sink.near('bldgTrim',FADE.trim);
   const frame=adobe?f.trim:mix(f.trim,[.3,.28,.25],luminance(f.trim)<.2?0:.15),sill={kind:'sill',colour:adobe?scale(f.colour,1.05):f.trim};
   for (let j=0;j<n;j++) for (let i=0;i<k;i++) {
     const s=s0+.45+step*(i+.5),h=Math.min(adobe?1.2:broad?1.65:gallery?2.48:1.95,fh-.75),y=from+j*fh+(fh-h)*.45;
@@ -535,7 +514,7 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,seed,from,grade,side=false,cont
     const h=Math.min(1.95,fh-.75),at=Math.min(k-2,seed%(k-1)),s=s0+.45+step*(at+1);
     fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+(fh-h)*.45,foot:from-1.4,seed});
   }
-  if (!side && !adobe && n>0) box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,from-.16,from-.02,0,.07,f.trim,STONE,'bd');
+  belt();
 }
 
 /** What ends the wall against the sky. */

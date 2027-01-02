@@ -19,6 +19,14 @@ const LOOKS={
 };
 const BRICKY=/^(bracket|pier|plain)$/;
 
+/** A block that no neighbour touches is of one make all round: the plain brick of a party wall is for those that stood in a row. */
+export function freeBlock(p) {
+  const main=p.finish?.main,f=main?.fronts[0];
+  if (!f || !BRICKY.test(f.look) || Object.values(p.contacts ?? {}).some(c=>c?.length)) return;
+  main.free=true;main.side={code:f.code,colour:f.colour};
+  p.finish.pal.code=f.code;p.finish.pal.wall=f.colour;
+}
+
 // A measured gallery turning a corner belongs to one building. Use a
 // single cornice and finish across the leases, preserving mapped finishes
 // and the door offsets already used to lay out the walks.
