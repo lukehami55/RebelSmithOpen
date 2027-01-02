@@ -23,10 +23,10 @@ export function homeKeys(version,release,origin,{x,z},options,reach=1024) {
   return keys;
 }
 
-// Without these a tile is itself but for a detail (which bank is walled, how high a pond stands, what grows in rows on a field). It is
+// Without these a tile is itself but for a detail (which bank is walled, how high a pond stands, what grows in rows on a field, where a road may be passed on). It is
 // kept as it stood: a second visit has it at once and it is made again out of sight (mend.js), as on the first, where that visit would
 // else wait until it is built anew.
-const DETAILS=new Set(['1 m survey','water levels','crop labels']);
+const DETAILS=new Set(['1 m survey','water levels','crop labels','ground along the road']);
 /** Nothing but such details missing? */
 export const nearlyWhole=packet=>packet.degraded.every(name=>DETAILS.has(name));
 

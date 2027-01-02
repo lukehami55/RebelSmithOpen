@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {fineIn,readFine,steps} from './survey-fine.js';
 import {toGeo} from './geography.js';
 import {frameOf} from './frame.js';
+import {STOOD_IN} from './elevation-blocks.js';
+import {ElevationSource} from './elevation.js';
 
 const lattice=height=>{const side=80,step=2,bounds=[-16,-16],heights=new Float32Array(side*side);for (let j=0;j<side;j++) for (let i=0;i<side;i++) heights[j*side+i]=height(-16+i*step,-16+j*step);return {bounds,side,step,heights};};
 const house={nearBuildings:[{box:[40,40,52,50],minHeight:0}]};
@@ -30,6 +32,11 @@ test('the survey’s own metres come through where they lie; what it does not co
   assert.ok(low>100 && high>100,`${low} ${high}`);
   assert.equal(await readFine(survey,'3DEP 1/3 arc-second',bounds,origin,signal),null);
   assert.ok(none<f.side*f.side);
+  // Ground that the mosaic stood in for has those surveys all the same: unread, its banks would stand for walls and nobody would say so.
+  assert.ok(await readFine(survey,STOOD_IN,bounds,origin,signal));
+  const asked=[];
+  await ElevationSource.prototype.filesOf.call({surveyFiles:async box=>{asked.push(box);return [];}},STOOD_IN,[[-90,41,-89.9,41.1]],{signal});
+  assert.equal(asked.length,1);
 });
 
 test('behind the loading screen nobody waits for the survey, but what has come is used',async()=>{

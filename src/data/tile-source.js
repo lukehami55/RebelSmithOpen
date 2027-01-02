@@ -24,8 +24,20 @@ import {dropLots} from '../gen/ground/hillside.js';
 import {FINE_REACH,fineIn,readFine,steps} from './survey-fine.js';
 
 export const TILE=256, HALO=64, DEM_STEP=2;
-const PATIENCE=1000; // ms the lines of an open road wait for ground past the window
+const PATIENCE=1000,AGAIN=15000; // ms the lines of an open road wait for ground past the window; of a tile made again
 export const tileBounds=(tx,tz)=>[tx*TILE,tz*TILE,(tx+1)*TILE,(tz+1)*TILE];
+
+/**
+ * The photographs a tile is still owed, by kind and number of blocks: ['photographs: mosaic 1, stand-in 2'], or [] where each is the one
+ * every visit should read. Each kind is named, for a street read from the blurred mosaic is another street than one read from the next
+ * service's photograph: the tile made again with that is the better one (world/map-outage.js).
+ */
+export function photosOwed(images,lost=0) {
+  const n={none:lost};
+  for (const b of images) if (b?.late || b?.standin) {const k=b.late?'in a hurry':b.source==='basemap'?'mosaic':b.source==='naip without infrared'?'no infrared':'stand-in';n[k]=(n[k] ?? 0)+1;}
+  const kinds=Object.entries(n).filter(([,c])=>c).map(([k,c])=>`${k} ${c}`);
+  return kinds.length?[`photographs: ${kinds.join(', ')}`]:[];
+}
 
 /** Bilinear lattice sampler. The lattice is globally aligned, so neighbours agree on shared edges. */
 export function latticeSampler({bounds:[w,n],side,step,heights}) {
@@ -68,7 +80,7 @@ export class TileSource {
       netHint(this.imagery.geoOf(bx,bz,origin),geo);
       // Imagery is evidence only: a block that cannot be had is no reason to fail the tile (rules 2 and 3).
       // null: there is none; thrown: unsettled, so the tile is made again out of sight.
-      const job=this.imagery.block(bx,bz,origin,signal,{again}).catch(()=>{signal.throwIfAborted();lost.add(key);return null;});
+      const job=this.imagery.block(bx,bz,origin,signal,{again,box:bounds}).catch(()=>{signal.throwIfAborted();lost.add(key);return null;});
       job.catch(()=>{}); // a cancelled tile may never await it
       blocks.set(key,job);
     };
@@ -126,12 +138,15 @@ export class TileSource {
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
     const dem={bounds:padded,side,step:DEM_STEP,heights:terrain.heights,source:terrain.source,errors:terrain.errors,missing:terrain.missing,fine:null};
     const [lat,lon]=toGeo((bounds[0]+bounds[2])/2,(bounds[1]+bounds[3])/2,origin);
-    const sight=seen && (()=>Promise.race([seen.done,new Promise(done=>setTimeout(done,PATIENCE))]).then(()=>blockSampler([...new Set([...under,...seen.all])])));
+    const sight=seen && (()=>Promise.race([seen.done.then(()=>seen.lost),new Promise(done=>setTimeout(done,again?AGAIN:PATIENCE,true))]).then(late=>{
+      if (late) degraded.push('ground along the road');
+      return blockSampler([...new Set([...under,...seen.all])]);
+    }));
     // What was made without a source that did not answer, or on another in its place: it is made again, out of sight, when the source
     // does. Where the right photograph is not to be had at all it is not: made again, it would read the same (lacks says so).
     const [water]=await Promise.all([still,exposure]);
     const housing=await homesIn(homes,signal,{near:()=>wantedSoon(`${tx},${tz}`,bounds),again}).catch(()=>{signal.throwIfAborted();homesLost=true;return null;});
-    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...(lost.size?['photographs: none']:images.some(b=>b?.late)?['photographs: in a hurry']:images.some(b=>b?.standin)?[images.some(b=>b?.standin && b.source==='naip without infrared')?'photographs: no infrared':'photographs: stand-in']:[]),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
+    const degraded=[...vectors.errors,...(homesLost?['homes table']:[]),...(exposureLost?['water exposure']:[]),...factsLost,...(terrain.late?['elevation in a hurry']:[]),...photosOwed(images,lost.size),...(water.lost?['water levels']:[]),...(features.lost?['photo mosaic']:[])];
     const lacks=[...new Set(images.map(b=>!b?'photographs (none)':b.degraded && !b.standin && !b.late?'photographs (mosaic)':'').filter(Boolean))];
     // Called before anything is built, when nothing else is waited for.
     const settle=async()=>{
