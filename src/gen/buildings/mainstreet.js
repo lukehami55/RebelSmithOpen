@@ -462,6 +462,15 @@ function livedIn(p,f,{i,open,gallery,primary}) {
   const biome=p.f.region?.biome,u=(p.seed*31+i*47)%100;
   return {units:u%10<5 && !/^(california|northwest|hawaii|mountain)$/.test(biome),escape:primary!==false && open>2.5 && u<({northeast:45,midwest:9}[biome] ?? 0)};
 }
+// Rules of the upper wall, read off photographs (36 fronts of known height set them, 54 of other towns tested them), m.
+const TALL=3.9,GAP=1.5,OVER=2.2;
+/** What a storey fh high asks of its windows: a high one under arched or hooded heads has high windows, a plain one has a plain
+ * window and more wall. -> {h, head}: the height of the glass, and the head over it (a high old front has one, never a bare hole). */
+export function upperWindow(f,fh,{broad=false,gallery=false}={}) {
+  const adobe=f.look==='adobe',tall=fh>TALL,head=f.look==='bracket' && (f.lintel==='arch' || tall && f.lintel==='flat')?'arch':f.lintel==='stone'?'stone':null;
+  const old=adobe?1.2:broad?1.65:gallery?2.48:1.95;
+  return {h:Math.min(tall && head==='arch' && !broad?Math.max(old,Math.min(2.6,fh*.62)):old,fh-.75),head};
+}
 /** Windows above the shops. */
 function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,side=false,contacts,gallery,lived=null}) {
   const n=rows-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0,adobe=f.look==='adobe';
@@ -475,9 +484,10 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
   const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:gallery?2.65:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(gallery?1.27:1.05,step-.5);
   if (ww<.5) return;
   const N=sink.near('bldgTrim',FADE.trim);
+  const {h,head}=upperWindow(f,fh,{broad,gallery});
   const frame=adobe?f.trim:mix(f.trim,[.3,.28,.25],luminance(f.trim)<.2?0:.15),sill={kind:'sill',colour:adobe?scale(f.colour,1.05):f.trim};
   for (let j=0;j<n;j++) for (let i=0;i<k;i++) {
-    const s=s0+.45+step*(i+.5),h=Math.min(adobe?1.2:broad?1.65:gallery?2.48:1.95,fh-.75),y=from+j*fh+(fh-h)*.45;
+    const s=s0+.45+step*(i+.5),y=from+j*fh+(fh-h)*.45;
     if (h<.7) continue;
     if (contacts?.some(([a,b])=>s+ww/2>a && s-ww/2<b)) continue;
     if (grade && grade(s)>y-.3) continue;
@@ -485,8 +495,8 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
     casing(sink,e.F,s,y,ww,h,sill);
     if (lived?.units && !broad && (seed+i*13+j*29)%11<2) windowUnit(sink,e.F,{s,y,seed:seed+i+j});
     if (adobe) box(N,e.F,s-ww/2-.18,s+ww/2+.18,y+h+.02,y+h+.22,0,.04,f.trim,[FINISH.wood,FADE.trim],'b');
-    else if (f.lintel==='stone') box(N,e.F,s-ww/2-.14,s+ww/2+.14,y+h+.02,y+h+.26,0,.06,f.trim,[FINISH.concrete,FADE.trim],'b');
-    else if (f.lintel==='arch' && f.look==='bracket') {
+    else if (head==='stone') box(N,e.F,s-ww/2-.14,s+ww/2+.14,y+h+.02,y+h+.26,0,.06,f.trim,[FINISH.concrete,FADE.trim],'b');
+    else if (head==='arch') {
       // A segmental lintel with a projecting keystone. Fewer faces
       // than the two solid rectangular courses it replaces.
       const half=ww/2+.12,at=(t,dy)=>e.F(s+t*half,y+h+.02+dy+.17*(1-t*t),.085);
@@ -498,10 +508,15 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
     }
   }
   if (lived?.escape && n>1 && k>2 && !broad && !contacts?.length) {
-    const h=Math.min(1.95,fh-.75),at=Math.min(k-2,seed%(k-1)),s=s0+.45+step*(at+1);
+    const at=Math.min(k-2,seed%(k-1)),s=s0+.45+step*(at+1);
     fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+(fh-h)*.45,foot:from-1.4,seed});
   }
   belt();
+  // Where much wall is left, old masons laid a course: between two rows of windows, and over the highest one under the cornice.
+  if (side || adobe) return;
+  const course=(y,d)=>box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,y,y+.14,0,d,f.trim,STONE,'bd');
+  if (fh-h>GAP) for (let j=1;j<n;j++) course(from+j*fh-.07,.06);
+  if (/bracket|pier|stonefront/.test(f.look) && top-y1+(fh-h)*.55>OVER) course(top-1.62,.07);
 }
 
 /** What ends the wall against the sky. */

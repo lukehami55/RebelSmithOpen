@@ -6,7 +6,7 @@ import {shopOpening} from './storefront.js';
 import {generateBuildings} from './index.js';
 import {planBuildings} from './plan.js';
 import {longCover} from './long-cover.js';
-import {mainstreetMass} from './mainstreet.js';
+import {mainstreetMass,upperWindow} from './mainstreet.js';
 import {frame} from './poly.js';
 import {regionAt} from '../../core/region.js';
 
@@ -179,4 +179,30 @@ test('the count of floors reaches the rows of windows and nothing else',()=>{
   // What is chosen for a front (kind, look, colour, corner, sign, height) may not ask for that count: only these two files read it.
   const dir=new URL('./',import.meta.url),readers=readdirSync(dir).filter(f=>f.endsWith('.js') && !f.endsWith('.test.js') && /massing\??\.floors/.test(readFileSync(new URL(f,dir),'utf8')));
   assert.deepEqual(readers.sort(),['mainstreet.js','structure.js']);
+});
+
+test('a high upper floor has high windows under arched heads, plain ones as before, and a course of stone in the wall that is left',()=>{
+  const of=(look,lintel,fh,o)=>{const q=upperWindow({look,lintel},fh,o);return [+q.h.toFixed(2),q.head];};
+  // Floors of common height stay as they were, whatever the head.
+  assert.deepEqual(of('bracket','arch',3.5),[1.95,'arch']);assert.deepEqual(of('pier','stone',2.4),[1.65,'stone']);assert.deepEqual(of('bracket','flat',3.5),[1.95,null]);
+  assert.deepEqual(of('bracket','arch',4),[2.48,'arch']);assert.deepEqual(of('bracket','arch',6.5),[2.6,'arch']);
+  assert.deepEqual(of('bracket','flat',4.4),[2.6,'arch'],'no bare hole under a bracketed cornice');
+  for (const look of ['pier','plain','modern','stonefront']) assert.equal(of(look,'arch',5)[0],1.95,look);
+  assert.equal(of('pier','stone',5,{broad:true})[0],1.65);assert.equal(of('bracket','arch',3.6,{gallery:true})[0],2.48);assert.equal(of('adobe','flat',5)[0],1.2);
+  // Built: the highest glass upstairs of four shops, and the long thin stones across their street walls.
+  const upstairs=(id,height)=>{
+    const t=town(id,{height,levels:2}),g=generateBuildings(t),H=new Set(),C=new Set();assert.deepEqual(g.meta.errors,[]);
+    for (const m of g.meshes) if (m.material==='bldgOpening') for (let k=0,p=m.position;k+11<p.length;k+=12) {
+      const y=[1,4,7,10].map(n=>p[k+n]),z=[2,5,8,11].map(n=>p[k+n]),lo=Math.min(...y),h=Math.max(...y)-lo;
+      if (lo>104 && Math.min(...z)>-.3 && h>1.5) H.add(+h.toFixed(2));
+    }
+    for (const m of g.meshes) if (m.material==='bldgTrim') for (let k=0,p=m.position;k+11<p.length;k+=12) {
+      const [x,y,z]=[0,1,2].map(a=>[0,3,6,9].map(n=>p[k+n+a])),r=v=>Math.max(...v)-Math.min(...v);
+      if (Math.abs(r(y)-.14)<.005 && r(x)>4 && r(z)<.01 && Math.min(...z)>0) C.add(`${Math.round(x[0])} ${Math.min(...y).toFixed(1)}`);
+    }
+    return [Math.max(0,...H),C.size];
+  };
+  let more=0,courses=0;
+  for (const id of IDS.slice(0,8)) {const [low,a]=upstairs(id,8.2),[high,b]=upstairs(id,11.5);assert.ok(low<2.2 && high<2.75,`${id} ${low} ${high}`);if (high>low+.3) more++;if (b>a) courses++;}
+  assert.ok(more>3,`${more} of 8 blocks with higher windows`);assert.ok(courses>5,`${courses} of 8 with more courses`);
 });
