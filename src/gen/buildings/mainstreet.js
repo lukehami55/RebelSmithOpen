@@ -462,8 +462,8 @@ function livedIn(p,f,{i,open,gallery,primary}) {
   const biome=p.f.region?.biome,u=(p.seed*31+i*47)%100;
   return {units:u%10<5 && !/^(california|northwest|hawaii|mountain)$/.test(biome),escape:primary!==false && open>2.5 && u<({northeast:45,midwest:9}[biome] ?? 0)};
 }
-// Rules of the upper wall, read off photographs (36 fronts of known height set them, 54 of other towns tested them), m.
-const TALL=3.9,GAP=1.5,OVER=2.2;
+// A storey from which on the upper wall is laid out as a high one, read off photographs (36 fronts of known height set it, 54 of other towns tested it), m.
+const TALL=3.9;
 /** What a storey fh high asks of its windows: a high one under arched or hooded heads has high windows, a plain one has a plain
  * window and more wall. -> {h, head}: the height of the glass, and the head over it (a high old front has one, never a bare hole). */
 export function upperWindow(f,fh,{broad=false,gallery=false}={}) {
@@ -512,11 +512,11 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
     fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+(fh-h)*.45,foot:from-1.4,seed});
   }
   belt();
-  // Where much wall is left, old masons laid a course: between two rows of windows, and over the highest one under the cornice.
-  if (side || adobe) return;
+  // High storeys leave much wall, and old masons laid a course in it: between two rows of windows, and over the highest one under the cornice.
+  if (side || adobe || fh<=TALL) return;
   const course=(y,d)=>box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,y,y+.14,0,d,f.trim,STONE,'bd');
-  if (fh-h>GAP) for (let j=1;j<n;j++) course(from+j*fh-.07,.06);
-  if (/bracket|pier|stonefront/.test(f.look) && top-y1+(fh-h)*.55>OVER) course(top-1.62,.07);
+  for (let j=1;j<n;j++) course(from+j*fh-.07,.06);
+  if (/bracket|pier|stonefront/.test(f.look) && top-y1+(fh-h)*.55>2) course(top-1.62,.07);
 }
 
 /** What ends the wall against the sky. */
