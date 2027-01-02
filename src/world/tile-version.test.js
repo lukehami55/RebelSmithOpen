@@ -19,7 +19,7 @@ test('a saved tile outlives a change it could not have come from, and no other',
   assert.equal(await edited('src/world/worker.js',s=>s+'\n// a remark\n'),now);
   assert.equal(await edited('src/world/arrival.js',s=>s+'\nexport const onlyForThePage=()=>1;'),now);
   // What makes a tile, near or far down, what reads its sources, what stores it, and a package it leans on.
-  for (const file of ['src/world/worker.js','src/gen/ground/raster.js','src/core/rng.js','src/data/net-queue.js','src/data/disk-lru.js','src/world/tile-writer.js','node_modules/earcut/src/earcut.js'])
+  for (const file of ['src/world/worker.js','src/gen/ground/raster.js','src/gen/horizon.js','src/gen/buildings/far-face.js','src/core/rng.js','src/data/net-queue.js','src/data/disk-lru.js','src/world/tile-writer.js','node_modules/earcut/src/earcut.js'])
     assert.notEqual(await edited(file,add),now,file);
 });
 

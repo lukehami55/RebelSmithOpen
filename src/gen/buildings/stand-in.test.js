@@ -55,3 +55,18 @@ test('blocks are drawn in their looks: colours, ridge and hipped ends, every fac
   }
   assert.ok(blocks([b],flat,{centerLat:41,centerLon:-88})[0].position.length>0,'without looks as before');
 });
+
+test('a patch made in haste asks only about what stands tall and close to it, and is told the same as the fine one',()=>{
+  const town=()=>{
+    const far=patch(1024),{buildings,places}=far.vectors,put=(id,x,z,w,d,height,kind='')=>buildings.push({id,outer:[[x,z],[x+w,z],[x+w,z+d],[x,z+d]],holes:[],box:[x,z,x+w,z+d],area:w*d,part:false,height,minHeight:0,levels:0,kind});
+    for (let i=0;i<5;i++) put(`tower ${i}`,420+i*70,300,34,30,24+i*17,['office','apartments','hotel','commercial',''][i]);
+    for (let i=0;i<8;i++) put(`shop ${i}`,420+i*40,350,22,18,5,'retail');
+    places.push({name:'Inn',category:'hotel',confidence:.9,x:577,z:315},{name:'Far off',category:'hotel',confidence:.9,x:60,z:900});
+    return far;
+  };
+  const tall=b=>b.height>=14,fine=standIns(town(),[0,0,1024,1024],flat),quick=standIns(town(),[0,0,1024,1024],flat,tall);
+  assert.ok([0,1,2,3,4].every(i=>quick.has(`tower ${i}`)),'every tower');
+  assert.ok(![...quick.keys()].some(id=>/^home/.test(id)),'the street of houses far off is left alone');
+  for (const [id,look] of quick) if (/^tower/.test(id)) assert.deepEqual(look,fine.get(id),id);
+  assert.ok([...quick.values()].some(l=>l.face),'their walls are open');
+});

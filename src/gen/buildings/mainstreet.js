@@ -31,6 +31,7 @@ import {cutFace,cornerPiece,roundCorner,openToCorner,cutTo,drawCorner,returnWall
 import {longCover,drawLongCover} from './long-cover.js';
 import {innerWalls} from './shop-steps.js';
 import {inside} from './poly.js';
+import {clearRuns,clearRows,keptClosed} from './lot-line.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
 /** parts: a roof at two heights or more (shop-steps.js), else the one there is; of: whose part each wall is. rows: the floors its windows show,
@@ -164,7 +165,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
     const second=!stands && !walk && !gallery && !p.auditorium && !shut(p,e) && (street || use==='public' || e.role==='rear' && p.corner?.includes(e.side)) && e.len>3 && open>2.5;
     if (!stands && !second) under(0,e.len,floor);
     if (p.auditorium) {hallWall(sink,p,e,frontOf(p,e,0),o);continue;}
-    if (use==='closed') {blank(sink,p,e,side,{...o,open:0});continue;}
+    if (use==='closed') {blank(sink,p,e,side,{...o,open:0,ctx});continue;}
     if (gallery && open>2.5) {
       buildGallery(sink,e,gallery,tile,frontOf(p,e,0));
       o.gallery=gallery;
@@ -174,7 +175,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
       for (let i=0;i<n;i++) facade(sink,p,e,row[i].start,row[i].end,frontOf(p,e,o.gallery || e.role!=='front'?0:i),{...o,n,i,unit:row[i],walk,primary:e===main || walk || busySide(p,e) || slant,edges});
     } else if (second) round(sink,p,e,frontOf(p,e,0),o,cornerShop.get(e.i));
     else if (open>2.5 && wharfWall(sink,p,e,tile,{floor,top,seed,colour:side.colour,code:side.code})) continue;
-    else blank(sink,p,e,side,o);
+    else blank(sink,p,e,side,{...o,ctx});
   }
   for (const q of parts) sink.colliders.push({type:'prism',ring:q.ring.map(v=>v.slice()),y0:g.lo-1,y1:q.top,kind:'building'});
 }
@@ -243,8 +244,20 @@ export function nameWalls(p,walls,cornerShop,n) {
 }
 
 /** Back and party walls. */
-function blank(sink,p,e,side,{floor,top,storeys,rows=storeys,random,seed,grade,open}) {
-  wallQuad(sink,e,0,e.len,floor,top,side.code,side.colour,seed,{top,floor});
+function blank(sink,p,e,side,{floor,top,storeys,rows=storeys,random,seed,grade,open,ctx,tile}) {
+  // Over a lower neighbour a tall wall has its windows (lot-line.js): a band of them in the shader, a plain wall about it.
+  const runs=open<2.5 && ctx?clearRuns((x,z)=>ctx.nearBuildings(x,z,1),(x,z)=>tile.height(x,z),p.id,e,{floor,top}).map(q=>({...q,band:clearRows(q.y,{floor,top,storeys,floors:rows})})).filter(q=>q.band):[];
+  const plain=(s0,s1,y0,y1)=>wallQuad(sink,e,s0,s1,y0,y1,side.code,side.colour,seed,{top,floor}),shut=runs.length>0 && keptClosed(seed,e.i);
+  let done=0;
+  if (!shut) for (const {s0,s1,band:{y0,y1,rows}} of runs) {
+    plain(done,s0+.5,floor,top);plain(s0+.5,s1-.5,floor,y0);plain(s0+.5,s1-.5,y1,top);done=s1-.5;
+    facadeQuad(sink,e,s0+.5,s1-.5,y0,y1,{floorH:(y1-y0)/rows,bay:3.4,style:side.code===WALL.brick?16:0,colour:side.colour,seed});
+  }
+  plain(done,e.len,floor,top);
+  if (shut) {
+    const {s0,s1,band:{y0,y1,rows}}=runs.reduce((a,q)=>q.s1-q.s0>a.s1-a.s0?q:a),s=s0+(s1-s0)*(seed&1?.3:.7);
+    for (let k=0;k<rows;k++) {const y=y0+(y1-y0)*(k+.5)/rows;pane(sink,e.F,s,y,.9,1.3,OPEN.hung,[.2,.19,.17],(seed+k*31)&255,.12);casing(sink,e.F,s,y,.9,1.3,{kind:'sill',colour:scale(side.colour,1.15)});}
+  }
   const exposed=side.code===WALL.brick && storeys>1 && open>2.5 && e.len>3.5;
   copingEdge(sink,e,top,exposed?mix(side.colour,[.46,.42,.36],.6):scale(side.colour,.55),exposed?{h:.17,o:.14}:undefined);
   if (e.len<3.5 || open<2.5) return;
