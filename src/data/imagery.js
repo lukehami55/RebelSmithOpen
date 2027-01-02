@@ -225,25 +225,27 @@ const wake=()=>{for (const look of [...quiet.waiting.values()]) look();};
 const heard=()=>{quiet.at=performance.now();if (quiet.sure) {quiet.sure=false;wake();}};
 export const besideFirst=(list=took)=>Math.min(BACKUP,Math.max(SILENT,2*([...list].sort((a,b)=>a-b)[list.length>>1] ?? 0)));
 export const patienceWith=(server,again)=>again || server.name===PREFERRED?PATIENCE:server.name===LAST?BACKUP:2*BACKUP;
-// At speed a photograph that will not come in time is given up for now: the mosaic's answer now is worth more. The tile made of it is
+// A photograph that will not come before the player does is given up for now: the mosaic's answer now is worth more. The tile made of it is
 // made again when there is time (tile-source.js), so what stands here does not depend on how fast one first came by.
-const waited=new Map(); // ground -> when its photograph was first asked for, so that the next tile on it does not wait as long again
-async function request(bounds,origin,size,signal,held=null) {
-  const key=`${currentVisit()}/${bounds.join()}`,now=performance.now(),began=now-(waited.get(key) ?? -Infinity)<30000?waited.get(key):now;
+const waited=new Map(); // ground -> {began: when its photograph was first asked for, at: and last}, so that the next tile on it does not wait as long again
+/** work(signal) for as long as the player leaves it. boxes(): the ground it is wanted for. Waiting for another who asks for the same photograph counts as well. */
+async function inTime(bounds,boxes,signal,work) {
+  const key=`${currentVisit()}/${bounds.join()}`,now=performance.now(),last=waited.get(key),mark=last && now-last.at<30000?last:{began:now};
   if (waited.size>200) waited.clear();
-  waited.set(key,began);
-  const until=hurried(signal,bounds,{began});
-  try {
-    const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
-    // For a tile made again only the services that should have come before the one held: they have all the time they need.
-    const list=held?.cir?SERVERS.slice(0,Math.max(1,SERVERS.findIndex(s=>s.name===held.rgb.from))):SERVERS;
-    return await turn(until.signal,bounds,()=>inOrder(list,rgb,cir,until.signal,Boolean(held),bounds));
-  }
+  waited.set(key,mark);mark.at=now;
+  const until=hurried(signal,boxes,{began:mark.began,from:0});
+  try {return await work(until.signal);}
   catch (error) {
     if (until.late) throw Object.assign(new Error('photograph too late'),{late:true});
     throw error;
   }
-  finally {until.done();}
+  finally {until.done();mark.at=performance.now();}
+}
+async function request(bounds,origin,size,signal,held=null) {
+  const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
+  // For a tile made again only the services that should have come before the one held: they have all the time they need.
+  const list=held?.cir?SERVERS.slice(0,Math.max(1,SERVERS.findIndex(s=>s.name===held.rgb.from))):SERVERS;
+  return turn(signal,bounds,()=>inOrder(list,rgb,cir,signal,Boolean(held),bounds));
 }
 /** The export requests of a block: colour at `size`, colour infrared (bands nir, red, green) at 512. */
 export function blockQueries(bbox,size) {
@@ -328,6 +330,7 @@ async function mapTile(z,x,y,signal) {
   });
 }
 
+const HURRY=5000; // ms the mosaic has where the photograph came too late: the player is at the door
 /** Basemap mosaic of any window: RGBA bytes, north up. */
 export async function basemap(bounds,origin,size,zoom,signal) {
   const [west,south,east,north]=geoBounds(bounds,origin),n=2**zoom;
@@ -367,6 +370,7 @@ export function attachPhotos(port) {
 export function servePhotos(port,source) {
   const jobs=new Map();
   port.onmessage=async ({data})=>{
+    if (data.want) {source().imagery.want(data.bx,data.bz,data.want);return;}
     if (data.cancel) {jobs.get(data.cancel)?.abort();jobs.delete(data.cancel);return;}
     // The page resets the scout and tile workers over different message ports.
     if (data.visit!==currentVisit()) {port.postMessage({id:data.id,error:'photograph from a previous visit'});return;}
@@ -397,18 +401,28 @@ export class ImagerySource {
     this.blocks=new Keep('photographs',{bytes:42e6});
     this.far=new Keep('mosaic blocks',{bytes:7e6});
     this.pending=new Map();
+    this.wanted=new Map(); // block name -> the tiles that wait for it, [w,n,e,s]
+  }
+  /** A tile waits for this block. It need not lie in it: a lot or a street is read whole, and holds up every tile it reaches. */
+  want(bx,bz,box) {
+    const key=`${bx},${bz}`;
+    if (this.wanted.size>200) this.wanted.clear();
+    if (!this.wanted.has(key)) this.wanted.set(key,[]);
+    this.wanted.get(key).push(box);
   }
 
   /**
    * One aligned 512 m block: {bounds,size,rgb (RGBA bytes),cir (RGBA bytes: nir,red,green)}, or null where this visit has neither
    * photograph nor mosaic. What a block shows is
    * settled once for all workers (imagery-store.js): two tiles never read two photographs of one place. standin: a service that should
-   * have been read before this one did not answer. again (a tile made again): such a block is asked for once more.
+   * have been read before this one did not answer. again (a tile made again): such a block is asked for once more,
+   * and has all the time it needs. box: the tile it is for; when the player is about to reach that, it is made without (late).
    */
-  async block(bx,bz,origin,signal,{size=1024,again=false}={}) {
+  async block(bx,bz,origin,signal,{size=1024,again=false,box=null}={}) {
     const key=`${bx},${bz}`,name=pairName(bx,bz,origin,size),memo=`${currentVisit()}/${name}`;
-    if (this.blocks.has(memo) && !(again && this.blocks.get(memo).standin)) return this.blocks.get(memo);
+    if (this.blocks.has(memo) && !(again && this.blocks.get(memo).standin)) {this.wanted.delete(key);return this.blocks.get(memo);}
     const read=again?`${memo} again`:memo;
+    if (box && !again) {if (reader && size===1024) reader.postMessage({want:box,bx,bz});else this.want(bx,bz,box);}
     if (reader && size===1024) return sharedRead(this.pending,read,signal,async shared=>{
       const t0=performance.now(),result=await fromReader(bx,bz,origin,shared,again);
       if (!result) return null;
@@ -419,7 +433,8 @@ export class ImagerySource {
     return sharedRead(this.pending,read,signal,async shared=>{
       const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD],t0=performance.now();
       let late=false;
-      const {rgb,cir,stamp,sure=false}=await agreedPair(name,PREFERRED,held=>request(bounds,origin,size,shared,held),shared,error=>!error.late,{again})
+      const ask=signal=>agreedPair(name,PREFERRED,held=>request(bounds,origin,size,signal,held),signal,()=>true,{again});
+      const {rgb,cir,stamp,sure=false}=await (again?ask(shared):inTime(bounds,()=>this.wanted.get(key) ?? [bounds],shared,ask).finally(()=>this.wanted.delete(key)))
         .catch(error=>{if (!error.late) throw error;late=true;return {rgb:null,cir:null};});
       shared.throwIfAborted();
       const t1=performance.now();
@@ -428,7 +443,8 @@ export class ImagerySource {
       const source=colour?infrared?'naip':'naip without infrared':'basemap';
       if (!colour) {
         // Without either the tile is made on the defaults: for good where there is no picture (null), else until one comes.
-        colour=await agreedMosaic(`${name},mosaic,${size}`,()=>basemap(bounds,origin,size,16,shared),shared);
+        const soon=late?AbortSignal.any([shared,AbortSignal.timeout(HURRY)]):shared;
+        colour=await agreedMosaic(`${name},mosaic,${size}`,()=>basemap(bounds,origin,size,16,soon),shared);
         if (colour===UNKNOWN || !colour && !sure) throw new Error('neither photograph nor mosaic answered');
         if (!colour) return null;
         infrared=null;
@@ -454,7 +470,7 @@ export class ImagerySource {
   /** Fetches a block's photographs into the shared store, and reads nothing: they will be there when a tile asks. */
   async prepare(bx,bz,origin,signal,size=1024) {
     const bounds=[bx*BLOCK-BLOCK_PAD,bz*BLOCK-BLOCK_PAD,(bx+1)*BLOCK+BLOCK_PAD,(bz+1)*BLOCK+BLOCK_PAD];
-    await agreedPair(pairName(bx,bz,origin,size),PREFERRED,()=>request(bounds,origin,size,signal),signal,()=>false).catch(error=>{if (!error.late) throw error;});
+    await inTime(bounds,()=>this.wanted.get(`${bx},${bz}`) ?? [bounds],signal,until=>agreedPair(pairName(bx,bz,origin,size),PREFERRED,()=>request(bounds,origin,size,until),until,()=>false)).catch(error=>{if (!error.late) throw error;});
   }
 
   /** One aligned 1024 m block of the cached national mosaic at 4 m a pixel: {key,bounds,size,rgb}, or null where this visit goes without it. */

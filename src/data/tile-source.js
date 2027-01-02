@@ -80,7 +80,7 @@ export class TileSource {
       netHint(this.imagery.geoOf(bx,bz,origin),geo);
       // Imagery is evidence only: a block that cannot be had is no reason to fail the tile (rules 2 and 3).
       // null: there is none; thrown: unsettled, so the tile is made again out of sight.
-      const job=this.imagery.block(bx,bz,origin,signal,{again}).catch(()=>{signal.throwIfAborted();lost.add(key);return null;});
+      const job=this.imagery.block(bx,bz,origin,signal,{again,box:bounds}).catch(()=>{signal.throwIfAborted();lost.add(key);return null;});
       job.catch(()=>{}); // a cancelled tile may never await it
       blocks.set(key,job);
     };

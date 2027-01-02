@@ -13,7 +13,7 @@ const HELD=7,CLOSE=2; // better tiles kept in hand at once, and of these the one
 /** Marks of a tile that lacks nothing one could see: it stands on the next service's photographs, or the catalogue did not tell their year. */
 const whole=d=>/^photographs: stand-in( \d+)?$/.test(d) || d==='photo dates';
 /** Made without the table of homes, the 1 m survey, the lanes of its streets or any sharp photograph: its houses, walls or streets are of other kinds than they will be, and the player may be on the way to them. */
-const other=tile=>tile.degraded.some(d=>d==='homes table' || d==='1 m survey' || d==='road facts' || /^photographs: .*(none|mosaic)/.test(d));
+const other=tile=>tile.degraded.some(d=>d==='homes table' || d==='1 m survey' || d==='road facts' || /^photographs: .*(none|mosaic|hurry)/.test(d));
 const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),STILL={x:0,y:1,z:0};
 /** Is nothing of these buffers, nor of the shadows they throw, in the picture? light: the way to the sun. */
 export function unseen(camera,bounds,packets,light=STILL) {

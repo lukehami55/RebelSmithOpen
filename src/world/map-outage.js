@@ -7,7 +7,8 @@ export const mapless=tile=>(tile.degraded ?? []).some(t=>MAP.test(t));
 const source=text=>text.split(': ')[0];
 // Another photograph in the place of the right one is less of a loss than one without infrared, that less than the blurred mosaic, and that
 // less than none; each block of them counts (data/tile-source.js photosOwed), so one right photograph of four is worth having.
-const LOSS={'stand-in':1,'no infrared':1.5,mosaic:1.75};
+// In a hurry is the mosaic too, taken because the player was there before the photograph.
+const LOSS={'stand-in':1,'no infrared':1.5,mosaic:1.75,'in a hurry':1.75};
 const owed=kinds=>kinds.split(', ').reduce((n,t)=>{const [,kind,count]=t.match(/^(.*?)(?: (\d+))?$/);return n+(LOSS[kind] ?? 2)*(count ?? 1);},0);
 // The year of a photograph is next to nothing, and only a tile that has photographs can lack it: the mosaic's never does.
 const YEAR='photo dates',loss=list=>list.reduce((n,t)=>n+(t.startsWith('photographs: ')?owed(t.slice(13)):t===YEAR?.1:2),0);
