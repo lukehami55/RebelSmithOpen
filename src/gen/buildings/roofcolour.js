@@ -14,6 +14,12 @@ export function paintOf({cool,hue,colour}) {
   return nearest(list?list.map(rgb):ROOFS.seam,colour);
 }
 
+/**
+ * The paint of a roof from its tint, where more than `share` of it has one colour, or null. A cool tint alone is no paint: dark grey membranes, solar panels and
+ * any roof in the shade look blue from above. On a flat roof only what is surely paint counts; on a slope a light one may be faded metal.
+ */
+export const paintSeen=(tint,share,flat=true)=>tint?.share>share && (!tint.cool || tint.sure || !flat && Math.max(...tint.colour)>=.24)?paintOf(tint):null;
+
 // Roofs around are mostly grey: what they share is light, not paint. Gains per channel.
 const shades=new WeakMap();
 function castOf(tile,box) {
