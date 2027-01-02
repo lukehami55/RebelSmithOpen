@@ -5,6 +5,7 @@ import {fromRing,offset,polygonRegion,subtract,toPolygons,union} from '../ground
 import {cap,ringEdges,rooftopUnits} from './flat.js';
 import {box} from './mesh.js';
 import {FINISH,ROOF,luminance,roofSample,scale} from './style.js';
+import {bestShift,zoneReader} from './photozone.js';
 import {rng} from '../../core/rng.js';
 
 const middle=ys=>ys.sort((a,b)=>a-b)[ys.length>>1],mean=(l,f)=>l.reduce((t,q)=>t+Math.min(6,Math.abs(f(q))),0)/l.length;
@@ -68,12 +69,40 @@ export function deckSeen(p) {
   return out;
 }
 
-/** Whether the photograph bears out the deck roof the heights show: its middle clearly lighter or darker than the slopes. Without a photograph, or under trees, it does not. */
+const laid=new WeakMap();
+/**
+ * Where the photograph has the middle and the slopes of a deck roof: {dx, dz, wide, sure}: the place where five plain colours, a middle and four sides, leave the
+ * least unexplained (photozone.js). sure: that is far less than four sides without a middle leave, as a hip has them.
+ */
+export function deckLaid(p,tile) {
+  const seen=deckSeen(p),im=tile.imagery,{ring,frame}=p.reg;
+  if (!seen || !im) return null;
+  const c=p.obs.cells;
+  if (laid.get(c)?.im===im) return laid.get(c).out;
+  const [x0,z0,x1,z1]=p.b.box,closed=[...ring,ring[0]],step=Math.max(1,Math.sqrt(p.f.area/420)),at=[];
+  for (let x=x0+step/2;x<x1;x+=step) for (let z=z0+step/2;z<z1;z+=step) if (inside(x,z,ring)) {
+    const q=nearestOnLine(x,z,closed),[u,v]=frame.localDir(q.x-x,q.z-z);
+    if (q.d>.5) at.push([x,z,q.d,Math.abs(u)>Math.abs(v)?u>0?0:2:v>0?1:3]);
+  }
+  // Within half a metre of the edge between them nothing is read.
+  const reader=zoneReader(im,at),widths=[.6,.8,1,1.2,1.4].map(f=>seen.wide*f),need=[0,0,0,0,Math.max(8,at.length*.1)];
+  const deck=bestShift(reader,widths.map(w=>[q=>Math.abs(q[2]-w)<.4?-1:q[2]>w?4:q[3],need])),hip=bestShift(reader,[[q=>q[3]]]);
+  const out=deck && hip?{dx:deck.dx,dz:deck.dz,wide:widths[deck.way],sure:deck.off<hip.off*.8 && hip.off-deck.off>5}:null;
+  laid.set(c,{im,out});
+  return out;
+}
+
+/** The places of a deck roof on the photograph: {ring, box, slope(x, z), middle(x, z)}, at the outline itself where the picture does not tell better. */
+export function deckZones(p,tile) {
+  const seen=deckSeen(p),q=deckLaid(p,tile),{dx,dz,wide}=q?.sure?q:{dx:0,dz:0,wide:seen.wide},ring=dx || dz?p.reg.ring.map(([x,z])=>[x+dx,z+dz]):p.reg.ring,[x0,z0,x1,z1]=p.b.box,on=at=>(x,z)=>inside(x,z,ring) && at(edgeDistance(x,z,ring));
+  return {ring,box:[x0+dx,z0+dz,x1+dx,z1+dz],slope:on(d=>d>.7 && d<wide*.8),middle:on(d=>d>wide+.6)};
+}
+
+/** Whether the photograph bears out the deck roof the heights show: a middle of another colour than the slopes, or clearly lighter or darker. Without a photograph, or under trees, it does not. */
 export function deckShown(p,tile) {
-  const seen=deckSeen(p),{ring}=p.reg;
-  if (!seen) return false;
-  const tone=at=>roofSample(tile,ring,(x,z)=>inside(x,z,ring) && at(edgeDistance(x,z,ring)),p.b.box),a=tone(d=>d>seen.wide+.6),b=tone(d=>d>.7 && d<seen.wide*.8);
-  return Boolean(a && b) && Math.abs(Math.log(luminance(a)/luminance(b)))>.2;
+  if (!deckSeen(p)) return false;
+  const {ring,box,slope,middle:mid}=deckZones(p,tile),a=roofSample(tile,ring,mid,box),b=roofSample(tile,ring,slope,box);
+  return Boolean(a && b) && (Boolean(deckLaid(p,tile)?.sure) || Math.abs(Math.log(luminance(a)/luminance(b)))>.2);
 }
 
 /**
@@ -115,12 +144,16 @@ export function emitDeck(sink,p,floor,solids) {
   if (!on) return;
   const y=decks[0].eave+decks[0].deck;
   for (const s of solids) if (s.type!=='deck' && s.walls && !s.decor && heightAt(s,...mid(s))>y+.3) on=subtract(on,offset(polygonRegion([{outer:s.poly,holes:[]}]),.1,{round:false}));
-  const f=p.reg.frame,world=r=>fromRing(r).map(q=>f.world(...q)),tone=p.deckTone ?? [.66,.65,.62],rim=scale(p.style.roof,.9),T=sink.buf('bldgTrim');
+  const f=p.reg.frame,world=r=>fromRing(r).map(q=>f.world(...q)),tone=p.deckTone ?? [.66,.65,.62],rim=scale(p.style.roof,.9);
   for (const q of toPolygons(on)) {
     const ring=world(q.outer),holes=q.holes.map(world);
-    cap(sink.buf('bldgRoof'),ring,holes,floor+y,tone,[ROOF.membrane*256+p.seed],true,f);
-    for (const r of [ring,...holes]) for (const e of ringEdges(r)) box(T,e.F,-.1,e.len+.1,floor+y-.15,floor+y+.32,-.14,.14,rim,[FINISH.metal,0],'d');
+    levelTop(sink,p,ring,holes,floor+y,tone,rim,FINISH.metal);
     rooftopUnits(sink,p,ring,floor+y,rng((p.seed^0x2d3c)>>>0),{per:330,max:6,size:.8,holes});
   }
+}
+/** One level roof behind a low rim. */
+export function levelTop(sink,p,ring,holes,y,tone,rim,finish) {
+  cap(sink.buf('bldgRoof'),ring,holes,y,tone,[ROOF.membrane*256+p.seed],true,p.reg.frame);
+  for (const r of [ring,...holes]) for (const e of ringEdges(r)) box(sink.buf('bldgTrim'),e.F,-.1,e.len+.1,y-.15,y+.32,-.14,.14,rim,[finish,0],'d');
 }
 const mid=s=>{const a=(s.rect[0]+s.rect[2])/2,b=(s.rect[1]+s.rect[3])/2;return [a*s.cos-b*s.sin,a*s.sin+b*s.cos];};

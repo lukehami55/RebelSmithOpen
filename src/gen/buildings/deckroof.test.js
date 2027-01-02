@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deckSeen,deckShown,decked,emitDeck} from './deckroof.js';
+import {deckLaid,deckSeen,deckShown,deckZones,decked,emitDeck} from './deckroof.js';
 import {deckHall,hallRoof,measuredPitch,notArched,pitchRefused} from './massroof.js';
 import {heightAt,solid,within} from './roof.js';
 import {frame} from './poly.js';
@@ -72,4 +72,15 @@ test('the photograph has to show the level middle as well',()=>{
   assert.equal(deckShown(p,tile(()=>120)),false,'one colour all over');
   assert.equal(deckShown(p,tile(null)),false,'no photograph');
   assert.equal(deckHall(p),true);assert.equal(deckHall({...p,obs:{...p.obs,noDeck:true}}),false);
+});
+
+test('a roof pictured beside its outline is read where the picture has it',()=>{
+  const p=hall(slopes),grey=[110,112,116],red=[176,96,84],lawn=[96,120,80];
+  p.b.box=p.reg.box;
+  const tile={imagery:{color:(x,z,out=[])=>{const d=Math.min(20-Math.abs(x-4),10-Math.abs(z+3)),c=d<0?lawn:d<4?grey:red;for (let k=0;k<3;k++) out[k]=c[k];return out;}}};
+  const q=deckLaid(p,tile),zone=deckZones(p,tile),all=at=>{const s=new Set();for (let x=-26;x<30;x+=.5) for (let z=-18;z<16;z+=.5) if (at(x,z)) s.add(tile.imagery.color(x,z).join());return [...s];};
+  assert.ok(q.sure && Math.abs(q.dx-4)<=1 && Math.abs(q.dz+3)<=1,JSON.stringify(q));
+  assert.deepEqual(all(zone.middle),[red.join()]);
+  assert.deepEqual(all(zone.slope),[grey.join()]);
+  assert.equal(deckShown(p,tile),true);
 });
