@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import {driveImage,fitRows,rowRead} from './row-fit.js';
 import {curvedStretches} from './arcs.js';
 import {edgeRows,wallRows} from './edges.js';
+import {lotsAbout} from './whole.js';
 import {paintLot} from './paint.js';
 import {backFittedRows} from './backing.js';
 import {fitCaps} from './lay-grid.js';
 import {collide,corners} from './stalls.js';
 import {areaOf,intersect,rectRegion} from '../clip.js';
 
+const none=()=>lotsAbout({},[0,0,0,0],0);
 const frame=t=>({x:t,z:0,ux:1,uz:0,nx:0,nz:1}),base={L:128,ndvi:-.12};
 
 test('a row cap closes only the unoccupied half of a double row',()=>{
@@ -72,7 +74,7 @@ test('a shaded row stops at the last visible car and never bridges a blocked app
       if (rear && Math.abs(x-99.36)<1 && z<105) return x<99.36?75:155;
       return far && Math.abs(x-96.6)<1?168:100;
     },(x,z)=>x>=78 && z>103);
-    return edgeRows([road],road.box,()=>false,im)[0].rows[0].stalls.at(-1).x;
+    return edgeRows([road],road.box,none,im)[0].rows[0].stalls.at(-1).x;
   }
   assert.ok(Math.abs(end()-96.6)<.1);
   assert.ok(Math.abs(end({rear:true})-99.36)<.1);
@@ -133,12 +135,16 @@ test('curvature requires a sustained turn, not a corner or a reversing wiggle',(
 test('same drive, same photo blocks, same stalls across a tile boundary',()=>{
   const im=sample((x,z)=>Math.abs(z-106.5)<2.4 && dist(x,2.76)<.9?80:128);
   const road={id:'seam',box:[210,100,310,100],points:[[210,100],[310,100]],cls:'service'};
-  const left=edgeRows([road],[0,0,256,256],()=>false,im);
+  const left=edgeRows([road],[0,0,256,256],none,im);
   assert.ok(left.some(f=>f.rows.some(r=>r.stalls.length>20)));
-  assert.deepEqual(left,edgeRows([road],[256,0,512,256],()=>false,im));
+  assert.deepEqual(left,edgeRows([road],[256,0,512,256],none,im));
+  // A mapped lot over the same drive has rows of its own: what was read without it is not what stands for it, whichever tile comes first.
+  const lot={id:'l',box:[200,90,320,125],outer:[[200,90],[320,90],[320,125],[200,125]],holes:[]},about=(box,reach)=>lotsAbout({parkingFar:[lot]},box,reach);
+  assert.deepEqual(edgeRows([road],road.box,about,im).filter(f=>f.rows.some(r=>r.stalls.some(p=>p.z>100))),[]);
+  assert.deepEqual(left,edgeRows([road],road.box,none,im));
   assert.equal(driveImage(road.box,im).color(520,110),null);
   assert.equal(driveImage([480,90,520,110],im),null);
-  assert.deepEqual(edgeRows([road],road.box,()=>false,null),[]);
+  assert.deepEqual(edgeRows([road],road.box,none,null),[]);
   assert.deepEqual(wallRows([],[],road.box,()=>false,null),[]);
 });
 

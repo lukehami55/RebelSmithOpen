@@ -12,7 +12,7 @@ import {readEvidence} from '../evidence.js';
 import {dressForecourt,dressLane,planService} from './service.js';
 import {planExits,planFireLanes} from './marks.js';
 import {rigLots} from './trucks.js';
-import {mappedLots,seenLots} from './whole.js';
+import {lotsAbout,mappedLots,seenLots} from './whole.js';
 import {AISLE as GRID_AISLE,PITCH as GRID_PITCH,insideAny,planGrid,spanOf,outlineAxis} from './grid.js';
 import {occupied,parkedAt} from './read-lot.js';
 import {PIECE,aisleGroups,canopyRows,driveRows,stripedRun} from './loose.js';
@@ -367,9 +367,9 @@ function layLots(tile,{open,blocked,anyPaving,stand=open,standAny=anyPaving,regi
   const inFitted=(x,z)=>reserved.some(x,z,5,q=>Math.hypot(q.x-x,q.z-z)<4.6);
   const groups=aisleGroups(tile.vectors.roads,tile.padded,inMapped,tile.imagery,tile.lidar?.vehicles,tile.bounds);
   const layFitted=()=>{
-    const args=[tile.vectors.roads,tile.padded,inMapped,tile.imagery];
-    const curves=arcFamilies(...args),edges=edgeRows(...args);
-    edges.push(...wallRows(solid,...args));
+    const {roads}=tile.vectors,{padded,imagery}=tile,about=(box,reach)=>lotsAbout(tile.vectors,box,reach);
+    const curves=arcFamilies(roads,padded,about,imagery),edges=edgeRows(roads,padded,about,imagery);
+    edges.push(...wallRows(solid,roads,padded,inMapped,imagery));
     for (const {key,grid,u0,u1} of groups) {
       const h=grid.halves;
       if (grid.strength || !h.some((q,i)=>i && q.v0-h[i-1].v1>9)) continue;

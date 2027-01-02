@@ -11,9 +11,9 @@ const BOUNDLESS=3000; // the ground's buffers claim every height (gen/ground/mes
 const HELD=7,CLOSE=2; // better tiles kept in hand at once, and of these the ones that stand where the eye is and may wait long
 
 /** Marks of a tile that lacks nothing one could see: it stands on the next service's photographs, or the catalogue did not tell their year. */
-const WHOLE=new Set(['photographs: stand-in','photo dates']);
-/** Made without the table of homes or the 1 m survey: its houses are of other kinds than they will be, its walls are banks, and the player may be on the way to them. */
-const other=tile=>tile.degraded.some(d=>d==='homes table' || d==='1 m survey');
+const whole=d=>/^photographs: stand-in( \d+)?$/.test(d) || d==='photo dates';
+/** Made without the table of homes, the 1 m survey, the lanes of its streets or any sharp photograph: its houses, walls or streets are of other kinds than they will be, and the player may be on the way to them. */
+const other=tile=>tile.degraded.some(d=>d==='homes table' || d==='1 m survey' || d==='road facts' || /^photographs: .*(none|mosaic)/.test(d));
 const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),STILL={x:0,y:1,z:0};
 /** Is nothing of these buffers, nor of the shadows they throw, in the picture? light: the way to the sun. */
 export function unseen(camera,bounds,packets,light=STILL) {
@@ -57,7 +57,7 @@ export class Mender {
 
   /** Is there something that may still come if it is waited for behind the loading screen? Until the first try that finds nothing new.
    *  A whole photograph of the next service is no such thing: the first one is silent, and its answer would be waited for in vain. */
-  get hopeful() {return !this.count.failed && [...this.world.tiles.values()].some(t=>t.degraded.some(d=>!WHOLE.has(d)) && !mapless(t) && !t.rest);}
+  get hopeful() {return !this.count.failed && [...this.world.tiles.values()].some(t=>t.degraded.some(d=>!whole(d)) && !mapless(t) && !t.rest);}
 
   /** Each frame. */
   update(now=performance.now()) {

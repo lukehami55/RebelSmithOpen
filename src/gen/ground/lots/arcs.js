@@ -35,12 +35,12 @@ export function curvedStretches(points) {
 const segDist=(segs,x,z)=>{let d=Infinity;for (const [a,b] of segs) {const dx=b[0]-a[0],dz=b[1]-a[1],l=dx*dx+dz*dz || 1,t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/l));d=Math.min(d,Math.hypot(a[0]+dx*t-x,a[1]+dz*t-z));}return d;};
 
 /**
- * Concentric families along the curving drives near a window. roads: tile.vectors.roads; padded: the window; inLot(x,z):
- * inside a mapped lot (whole in every tile: lots/whole.js mappedLots); imagery: tile.imagery.
+ * Concentric families along the curving drives near a window. roads: tile.vectors.roads; padded: the window; about(box, reach):
+ * the mapped lots there (lots/whole.js lotsAbout); imagery: tile.imagery.
  * -> [{key, C:[x,z], score, straight, rows:[{r0, r1, head, stalls}]}], best first. Stalls are in world metres in the game's
  * stall frame (x, z, fx, fz toward the head, ux, uz along the row, pitch, depth).
  */
-export function arcFamilies(roads,padded,inLot,imagery) {
+export function arcFamilies(roads,padded,about,imagery) {
   if (!imagery?.blocks) return [];
   const out=[];
   for (const r of roads ?? []) {
@@ -50,9 +50,10 @@ export function arcFamilies(roads,padded,inLot,imagery) {
     // The photograph this tile holds for the drive (its blocks, 12 m round it): the family is read inside them only.
     const image=driveImage(b,imagery);
     if (!image) continue;
+    const {key:lots,inLot}=about(b,REACH+STEP);
     for (const q of curvedStretches(r.points)) {
       const key=`a:${r.id ?? r.points[0].join(',')}:${Math.round(q.points[0][0])},${Math.round(q.points[0][1])}`;
-      const id=key+'|'+image.signature+'|'+q.points.join(';');
+      const id=key+'|'+image.signature+'|'+lots+'|'+q.points.join(';');
       if (!memo.has(id)) {
         memo.set(id,family(q,image,(x,z)=>!inLot(x,z)));
         if (memo.size>64) memo.delete(memo.keys().next().value);

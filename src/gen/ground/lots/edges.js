@@ -69,7 +69,7 @@ export function accessibleBank([[x,z],[a,b],[c,d]],image) {
   return {stalls,score:1,pairedAccess:true};
 }
 
-export function edgeRows(roads,padded,inLot,photo) {
+export function edgeRows(roads,padded,about,photo) {
   const out=[];
   if (!photo?.blocks) return out;
   for (const r of roads ?? []) {
@@ -78,7 +78,7 @@ export function edgeRows(roads,padded,inLot,photo) {
     if (w>padded[2]+16 || e<padded[0]-16 || n>padded[3]+16 || s<padded[1]-16 || e-w>420 || s-n>420) continue;
     const imagery=driveImage(r.box,photo);
     if (!imagery) continue;
-    const id=[r.id,imagery.signature,r.points.join(';')].join('|');
+    const {key,inLot}=about(r.box,40),id=[r.id,imagery.signature,key,r.points.join(';')].join('|');
     if (!memo.has(id)) {
       memo.set(id,alongDrive(r,inLot,imagery));
       if (memo.size>256) memo.delete(memo.keys().next().value);

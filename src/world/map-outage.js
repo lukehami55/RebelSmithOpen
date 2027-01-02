@@ -5,10 +5,14 @@ const MAP=/^(transportation|buildings): /;
 export const mapless=tile=>(tile.degraded ?? []).some(t=>MAP.test(t));
 
 const source=text=>text.split(': ')[0];
-// Another photograph in the place of the right one is less of a loss than one without infrared, and that less than none.
-const loss=list=>list.reduce((n,t)=>n+(/: stand-in$/.test(t)?1:/: no infrared$/.test(t)?1.5:2),0);
+// Another photograph in the place of the right one is less of a loss than one without infrared, that less than the blurred mosaic, and that
+// less than none; each block of them counts (data/tile-source.js photosOwed), so one right photograph of four is worth having.
+const LOSS={'stand-in':1,'no infrared':1.5,mosaic:1.75};
+const owed=kinds=>kinds.split(', ').reduce((n,t)=>{const [,kind,count]=t.match(/^(.*?)(?: (\d+))?$/);return n+(LOSS[kind] ?? 2)*(count ?? 1);},0);
+// The year of a photograph is next to nothing, and only a tile that has photographs can lack it: the mosaic's never does.
+const YEAR='photo dates',loss=list=>list.reduce((n,t)=>n+(t.startsWith('photographs: ')?owed(t.slice(13)):t===YEAR?.1:2),0);
 /** Does a tile made again (degraded: `now`) lack less than it did, and nothing it did not lack before? */
-export const better=(old,now)=>loss(now)<loss(old) && now.every(n=>old.some(o=>source(o)===source(n)));
+export const better=(old,now)=>loss(now)<loss(old) && now.every(n=>n===YEAR || old.some(o=>source(o)===source(n)));
 
 const PAUSE=8000; // ms between two tries
 export class MapWatch {
