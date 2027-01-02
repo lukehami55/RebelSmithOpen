@@ -24,13 +24,13 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
     el('div',{className:'card'},brand(),el('p',{className:'kicker',textContent:'Fire Brigade'}),el('h1',{id:'fire-title',textContent:'Paused'}),lead,
       el('div',{className:'row'},resume,button('Start over',onRetry),button('New place',()=>onSetup()),exitChoice()),creditsLink()));
 
-  const title=el('h1',{id:'fire-verdict'}),count=el('b'),put=el('b'),hits=el('b'),grade=el('strong'),points=el('b'),detail=el('span'),row=el('div',{className:'fire-homes big'});
+  const title=el('h1',{id:'fire-verdict'}),count=el('b'),put=el('b'),hits=el('b'),grade=el('strong'),paid=el('b',{'data-rs':''}),detail=el('span'),row=el('div',{className:'fire-homes big'});
   const stat=(value,label)=>el('div',{},value,el('span',{textContent:label}));
   const retry=button('Play again',onRetry,true),replay=button('Watch best save',onReplay),exit=button('End replay',onExitReplay),progress=el('i');
   const finish=el('section',{className:'sheet fire-end',hidden:true,role:'dialog','aria-modal':'true','aria-labelledby':title.id},
     el('div',{className:'fire-recap'},el('div',{className:'fire-mark'},brand().firstElementChild),title,row,
       el('div',{className:'fire-totals'},stat(count,'Buildings saved'),stat(put,'Fires put out'),stat(hits,'Throws that helped')),
-      el('div',{className:'fire-rating'},grade,el('div',{},points,detail)),
+      el('div',{className:'fire-rating'},grade,el('div',{},paid,detail)),
       el('div',{className:'fire-actions'},retry,replay,button('New place',()=>onSetup()),exitChoice())));
   const film=el('section',{className:'fire-film',hidden:true},el('div',{},brand().firstElementChild,el('span',{textContent:'Best save'})),exit,progress);
   const cover=el('div',{className:'fire-cover',hidden:true},brand().firstElementChild);
@@ -63,7 +63,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
       cells.forEach((c,i)=>{c.state='';c.level=-1;c.node.setAttribute('class',on?['burning','lost','saved','threatened'][i%4]:'');c.fill.setAttribute('y',on?11:24);});
       hint.textContent='';call.className='fire-call'+(on?' on bad':'');call.textContent=on?'Wind shift! Ember storm!':'';charge?.enable(false);
       if (charge) {charge.node.hidden=!on;charge.node.classList.toggle('held',on);charge.node.firstElementChild.style.setProperty('--k',on?'.6':'0');charge.node.style.transform=on?'translate(50vw,50vh)':'';}
-      if (on) hint.textContent='Embers! Wet that roof';else for (const p of pool) p.node.setAttribute('class','none');
+      if (!on) for (const p of pool) p.node.setAttribute('class','none');
     },
     reveal() {cover.hidden=true;if (!reduced()) document.getElementById('scene').animate([{opacity:0},{opacity:1}],450);},
     /** angle: the wind on the picture, clockwise from up; marks: [{x,y,left,kind,off}] in shares of the picture. */
@@ -107,7 +107,7 @@ export function createHud({hosted,onPause,onResume,onRetry,onSetup,onReplay,onEx
       row.replaceChildren(...own.map(c=>c.node));paint(own,true);
       count.textContent=`${tally.saved} of ${tally.of}`;put.textContent=stats.killed+stats.embers;hits.textContent=`${rating.accuracy}%`;
       grade.textContent=rating.grade;grade.setAttribute('aria-label','Grade '+rating.grade);
-      points.textContent=rating.points.toLocaleString('en-US')+' points';
+      paid.textContent=''; // the launcher writes in what it pays for this round; without one there is nothing to say
       detail.textContent=verdict.detail;
       replay.hidden=!can;finish.hidden=false;retry.focus({preventScroll:true});
     },

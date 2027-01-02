@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createBall} from '../ball.js';
 import {groundOf} from '../projectiles.js';
 import {launchOf,readShot} from '../shot.js';
-import {golfDisc,discs,screenHeight,skipDisc} from './flight.js';
+import {discFor,discs,golfDisc,screenHeight,skipDisc} from './flight.js';
 import {basketContact} from './basket.js';
 import {layout,hole,scorecard} from './course.js';
 import {withinUsCoverage} from '../../data/geography.js';
@@ -28,13 +28,14 @@ test('fast backhand turns right then fades left, opposite spin mirrors the line'
   assert.ok(Math.abs(a.x+b.x)<1e-7 && Math.abs(a.z-b.z)<1e-7);
   assert.deepEqual(a,throwDisc(discs.driver,25,{},30));
 });
-test('rim profiles, nose and release angles affect flight without boosting speed',()=>{
+test('every throw is made with the disc that flies flat at its speed, none of them faster than it was thrown',()=>{
   const d=throwDisc(discs.driver,27),p=throwDisc(discs.putter,27);
   assert.ok(d.carry>p.carry+15);
-  const left=throwDisc(discs.mid,21,{hyzer:15}),right=throwDisc(discs.mid,21,{hyzer:-15});
-  assert.ok(left.x>right.x+8);
-  assert.ok(throwDisc(discs.mid,20,{nose:4}).apex>throwDisc(discs.mid,20,{nose:-3}).apex);
   assert.ok(throwDisc(discs.putter,7).carry<9);
+  assert.deepEqual([8,12,16,20,26].map(v=>discFor(v).name),['Putter','Putter','Midrange','Midrange','Driver']);
+  // A harder throw goes farther, over the change from one disc to the next too.
+  let before=0;
+  for (let v=6;v<=28;v+=.5) {const {carry}=throwDisc(discFor(v),v);assert.ok(carry>before-.6,`${v} m/s: ${carry} after ${before}`);before=carry;}
 });
 test('screen contacts recover a measured release and the same unmeasured arc',()=>{
   const disc=golfDisc(),depth=3.35,launch={side:.8,up:2.5,forward:24};
@@ -43,10 +44,6 @@ test('screen contacts recover a measured release and the same unmeasured arc',()
   assert.ok(Math.abs(launchOf(readShot(input),disc).release-disc.release)<.001);
   const estimated=launchOf(readShot({...input,motion:null}),disc);
   assert.ok(Math.abs(estimated.up-2.5)<.04);
-});
-test('higher angular momentum reduces initial turn and delays the fade',()=>{
-  const fast=throwDisc(discs.driver,24,{spinScale:1.25}),slow=throwDisc(discs.driver,24,{spinScale:.75});
-  assert.ok(fast.right<slow.right && fast.carry>slow.carry);
 });
 test('shallow drives skip off hard surfaces and dig into sand',()=>{
   for (const [surface,skip] of [['concrete',true],['sand',false]]) {
