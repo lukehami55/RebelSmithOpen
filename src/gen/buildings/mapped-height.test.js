@@ -52,17 +52,21 @@ test('a shop of one tall floor stands as high as it was measured',()=>{
 
 test('the count changes the floors drawn, never the height',()=>{
   const f={area:300,levels:0,region:{},near:{},seen:{good:true,flat:true,eave:5.6,ridge:6}},of=(height,o={})=>{const {floors,height:h}=massing('mainstreet',{...f,height,...o},()=>0);return [floors,h];};
-  assert.deepEqual([6.1,7.2,10.8,14.5,20].map(h=>of(h)),[[1,6.1],[1,7.2],[2,10.8],[3,14.5],[4,20]]);
+  // Over 10.7 m one row of plain windows over the shop would leave more bare wall than 19 of 20 old fronts have (floors.js): a second row. Of old fronts
+  // measured on photographs 13 of 14 have one row from 9.9 to 10.7 m, and 6 of 11 from there to 11.8 m: there the count does not tell, the wall does.
+  assert.deepEqual([6.1,7.2,10.6,10.8,14.5,20].map(h=>of(h)),[[1,6.1],[1,7.2],[2,10.6],[3,10.8],[3,14.5],[4,20]]);
   assert.deepEqual(of(7.2,{levels:2}),[2,7.2],'floors on the map stand');
 });
 
 test('a shop has the rows of windows of the wall that is built, with a level deck seen and without one',()=>{
   const f={area:300,levels:0,region:{},near:{}},of=(height,seen,levels=0)=>{const m=massing('mainstreet',{...f,height,levels,seen},()=>0);return [m.storeys,m.floors,+m.height.toFixed(2)];},flat=(deck,eave=deck-.5)=>({good:true,flat:true,deck,eave,ridge:deck});
   // The deck tells height and rows, a little off the map's height; the wall stands .45 over the figure the rows go by.
-  assert.deepEqual(of(10.8,flat(10.8)),[3,2,11.25]);assert.deepEqual(of(11.9,flat(10.8)),[3,2,11.25]);
-  assert.deepEqual(of(10.8,flat(0,10.3)),[3,2,10.8],'without one deck');
+  assert.deepEqual(of(10.6,flat(10.6)),[3,2,11.05]);assert.deepEqual(of(11.7,flat(10.6)),[3,2,11.05]);
+  // Over 10.7 m one row leaves too much bare wall, whichever way the height was read.
+  assert.deepEqual(of(10.8,flat(10.8)),[3,3,11.25]);assert.deepEqual(of(11.9,flat(10.8)),[3,3,11.25]);
+  assert.deepEqual([of(10.6,flat(0,10.1)),of(10.8,flat(0,10.3))],[[3,2,10.6],[3,3,10.8]],'without one deck');
   // Floors on the map stand where the deck can hold them, and go where it cannot.
-  assert.deepEqual(of(10.8,flat(10.8),3),[3,3,11.25]);assert.deepEqual(of(16,flat(16),2),[4,3,16.45]);
+  assert.deepEqual(of(10.6,flat(10.6),3),[3,3,11.05]);assert.deepEqual(of(16,flat(16),2),[4,3,16.45]);
   // A height no shop of so few floors has is not built: the rows go by the wall that is.
   assert.deepEqual(of(40,{good:false,flat:true,eave:30,ridge:40}),[5,4,19.9]);
   // Under a slope the wall ends at the eave and the storeys stand.
