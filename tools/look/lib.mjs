@@ -7,6 +7,7 @@ import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {watch} from './watch.mjs';
 
 export const arg=(n,d)=>{const i=process.argv.indexOf('--'+n);return i<0?d:process.argv[i+1];};
 export const flag=n=>process.argv.includes('--'+n);
@@ -59,6 +60,7 @@ export async function launch({gpu=arg('gpu','nvidia'),dist=arg('dist','work/dist
   const adapter=adapters.find(a=>a.vendor===({radeon:0x1002,nvidia:0x10de}[gpu]) && !a.software);
   const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=d3d11',...(adapter?[`--use-adapter-luid=${adapter.argument}`]:[])]});
   const context=await browser.newContext({viewport:{width,height},...(video?{recordVideo:{dir:video,size:{width:1280,height:720}}}:{})});
+  const watched=await watch(browser,context); // ends the tool when the game or the graphics are gone
   // --fps n: no more frames than that, on a machine somebody else is using.
   if (arg('fps',0)) await context.addInitScript(gap=>{
     const next=window.requestAnimationFrame.bind(window);let last=-1e9,list=[],asked=false,id=0;
@@ -67,7 +69,7 @@ export async function launch({gpu=arg('gpu','nvidia'),dist=arg('dist','work/dist
     window.cancelAnimationFrame=n=>{list=list.filter(([k])=>k!==n);};
   },1000/Number(arg('fps')));
   const held=cached?await cache(context):null;
-  return {browser,context,url,held,async close() {await browser.close();await server?.close();}};
+  return {browser,context,url,held,async close() {watched.stop();await browser.close();await server?.close();}};
 }
 
 /** Opens a place and waits until it plays. free:true detaches the camera. */

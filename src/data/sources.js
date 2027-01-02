@@ -10,8 +10,9 @@ import {decoded as noteDecode} from './decode-log.js';
 // did not answer was made from another edition than the next, with other walks, drives and kerbs. Overture keeps an edition about two
 // months. Name the newest at every release of the game.
 export const RELEASE = '2026-12-16.0';
+// Read at the store itself first: the address in front of it refuses everything since the first of January 2027 (410).
 const OVERTURE = 'https://tiles.overturemaps.org';
-const OVERTURE_S3 = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles';
+export const OVERTURE_S3 = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles';
 const OPENFREE = 'https://tiles.openfreemap.org/planet';
 const THEME_LAYERS = {
   buildings:new Set(['building','building_part']),
@@ -209,7 +210,7 @@ export class MapSource {
       for (let round=0;round<ROUNDS && !absent;round++) {
         if (round) await abortableDelay(500*2**round,context.signal);
         let gone=0;
-        for (const base of theme==='open'?[null]:[OVERTURE,OVERTURE_S3]) {
+        for (const base of theme==='open'?[null]:[OVERTURE_S3,OVERTURE]) {
           const url=base && `${base}/${version}/${theme}.pmtiles`;
           try {
             const result=await this.readTheme(theme,bbox,context,url,version,partial);

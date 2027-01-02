@@ -41,10 +41,14 @@ export class Mender {
     this.rest=0; // no try before
     this.fails=0;
     this.wide=false; // the last try found something: more than one at a time
+    this.held=false; // a game that has planned on the town as it stands, and gives it back as it was: nothing is put in, nothing asked for
     this.count={tried:0,failed:0,mended:0,gone:0,last:''};
   }
   /** For the tools. */
   report() {return {...this.count,trying:this.jobs.size,hand:this.hand.size};}
+
+  /** Is there something that may still come if it is waited for behind the loading screen? Until the first try that finds nothing new. */
+  get hopeful() {return !this.count.failed && [...this.world.tiles.values()].some(t=>t.degraded.length && !mapless(t) && !t.rest);}
 
   /** Each frame. */
   update(now=performance.now()) {
@@ -55,6 +59,7 @@ export class Mender {
       if (!w.tiles.has(key) && !w.pending.has(key) && !h.data.degraded.length) w.keep(h.data);
     }
     for (const [key,j] of this.jobs) if (w.tiles.get(key)!==j.tile || w.owed || w.pending.size>w.workers.length && !other(j.tile)) this.cancel(key,j);
+    if (this.held) return;
     // One a frame, and never in the frame in which another tile is put in.
     if (this.hand.size && !w.fresh && !w.queue.length) for (const [key,{tile,data}] of this.hand) {
       if (w.quick || !tile.shown || w.view && this.hidden(tile,data.meshes)) {

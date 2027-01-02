@@ -228,10 +228,12 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
         ledger.triangles(tile,packet,live);
         erase(tile,packet,live,hold);
       }
-      const base=Math.min(...nodes.map(n=>n.y0)),top=Math.max(...nodes.map(n=>n.y1)),ground=build.groundCache(base+.6),push=clamp(speed,0,11),near=p=>at?clamp(1.5-Math.hypot(p[0]-at.x,p[2]-at.z)/3.2,.12,1):1;
+      const base=Math.min(...nodes.map(n=>n.y0)),top=Math.max(...nodes.map(n=>n.y1)),ground=build.groundCache(base+.6),push=clamp(speed,0,11),carried=how.carry?.sections ?? [],near=p=>at?clamp(1.5-Math.hypot(p[0]-at.x,p[2]-at.z)/3.2,.12,1):1;
       const net=byMatter==='net' || byMatter==='cloth',parts=net?panels(byMaterial(lifted),{cell:2.6,seed:nodes.length,limit:5000}):members(byMaterial(lifted),{longest:byMatter==='wood'?2.1:3.4,seed:nodes.length});
-      quick.push(named('pieces',swap(wreck.addIn(parts.slice(0,900),{materialFor,ruin,ground,random:R,parent:groupOf(tile.key),castShadow:!net,
+      quick.push(named('pieces',swap(wreck.addIn(parts.slice(0,900),{materialFor,ruin,ground,random:R,parent:groupOf(tile.key),castShadow:!net,sections:carried,
         move(c,k) {
+          const rides=carried.length?how.carry.go(carried,c,k,ground):null;
+          if (rides) return rides;
           // Standing things go over about their foot; what is thrown goes as far as the blow was hard.
           const h=c.c[1]-base,q=near(c.c),go=h*(net?.75:.55)*(push>1.5?1:.35)+push*q*.16*(.4+k());
           return {x:c.c[0]+dx*go+(k()-.5)*(.25+push*.05),z:c.c[2]+dz*go+(k()-.5)*(.25+push*.05),start:how.delay ?? k()*.05+(1-q)*.05,vy:push*q*.22*k(),spin:net?0:push>6?.8*q:.1,lean:.7,sink:.05,

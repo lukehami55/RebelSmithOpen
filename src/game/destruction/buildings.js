@@ -47,6 +47,7 @@ export function createBuildings(ctx) {
     let ring=s?.ring ?? c.ring,base=s?.base ?? c.y0+1,roof=s?.roof ?? c.y1,box=s?.box;
     if (!ring) ring=Array.from({length:10},(_,k)=>[c.x+Math.cos(k/10*6.283)*c.r,c.z+Math.sin(k/10*6.283)*c.r]);
     const mine=tile.colliders.filter(q=>keyOf(q)===id && !q.gone);
+    if (!mine.length) return null; // the tile was made anew meanwhile, and there it lies already
     if (!box) box=mine.reduce((o,q)=>{for (const [x,z] of q.ring ?? [[q.x-q.r,q.z-q.r],[q.x+q.r,q.z+q.r]]) {o[0]=Math.min(o[0],x);o[2]=Math.min(o[2],z);o[3]=Math.max(o[3],x);o[5]=Math.max(o[5],z);}o[1]=Math.min(o[1],q.y0);o[4]=Math.max(o[4],q.y1);return o;},[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity]);
     // A tower over its lower storeys stands and falls with them: its structure may name the lower part's roof only.
     const crown=mine.reduce((y,q)=>(q.kind ?? 'building')==='building' && !q.steeple && q.ring && ringArea(q.ring)>60?Math.max(y,q.y1):y,-Infinity),tower=crown>roof+6;

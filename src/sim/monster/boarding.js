@@ -1,15 +1,23 @@
 // From the choosing to the first stand in one unbroken picture: round the building and out to where the ground is cracked while the
 // player chooses; then down to a helicopter that waits by the building or on its roof, across to it, in at its open side, and away to
 // where the monster comes. The ways are worked out in flight.js; here is what they are flown with, and the place the helicopter waits.
+// The player stays in it from then on: at the end its own way goes over into that of the stand (stand.js), with nothing seen of it.
 import * as THREE from 'three';
 import {SITS,aboard,bearing,createDescent,createFlight,createTour,cruise,ease,film,lift,turnTo} from './flight.js';
-import {LEAN,MAST,ROTOR,SEAT,createHelicopter} from './helicopter.js';
+import {LEAN,MAST,ROTOR,SEAT,WATCH,createHelicopter} from './helicopter.js';
+import {PACES,planned} from './passage.js';
+import {follow} from './ship.js';
+import {createRoofs} from './roofs.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k;
 /** The eyes of someone standing; how far from the machine they come down; the pictures' widths, degrees. */
 const EYES=1.68,OFF=7.4,WIDE={tour:46,ground:58,flight:56};
 /** Seconds: across to it and in; before the flight's end that the picture begins to go over into the stand's, and that the ground breaks. */
 const CROSS=5.6,JOIN=2.6,BREAK=2.2;
+/** In a hurry: how many times as fast the crossing and the flight go; the seconds the machine flies ahead when the player is still in the air. */
+const HURRY={cross:2.2,flight:3.6,ahead:4.4};
+/** No further up than this in a hurry, radians: the roofs stay in the picture. */
+const UPMOST=.2;
 
 /**
  * Across to it, up into it and round to face out of the door again: a film in the machine's own measures, {x left,y up,z ahead,yaw,pitch}
@@ -26,34 +34,11 @@ export function createCrossing({from=OFF,seconds=CROSS,steps=1,step=.05}={}) {
   return film(list,step);
 }
 
-export function createBoarding({scene,camera,arena,canopy,effects,world,calm=false}) {
-  const {view}=arena,heli=createHelicopter(scene),cells=new Map(),CELL=5,crowns=[],q=new THREE.Quaternion(),p3=new THREE.Vector3(),look=new THREE.Vector3(),hint={x:0,y:0,z:0};
-  let place=null,pad=null,tour=null,crossing=null,flight=null,down=null,phase='',t=0,at=0,held=null,shown=0,dust=0,facts={},over=null;
+export function createBoarding({scene,camera,arena,canopy,effects,world,calm=false,roofs=createRoofs({arena}),heli=createHelicopter(scene)}) {
+  const {view}=arena,{need,wide}=roofs,CELL=5,q=new THREE.Quaternion(),p3=new THREE.Vector3(),look=new THREE.Vector3(),hint={x:0,y:0,z:0};
+  let place=null,pad=null,tour=null,crossing=null,flight=null,down=null,phase='',t=0,at=0,held=null,shown=0,dust=0,facts={},over=null,rate=1,hurried=false,dash=null;
+  const p4=new THREE.Vector3(),q2=new THREE.Quaternion(),rot=new THREE.Euler(0,0,0,'YXZ');
 
-  /** The highest thing about a cell of the town, crowns too, kept once it was asked for. */
-  function cell(i,j) {
-    const key=i*65536+j;let y=cells.get(key);
-    if (y===undefined) {
-      const x=(i+.5)*CELL,z=(j+.5)*CELL;
-      y=arena.topAt(x,z,900)?.y ?? -Infinity; // the tallest towers there are, too
-      crowns.length=0;view.solids.crowns(x,z,CELL*.7,crowns);
-      for (const c of crowns) if (Math.hypot(c.x-x,c.z-z)<c.r+CELL*.7) y=Math.max(y,(c.gy ??= view.groundAt(c.x,c.z)?.y ?? 0)+c.h);
-      cells.set(key,y);
-    }
-    return y;
-  }
-  /** The least height to fly at over a place. */
-  function need(x,z) {
-    const i=Math.floor(x/CELL),j=Math.floor(z/CELL);let y=-Infinity;
-    for (let a=-1;a<=1;a++) for (let b=-1;b<=1;b++) y=Math.max(y,cell(i+a,j+b));
-    return y+9;
-  }
-  /** The same with room to its sides: what the picture passes while the player chooses never comes close enough to fill it. */
-  function wide(x,z) {
-    const i=Math.floor(x/CELL),j=Math.floor(z/CELL);let y=-Infinity;
-    for (let a=-4;a<=4;a++) for (let b=-4;b<=4;b++) if (a*a+b*b<19) y=Math.max(y,cell(i+a,j+b));
-    return y+9;
-  }
   const own=(x,z)=>view.colliders(x,z,8).some(c=>!c.gone && c.kind!=='building' && Number.isFinite(c.x) && Math.hypot(c.x-x,c.z-z)<ROTOR+1.4+(c.r ?? 1));
   /** Can it stand here, and with which way ahead can its left side be walked up to? {y,yaws} or null. */
   function fits(x,z,roof) {
@@ -100,7 +85,7 @@ export function createBoarding({scene,camera,arena,canopy,effects,world,calm=fal
 
   /** Everything for this place, while it is loaded. building {x,z,r,rings,base,height}; spot {x,y,z} where it will come out; stand {x,y,z}. */
   function* prepare({building,spot,stand}) {
-    clear();cells.clear();
+    clear();
     place={building,spot,stand};
     pad=yield* find(building);
     // What the tour asks of the roofs is read a few cells at a time, so that the loading screen goes on moving.
@@ -110,7 +95,8 @@ export function createBoarding({scene,camera,arena,canopy,effects,world,calm=fal
     yield;
     if (pad) {
       crossing=createCrossing({steps:calm?0:1});
-      flight=createFlight({pad,stand,spot:{x:spot.x,y:spot.y+24,z:spot.z},seat:SEAT,lean:LEAN,need,protect:{x:building.x,y:building.base+building.height*.5,z:building.z}});
+      flight=createFlight({pad,stand,spot:{x:spot.x,y:spot.y+24,z:spot.z},seat:SEAT,lean:WATCH,need,protect:{x:building.x,y:building.base+building.height*.5,z:building.z}});
+      {const e=flight.at(flight.seconds);place.goal={x:e.x,y:e.y,z:e.z,yaw:e.yaw};}
       const eye=aboard(pad,[OFF,0,LEAN[2]]);
       place.eye={...eye,y:(arena.topAt(eye.x,eye.z)?.y ?? pad.y)+EYES};place.face=aboard(pad,[0,1.6,LEAN[2]]);
       heli.place(pad);heli.power(0,true);
@@ -127,9 +113,11 @@ export function createBoarding({scene,camera,arena,canopy,effects,world,calm=fal
   }
   const touring=s=>tour.at(s);
   /** The machine and its light: seen from afar already, it idles. */
-  function machine(dt,day) {
+  function machine(dt,day,sun) {
     if (!pad) return;
-    heli.update(dt,day);
+    // Until it takes off it stands on its pad, wherever the stand that is being got ready has had it.
+    if (['tour','down','cross'].includes(phase)) heli.place(pad);
+    heli.update(dt,day,sun);
     const s=heli.object.position;world.castersNear?.(s.x,s.y+1.5,s.z,9);
   }
   function wash(dt,h,k) {
@@ -140,7 +128,7 @@ export function createBoarding({scene,camera,arena,canopy,effects,world,calm=fal
   }
 
   function clear() {
-    phase='';t=0;place=pad=tour=crossing=flight=down=held=null;shown=dust=0;heli.show(false);
+    phase='';t=0;rate=1;hurried=false;place=pad=tour=crossing=flight=down=held=dash=null;shown=dust=0;heli.show(false);
   }
   return {
     heli,prepare,clear,need,
@@ -150,7 +138,7 @@ export function createBoarding({scene,camera,arena,canopy,effects,world,calm=fal
     /** The first picture while the player chooses, for the arrival to come down to. */
     get first() {return touring(0);},
     /** Back to the choosing, from its beginning. */
-    rest() {phase='tour';t=at=0;down=held=null;shown=0;heli.show(Boolean(pad));if (pad) {heli.place(pad);heli.power(0,true);}this.look();},
+    rest() {phase='tour';t=at=0;rate=1;hurried=false;dash=null;heli.casts(true);down=held=null;shown=0;heli.show(Boolean(pad));if (pad) {heli.place(pad);heli.power(0,true);}this.look();},
     look(s=at) {const p=touring(s);shown=p.near;put(p.x,p.y,p.z,p.yaw,p.pitch,WIDE.tour);},
     /** For the rehearsal: the picture at k 0..1 of the whole way, everything of it in the scene. */
     glance(k) {
@@ -174,13 +162,17 @@ export function createBoarding({scene,camera,arena,canopy,effects,world,calm=fal
     get left() {
       if (phase==='down') return down.seconds-t+(pad?crossing.seconds+flight.seconds:0)-BREAK;
       if (phase==='cross') return crossing.seconds-t+flight.seconds-BREAK;
+      if (phase==='dash') return 0;
       return phase==='fly'?flight.seconds-t-BREAK:phase==='tour'?Infinity:0;
     },
     /** How loud its blades are to the ear, 0..1. */
     get rotor() {return phase==='down'?pad?ease((t/down.seconds-.45)/.5)*.8:0:phase==='tour'?0:1;},
     /** Each frame. settle(dt): puts the picture where the stand has it (stand.frame). day: how light it is. Returns true once it is there. */
-    update(dt,{settle,day=1}={}) {
-      t+=dt;machine(dt,day);
+    update(dt,{settle,day=1,sun=null}={}) {
+      // In a hurry the same way is flown faster, and as fast as ever only at its very end: it gathers and loses its haste like any speed.
+      const fast=!hurried?1:phase==='cross'?HURRY.cross:phase==='fly'?1+(HURRY.flight-1)*ease((flight.seconds-t)/4.5):1;
+      rate+=(fast-rate)*Math.min(1,dt*4);
+      t+=dt*rate;machine(dt,day,sun);
       if (phase==='tour') {at=t;this.look();return false;}
       if (phase==='down') {
         const p=down.at(t),s=touring(at+t),k=ease(t/2.6),fov=lerp(WIDE.tour,pad?WIDE.ground:WIDE.tour,ease(t/down.seconds));
@@ -203,28 +195,69 @@ export function createBoarding({scene,camera,arena,canopy,effects,world,calm=fal
         if (!flight) return true;
         const h=flight.at(t),k=ease(t/1.1);
         heli.place(h);heli.power(1);wash(dt,h,1);
-        heli.at(SEAT.map((s,i)=>lerp(s,LEAN[i],h.out)),hint);
+        heli.at(SEAT.map((s,i)=>lerp(s,WATCH[i],h.out)),hint);
         // From how it sat as it came in to how it looks out in flight.
         const yaw=h.yaw+lerp(SITS,h.off,k),pitch=lerp(-.1,h.pitch,k),left=flight.seconds-t;
         put(hint.x,hint.y,hint.z,yaw,pitch,WIDE.flight,-h.bank*.45);
-        heli.fade?.(ease(left/1.6));
         return this.join(left,settle,dt);
       }
+      if (phase==='dash') return this.dashing(dt,settle);
       return true;
     },
     /** The last of it goes over into the picture the stand has. */
     join(left,settle,dt) {
       if (!settle || left>JOIN) return false;
       const k=ease(1-Math.max(0,left)/JOIN),fov=camera.fov;
-      p3.copy(camera.position);q.copy(camera.quaternion);
+      p3.copy(camera.position);q.copy(camera.quaternion);p4.copy(heli.object.position);q2.copy(heli.object.quaternion);
       settle(dt);
+      if (pad) this.ship(k);
       camera.position.lerpVectors(p3,camera.position,k);q.slerp(camera.quaternion,k);camera.quaternion.copy(q);
       camera.fov=lerp(fov,camera.fov,k);camera.updateProjectionMatrix();camera.updateMatrixWorld();
       if (left>0) return false;
-      phase='';heli.show(false);
+      phase='';
       return true;
     },
-    /** At once at the end of it: the machine is out of the picture. */
-    skip() {phase='';heli.show(false);},
+    /** The machine between its own way (p4, q2) and where the stand has it, k of the way over. */
+    ship(k) {const o=heli.object;o.position.lerpVectors(p4,o.position,k);q2.slerp(o.quaternion,k);o.quaternion.copy(q2);o.updateMatrixWorld();},
+    /** The player still in the air when they are in a hurry: the machine takes off by itself and is there first, and the picture comes after it
+     *  over the roofs, in at its far door and through to the seat. */
+    dashing(dt,settle) {
+      const c=dash,T=c.way.seconds+c.last,u=clamp(t/c.ahead,0,1),h=flight.at(ease(u)*flight.seconds);
+      heli.place(h);heli.power(1);wash(dt,h,1);p4.copy(heli.object.position);q2.copy(heli.object.quaternion);
+      settle(dt);this.ship(ease((t-c.ahead+1.6)/1.5));
+      // The end of the way moves with the seat, a little: it hangs there and is not nailed to the sky.
+      const w=c.way.film.at(Math.min(t,c.way.seconds)),e=ease((t-c.way.seconds+.9)/(c.last+.9)),k=ease(t/T),o=heli.object.position,end=camera.position;
+      p3.set(w.x+(end.x-c.gate.x)*e,w.y+(end.y-c.gate.y)*e,w.z+(end.z-c.gate.z)*e);
+      // First after the machine, then past it to where the monster stands; not up after it as it climbs, for there is only sky.
+      const to=ease((t-T*.42)/(T*.34)),head=bearing(p3,{x:lerp(o.x,place.spot.x,to),y:lerp(o.y+1.4,place.spot.y+26,to),z:lerp(o.z,place.spot.z,to)}),yaw=follow(c.yaw,c.yaw.x+turnTo(c.yaw.x,head.yaw),dt,.62),pitch=follow(c.pitch,Math.min(head.pitch,UPMOST),dt,.62),z=ease((t-T+1.4)/1.4),fov=camera.fov;
+      q.setFromEuler(rot.set(pitch,yaw+Math.PI,0));q.slerp(camera.quaternion,z);camera.quaternion.copy(q);camera.position.copy(p3);
+      camera.fov=lerp(c.from.fov,fov,k);camera.updateProjectionMatrix();camera.updateMatrixWorld();
+      if (t<T) return false;
+      phase='';
+      return true;
+    },
+    /** The rest of it as fast as it can be flown. speed {x,y,z}: how the picture moves now. Seconds until it is there. */
+    hurry(speed) {
+      if (hurried || !['down','cross','fly'].includes(phase)) return this.rest_;
+      hurried=true;
+      if (phase==='down' && pad && t<down.seconds-1.3) {
+        const c=camera.position,d=camera.getWorldDirection(p3),side=aboard({...place.goal,yaw:place.goal.yaw},[-13,WATCH[1]+.1,WATCH[2]]),from={x:c.x,y:c.y,z:c.z,yaw:Math.atan2(d.x,d.z),pitch:Math.asin(clamp(d.y,-1,1)),fov:camera.fov};
+        // To a place level with its far door, and from there straight in.
+        const way=planned({from,to:side,v:speed,need,tight:roofs.tight,pace:PACES.dash,seconds:3.6,bows:[[0,1],[.12,1],[-.12,1]]});
+        dash={from,yaw:{x:from.yaw,v:0},pitch:{x:from.pitch,v:0},way,gate:side,last:1.5,ahead:Math.min(HURRY.ahead,way.seconds)};phase='dash';t=0;rate=1;
+      }
+      return this.rest_;
+    },
+    /** Seconds the rest takes at the pace it has. */
+    get rest_() {
+      if (phase==='dash') return dash.way.seconds+dash.last-t;
+      const fly=pad?flight.seconds/(hurried?HURRY.flight*.8:1):0,over_=pad?crossing.seconds/(hurried?HURRY.cross:1):0;
+      return phase==='down'?down.seconds-t+over_+fly:phase==='cross'?(crossing.seconds-t)/rate+fly:phase==='fly'?(flight.seconds-t)/(hurried?HURRY.flight*.7:1):0;
+    },
+    get hurried() {return hurried;},
+    /** While it hangs at its stands: its engine, its light, and what it blows about. */
+    hover(dt,{day=1,sun=null}={}) {heli.update(dt,day,sun);const s=heli.object.position;wash(dt,{x:s.x,y:s.y,z:s.z},.8);},
+    /** At once at the end of it: for the look tools' stills, and behind the loading screen. */
+    skip() {phase='';hurried=false;dash=null;heli.show(true);heli.power(1,true);},
   };
 }
