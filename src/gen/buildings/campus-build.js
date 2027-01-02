@@ -3,7 +3,7 @@ import {ringEdges,courtyards} from './flat.js';
 import {polygon,box,post} from './mesh.js';
 import {gradeAlong} from './site.js';
 import {hallFloor,mainFront,plinth} from './retail.js';
-import {emitPitch,measuredPitch} from './massroof.js';
+import {decksBetween,emitPitch,measuredPitch} from './massroof.js';
 import {entranceSteps} from './civic.js';
 import {decompose} from './wings.js';
 import {campusDoor,campusSideDoor,campusWall,drawCampusWall,stockOf,wallFrom,glassEnd,shifted,streetWall} from './campus-kit.js';
@@ -22,14 +22,16 @@ export function pitchedCampus(p,tile) {
 function layPitched(p,tile) {
   const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
   if (!pitch) return null;
+  const partial=pitch.partial;
   pitch.solids=weighedEnds(p,pitch.solids,floor);
+  if (partial) pitch.decks=decksBetween(p,pitch.solids,floor,pitch.eave);
   const towers=p.campus.tower?[p.campus.tower]:towersOver(p,pitch.solids,floor),dormers=attic(p,pitch,towers);
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
   // Roofs of one hall can start at different heights: a wall goes up to the eave over it, not to the lowest of them.
   const roofs=pitch.solids.filter(s=>s.walls && !s.decor),tops=new Map(edges.map(e=>[e,Math.max(pitch.eave,Math.min(...[.08,.3,.5,.7,.92].map(k=>{
     const [u,v]=p.reg.frame.local(...e.at(e.len*k,-.3));
-    return Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v)).map(s=>s.eave));
+    return Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v,.15)).map(s=>s.eave),...(pitch.decks ?? []).filter(q=>inside(u,v,q.outer)).map(q=>q.y));
   })))])),top=e=>tops.get(e)>pitch.eave+.5?tops.get(e):pitch.eave,body=Math.max(...edges.filter(e=>e.len>6).map(top),pitch.eave);
   return {g,edges,floor,pitch,dormers,towers,front,at,look,top,face:(e,o)=>top(e)>pitch.eave?shifted(e,o):e,span:e=>campusWall(look,{len:e.len,y0:0,y1:top(e),body,role:e.role,ground:true,crown:true,pitched:true,main:e===front,open:streetWall(p,e),door:e===front && e.len>4?at:null,long:p.f.len,glassAt:glassEnd(look,e,0,e.len)})};
 }

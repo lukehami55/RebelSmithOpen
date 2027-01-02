@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings} from './index.js';
-import {belowRidge,blockPitch,hallRoof,measuredPitch,notArched,outbuildingSolids,pitchRefused} from './massroof.js';
+import {belowRidge,blockPitch,decksBetween,hallRoof,measuredPitch,notArched,outbuildingSolids,pitchRefused} from './massroof.js';
 import {blocksSeen,massParts} from './masses.js';
-import {frame,inside} from './poly.js';
+import {area,frame,inside} from './poly.js';
 import {heightAt,ridgeOf,solid,within} from './roof.js';
 import {pitchedCampus,towersOver,weighedEnds} from './campus-build.js';
 import {hydrate} from './plan.js';
@@ -187,4 +187,15 @@ test('a pitched roof goes round a court, never over it',()=>{
   const roof=measuredPitch(r,100.1);
   assert.ok(roof && roof.solids.length>=4);
   for (const [u,v] of [[0,0],[12,6],[-12,-6]]) assert.ok(!roof.solids.some(s=>within(s,u,v)),`${u} ${v}`);
+});
+
+test('what the pieces of a roof leave of a hall is a deck at the eave beside it, and the walls go up to it',()=>{
+  // A hall of 40 by 16 m with a bay of 6 by 4 m before its front: the roof lies over the hall, a deck over the bay.
+  const ring=[[-20,-8],[-3,-8],[-3,-12],[3,-12],[3,-8],[20,-8],[20,8],[-20,8]],r=metRoof((u,v)=>v<-8?Math.abs(u)<3?8:NaN:14.4-.8*Math.abs(v),{b:{outer:ring},p:{kind:'office',campus:{age:'old'},reg:{ring,local:ring,orthogonal:true,box:[-20,-12,20,8],frame:frame(0,0,0)}}});
+  const s=solid({rect:[-20,-8,20,8],eave:8,slope:.8,axis:'u',type:'gable',hip:[false,false],over:[.5,.5,.5,.5]}),[d,...more]=decksBetween(r,[s],100,4);
+  assert.equal(more.length,0);assert.equal(d.y,8);
+  assert.ok(Math.abs(Math.abs(area(d.outer))-24)<1.5 && d.outer.every(q=>q[1]<-7.8),JSON.stringify(d.outer));
+  // A porch a storey lower stays low; a tree over it or a tower beside it does not raise it.
+  const wide=[[-20,-8],[-10,-8],[-10,-16],[10,-16],[10,-8],[20,-8],[20,8],[-20,8]],of=h=>{const q=metRoof(()=>NaN,{b:{outer:wide},p:{reg:{ring:wide,local:wide,orthogonal:true,box:[-20,-16,20,8],frame:frame(0,0,0)}}});q.obs.cells={x0:-20,z0:-16,step:1,cols:40,rows:8,y:Array(320).fill(100+h)};return decksBetween(q,[s],100,3)[0].y;};
+  assert.equal(of(4),4);assert.equal(of(8.5),8);assert.equal(of(19),8);
 });

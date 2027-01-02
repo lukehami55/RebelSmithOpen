@@ -8,6 +8,7 @@ import {closeEnds} from './roofends.js';
 import {rng} from '../../core/rng.js';
 import {inside,area,clip} from './poly.js';
 import {wallFaces} from './faces.js';
+import {fromRing,offset,polygonRegion,subtract,toPolygons} from '../ground/clip.js';
 import {emitRoof,placement,wallPolygon} from './shell.js';
 import {ringEdges,wallQuad,facadeQuad,flatRoof,copingEdge,cap} from './flat.js';
 import {scale,ROOF} from './style.js';
@@ -208,6 +209,27 @@ export function slopesSeen(p,{solids,eave},floor) {
   return off(seen,([u,v])=>Math.max(eave,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v))))<off(seen,()=>mid)*(held<.5?.93:.8);
 }
 /**
+ * What the pieces of a roof leave of the outline of a hall (bays, turrets, strips beside them): level decks {outer, holes, y over the floor} in the
+ * building's frame, as high as the eave of the piece each lies at, or as low as the survey met it where that is a storey less. What it met higher is a tower or a tree.
+ */
+export function decksBetween(p,solids,floor,low) {
+  const at=h=>h.map(q=>p.reg.frame.local(...q)),roofs=solids.filter(s=>s.walls && !s.decor),seen=cellsOver(p,floor),foot=s=>{
+    const [a,b,c,d]=s.rect,e=s.rot?s.cos:1,f=s.rot?s.sin:0;
+    return {outer:[[a,b],[c,b],[c,d],[a,d]].map(([u,v])=>[u*e-v*f,u*f+v*e])};
+  };
+  let left=polygonRegion([{outer:p.reg.local,holes:(p.b.holes ?? []).map(at)}]);
+  for (const s of roofs) left=subtract(left,offset(polygonRegion([foot(s)]),.12,{round:false}));
+  return toPolygons(left).map(q=>({outer:fromRing(q.outer),holes:q.holes.map(fromRing)})).filter(q=>Math.abs(area(q.outer))>1).map(q=>{
+    const touch=new Map(),n=q.outer.length;
+    q.outer.forEach((a,i)=>{
+      const b=q.outer[(i+1)%n],l=Math.hypot(b[0]-a[0],b[1]-a[1]),k=Math.max(1,Math.round(l));
+      for (let j=0;j<k;j++) for (const s of roofs) if (within(s,a[0]+(b[0]-a[0])*(j+.5)/k,a[1]+(b[1]-a[1])*(j+.5)/k,.3)) touch.set(s,(touch.get(s) ?? 0)+l/k);
+    });
+    const beside=[...touch].sort((a,b)=>b[1]-a[1])[0]?.[0].eave ?? low,ys=seen.filter(c=>inside(c[0],c[1],q.outer)).map(c=>c[2]),own=ys.length>7 && Math.abs(area(q.outer))>30?middle(ys):beside;
+    return {...q,y:Math.max(low,own<beside-1.5?own:beside)};
+  });
+}
+/**
  * The pieces of a roof of many, each as the heights over it say: which way its ridge runs, hips or gables, how steep, and where its eave lies. The traced planes
  * tell little of such a roof, for few of its slopes are large. A piece stays as it was where that is not clearly nearer.
  */
@@ -227,6 +249,16 @@ function asMet(p,solids,floor,least) {
     }
     return best;
   });
+}
+/**
+ * Where windowed walls end at one height all round, a wing far above it would stand up as a blank wall: every eave keeps within a storey (`by`) of the
+ * one most of the roof has, `main`.
+ */
+function evened(solids,by=1.5) {
+  const sizes=solids.map(s=>[s.eave,(s.rect[2]-s.rect[0])*(s.rect[3]-s.rect[1])]).sort((a,b)=>a[0]-b[0]);
+  let half=sizes.reduce((s,q)=>s+q[1],0)/2;
+  const main=sizes.find(q=>(half-=q[1])<=0)[0];
+  return {main,solids:solids.map(s=>Math.abs(s.eave-main)>by?solid({...s,eave:Math.max(main-by,Math.min(main+by,s.eave))}):s)};
 }
 /** Measured pitched roof over commercial or civic walls: {solids, eave} relative to the floor, or null. */
 export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
@@ -251,7 +283,8 @@ function measured(p,floor,{over,least}) {
   const {obs}=p,solids=pitchedSolids({massing:{},finish:{},...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
   const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
-  const met=wide(p) && (solids.loose || farUnder(p))?asMet(p,tall,floor,least):tall;
+  // Halls and churches have walls that go up to each eave, other kinds walls of one height.
+  const fitted=wide(p) && (solids.loose || farUnder(p)),now=fitted?asMet(p,tall,floor,least):tall,met=fitted && !p.campus?.age && p.kind!=='church'?evened(now,1).solids:now;
   met.loose=solids.loose;
   return {solids:met,partial:solids.partial,eave:Math.min(...met.map(s=>s.eave))};
 }
@@ -266,12 +299,8 @@ export function blockPitch(p,floor) {
   if (!obs?.good || obs.flat || p.b.part || p.parts || p.b.minHeight>=1.5 || p.b.holes?.length || (p.massing.storeys ?? 0)>BLOCK_STOREYS || p.finish?.form==='mansard') return null;
   const found=measuredPitch(p,floor,{over:.4,least:2.9});
   if (!found) return null;
-  // The windowed walls end at one height all round. A wing far above it would stand up as a blank wall, so every eave keeps within a
-  // storey of the one most of the roof has; whether that is still this building is asked of the returns below.
-  const sizes=found.solids.map(s=>[s.eave,(s.rect[2]-s.rect[0])*(s.rect[3]-s.rect[1])]).sort((a,b)=>a[0]-b[0]);
-  let half=sizes.reduce((s,q)=>s+q[1],0)/2;
-  const main=sizes.find(q=>(half-=q[1])<=0)[0];
-  const solids=found.solids.map(s=>Math.abs(s.eave-main)>1.5?solid({...s,eave:Math.max(main-1.5,Math.min(main+1.5,s.eave))}):s);
+  // Whether the roof with its eaves evened is still this building is asked of the returns below.
+  const {main,solids}=evened(found.solids);
   const eave=Math.min(...solids.map(s=>s.eave));
   // A low wing cannot be shown under walls of one height, flat roof or not: it says nothing for or against the slopes of the rest.
   const low=found.solids.filter(s=>s.eave<main-2.5),lift=floor-obs.ground,ring=p.reg.local;
@@ -348,7 +377,12 @@ export function tintedPitch(p,height) {
 /** Roof of a measuredPitch and the gable walls above `eave`. */
 export function emitPitch(sink,p,floor,pitch,{style,code,colour,seed}) {
   const place=placement(p.reg.frame,floor);
-  if (pitch.solids.partial || pitch.partial) cap(sink.buf('bldgRoof'),p.reg.ring,p.b.holes ?? [],floor+pitch.eave-.04,[.4,.39,.37],[ROOF.membrane*256+seed],true,p.reg.frame);
+  if (pitch.decks) for (const q of pitch.decks) {
+    const ring=q.outer.map(c=>p.reg.frame.world(...c));
+    cap(sink.buf('bldgRoof'),ring,q.holes.map(h=>h.map(c=>p.reg.frame.world(...c))),floor+q.y-.04,[.4,.39,.37],[ROOF.membrane*256+seed],true,p.reg.frame);
+    // Its sides over what lies lower beside it.
+    if (q.y>pitch.eave+.1) for (const e of ringEdges(ring)) wallQuad(sink,e,0,e.len,floor+pitch.eave-.05,floor+q.y,code,colour,seed,{floor});
+  } else if (pitch.solids.partial || pitch.partial) cap(sink.buf('bldgRoof'),p.reg.ring,p.b.holes ?? [],floor+pitch.eave-.04,[.4,.39,.37],[ROOF.membrane*256+seed],true,p.reg.frame);
   emitRoof(sink,{place,solids:pitch.solids,style,seed,fascia:.22});
   for (const face of wallFaces(pitch.solids)) {
     const F=place.face(face.line);
