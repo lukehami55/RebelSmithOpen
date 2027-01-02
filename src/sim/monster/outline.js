@@ -1,6 +1,30 @@
 // What is to be protected, seen from the air while the player chooses: its walls edged with light, the roof's edge brightest.
 import * as THREE from 'three';
 
+const NEAR=.05,LEAST=.1,LEVEL=.5; // metres: two walls on one line; what is left of a wall and not worth drawing; roofs of one height
+const turned=ring=>ring.reduce((a,[x,z],i)=>{const [u,v]=ring[(i+1)%ring.length];return a+x*v-u*z;},0)<0?[...ring].reverse():ring;
+/**
+ * The walls that stand in the open, [{a,b,base,height}]. list: the prisms it is made of, [{ring,base,height}]. A prism has no courts: a building
+ * round one comes cut through it, into halves or in one ring that goes in and back out (gen/buildings/parts-roof.js courtPrisms), and a large one in
+ * wings. Where two pieces of one height meet, back to back, there is roof on both sides and no edge.
+ */
+export function openWalls(list) {
+  const all=list.flatMap(({ring,base,height})=>turned(ring).map((a,i,r)=>({a,b:r[(i+1)%r.length],base,height}))),out=[];
+  for (const w of all) {
+    const [ax,az]=w.a,dx=w.b[0]-ax,dz=w.b[1]-az,l=Math.hypot(dx,dz);
+    if (l<LEAST) continue;
+    let left=[[0,l]];
+    for (const o of all) {
+      if (o===w || Math.abs(o.base+o.height-w.base-w.height)>LEVEL || o.base>w.base+1) continue;
+      const at=([x,z])=>[((x-ax)*dx+(z-az)*dz)/l,((x-ax)*dz-(z-az)*dx)/l],[t0,d0]=at(o.b),[t1,d1]=at(o.a);
+      if (Math.abs(d0)>NEAR || Math.abs(d1)>NEAR || t1<=t0) continue; // on another line, or the same way round: a second skin of the same wall
+      left=left.flatMap(([p,q])=>t1<=p || t0>=q?[[p,q]]:[[p,t0],[t1,q]].filter(([m,n])=>n-m>LEAST));
+    }
+    for (const [p,q] of left) out.push({a:p?[ax+dx*p/l,az+dz*p/l]:w.a,b:q<l?[ax+dx*q/l,az+dz*q/l]:w.b,base:w.base,height:w.height});
+  }
+  return out;
+}
+
 export function createOutline(scene) {
   const uniforms={uTime:{value:0},uShow:{value:0}},material=new THREE.ShaderMaterial({uniforms,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,
     vertexShader:'attribute vec2 rise;varying vec2 vR;void main(){vR=rise;vec4 p=modelViewMatrix*vec4(position,1.);p.xyz*=max(.9,1.-1.4/max(length(p.xyz),1.));gl_Position=projectionMatrix*p;}',
@@ -17,10 +41,7 @@ export function createOutline(scene) {
     /** list: [{ring,base,height}]. */
     set(list) {
       const P=[],Q=[];
-      for (const {ring,base,height} of list) for (let i=0,j=ring.length-1;i<ring.length;j=i++) {
-        const [ax,az]=ring[j],[bx,bz]=ring[i];
-        // A court is joined to the outside by a cut there and back: no wall stands there.
-        if (ring.some(([x,z],k)=>{const [u,v]=ring[(k+1)%ring.length];return Math.hypot(x-bx,z-bz)<.05 && Math.hypot(u-ax,v-az)<.05;})) continue;
+      for (const {a:[ax,az],b:[bx,bz],base,height} of openWalls(list)) {
         const y1=base+height+.4,h=y1-base;
         for (const [x,z,y,r] of [[ax,az,base,0],[bx,bz,base,0],[ax,az,y1,h],[ax,az,y1,h],[bx,bz,base,0],[bx,bz,y1,h]]) {P.push(x,y,z);Q.push(r,h);}
       }

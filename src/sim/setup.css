@@ -15,6 +15,7 @@ button.rs-frame:hover:enabled::after{background:linear-gradient(#37434b,#1a2126)
 
 .rs-panel{--tall:666;position:absolute;left:calc(50% + var(--u)*15);top:calc(50% - var(--u)*var(--tall)/2);width:calc(var(--u)*670);height:calc(var(--u)*var(--tall));font:italic 800 calc(var(--u)*24)/1 var(--display);text-transform:uppercase;color:var(--ice)}
 .rs-panel.rows-1{--tall:446}
+.rs-panel.rows-3{--tall:782}
 .rs-plate{position:absolute;inset:0}
 .rs-plate svg{display:block;width:100%;height:100%;overflow:visible}
 .rs-light{stroke-dashoffset:var(--from)}
@@ -37,6 +38,10 @@ button.rs-frame:hover:enabled::after{background:linear-gradient(#37434b,#1a2126)
 .rs-row{--high:174;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:calc(var(--u)*10);height:calc(var(--u)*var(--high));margin:0 calc(var(--u)*26)}
 .rs-panel h1+h2+.rs-row,.rs-panel .rs-exit+h2+.rs-row{--high:156}
 .rs-panel.rows-1 h2+.rs-row{--high:162}
+/* Three rows fill the height: lower cards, closer together. */
+.rs-panel.rows-3 h2+.rs-row{--high:134}
+.rs-panel.rows-3 h2:not(h1+h2,.rs-exit+h2){margin-top:calc(var(--u)*14);margin-bottom:calc(var(--u)*4)}
+.rs-panel.rows-3 .rs-foot{bottom:calc(var(--u)*24)}
 .rs-card{--edge:calc(var(--u)*2);position:relative;padding:0;border:0;cursor:pointer;color:var(--ice);border-radius:calc(var(--u)*10);background:linear-gradient(#677682,#42515c);touch-action:manipulation;outline:none}
 .rs-in{position:absolute;inset:var(--edge);overflow:hidden;border-radius:calc(var(--u)*7);background:linear-gradient(#1e262b,#0d1114)}
 .rs-in img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0}

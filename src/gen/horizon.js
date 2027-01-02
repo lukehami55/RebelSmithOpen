@@ -23,7 +23,8 @@ import {readCover,weightMaps,CLASS} from './ground/cover.js';
 import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
-import {farPavement} from './roads/pavement.js';
+import {asphaltTone,farPavement} from './roads/pavement.js';
+import {measured} from '../core/albedo.js';
 import {concrete} from './ground/lots/finish.js';
 import {farWalks} from './ground/foot-far.js';
 import {homesIn,housingFor} from '../data/housing.js';
@@ -313,7 +314,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   const inside=(x,z)=>x>=w && x<e && z>=n && z<s,ramp=t=>{t=Math.max(0,Math.min(1,(t-.1)/.8));return t*t*(3-2*t);};
   // The same scale the pavement shader uses (render/ground-materials.js).
   const worn=(l,lo,hi)=>{const t=lo+(hi-lo)*ramp(Math.max(.1,Math.min(.9,(l-72)/100)));return [t,t*.982,t*.95];};
-  const street=(x,z)=>groundTone?worn(groundTone(x,z,q).pave,.1,.185):[.085,.084,.081],put=(x,y,z,c)=>{position.push(x,y,z);shade.push(c[0],c[1],c[2]);};
+  const [low,high,lots]=measured('road')?[asphaltTone(.39),asphaltTone(.62),[asphaltTone(.14),asphaltTone(.86)]]:[.1,.185,[.1,.195]],street=(x,z)=>groundTone?worn(groundTone(x,z,q).pave,low,high):[.085,.084,.081],put=(x,y,z,c)=>{position.push(x,y,z);shade.push(c[0],c[1],c[2]);};
   for (const r of v.roads) {
     const half=HALF[r.cls];
     if (!half || r.service==='driveway' || r.bridge && decks) continue;
@@ -352,7 +353,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
     if (p.holes.length || p.outer.length>40) continue;
     // What it is laid with by the tile's own rule (ground/lots/finish.js); the page gives gravel and earth the region's colours.
     const loose=/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(p.surface ?? '')?GRAVEL:/^(ground|dirt|earth|mud|sand)$/.test(p.surface ?? '')?EARTH:!tile.plain && evidence && concrete(p,evidence,tile)?YARD_CONCRETE:null;
-    const list=loose?[]:(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=loose ?? (list.length>8?worn(middle(list),.1,.195):street(p.outer[0][0],p.outer[0][1]));
+    const list=loose?[]:(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=loose ?? (list.length>8?worn(middle(list),...lots):street(p.outer[0][0],p.outer[0][1]));
     for (const ring of polygonRegion([p])) fan(ring.map(k=>[k.X/1000,k.Y/1000]),tone);
   }
   for (const p of v.pitches ?? []) {

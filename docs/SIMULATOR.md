@@ -65,13 +65,14 @@ Anything that is not a valid shot is ignored. The page posts strings (`TryGetWeb
 
 `tracker:connect` and `tracker:pause` always alternate. A launcher that says nothing gets neither of the other two, and the page then shows no Exit. The tracker stays connected from shot to shot. In the target game and Destruction a shot that arrives while a ball is moving is ignored. Getaway and Fire Brigade accept successive throws while an earlier one is still in flight. Save the City keeps up to four shells in the air.
 
-## Disc Golf
+## Disc Golf USA
 
 Open `simulator.html?mode=disc-golf`. Configure the launcher for a Frisbee. Outside WebView2, mouse and keyboard controls are available automatically.
 
 1. Search by course name or state, or navigate to a park. Green dots have numbered OpenStreetMap holes. Gold dots use generated holes. Click open land at street zoom to plan a custom round. For a quick start, try Wabun Disc Golf Course in Minnesota.
 2. Preview the tee numbers, gold baskets and routes. Choose 1, 3, 9, 18 or the available hole count, or click a tee to play that hole alone. An asterisk means the game estimated par from the route length. Start the round.
-3. Aim with the arrows. Choose a driver for distance, a midrange for control or a putter for short throws. With a tracker, throw at the screen. On desktop hold Space or the throw button for power, then release. Drag up or down while pressing the button to change launch angle.
+3. Throw at the screen, where the disc should go. The view faces along the hole where it bends. Only where a building or a wall stands in the way do two arrows appear to turn the view (the arrow keys always do). On desktop hold Space or the throw button for power, then release. Drag up or down while pressing the button to change launch angle. The bar shows what was measured or follows from it: speed, launch, carry, total.
+   Under crowns the light of the sky is let in stronger, slowly, as an eye gets used to shade (`disc/shade.js`). The basket is drawn as lines wherever something stands before it (`disc/view.js`).
 4. RHBH means right-hand backhand. It turns right at speed and fades left as it slows. Left-hand forehand (LHFH) has the same spin. Switch to LHBH / RHFH to reverse the curve. Hyzer tilts toward the fade, anhyzer away from it. Nose changes the pitch relative to the throw. The tracker measures motion and screen contact. The simulation estimates spin rate from release speed and lets you change it. The disc profiles are tuned approximations.
 5. Play from the lie after each throw. A suspended disc is marked on the ground. Water or a lost disc adds a penalty throw. Centre the putt in the chains. Glancing or fast impacts can bounce out. The tracker pauses for the scorecard. Choose **Next hole** to resume. Best totals for each layout are saved locally when storage is available. Esc opens the menu.
 

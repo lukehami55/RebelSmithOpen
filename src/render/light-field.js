@@ -124,7 +124,10 @@ void main() {
     float wide=1.4+s*5.2;
     vec2 lobes=(x+vec2(-.65,.65))/wide;
     vec2 light=exp(-lobes*lobes);
-    w=(light.x+light.y)*.5*smoothstep(.01,.13,s)*pow(1.-s,1.5)*1.25;
+    // A dipped lamp has no edge on the road: round the bright middle lies a wide, weak spread, and ahead it thins out long before the
+    // cut-off. Its card ends at .3 of its reach to either side, where the spread is nothing.
+    float rim=x/(vPlace.w*.3),spread=exp(-abs(x)/(2.2+s*9.))*(1.-rim*rim)*(1.-rim*rim);
+    w=(.35*(light.x+light.y)+.24*spread)*smoothstep(.01,.13,s)*pow(1.-s,1.5)*(1.25-.25*smoothstep(.35,.8,s));
     // Keep the wall lit. Blend visibility (not range) at the edges of doorways.
     float ahead=s*vPlace.w,ray=clamp(4.+x/(max(.1,ahead)*${SPLAY}),0.,7.999);
     int i=int(ray);

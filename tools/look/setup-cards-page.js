@@ -63,21 +63,42 @@ async function ball(id,{scene}) {
   }
   const hold=new THREE.Group();hold.add(node);scene.add(hold);
 }
-const SMALL=[392,464],HALF=[812,416],WIDE=[1648,432];
+/** The thrown disc and the line it came on, which bends to one side at its end. way: -1 left, 1 right. */
+function curve(way,{scene}) {
+  const made=createProjectileBody('frisbee'),{group}=made;
+  made.uniforms.uTint.value.set(PROJECTILES.frisbee.color);made.shell.visible=false;
+  group.scale.set(.37,.127,.37);group.rotation.set(.88,0,-way*.34,'ZXY');group.position.set(way*.88,.86,-.2);scene.add(group);
+  const line=new THREE.CatmullRomCurve3([[-.1,.34,1.5],[-.13,.56,.75],[-.12,.77,.1],[.02,.93,-.35],[.3,.98,-.5],[.66,.9,-.35]].map(([x,y,z])=>new THREE.Vector3(x*way,y,z)));
+  const g=new THREE.TubeGeometry(line,160,.034,12),{position:p,uv}=g.attributes,at=new THREE.Vector3(),fade=new Float32Array(p.count*4);
+  // As the thrower sees it: straight away, then round. Wide near by, full at the disc.
+  for (let i=0;i<p.count;i++) {
+    const k=uv.getX(i),c=line.getPointAt(k),w=1.25-.45*k;
+    at.fromBufferAttribute(p,i).sub(c).multiplyScalar(w).add(c);p.setXYZ(i,at.x,at.y,at.z);
+    fade.set([.27,.93,.01,.12+.88*Math.min(1,k*1.5)],i*4);
+  }
+  g.setAttribute('color',new THREE.BufferAttribute(fade,4));
+  scene.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,toneMapped:false})));
+}
+// CARD: three to five of them share a row, so the sides may be cut; its whole height is always seen.
+const SMALL=[392,464],CARD=[624,416],HALF=[812,416],WIDE=[1648,432];
 const SHOTS={
   ...Object.fromEntries([...Object.keys(PROJECTILES),...(bag?['beanbag']:[])].map(id=>[`ball-${id}`,{size:SMALL,make:s=>ball(id,s),eye:[0,1.35,6.1],to:[0,.72,0],fov:25,glow:[.5,.6,.6]}])),
   start:{size:HALF,make({scene}) {const p=pin(true);p.rotation.y=-.42;scene.add(p);ring(scene,'#8bf718');},eye:[0,1.35,5],to:[0,.37,0],fov:20.5},
   finish:{size:HALF,make({scene}) {const p=pin(false);p.rotation.y=-.42;scene.add(p);ring(scene,'#ff4a3e');},eye:[0,1.35,5],to:[0,.37,0],fov:20.5},
   target:{size:HALF,make({scene}) {const g=new THREE.Group(),v=createTargetView(g);scene.add(g);g.scale.setScalar(.37);v.place(0,0,0);v.group.rotation.y=-.34;v.group.children.filter(c=>c.renderOrder===6 || c.renderOrder===9).forEach(c=>{c.visible=false;});
     g.traverse(o=>{if (o.material?.map) {o.material=new THREE.MeshStandardMaterial({map:o.material.map,roughness:.5,side:THREE.DoubleSide});o.castShadow=true;}});},eye:[0,1.35,5],to:[0,.4,0],fov:20.5},
+  // A lower card than the others' own place: everything higher.
+  course:{size:WIDE,make({scene}) {const p=pin(true);p.rotation.y=-.42;scene.add(p);ring(scene,'#8bf718',.4);},eye:[0,1.35,5],to:[0,.03,0],fov:24,glow:[.5,.66,.6]},
   place:{size:WIDE,make({scene}) {const p=pin(true);p.rotation.y=-.42;scene.add(p);ring(scene,'#8bf718');},eye:[0,1.35,5],to:[0,.37,0],fov:20.5},
-  ...Object.fromEntries([1,3,9,18].map(n=>[`holes-${n}`,{size:SMALL,make({scene}) {
+  ...Object.fromEntries([['left',-1],['right',1]].map(([name,way])=>[`curve-${name}`,{size:HALF,make:s=>curve(way,s),eye:[0,1.35,5],to:[0,.5,0],fov:20.5}])),
+  ...Object.fromEntries([1,3,9,18].map(n=>[`holes-${n}`,{size:CARD,make({scene}) {
     // As many baskets as holes, in rows that go back.
     const wide=n===1?1:3,gap=n===1?0:.86;
     for (let i=0;i<n;i++) {const g=new THREE.Group(),v=createBasketView(g);scene.add(g);v.place?.(0,0,0);v.group && (v.group.visible=true);
       const row=Math.floor(i/wide),col=i%wide-(wide-1)/2;g.position.set(col*gap,0,-row*.95);g.scale.setScalar(n===1?.92:.62);// The basket alone, without the pad and the ring it stands on in a round.
-      const box=new THREE.Box3();g.traverse(o=>{if (!o.isMesh) return;o.castShadow=true;o.updateWorldMatrix(true,false);if (box.setFromObject(o).max.y<.2) o.visible=false;});}
-  },eye:n===1?[0,1.5,6.1]:[0,2.4,6.4],to:n===1?[0,.6,0]:[0,.24-(n>3?.1:0),-Math.floor((n-1)/3)*.45],fov:n===1?22:n===18?27:24}])),
+      const box=new THREE.Box3();g.traverse(o=>{if (!o.isMesh) return;o.castShadow=true;o.updateWorldMatrix(true,false);if (o.name==='outline' || box.setFromObject(o).max.y<.2) o.visible=false;});}
+  },eye:n===1?[0,1.5,6.1]:[0,2.4,6.4],// The lower quarter stays free: there stands the text.
+  to:n===1?[0,.43,0]:[0,{3:.2,9:.19,18:-.19}[n],-Math.floor((n-1)/3)*.45],fov:{1:24,3:23.4,9:24.3,18:26.1}[n],glow:[.5,.62,.6]}])),
 };
 async function take(name) {
   const s=SHOTS[name],set=stage(),[w,h]=s.size;

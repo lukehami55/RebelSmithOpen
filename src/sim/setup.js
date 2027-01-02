@@ -26,7 +26,7 @@ export function createSetup(options) {
   const {ball,title,target=true,heading='Select a start and target',plan=null,disc=null,foe=false,words={},onBall=()=>{}}=options;
   if (options.balls && kept) {const was=kept;kept=null;was.adopt(options);return was.setup;}
   let {onPlay=null}=options,made=options.waits?null:ball?.id ?? null,wanted=false,told=false;
-  const ROWS=target?[['start','Start','setup/start'],['target',plan?'Finish':'Target',plan?'setup/finish':'setup/target']]:[['start',words.pin ?? 'Place','setup/place']];
+  const ROWS=target?[['start','Start','setup/start'],['target',plan?'Finish':'Target',plan?'setup/finish':'setup/target']]:[['start',words.pin ?? 'Place',disc?'setup/course':'setup/place']];
   let routing=null,journey=null,held=false;
   const pins={start:null,target:null,from:null},cards={},lookups={};
   let active='start',map=null,mapping=null,results=[],at=-1,timer=0,query=null,lookup=null,going=0;
@@ -235,7 +235,7 @@ export function createSetup(options) {
 
   const count=rows.filter(n=>n.tagName==='H2').length;
   const way=whole()?exitButton('Exit',()=>{sound('back');leave();}):null;
-  const panel=el('div',{className:`rs-panel rows-${count}`},panelArt(count>1?666:446),el('h1',{textContent:title}),way,...rows,foot);
+  const panel=el('div',{className:`rs-panel rows-${count}`},panelArt([446,666,782][count-1]),el('h1',{textContent:title}),way,...rows,foot);
   panel.onkeydown=event=>{
     const step={ArrowDown:1,ArrowUp:-1}[event.key];
     if (!step) return;
