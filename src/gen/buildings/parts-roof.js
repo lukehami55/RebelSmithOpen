@@ -3,6 +3,7 @@ import earcut from 'earcut';
 import {area,centroid,clip,frame as makeFrame,inside,orientedBox} from './poly.js';
 import {decompose} from './wings.js';
 import {fromRing,intersect,polygonRegion,rectRegion,toPolygons} from '../ground/clip.js';
+import {capShare,capSteps} from './capparts.js';
 import {envelope,planeAt,solid,topAt,within,heightAt} from './roof.js';
 
 export const PROFILE={
@@ -99,6 +100,7 @@ export function roofOf(s) {
       return eave;
     }};
   }
+  if (s.shape==='cap') {const {x:cx,z:cz,r,rise,eave:low}=s.cap;return {kind:'loft',cap:s.cap,bent:!s.round,eave,centre:[cx,cz],planes:null,at:(x,z)=>Math.max(eave,low+rise*capShare(s.cap,Math.min(1,Math.hypot(x-cx,z-cz)/r)))};}
   let planes=[];
   const {f,L,W}=ridgeFrame(s),h=s.rh,plane=(a,b,c)=>{ // local u,v -> world
     return [a*f.c-b*f.s,a*f.s+b*f.c,c-(a*f.c-b*f.s)*f.cx-(a*f.s+b*f.c)*f.cz];
@@ -180,6 +182,9 @@ export function creasesAlong(roof,a,b,len) {
     if (Math.abs(k)<1e-6) continue;
     const t=-((p[0]-q[0])*a[0]+(p[1]-q[1])*a[1]+p[2]-q[2])/k;
     if (t>.05 && t<len-.05) out.push(t);
+  } else if (roof.bent) {
+    const n=capSteps(len);
+    for (let i=1;i<n;i++) out.push(i*len/n);
   } else if (roof.kind==='wings') for (const w of roof.wings) {
     // Ridge lines and wing edges in the frame.
     const A=roof.frame.local(...a),D=roof.frame.localDir(dx,dz);

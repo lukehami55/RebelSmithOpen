@@ -49,6 +49,8 @@ export function roofPlanes(rect,e,o,rot=0,c=Math.cos(rot),n=Math.sin(rot)) {
   const U0=[s,0,e-s*u0],U1=[-s,0,e+s*u1],V0=[0,s,e-s*v0],V1=[0,-s,e+s*v1];
   let planes;
   if (o.type==='flat') planes=[[0,0,e]];
+  // Slopes up from the sides that are free to a level middle (see deckroof.js).
+  else if (o.type==='deck') planes=[...[U1,V1,U0,V0].filter((_,k)=>o.falls[k]),[0,0,e+o.deck]];
   else if (o.type==='shed') {
     // Rises towards side `rise`.
     planes=[[U0,V0,U1,V1][o.rise===0?0:o.rise===1?1:o.rise===2?2:3]];
@@ -64,7 +66,7 @@ export function roofPlanes(rect,e,o,rot=0,c=Math.cos(rot),n=Math.sin(rot)) {
 }
 
 /**
- * solid({rect, rot (rectangle turned about the frame origin), eave, slope, axis:'u'|'v', type:'gable'|'hip'|'shed'|'flat', hip:[loEnd,hiEnd], rise:side,
+ * solid({rect, rot (rectangle turned about the frame origin), eave, slope, axis:'u'|'v', type:'gable'|'hip'|'shed'|'flat'|'deck', hip:[loEnd,hiEnd], rise:side,
  *        lift:[lo,hi] (a gable's eaves over `eave`, as a saltbox has them),
  *        over:[4 overhangs by side], inset:[4: how far the wall stands back under the roof, by side], walls:boolean, ...})
  * With an inset the roof is that of the larger rectangle, `span`: a porch under the main roof leaves the roof as it was measured.

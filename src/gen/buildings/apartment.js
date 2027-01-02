@@ -2,7 +2,7 @@
 // lobby or shops (flats.js says which, and how a wall is divided). Pitched or flat roofs.
 import {courtyards,ringEdges,flatRoof,copingEdge,rooftopUnits} from './flat.js';
 import {emitRoof,placement,wallPolygon,FADE,cornerBoards} from './shell.js';
-import {pitchedSolids,raisedDecks,flatMeasured} from './massroof.js';
+import {pitchedSolids,raisedDecks,slopesSeen,flatMeasured} from './massroof.js';
 import {mappedForm} from './roof.js';
 import {wallFaces,runs} from './faces.js';
 import {pane,casing,dripTrim,OPEN,MUNTIN} from './openings.js';
@@ -31,7 +31,9 @@ function pitched(p,eave) {
     if (p.flats.type==='walkup' && p.flats.head==='cornice' || finish.flatChance<flatChance*({urban:3,breezeway:.35,corridor:.7,gallery:1.3}[p.flats.type] ?? 1) || p.massing.storeys>4 || span>26) return null;
   }
   const s=obs?.good && obs.pitch>6?Math.tan(Math.min(50,obs.pitch)*Math.PI/180):district.pitch;
-  return pitchedSolids(p,{eave:obs?.good?Math.max(2.5,obs.eave-p.lift+s*.2):eave,slope:s,hip:finish.hip,maxRise:obs?.good?9:3.4});
+  const solids=pitchedSolids(p,{eave:obs?.good?Math.max(2.5,obs.eave-p.lift+s*.2):eave,slope:s,hip:finish.hip,maxRise:obs?.good?9:3.4});
+  // Wings that fit the outline only loosely: as far as the survey bears them out.
+  return solids?.loose && !slopesSeen(p,{solids,eave:Math.min(...solids.map(q=>q.eave))},obs.ground+p.lift)?null:solids;
 }
 
 /** Massing of an apartment house that stands on `floor`. */

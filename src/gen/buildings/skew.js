@@ -3,12 +3,13 @@ import {area,inside} from './poly.js';
 /**
  * Wings of a plan whose parts stand at different angles: the largest rectangles that
  * fit inside it, one orientation at a time, snapped to the walls they run along.
+ * `holes` are courts, which no wing lies over and which are no part of what is to be covered.
  * -> {wings:[{rect, rot, parent}], coverage} in the building frame, or null.
  */
-export function decomposeSkew(ring,{cell=.5,maxWings=5}={}) {
+export function decomposeSkew(ring,{cell=.5,maxWings=5,holes=[]}={}) {
   const angles=directions(ring);
   if (!angles.length) return null;
-  const total=Math.abs(area(ring)),wings=[];
+  const total=Math.abs(area(ring))-holes.reduce((s,h)=>s+Math.abs(area(h)),0),wings=[],court=(u,v)=>holes.some(h=>inside(u,v,h));
   let left=total;
   const covered=(u,v)=>wings.some(w=>{
     const p=u*w.c+v*w.s,q=-u*w.s+v*w.c,[a,b,c,d]=w.rect;
@@ -18,7 +19,7 @@ export function decomposeSkew(ring,{cell=.5,maxWings=5}={}) {
     let best=null;
     for (const rot of angles) {
       const c=Math.cos(rot),s=Math.sin(rot),local=ring.map(([u,v])=>[u*c+v*s,-u*s+v*c]);
-      const r=largestRect(local,cell,(p,q)=>!covered(p*c-q*s,p*s+q*c));
+      const r=largestRect(local,cell,(p,q)=>!covered(p*c-q*s,p*s+q*c) && !(holes.length && court(p*c-q*s,p*s+q*c)));
       if (!r) continue;
       const snapped=snapRect(r,local,.75),w=snapped[2]-snapped[0],d=snapped[3]-snapped[1],short=Math.min(w,d);
       if (short<2.2) continue;
@@ -27,7 +28,7 @@ export function decomposeSkew(ring,{cell=.5,maxWings=5}={}) {
     }
     if (!best || best.area<Math.max(6,total*.05)) break;
     wings.push(best);
-    left=uncovered(ring,covered,cell,total);
+    left=uncovered(ring,covered,cell,total,court);
   }
   if (!wings.length) return null;
   // Too much of the rectangles outside the outline means they misread it.
@@ -105,10 +106,10 @@ function snapRect(r,local,reach) {
   });
   return out;
 }
-function uncovered(ring,covered,cell,total) {
+function uncovered(ring,covered,cell,total,court) {
   let u0=Infinity,v0=Infinity,u1=-Infinity,v1=-Infinity,n=0,free=0;
   for (const [u,v] of ring) {u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);}
-  for (let v=v0+cell/2;v<v1;v+=cell) for (let u=u0+cell/2;u<u1;u+=cell) if (inside(u,v,ring)) {n++;if (!covered(u,v)) free++;}
+  for (let v=v0+cell/2;v<v1;v+=cell) for (let u=u0+cell/2;u<u1;u+=cell) if (inside(u,v,ring) && !court(u,v)) {n++;if (!covered(u,v)) free++;}
   return n?total*free/n:0;
 }
 // Lengthen a wing into the one it touches so their roofs run together.

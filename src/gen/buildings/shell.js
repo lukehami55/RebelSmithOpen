@@ -79,6 +79,8 @@ export function emitRoof(sink,{place,solids,style,seed,gutters=true,fascia=.17,p
   const {facets,edges,ridges}=weld(pieces ?? (flat?envelope(flat.map(i=>solids[i])).map(q=>({...q,solid:flat[q.solid]})):envelope(solids)),solids,!!pieces);
   const extra=[style.roofCode*256+seed];
   for (const f of facets) {
+    // The level middle of a deck roof has a covering of its own (emitDeck).
+    if (solids[f.solid].type==='deck' && !f.plane[0] && !f.plane[1]) continue;
     const [a,b]=f.plane,g=Math.hypot(a,b),k=Math.sqrt(1+g*g);
     // u runs along the eave, v up the slope, both in surface metres.
     const du=g>1e-6?[-b/g,a/g]:[1,0],dv=g>1e-6?[a/g,b/g]:[0,1];

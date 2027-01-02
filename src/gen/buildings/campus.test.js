@@ -9,12 +9,12 @@ import {readParts} from './parts-read.js';
 import {exposedWalls,raise,settleParts} from './parts-walls.js';
 import {campusSides} from './parts.js';
 import {heightOf} from '../../data/building-footprints.js';
-import {archEnd,campusFront,campusLook,campusRows,campusWall,portalAt,stockOf} from './campus-kit.js';
+import {archEnd,campusFront,campusLook,campusRows,campusWall,commonStorey,portalAt,stockOf} from './campus-kit.js';
 import {WALL} from './style.js';
 import {WALLS} from './palette.js';
 import {kindNear,kindSaid,wallOdds} from './wall-stock.js';
 import {regionAt} from '../../core/region.js';
-import {planBuildings,townToday} from './plan.js';
+import {planBuildings,roundOver,townToday} from './plan.js';
 
 const f=(o={})=>({area:1500,len:50,wid:20,fill:.95,height:0,levels:3,zone:{campus:true},...o});
 
@@ -170,6 +170,17 @@ test('a walk that turns along the wall it came to, and three that meet at a roun
   assert.ok(meet && meet.nx>.3 && meet.nz>.3,JSON.stringify(meet));
   // Side walks that join one which passes the hall do not.
   assert.equal(walkEnd(ring,[{points:[[-40,29],[10,29],[45,29],[110,29]]},{points:[[10,29],[-30,60]]},{points:[[10,29],[50,60]]}]),null);
+});
+
+test('a strip through the middle of a round hall is arched too, but its roof is a cone or a dome and no barrel',()=>{
+  const R=22,disc=Array.from({length:24},(_,i)=>[R+R*Math.cos(i*Math.PI/12),R+R*Math.sin(i*Math.PI/12)]);
+  const met=(h,ring=disc)=>{const q=survey(2*R,2*R,(x,z)=>inside(x,z,ring)?h(x,z):NaN,2);return {...q,b:{...q.b,outer:ring},reg:{...q.reg,ring,local:ring.map(p=>q.reg.frame.local(...p))},f:{area:Math.PI*R*R},campus:{}};};
+  for (const h of [(x,z)=>3.3+7*Math.max(0,1-Math.hypot(x-R,z-R)/R),(x,z)=>8+5*(1-((x-R)**2+(z-R)**2)/R**2)]) {
+    const r=met(h),[u,v]=r.reg.frame.local(R,R),y=d=>h(R+d,R);r.campus.vault={rect:[u-R/2,v-R,u+R/2,v+R],along:0,eave:y(R/2),top:y(0),rest:y(R*.8)};
+    assert.ok(roundOver(r));
+  }
+  const barrel=met((x,z)=>6+7*Math.sqrt(Math.max(0,1-((z-R)/R)**2)),[[0,0],[2*R,0],[2*R,2*R],[0,2*R]]);barrel.campus.vault=vaultOf(barrel.obs,barrel.reg);
+  assert.ok(barrel.campus.vault && !roundOver(barrel));
 });
 
 test('an arched roof is told from a gable and a flat one, alone and with low wings about it',()=>{
@@ -516,4 +527,22 @@ test('the main door stands where halls have it: at a walk that many see, in the 
   assert.equal(both.i,2);assert.ok(both.more.some(d=>d.i===5));
   // A walk to the end alone is worth more than the shape.
   assert.equal(walkEnd(ring,[to(60,10,90,10)],true).i,5);
+});
+
+test('the parts of a hall share one height of a storey where it fits them all',()=>{
+  const look={age:'old',use:'class',floors:3,fh:4.3},side=(y1,len=20)=>({y0:0,y1,ground:true,len}),left=(H,fh)=>{const h=H-Math.min(1.15,H*.2);return h-Math.floor((h+.2)/fh)*fh;};
+  const fh=commonStorey(look,13.6,[side(13.6),side(12.4)]);
+  assert.ok(fh>3.3 && fh<5,`${fh}`);
+  for (const H of [13.6,12.4]) assert.ok(left(H,fh)<=fh*.3+1e-6,`${H} ${fh}`);
+  // Nothing to agree on: one height, or a part that does not reach the ground.
+  assert.equal(commonStorey(look,13.6,[side(13.6),side(13.6)]),0);
+  assert.equal(commonStorey(look,13.6,[side(13.6),{...side(18),ground:false}]),0);
+});
+
+test('a low wing has the windows of its one storey, under a sloped roof and under a level one',()=>{
+  for (const look of looks) if (!look.chapter && /^(class|hall|lab|library|union|main|arts)$/.test(look.use)) for (const h of [2.9,3,3.3,3.9]) for (const pitched of [true,false]) for (const body of [h,13]) {
+    const {fields}=campusWall(look,{len:30,y0:0,y1:h,body,role:'front',ground:true,crown:true,pitched,main:true,door:15,long:60,glassAt:null});
+    assert.ok(fields.some(f=>f.bay),`${look.use} ${look.age} ${h} ${pitched} ${body}`);
+    for (const f of fields) assert.ok(f.hi<=h+1e-6);
+  }
 });

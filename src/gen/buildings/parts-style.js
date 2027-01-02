@@ -54,8 +54,10 @@ const FLATS=['#b3aea4','#9d978d','#878279','#c6c2b9'].map(rgb);
 
 /** Covering of one solid's shaped roof. sample: linear colour the picture shows of it, or null. */
 export function roofFinish(s,finish,sample=null) {
-  const said=stated(s.roof),dome=/dome|onion|cone/.test(s.shape) || s.shape==='pyramidal' && s.round;
-  if (said) {
+  const said=stated(s.roof),dome=/dome|onion|cone/.test(s.shape) || s.cap?.k>0 || s.shape==='pyramidal' && s.round;
+  // Gold or copper is coloured in a picture too: a dome without any colour there is not the strong one the map says.
+  const grey=dome && said && sample && s.area>60 && spread(said)>.6 && spread(sample)<.08;
+  if (said && !grey) {
     // Pure screen colours are somebody's shorthand for tile or copper.
     const pure=spread(said)>.97 && Math.max(...said)>.9;
     const c=pure?said[0]>.5?CLAY[0]:said[1]>.5?DOMES.copper:SLATES[0]:said;
@@ -64,7 +66,7 @@ export function roofFinish(s,finish,sample=null) {
   }
   if (dome) {
     const only=/copper/.test(s.roofMat)?[DOMES.copper,DOMES.bronze,DOMES.white]:/gold/.test(s.roofMat)?[DOMES.gold]:/slate/.test(s.roofMat)?[DOMES.slate,DOMES.white]:Object.values(DOMES);
-    const c=sample?nearest(only,sample):/copper|gold|slate/.test(s.roofMat)?only[0]:finish.style==='classical'?mix(finish.trim,DOMES.white,.5):DOMES.copper;
+    const c=sample?nearest(grey?[DOMES.white,DOMES.stone,DOMES.slate,DOMES.silver]:only,sample):/copper|gold|slate/.test(s.roofMat)?only[0]:finish.style==='classical'?mix(finish.trim,DOMES.white,.5):DOMES.copper;
     return {colour:c,code:ROOF.seam,metal:c===DOMES.gold || c===DOMES.copper || c===DOMES.bronze || c===DOMES.silver};
   }
   if (/copper/.test(s.roofMat)) return {colour:sample?nearest([DOMES.copper,mix(DOMES.copper,DOMES.white,.35),mix(DOMES.copper,DOMES.slate,.5),DOMES.bronze],sample):DOMES.copper,code:ROOF.seam,metal:true};
@@ -73,6 +75,8 @@ export function roofFinish(s,finish,sample=null) {
   if (/metal/.test(s.roofMat)) return {colour:DOMES.silver,code:ROOF.seam,metal:true};
   return {...finish.pitched,metal:false};
 }
+/** Covering of a round hall under a cone, by what the picture shows of it. */
+export const coneFinish=sample=>{const colour=nearest([...SLATES,...CLAY,GREY,PALE],sample);return {colour,code:colour===PALE?ROOF.seam:ROOF.shingle,metal:false};};
 /** Wall of one solid: its own stated colour within the family, else the family's. */
 export function wallFinish(s,finish) {
   const said=stated(s.wall),glass=/glass/.test(s.wallMat),metal=/metal|steel|aluminium|aluminum/.test(s.wallMat);
