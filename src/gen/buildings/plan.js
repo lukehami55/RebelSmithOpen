@@ -19,7 +19,7 @@ import {finishOf} from './finishes.js';
 import {giveType,porchSeen,raisedFloor,rowTypeLook,rowYear,townLook,wear} from './types.js';
 import {flatLook} from './flats.js';
 import {designHouse,designTownhouse,entryOf,floorLift,storeysFor} from './houseplan.js';
-import {readRoof} from './read.js';
+import {readRoof,roofSamples} from './read.js';
 import {roofUnder} from './roofmasses.js';
 import {decompose} from './wings.js';
 import {mappedForm,SIDE} from './roof.js';
@@ -581,6 +581,11 @@ export function surveyed(b,obs,height,later=false) {
   return Math.min(height,flat && ridge-eave<3 && deck?deck.y+.5:ridge);
 }
 
+/** The middle height of a roof without one deck over most of it, as the height of a flat one: half a metre over it; 0 where too little was seen. */
+function middle(obs,ring) {
+  const ys=roofSamples(obs,(u,v)=>inside(u,v,ring)).map(q=>q[2]).sort((a,b)=>a-b);
+  return ys.length<14?0:ys[ys.length>>1]+.5;
+}
 const lowerTo=(r,height)=>{r.mapHeight=r.f.height;r.f.height=height;};
 /** Halls, schools, club houses and offices keep the height the map gives them, and one roof where they are small. */
 const publicHall=r=>Boolean(r.campus) || /^(school|civic)$/.test(r.kind) || /^(office|midrise|tower)$/.test(r.kind) && !/^(residential|hotel)$/.test(towerUse(r));
@@ -779,6 +784,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   if (obs!==r.obs) f.seen={...f.seen,eave:obs.eave,ridge:obs.ridge};
   const slab=isSlab(tile.region) && kind!=='rowhouse',shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),dated=sinceSurvey(r,tile,datedOf(f,builtOf(f,tile.housing,ctx,shore))),built=kind==='rowhouse' && !f.year?rowYear(dated,f.fix,f.levels || (obs?.good && obs.eave>8.2?3:2)):dated,era=eraOf(f,built);
   const tallMeasured=obs?.good?obs.eave:null,need=obs?.flat?Math.max(1,Math.round((obs.eave-.4)/3.2))*2.8:(f.form?f.form==='two':tallMeasured>5)?5.2:2.6,raise=(slab?0:raisedBasement(obs,f)) || raisedFloor(kind,built?.year ?? (era==='old'?1925:1975),biomeGroup(tile.region.biome),f.fix,need,tallMeasured),lift=floorLift(slab)+raise;
+  if (kind==='mainstreet' && obs?.good && !(obs.flat && f.seen?.deck)) f.seen={...f.seen,mid:middle(obs,reg.local)};
   const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring),b.box):null;
