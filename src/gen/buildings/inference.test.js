@@ -7,7 +7,7 @@ import {heightAt,roofPlanes} from './roof.js';
 import {roofSample,leafLine,districtStyle,houseStyle,ROOF} from './style.js';
 import {rng} from '../../core/rng.js';
 import {linear} from './palette.js';
-import {roofTint,homeTone,paintOf} from './roofcolour.js';
+import {roofTint,homeTone,paintOf,paintSeen} from './roofcolour.js';
 
 test('survey candidates keep their pitch and hip ends in a rotated wing',()=>{
   const rot=.37,F=frame(0,0,rot),rect=[-4,-3,6,3];
@@ -129,4 +129,23 @@ test('a teal roof washed out by the sun stays teal, a pale blue one blue',()=>{
   const teal=paint(118,165,165),blue=paint(125,155,185);
   assert.ok(teal[1]>=teal[2]*.95 && teal[1]>teal[0]*1.5,`teal ${teal}`);
   assert.ok(blue[2]>blue[1]*1.1,`blue ${blue}`);
+});
+
+test('what lies in the shade is not read as a colour of the roof: the rest of it tells, or nothing does',()=>{
+  const box=[0,0,14,10],ring=rectPoly(box),lit=[150,146,138],dim=[58,70,92],black=[62,62,64];
+  // Streets and yards about it: pavement of an ordinary light, grass.
+  const place=roof=>({imagery:{ndvi:(x,z)=>x>0 && x<14 && z>0 && z<10?.02:Math.floor(x/16)%2?.02:.4,color:(x,z,c=[])=>{(x>0 && x<14 && z>0 && z<10?roof(x):Math.floor(x/16)%2?[170,166,158]:[90,120,70]).forEach((v,k)=>{c[k]=v;});return c;}}});
+  const read=roof=>roofSample(place(roof),ring,()=>true,box),whole=read(()=>lit),half=read(x=>x<7?lit:dim);
+  assert.equal(read(()=>dim),null);
+  assert.ok(half && half.every((v,k)=>Math.abs(v-whole[k])<.01),`${half} ${whole}`);
+  assert.ok(read(()=>black),'a black roof in the sun is a black roof');
+});
+
+test('a cool tint is paint only where it is sure; on a slope a light one may be faded metal',()=>{
+  const tint=(o,...colour)=>({share:.8,cool:true,hue:3,sure:false,colour,...o});
+  assert.equal(paintSeen(tint({},.126,.206,.257),.5),null,'solar panels');
+  assert.equal(paintSeen(tint({},.065,.1,.13),.5,false),null,'a dark membrane');
+  assert.ok(paintSeen(tint({sure:true},.13,.34,.45),.5));assert.ok(paintSeen(tint({},.2,.26,.3),.5,false));
+  assert.ok(paintSeen(tint({cool:false,hue:0},.3,.1,.08),.5));
+  assert.equal(paintSeen(tint({sure:true,share:.4},.13,.34,.45),.5),null);
 });

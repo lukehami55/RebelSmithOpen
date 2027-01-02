@@ -8,7 +8,7 @@ import {gradeAlong,neighbourClearance} from './site.js';
 import {ownName} from './signs.js';
 import {FADE} from './shell.js';
 import {WALL,ROOF,FINISH,rgb,scale,mix,luminance} from './style.js';
-import {raisedDecks,wallTop} from './massroof.js';
+import {emitPitch,pitchStyle,raisedDecks,shopPitch,wallTop} from './massroof.js';
 import {tenantsOn,dripEdge} from './shopfront.js';
 import {fillShops} from './shop-trades.js';
 import {recipeById} from '../brands/catalogue.js';
@@ -32,14 +32,14 @@ import {inside} from './poly.js';
 
 const PAINT=[FINISH.paint,0],STONE=[FINISH.concrete,0],PARAPET=.95;
 /** parts: a roof at two heights or more (shop-steps.js), else the one there is; of: whose part each wall is. rows: the floors its windows show,
- *  at most storeys, by which all the rest is made. */
+ *  at most storeys, by which all the rest is made. pitch: the sloped roof the survey saw (shopPitch); the walls end at its eave. */
 export function mainstreetMass(p,tile) {
-  const ring=p.reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=sill(tile,edges,g)+.05,top=wallTop(p,floor,3.9);
+  const ring=p.reg.ring,g=gradeAlong(tile,ring),edges=ringEdges(ring,p),floor=sill(tile,edges,g)+.05,pitch=shopPitch(p,floor),top=pitch?floor+pitch.eave:wallTop(p,floor,3.9);
   const upper=p.gallery && !p.b.levels?1+Math.round((top-p.gallery[0].y-1)/3.8):p.massing.storeys;
-  const own=(most,y)=>Math.max(1,Math.min(most,Math.round((y-floor-1.2)/2.7))),one={ring,holes:p.b.holes ?? [],top,roofY:top-PARAPET,storeys:own(Math.min(upper,p.massing.storeys),top)};
+  const own=(most,y)=>Math.max(1,Math.min(most,Math.round((y-floor-1.2)/2.7))),one={ring,holes:p.b.holes ?? [],top,roofY:pitch?top:top-PARAPET,storeys:own(Math.min(upper,p.massing.storeys),top)};
   one.rows=Math.min(one.storeys,p.massing.floors ?? one.storeys);
   const parts=p.steps?.parts.map(q=>{const y=Math.max(floor+3.9,p.obs.ground+q.h+PARAPET),storeys=own(q.storeys,y);return {...q,top:y,roofY:y-PARAPET,storeys,rows:Math.min(storeys,q.rows ?? storeys)};}) ?? [one];
-  return {ring,g,edges,floor,top:Math.min(...parts.map(q=>q.top)),parts,of:i=>parts[p.steps?.of[i] ?? 0]};
+  return {ring,g,edges,floor,top:Math.min(...parts.map(q=>q.top)),parts,pitch,of:i=>parts[p.steps?.of[i] ?? 0]};
 }
 
 // Shops are entered from the walk, however the ground rises behind them.
@@ -52,7 +52,7 @@ function sill(tile,edges,g) {
 }
 
 /** Floors of the part a wall belongs to, and the front that stands at its i-th place: each part has fronts of its own. */
-const floorsOf=(p,e)=>p.steps?.parts[p.steps.of[e.i]].storeys ?? p.massing.storeys,frontOf=(p,e,i)=>{const {fronts}=p.finish.main;return fronts[(i+(p.steps?.of[e.i] ?? 0))%fronts.length];};
+const floorsOf=(p,e)=>p.steps?.parts[p.steps.of[e.i]].storeys ?? p.massing.storeys,frontAt=(p,e,i)=>{const {fronts}=p.finish.main;return fronts[(i+(p.steps?.of[e.i] ?? 0))%fronts.length];};
 /** The return wall of a corner block on a second through street, lined with shops like its front. */
 export const busySide=(p,e)=>e.role==='side' && e.len>3.2 && Boolean(p.busy?.includes(e.side)) && !p.auditorium && !shut(p,e);
 
@@ -101,7 +101,7 @@ function shopRow(p,e,edges,n) {
 function shopsOf(p,e,i,start,end,per,mine,ends=[]) {
   const w=end-start,units=w>10 || mine.length>1?per:1;
   const stair=floorsOf(p,e)>1 && w>5.6 && (p.seed+i)%2===0 && !ends[0],a=start+(stair?1.35:0),uw=(end-a)/units;
-  const f=frontOf(p,e,i),iw=uw-.84,width=Math.min(1.15,iw*.4);
+  const f=frontAt(p,e,i),iw=uw-.84,width=Math.min(1.15,iw*.4);
   const offset=f.door===0 || iw>5.6?uw/2:f.door===1?.47+width/2:uw-.47-width/2;
   const shops=Array.from({length:units},(_,k)=>{
     const s0=a+uw*k,s1=s0+uw;
@@ -122,8 +122,13 @@ export function mainstreetDoor(p,paths) {
 }
 
 export function buildMainstreet(sink,p,tile,ctx) {
-  const {random,seed}=p,{ring,g,edges,floor,top,parts,of}=mainstreetMass(p,tile),{side}=p.finish.main,roof=p.finish.roof,base=g.lo-.6,frame=p.reg.frame,coping=scale(side.colour,.6);
-  for (const q of parts) {
+  const {random,seed}=p,{ring,g,edges,floor,top,parts,of,pitch}=mainstreetMass(p,tile),{side}=p.finish.main,roof=p.finish.roof,base=g.lo-.6,frame=p.reg.frame,coping=scale(side.colour,.6);
+  // Under a sloped roof a front ends in its cornice, with no wall standing up before the roof, and a painted board goes from that to the eaves.
+  const drop=pitch?.drop ?? 0,frontOf=(p,e,i)=>{const f=frontAt(p,e,i);return pitch?{...f,rise:0,crest:false,look:/^(front|deco)$/.test(f.look)?'plain':f.look}:f;};
+  if (pitch) {
+    emitPitch(sink,p,floor,pitch,{style:pitchStyle(p),code:side.code,colour:side.colour,seed});
+    for (const e of edges) box(sink.buf('bldgTrim','all',false),e.F,0,e.len,top-drop-.02,top,0,.03,e.role==='front'?frontOf(p,e,0).trim:scale(side.colour,.55),PAINT,'bud');
+  } else for (const q of parts) {
     const {ring,holes,roofY}=q;
     flatRoof(sink,{ring,holes,y:roofY,parapet:PARAPET,code:roof.code,colour:roof.colour,coping,seed,frame,inner:scale(side.colour,.8)});
     if (!p.steps) courtyards(sink,holes,{y0:base,top:roofY,code:side.code,colour:side.colour,seed});
@@ -140,7 +145,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
     if (lit) {facadeQuad(sink,e,0,e.len,lo,hi,{floorH:(hi-lo)/rows,bay:2.6,style:side.code===WALL.brick?16:0,colour:side.colour,seed});plain(hi,top);}
     copingEdge(sink,e,top,coping);
   }
-  const main=mainFront(edges),rows=new Map(),cornerShop=new Map(),long=longCover(p,edges,{floor,top},tile);
+  const main=mainFront(edges),rows=new Map(),cornerShop=new Map(),long=longCover(p,edges,{floor,top:top-drop},tile);
   if (long) drawLongCover(sink,long);
   const sites=edges.map(e=>{
     const open=e.len>1.4?neighbourClearance(ctx,p.id,...e.at(e.len/2),e.nx,e.nz,5):0,slant=cutFace(p,e,edges),gallery=p.gallery?.find(q=>q.i===e.i),walk=open>2.5 && promenadeFront(tile,e);
@@ -150,7 +155,7 @@ export function buildMainstreet(sink,p,tile,ctx) {
   });
   nameWalls(p,edges.filter(e=>rows.has(e.i)).map(e=>({e,row:rows.get(e.i),fill:sites[e.i].stands && !sites[e.i].gallery,slant:sites[e.i].slant})),cornerShop,edges.length);
   for (const e of edges) {
-    const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},{open,slant,gallery,walk,stands}=sites[e.i],{top,roofY,storeys,rows:shown}=of(e.i);
+    const grade=(s,o=.4)=>{const [x,z]=e.at(s,o);return tile.height(x,z);},{open,slant,gallery,walk,stands}=sites[e.i],{top:wall,roofY,storeys,rows:shown}=of(e.i),top=wall-drop;
     const use=p.frontUses?.[e.i],street=e.role==='front' || e.role==='side' && p.corner?.includes(e.side),o={floor,top,roofY,storeys,rows:shown,random,seed,grade,base,tile,open,contacts:p.contacts?.[e.i],long:Boolean(long?.runs.some(q=>q.e.i===e.i))};
     const under=(s0,s1,to)=>plinth(sink,e,tile,base,floor,side.code,side.colour,seed,top,{s0,s1,to});
     o.under=under;

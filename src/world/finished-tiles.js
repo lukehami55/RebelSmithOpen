@@ -37,6 +37,9 @@ export function completePacket(packet) {
     packet.meta.surveys.photos.every(b=>b.source==='naip' && b.stamp);
 }
 
+/** Far country for a game that looks from on high (facades) has windows in its walls. One without them stood as blank boxes; it is neither kept nor read back. */
+const windowed=(patch,options)=>!options.facades || !patch.blocks?.some(b=>!b.face);
+
 // A slow writer can lose cache opportunities but never holds up delivery.
 // Count the original against the budget until its transaction settles.
 export class PacketCache {
@@ -80,7 +83,7 @@ export class PacketCache {
     const id=packetKey(VERSION,release,origin,key,options);
     if (this.keys && !this.keys.has(id)) return null;
     const record=await patches.get(id);
-    return record && Date.now()-record.saved<WEEK?record.packet:null;
+    return record && Date.now()-record.saved<WEEK && windowed(record.packet,options)?record.packet:null;
   }
   /** Is it likely there? (a hint: nothing waits for the store to say so) */
   hasPatch(release,origin,key,options) {return Boolean(VERSION && release && this.keys?.has(packetKey(VERSION,release,origin,key,options)));}
@@ -94,7 +97,7 @@ export class PacketCache {
   }
   /** For the next visit only: the page is not told. */
   keepPatch(release,origin,options,key,patch,buffers,size=buffers.reduce((n,b)=>n+b.byteLength,1e5)) {
-    if (!VERSION || !release || !this.port || this.pending+size>WRITE_BUDGET) return;
+    if (!VERSION || !release || !this.port || this.pending+size>WRITE_BUDGET || !windowed(patch,options)) return;
     try {
       this.port.postMessage({key:packetKey(VERSION,release,origin,key,options),size,saved:Date.now(),packet:patch,patch:true},buffers);
       this.pending+=size;

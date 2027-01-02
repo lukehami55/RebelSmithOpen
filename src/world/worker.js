@@ -245,8 +245,9 @@ function detail({key,epoch,part}) {
   }
   postMessage({type:'detail',epoch,key,part,meshes,meta,timing:{all:Math.round(performance.now()-t0)},work:work()},transferables([meshes]));
 }
-async function horizon(job) {
-  const controller=new AbortController(),id=`horizon ${job.key}`;
+async function horizon(asked) {
+  // (With all that says how it is made: one made once more for the store, owed.js, came without its windows, and stood as blank boxes on the next visit.)
+  const job={...asked,facades:Boolean(options.facades)},controller=new AbortController(),id=`horizon ${job.key}`;
   jobs.set(id,controller);
   try {
     const kept=await cache.patch(source.map,job.origin,job.key,options).catch(()=>null);
@@ -256,7 +257,7 @@ async function horizon(job) {
       postMessage({type:'horizon',epoch:job.epoch,key:job.key,patch:kept},transferables(kept));
       return;
     }
-    const patch=await loadHorizon({...job,facades:options.facades},source,AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]));
+    const patch=await loadHorizon(job,source,AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]));
     if (patch.nearly) owed.add(job);
     cache.deliverPatch(source.map.releaseName,job.origin,options,{type:'horizon',epoch:job.epoch,key:job.key,patch},transferables(patch),turns.player);
   } catch (error) {
