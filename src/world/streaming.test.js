@@ -574,6 +574,21 @@ test('at speed a source is given up shortly before its ground is reached, and ne
   assert.ok(!tooLate(ahead,0,{now:60000,who:still}));
 });
 
+test('a photograph is given up by the time left to its ground, at any speed',()=>{
+  const box=gap=>[128+gap,0,384+gap,256],at=(vx,more)=>({x:128,z:128,vx,vz:0,...more}),late=(gap,vx,now,more)=>tooLate(box(gap),0,{now,from:0,who:at(vx,more)});
+  // Twelve seconds of way are left to make the tile in, in town, on a fast road and faster still.
+  for (const v of [14,26,40]) {assert.ok(late(v*10,v,7000),`${v} m/s`);assert.ok(!late(v*10,v,5000));assert.ok(!late(Math.max(300,v*14),v,60000));}
+  // Slowly nearing the next tile it has longer, but not for ever.
+  assert.ok(!late(200,5,10000));
+  assert.ok(late(200,5,16000));
+  // Who stands still waits for what is beside them, not for what they stand on, unless the loading screen is up.
+  assert.ok(!late(30,0,60000));
+  assert.ok(late(-100,0,7000));
+  assert.ok(!late(-100,0,60000,{waited:true}));
+  // Heights are given up only at speed, as ever.
+  assert.ok(!tooLate(box(50),0,{now:9000,who:at(14)}));
+});
+
 test('on a bend the country round the bend comes first',()=>{
   const bend={...east,turn:.14},right=etaTo(3,3,bend),left=etaTo(3,-3,bend);
   assert.ok(right+5<left,`${right} ${left}`);

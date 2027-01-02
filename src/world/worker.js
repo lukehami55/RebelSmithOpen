@@ -147,6 +147,7 @@ async function load({key,tx,tz,origin,epoch,allow=false,way,stages=0,mend=null,a
     for (const [k,v] of Object.entries(tile.lidar?.stats?.ms ?? {})) timing[`lidar ${k}`]=v;
     const schoolCells=settled?await settled:[];
     controller.signal.throwIfAborted();
+    if (schoolCells.some(([,data])=>!data)) tile.lacks.push('school places'); // for this whole visit, so that all its tiles agree
     if (tile.lidar?.vehicles) tile.schools=schoolPoints(schoolCells,tile.bounds,origin);
     // From here on it is work, not waiting: one tile at a time, the one wanted soonest.
     building.set(controller,{key,epoch});

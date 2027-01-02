@@ -57,6 +57,7 @@ const list=[
     },
     async evidence(tile,signal,started,mend) {
       tile.lidar=await (started ?? this.early(tile,signal,mend));
+      if (tile.lidar?.stats?.venues) tile.degraded.push('stand survey'); // a stand whose own points did not come is the plain one of its kind
       foundPumpRoofs(tile);
       if (!await dateAbsences(tile,signal,mend)) tile.degraded.push('photo dates');
     }},

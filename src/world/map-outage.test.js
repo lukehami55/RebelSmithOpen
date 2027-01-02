@@ -20,6 +20,10 @@ test('a tile made again is better with less missing, or with another photograph 
   assert.ok(better(['photographs: none'],['photographs: no infrared']) && better(['photographs: no infrared'],['photographs: stand-in']));
   assert.ok(!better(['photographs: stand-in'],['photographs: no infrared']) && !better(['photographs: no infrared'],['photographs: no infrared']));
   assert.ok(!better(['photographs: stand-in'],['photographs: stand-in']));
+  // By the block: the next service's photograph in place of the mosaic, and one right photograph of three.
+  assert.ok(better(['photographs: mosaic 1, stand-in 3'],['photographs: stand-in 4']) && !better(['photographs: stand-in 4'],['photographs: mosaic 1, stand-in 3']));
+  assert.ok(better(['photographs: stand-in 3'],['photographs: stand-in 2']) && !better(['photographs: stand-in 2'],['photographs: stand-in 2']));
+  assert.ok(better(['photographs: mosaic 1'],['photographs: stand-in 1','photo dates']) && better(['photo dates'],[]) && !better([],['photo dates']) && !better(['photo dates'],['photo dates']));
   assert.ok(better(['photographs: stand-in','lidar'],['photographs: stand-in']));
   assert.ok(!better(['photographs: stand-in','lidar'],['road facts']));
 });
