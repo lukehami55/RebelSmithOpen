@@ -39,12 +39,43 @@ const HIDE=level=>`
     }
   }`;
 
+// A large building's stand-in by day and by night: its rows and bays as its finished walls will have them (gen/buildings/far-face.js), so that neither
+// a slab without a window stands at the end of the street nor another house when the tile comes. vBays: how it is opened, bays along, half floors
+// down from the roof, rows. Glass and wall settle to their mean before a pane falls under a pixel. No derivative is asked within a branch.
+const OPENED=/* glsl */`
+    float style=floor(vBays.x+.5),rows=floor(vBays.w+.5);
+    bool home=diffuseColor.a<.75,glassy=style>3.5 && style<5.5;
+    float who=bHash(vec2(rows,dot(floor(diffuseColor.rgb*255.+.5),vec3(1.,3.,7.))));
+    vec2 at=vec2(vBays.y,vBays.z*.5-.3),w=max(bayPx*vec2(1.,.5),vec2(.0001)),id=floor(at),f=fract(at);
+    // Breadth and height of the opening in its bay, and its middle from above.
+    vec4 r=style<1.5?vec4(home?.5:.44,.42,.5,.5):style<2.5?vec4(.72,.46,.5,.52):style<3.5?vec4(1.,.46,.5,.5):style<4.5?vec4(.95,.74,.5,.38):style<5.5?vec4(.87,.7,.5,.4):vec4(.96,.44,.5,.42);
+    float body=step(0.,at.y)*step(at.y,rows),street=step(rows,at.y);
+    if (street>.5 && style<5.5) {f.y=(at.y-rows)/1.45;w.y/=1.45;r=vec4(.74,.62,.5,.58);}
+    vec2 c=clamp((r.xy*.5-abs(f-r.zw))/w+.5,0.,1.);
+    if (style>2.5 && style<3.5 && street<.5) c.x=1.;
+    c=mix(c,r.xy,smoothstep(vec2(.35),vec2(.9),w));
+    float pane=c.x*c.y*max(body,step(style,5.5)*street),fine=1.-smoothstep(.3,.9,max(w.x,w.y)),room=bHash(id+who*91.);
+    // Between the panes of a glass front lie dark panels, not wall.
+    vec3 wall=diffuseColor.rgb*(glassy?mix(1.,.34,body*(style>4.5?c.x:1.)):1.);
+    vec3 glass=style>5.5?vec3(.055):mix(vec3(.062,.07,.078),vec3(.1,.135,.165),glassy?.3:style>2.5?.5:.1);
+    glass+=vec3(.2,.19,.17)*mix(.12,step(.72,room)*(.35+.4*fract(room*17.)),fine)*(glassy?.3:style>5.5?0.:1.);
+    diffuseColor.rgb=mix(wall,glass,pane);
+#if NUM_RECT_AREA_LIGHTS > 3
+    // Coated glass gives back the sky about it, by day and by night.
+    if (glassy) totalEmissiveRadiance+=mix(vec3(dot(rectAreaLights[0].color,vec3(.3,.59,.11))),rectAreaLights[0].color,.65)*pane*.26*(.85+.3*who);
+#endif
+    if (uNight>.02 && style<5.5) {
+      float shift=tenantLight(bHash(floor(id*vec2(.33,1.))+who*7.),home),lit=step(mix(home?.95:.92,home?.48:.62,shift),room),mean=mix(.05,.45,tenantLight(.5,home));
+      totalEmissiveRadiance+=(home?vec3(1.,.68,.415):vec3(1.,.795,.60))*mix(mean,lit,fine)*pane*.18*uNight;
+    }`;
 // After dark: windows on the distant blocks and lamplight along the distant streets. Both settle to their mean before a cell
 // falls under a pixel, so nothing sparkles.
 // ?look=walls: homes have theirs by day too. A house a street off was a plain block, and got its windows when its tile took over.
 const DAY=look.has('walls');
 const FAR_WINDOWS=/* glsl */`
-  if (uNight>.02${DAY?' || diffuseColor.a<.75':''}) {
+  if (vBays.x>.5) {
+${OPENED}
+  } else if (uNight>.02${DAY?' || diffuseColor.a<.75':''}) {
     vec3 gx=dFdx(vFar),gy=dFdy(vFar),n=normalize(cross(gx,gy));
     if (abs(n.y)<.3) {
       vec2 at=vec2(dot(vFar.xz,normalize(vec2(-n.z,n.x))),vFar.y)/vec2(3.4,3.1),id=floor(at),f=fract(at),px=fwidth(at);
@@ -199,6 +230,11 @@ export class Horizon {
       // A block that reaches over the line of a finished tile is not cut there (it stood open like a building without its corner): it goes and comes whole, by its index.
       if (whole || faced) p.uniforms.finished={value:this.none};
       p.fragmentShader=p.fragmentShader.replace('#include <common>',`#include <common>\nuniform float uNight;\n${attribute==='color'?BUILDING_HASH+WINDOW_LIGHT:''}`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>\n${attribute==='shade'?FAR_LAMPS:faced?FACADES:FAR_WINDOWS}`);
+      if (attribute==='color' && !faced) {
+        // (A bridge has no such bytes and reads noughts: it is never opened.)
+        p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aBays;varying vec4 vBays;').replace('#include <begin_vertex>','#include <begin_vertex>\nvBays=aBays;');
+        p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vBays;').replace('#include <clipping_planes_fragment>','vec2 bayPx=fwidth(vBays.yz);\n#include <clipping_planes_fragment>');
+      }
       if (faced) {
         p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aFace;varying vec4 vFace;').replace('#include <begin_vertex>','#include <begin_vertex>\nvFace=aFace*.1;');
         p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying vec4 vFace;');
@@ -457,11 +493,11 @@ export class Horizon {
       groups.get(k).list.push(b);
     }
     const parts=[...groups.values()].map(({material,list})=>{
-      const total=list.reduce((n,b)=>n+b.position.length/3,0),position=new Float32Array(total*3),normal=new Int8Array(total*4),color=new Uint8Array(total*4),lie=this.facades && material===shared.block?new Int16Array(total*4):null,ranges=[];
+      const total=list.reduce((n,b)=>n+b.position.length/3,0),position=new Float32Array(total*3),normal=new Int8Array(total*4),color=new Uint8Array(total*4),lie=this.facades && material===shared.block?new Int16Array(total*4):null,bays=this.facades?null:new Uint8Array(total*4),ranges=[];
       let at=0;
       for (const b of list) {
         const n=b.position.length/3;
-        position.set(b.position,at*3);normal.set(b.normal,at*4);color.set(b.color,at*4);if (lie && b.face) lie.set(b.face,at*4);
+        position.set(b.position,at*3);normal.set(b.normal,at*4);color.set(b.color,at*4);if (lie && b.face) lie.set(b.face,at*4);if (bays && b.bays) bays.set(b.bays,at*4);
         ranges.push({key:`${b.tx},${b.tz}`,near:`0:${Math.floor(b.tx*TILE/PATCH[0])},${Math.floor(b.tz*TILE/PATCH[0])}`,start:at,count:n});
         at+=n;
       }
@@ -470,6 +506,7 @@ export class Horizon {
       g.setAttribute('normal',new THREE.BufferAttribute(normal,4,true));
       g.setAttribute('color',new THREE.BufferAttribute(color,4,true));
       if (lie) g.setAttribute('aFace',new THREE.BufferAttribute(lie,4));
+      if (bays) g.setAttribute('aBays',new THREE.BufferAttribute(bays,4));
       // The index changes as tiles arrive: it stays.
       shed(g).setIndex(new THREE.BufferAttribute(new Uint32Array(total),1));
       const mesh=new THREE.Mesh(g,material);
@@ -505,7 +542,7 @@ export class Horizon {
    *  their programs are linked with the place, before play, and never first met in flight. */
   standIns() {
     const g=new THREE.BufferGeometry(),set=(name,size,T=Float32Array,n=false)=>g.setAttribute(name,new THREE.BufferAttribute(new T(3*size),size,n));
-    set('position',3);set('normal',4,Int8Array,true);set('color',4,Uint8Array,true);set('shade',3);set('aTone',4);if (this.facades) set('aFace',4,Int16Array);
+    set('position',3);set('normal',4,Int8Array,true);set('color',4,Uint8Array,true);set('shade',3);set('aTone',4);if (this.facades) set('aFace',4,Int16Array);else set('aBays',4,Uint8Array);
     g.setIndex([0,1,2]);g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),0);
     const group=new THREE.Group();
     group.name='far looks';group.visible=false;

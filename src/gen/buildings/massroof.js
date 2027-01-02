@@ -1,7 +1,7 @@
 // Roof pieces for buildings other than houses, from measured planes where there are any.
 import {decompose} from './wings.js';
 import {decomposeSkew} from './skew.js';
-import {solid,ridgeOf,mappedForm,mappedProfile,heightAt,within} from './roof.js';
+import {solid,ridgeOf,mappedForm,mappedProfile,heightAt,sideNormal,within} from './roof.js';
 import {roofSamples} from './read.js';
 import {fitRoofs} from './rooffit.js';
 import {closeEnds} from './roofends.js';
@@ -67,6 +67,8 @@ const once=(p,make)=>{
   fitted.set(p.f,{obs:p.obs,kind:p.kind,front:p.front,solids});
   return solids;
 };
+/** The highest eave of a garage: two floors of rooms over the cars. Not where the photo shows trees over it: that height may be theirs. */
+const ROOMS_ABOVE=9.6;
 /** Roof of a garage or shed on `floor`: solids over it, or null where the outline gives no wings. */
 export const outbuildingSolids=(p,floor)=>once(p,p=>shedRoof(p,floor));
 function shedRoof(p,floor) {
@@ -77,8 +79,9 @@ function shedRoof(p,floor) {
   const solids=dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:i?h-.2:h,slope:Math.min(shed?.5:p.district.pitch,2.4/(Math.min(W,D)/2)),axis,type:p.district.hip>.6?'hip':'gable',storeys:1}));
   // A level roof as the survey has it: no gable is made up for it.
   const level=obs?.good && obs.flat?flatMeasured(p,floor ?? obs.ground+(p.lift ?? .1)):0;
-  if (level>1.6 && level<6) return dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:Math.max(least,level)-(i?.02:0),slope:0,axis:long,type:'flat',storeys:1}));
-  return asSeen(p,solids,finish,least,o,6);
+  const most=kind==='garage' && !p.underTrees?ROOMS_ABOVE:6;
+  if (level>1.6 && level<most) return dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:Math.max(least,level)-(i?.02:0),slope:0,axis:long,type:'flat',storeys:1}));
+  return asSeen(p,solids,finish,least,o,most);
 }
 /** A barn: one steep body and lower wings; null where the outline is no barn's. */
 export const barnSolids=p=>once(p,barnRoof);
@@ -303,7 +306,7 @@ function measured(p,floor,{over,least}) {
  * pitched roof is only believed when it explains the returns clearly better than one flat deck does.
  */
 const BLOCK_STOREYS=6;
-export function blockPitch(p,floor) {
+export function blockPitch(p,floor,{share=.62}={}) {
   const {obs}=p;
   if (!obs?.good || obs.flat || p.b.part || p.parts || p.b.minHeight>=1.5 || p.b.holes?.length || (p.massing.storeys ?? 0)>BLOCK_STOREYS || p.finish?.form==='mansard') return null;
   const found=measuredPitch(p,floor,{over:.4,least:2.9});
@@ -338,7 +341,28 @@ export function blockPitch(p,floor) {
     }),m=missOf(cut);
     if (m<sloped-.02) {best=cut;sloped=m;}
   }
-  return sloped<Math.max(1,.15*(obs.ridge-obs.eave)) && sloped<miss(()=>deck)*.62?{solids:best,partial:found.partial,eave:Math.min(...best.map(s=>s.eave))}:null;
+  return sloped<Math.max(1,.15*(obs.ridge-obs.eave)) && sloped<miss(()=>deck)*share?{solids:best,partial:found.partial,eave:Math.min(...best.map(s=>s.eave))}:null;
+}
+/**
+ * The sloped roof of a shop in a row, under the same test as a block's: {solids, partial, eave, drop (from the eave down to the top of its cornice)}, or null.
+ * A shop front needs a wall of 3.9 m. An eave a little lower is raised to that, roof and all; one far lower is no shop front's, and the roof stays level.
+ */
+export function shopPitch(p,floor) {
+  const q=p.steps || p.gallery || p.auditorium?null:blockPitch(p,floor,{share:.75});
+  if (!q) return null;
+  const drop=Math.min(.45,.06+.4*Math.max(...q.solids.map(s=>s.slope))),up=Math.max(0,3.9+drop-q.eave),f=p.reg.frame;
+  if (up>1) return null;
+  const walls=ringEdges(p.reg.ring,p).filter(e=>(p.contacts?.[e.i] ?? []).reduce((n,[a,b])=>n+b-a,0)>e.len*.4);
+  return {...q,drop,eave:q.eave+up,solids:q.solids.map(s=>{
+    // No eaves into the house next door.
+    const over=s.over.map((o,k)=>{
+      const n=sideNormal(s,k),[nx,nz]=f.dir(...n),c=[(s.rect[0]+s.rect[2])/2,(s.rect[1]+s.rect[3])/2],l=[k===0?s.rect[2]:k===2?s.rect[0]:c[0],k===1?s.rect[3]:k===3?s.rect[1]:c[1]],[x,z]=f.world(l[0]*s.cos-l[1]*s.sin,l[0]*s.sin+l[1]*s.cos);
+      return walls.some(e=>e.nx*nx+e.nz*nz>.95 && Math.abs((x-e.a[0])*e.nx+(z-e.a[1])*e.nz)<.6)?Math.min(o,.02):o;
+    }),t=solid({...s,eave:s.eave+up,over});
+    // Planes cut level at a deck are kept.
+    t.planes=s.planes.map(([a,b,h])=>[a,b,h+up]);
+    return t;
+  })};
 }
 /** The height of a level deck in the upper part of a roof, or null. On a plain slope no tenth of the rise holds a quarter of the returns. */
 export function deckLevel(samples,eave,ridge) {

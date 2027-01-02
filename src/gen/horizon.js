@@ -7,7 +7,9 @@ import {garageTop} from './garages/plan.js';
 import {worshipSites} from './buildings/worship.js';
 import {horizonTops,massesOf} from './buildings/parts-horizon.js';
 import {standIns} from './buildings/stand-in.js';
+import {TALL as HIGH} from './buildings/lot-line.js';
 import {outlined,rooftop} from './buildings/far-outline.js';
+import {unplanned,wallBytes} from './buildings/far-face.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
 import {terrariumHeights} from '../data/terrarium.js';
 import {basemap,imagerySampler,pseudoInfrared,widePhoto} from '../data/imagery.js';
@@ -23,7 +25,8 @@ import {readCover,weightMaps,CLASS} from './ground/cover.js';
 import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
-import {farPavement} from './roads/pavement.js';
+import {asphaltTone,farPavement} from './roads/pavement.js';
+import {measured} from '../core/albedo.js';
 import {concrete} from './ground/lots/finish.js';
 import {farWalks} from './ground/foot-far.js';
 import {homesIn,housingFor} from '../data/housing.js';
@@ -208,14 +211,15 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
   tile.yards=evidence?shade=>farHard({imagery:photo || mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,fine:Boolean(photo),taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z)?3:lotNow(x,z)?2:0}):null;
   // A house keeps its walls and its roof when its tile comes: the tile's planner says here what they are.
-  let looks=null;
-  if (level===0 && !plain && v.buildings.length) try {looks=standIns(tile,bounds,heightAt);} catch (error) {console.warn('Far houses keep plain colours:',error);}
+  // In haste only what stands tall is asked about: seen from afar, and few. Else a tower of stone would turn to glass when the finer patch comes.
+  const some=plain?b=>(b.height || 0)>=HIGH:null;let looks=null;
+  if (level===0 && (some?v.buildings.some(some):!plain && v.buildings.length)) try {looks=standIns(tile,bounds,heightAt,some);} catch (error) {console.warn('Far houses keep plain colours:',error);}
   const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt,origin):null;
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
   return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps,null,null,tall ?? new Uint8Array(COVER[level]**2)),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
-    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places,looks,facades?Math.hypot((w+bounds[2])/2,(nz+bounds[3])/2)<OUTLINED?2:1:0),trees:crowns?farTrees(crowns,region,origin):[]};
+    water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places,looks,facades?Math.hypot((w+bounds[2])/2,(nz+bounds[3])/2)<OUTLINED?2:1:0,region),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 
 const TILE=256,OPEN=new Set([CLASS.lawn,CLASS.dry,CLASS.rough,CLASS.soil,CLASS.gravel]);
@@ -313,7 +317,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
   const inside=(x,z)=>x>=w && x<e && z>=n && z<s,ramp=t=>{t=Math.max(0,Math.min(1,(t-.1)/.8));return t*t*(3-2*t);};
   // The same scale the pavement shader uses (render/ground-materials.js).
   const worn=(l,lo,hi)=>{const t=lo+(hi-lo)*ramp(Math.max(.1,Math.min(.9,(l-72)/100)));return [t,t*.982,t*.95];};
-  const street=(x,z)=>groundTone?worn(groundTone(x,z,q).pave,.1,.185):[.085,.084,.081],put=(x,y,z,c)=>{position.push(x,y,z);shade.push(c[0],c[1],c[2]);};
+  const [low,high,lots]=measured('road')?[asphaltTone(.39),asphaltTone(.62),[asphaltTone(.14),asphaltTone(.86)]]:[.1,.185,[.1,.195]],street=(x,z)=>groundTone?worn(groundTone(x,z,q).pave,low,high):[.085,.084,.081],put=(x,y,z,c)=>{position.push(x,y,z);shade.push(c[0],c[1],c[2]);};
   for (const r of v.roads) {
     const half=HALF[r.cls];
     if (!half || r.service==='driveway' || r.bridge && decks) continue;
@@ -352,7 +356,7 @@ function ribbons(v,[w,n,e,s],heightAt,tile,decks=null) {
     if (p.holes.length || p.outer.length>40) continue;
     // What it is laid with by the tile's own rule (ground/lots/finish.js); the page gives gravel and earth the region's colours.
     const loose=/^(gravel|fine_gravel|compacted|pebblestone|unpaved)$/.test(p.surface ?? '')?GRAVEL:/^(ground|dirt|earth|mud|sand)$/.test(p.surface ?? '')?EARTH:!tile.plain && evidence && concrete(p,evidence,tile)?YARD_CONCRETE:null;
-    const list=loose?[]:(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=loose ?? (list.length>8?worn(middle(list),.1,.195):street(p.outer[0][0],p.outer[0][1]));
+    const list=loose?[]:(evidence?.samples(p) ?? []).filter(c=>c.l>50).map(c=>c.l),tone=loose ?? (list.length>8?worn(middle(list),...lots):street(p.outer[0][0],p.outer[0][1]));
     for (const ring of polygonRegion([p])) fan(ring.map(k=>[k.X/1000,k.Y/1000]),tone);
   }
   for (const p of v.pitches ?? []) {
@@ -399,8 +403,9 @@ const OUTLINED=1500;
 const TALL=[WALLS[0],WALLS[1],WALLS[3],WALLS[4]];
 // One part per 256 m tile, flat shaded, so whole tiles can be skipped. looks: building id -> its walls and roof (buildings/stand-in.js).
 // facades 1: every wall says where on it a point lies ({face}: along it, below its top, its breadth and height, decimetres), so that the page can
-// draw its windows (world/horizon.js); 2: and larger buildings stand on their own outline, with what stands on their roofs.
-export function blocks(buildings,heightAt,origin=null,places=[],looks=null,facades=0) {
+// draw its windows (world/horizon.js); 2: and larger buildings stand on their own outline, with what stands on their roofs. Without: the walls of large
+// buildings say how they are opened ({bays}: far-face.js), from the plan of their tile (looks) or, where nobody has planned, from the same draw.
+export function blocks(buildings,heightAt,origin=null,places=[],looks=null,facades=0,region=null) {
   const parts=new Map(),sites=worshipSites(buildings,places);
   for (const building of buildings) for (const b of massesOf(building)) {
     const worship=b.at?null:sites.get(building),look=looks?.get(building.id),top=b.at?undefined:look?.top;
@@ -412,10 +417,10 @@ export function blocks(buildings,heightAt,origin=null,places=[],looks=null,facad
     const f=Math.sqrt(Math.max(.55,Math.min(1,b.area/((u1-u0)*(v1-v0))))),cu=(u0+u1)/2,cv=(v0+v1)/2;
     let hu=(u1-u0)/2*f,hv=(v1-v0)/2*f;
     const cx=cu*ax-cv*az,cz=cu*az+cv*ax,tx=Math.floor((b.box[0]+b.box[2])/512),tz=Math.floor((b.box[1]+b.box[3])/512),key=`${tx},${tz}`;
-    if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[],solid:[],...(facades?{face:[]}:{})});
-    const {position,normal,color,face:lie}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=!worship && look && top!==undefined?Boolean(top):worship?['cross','spire','none'].includes(worship.top) && b.area<=2200 && b.roofShape!=='flat' && !b.holes?.length:
+    if (!parts.has(key)) parts.set(key,{tx,tz,position:[],normal:[],color:[],solid:[],...(facades?{face:[]}:{bays:[]})});
+    const {position,normal,color,face:lie,bays}=parts.get(key),y=heightAt(cx,cz),seed=hashPoint(...fixedOf(...(b.at ?? [cx,cz]),origin),3),house=!worship && look && top!==undefined?Boolean(top):worship?['cross','spire','none'].includes(worship.top) && b.area<=2200 && b.roofShape!=='flat' && !b.holes?.length:
       b.area<420 && (b.height || 5)<10 && !b.foot;
-    const h=worship?(house?Math.max(4.2,Math.min(8,(b.height || 7)*.62)):Math.max(5,Math.min(20,b.height || 7))):Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:!worship && top?top.eave+.2:(b.height || 5.4)-(house?1.6:0)))),wall=look?.wall ?? (facades && (b.height || 0)>26?TALL[seed%TALL.length]:WALLS[seed%WALLS.length]),roof=look?.roof ?? (house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length]);
+    const h=worship?(house?Math.max(4.2,Math.min(8,(b.height || 7)*.62)):Math.max(5,Math.min(20,b.height || 7))):Math.max(house?2.8:4,Math.min(320,(b.kind==='parking' && b.area>1200?garageTop(b)+Math.min(...b.outer.map(([x,z])=>heightAt(x,z)))-y:!worship && top?top.eave+.2:(b.height || 5.4)-(house?1.6:0)))),guess=facades || house || worship || look?null:unplanned(b,region),open=worship || house && h<14?null:look?look.face:guess?.face,wall=look?.wall ?? guess?.wall ?? (facades && (b.height || 0)>26?TALL[seed%TALL.length]:WALLS[seed%WALLS.length]),roof=look?.roof ?? (house?ROOFS[(seed>>>4)%ROOFS.length]:FLAT[(seed>>>4)%FLAT.length]);
     const at=(s,t,up)=>[cx+s*hu*ax-t*hv*az,y+up,cz+s*hu*az+t*hv*ax];
     // What is drawn can be run into: cx,cz, axis, half sizes, foot and top.
     parts.get(key).solid.push(cx,cz,ax,az,hu,hv,y+(b.foot || -2),y+h);
@@ -428,6 +433,10 @@ export function blocks(buildings,heightAt,origin=null,places=[],looks=null,facad
       const k=127/(Math.hypot(nx,ny,nz) || 1);
       nx=Math.round(nx*k);ny=Math.round(ny*k);nz=Math.round(nz*k);
       for (let i=2;i<list.length;i++) for (const v of [list[0],list[i-1],list[i]]) {position.push(v[0],v[1],v[2]);normal.push(nx,ny,nz,0);color.push(c[0]*255,c[1]*255,c[2]*255,home?128:255);}
+      if (bays) {
+        const four=wall && open?wallBytes(open,Math.hypot(list[3][0]-p[0],list[3][2]-p[2]),wall,h):null;
+        for (let i=2;i<list.length;i++) for (const k of [0,i-1,i]) if (four) bays.push(...four[k]);else bays.push(0,0,0,0);
+      }
       if (!lie) return;
       const broad=wall?Math.round(Math.hypot(list[3][0]-p[0],list[3][2]-p[2])*10):0,high=Math.round(wall*10),four=[[0,high],[0,0],[broad,0],[broad,high]];
       for (let i=2;i<list.length;i++) for (const k of [0,i-1,i]) if (wall) lie.push(...four[k],broad,high);else lie.push(0,0,0,0);
@@ -454,7 +463,7 @@ export function blocks(buildings,heightAt,origin=null,places=[],looks=null,facad
     } else face([at(-1,1,h),at(1,1,h),at(1,-1,h),at(-1,-1,h)],roof);
     if (worship) horizonTops(face,building,worship.top,y,h,house?Math.min(7,Math.min(hu,hv)*.95):0);
   }
-  return [...parts.values()].map(p=>({tx:p.tx,tz:p.tz,position:new Float32Array(p.position),normal:new Int8Array(p.normal),color:Uint8Array.from(p.color,Math.round),solid:new Float32Array(p.solid),...(p.face?{face:new Int16Array(p.face)}:{})}));
+  return [...parts.values()].map(p=>({tx:p.tx,tz:p.tz,position:new Float32Array(p.position),normal:new Int8Array(p.normal),color:Uint8Array.from(p.color,Math.round),solid:new Float32Array(p.solid),...(p.face?{face:new Int16Array(p.face)}:{}),...(p.bays?.some(Boolean)?{bays:Uint8Array.from(p.bays)}:{})}));
 }
 
 const LEAF={broadleaved:2,needleleaved:3};

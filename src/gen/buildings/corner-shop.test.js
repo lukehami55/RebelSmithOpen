@@ -4,9 +4,10 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {goesRound,openToCorner,cutTo} from './corner-shop.js';
 import {shopOpening} from './storefront.js';
 import {generateBuildings} from './index.js';
-import {planBuildings} from './plan.js';
+import {hydrate,planBuildings} from './plan.js';
+import {decksOf} from '../rooftop/decks.js';
 import {longCover} from './long-cover.js';
-import {mainstreetMass} from './mainstreet.js';
+import {mainstreetMass,upperWindow} from './mainstreet.js';
 import {frame} from './poly.js';
 import {regionAt} from '../../core/region.js';
 
@@ -179,4 +180,47 @@ test('the count of floors reaches the rows of windows and nothing else',()=>{
   // What is chosen for a front (kind, look, colour, corner, sign, height) may not ask for that count: only these two files read it.
   const dir=new URL('./',import.meta.url),readers=readdirSync(dir).filter(f=>f.endsWith('.js') && !f.endsWith('.test.js') && /massing\??\.floors/.test(readFileSync(new URL(f,dir),'utf8')));
   assert.deepEqual(readers.sort(),['mainstreet.js','structure.js']);
+});
+
+test('a high upper floor has high windows under arched heads, plain ones as before, and a course of stone in the wall that is left',()=>{
+  const of=(look,lintel,fh,o)=>{const q=upperWindow({look,lintel},fh,o);return [+q.h.toFixed(2),q.head];};
+  // Floors of common height stay as they were, whatever the head.
+  assert.deepEqual(of('bracket','arch',3.5),[1.95,'arch']);assert.deepEqual(of('pier','stone',2.4),[1.65,'stone']);assert.deepEqual(of('bracket','flat',3.5),[1.95,null]);
+  assert.deepEqual(of('bracket','arch',4),[2.48,'arch']);assert.deepEqual(of('bracket','arch',6.5),[2.6,'arch']);
+  assert.deepEqual(of('bracket','flat',4.4),[2.6,'arch'],'no bare hole under a bracketed cornice');
+  for (const look of ['pier','plain','modern','stonefront']) assert.equal(of(look,'arch',5)[0],1.95,look);
+  assert.equal(of('pier','stone',5,{broad:true})[0],1.65);assert.equal(of('bracket','arch',3.6,{gallery:true})[0],2.48);assert.equal(of('adobe','flat',5)[0],1.2);
+  // Built: the highest glass upstairs of four shops, and the long thin stones across their street walls.
+  const upstairs=(id,height)=>{
+    const t=town(id,{height,levels:2}),g=generateBuildings(t),H=new Set(),C=new Set();assert.deepEqual(g.meta.errors,[]);
+    for (const m of g.meshes) if (m.material==='bldgOpening') for (let k=0,p=m.position;k+11<p.length;k+=12) {
+      const y=[1,4,7,10].map(n=>p[k+n]),z=[2,5,8,11].map(n=>p[k+n]),lo=Math.min(...y),h=Math.max(...y)-lo;
+      if (lo>104 && Math.min(...z)>-.3 && h>1.5) H.add(+h.toFixed(2));
+    }
+    for (const m of g.meshes) if (m.material==='bldgTrim') for (let k=0,p=m.position;k+11<p.length;k+=12) {
+      const [x,y,z]=[0,1,2].map(a=>[0,3,6,9].map(n=>p[k+n+a])),r=v=>Math.max(...v)-Math.min(...v);
+      if (Math.abs(r(y)-.14)<.005 && r(x)>4 && r(z)<.01 && Math.min(...z)>0) C.add(`${Math.round(x[0])} ${Math.min(...y).toFixed(1)}`);
+    }
+    return [Math.max(0,...H),C.size];
+  };
+  let more=0,courses=0;
+  for (const id of IDS.slice(0,8)) {const [low,a]=upstairs(id,8.2),[high,b]=upstairs(id,11.5);assert.ok(low<2.2 && high<2.75,`${id} ${low} ${high}`);if (high>low+.3) more++;if (b>a) courses++;}
+  assert.ok(more>3,`${more} of 8 blocks with higher windows`);assert.ok(courses>5,`${courses} of 8 with more courses`);
+});
+
+test('a row shop has the sloped roof the survey saw on walls that end at its eave, and no eaves into the shop next door',()=>{
+  const town2=(eave,k)=>{
+    const o=town('gable',{height:8.4,levels:2,deep:20}),x0=-9,mid=-4.5,top=100+eave+k*4.5,side=(a,b,s)=>({a:s*k,b:0,c:top-s*k*mid,area:4.5*20*Math.hypot(1,k),pitch:Math.atan(k)*180/Math.PI,polygon:[[a,-20],[b,-20],[b,0],[a,0]]});
+    o.lidar={roofs:{gable:{points:900,confidence:.9,ground:100,eave,ridge:eave+k*4.5,p95:eave+k*4.5-.1,flat:false,pitch:Math.atan(k)*180/Math.PI,axis:null,peaks:[],planes:[side(x0,mid,1),side(mid,0,-1)]}},stats:{}};
+    o.buildingPlan=planBuildings(o);return o;
+  };
+  const o=town2(7,.5),p=hydrate(o.buildingPlan.byId.get('gable')),m=mainstreetMass(p,o),g=generateBuildings(o);
+  assert.equal(p.kind,'mainstreet');assert.deepEqual(g.meta.errors,[]);
+  assert.ok(m.pitch && Math.abs(m.top-107)<.45,String(m.top));
+  const roof=g.meshes.filter(q=>q.material==='bldgRoof').flatMap(q=>(q.parts ?? []).filter(w=>w.id==='b:gable').flatMap(w=>{const out=[];for (let i=w.start;i<w.start+w.count;i++) out.push([0,1,2].map(k=>q.position[q.index[i]*3+k]));return out;}));
+  assert.ok(Math.abs(Math.max(...roof.map(v=>v[1]))-109.25)<.5,'the ridge');
+  assert.ok(Math.min(...roof.map(v=>v[0]))>-9.1,'nothing of it over the neighbour');
+  assert.ok(Math.max(...roof.map(v=>v[0]))>.2,'eaves over the side street');
+  assert.deepEqual(decksOf(p,o),[],'nothing is set on it as on a level roof');
+  const low=town2(2,.35);assert.equal(mainstreetMass(hydrate(low.buildingPlan.byId.get('gable')),low).pitch,null,'no shop front has a wall of 2 m');
 });
