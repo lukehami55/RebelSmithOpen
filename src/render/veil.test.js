@@ -20,7 +20,9 @@ test('only smoke and fire are drawn again for the ambient occlusion, and only wh
   veils.add(smoke).add(flames);
   ao.render(renderer);
   assert.ok(!veiled() && !drawn.length,'an exhaust is not worth it');
-  smoke.geometry.instanceCount=200;
+  smoke.geometry.instanceCount=200;smoke.userData.calm=190;
+  assert.ok(!veiled(),'nor is the spray of a fall');
+  smoke.userData.calm=0;
   ao.render(renderer);
   assert.deepEqual(drawn.slice(1),[smoke,flames]);
   assert.deepEqual([uniforms.transparencyDWFalse.value.image.width,renderer.target],[320,'frame']);

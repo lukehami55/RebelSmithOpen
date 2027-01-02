@@ -7,11 +7,11 @@ import {dry,spareLeaves} from './leaf-mark.js';
 
 const FEW=16; // puffs: an exhaust, a little dust
 const NEAR=30,GONE=70; // metres, in the wet; trees change from 74 on (gen/vegetation/prototypes.js TIERS)
-/** Meshes of smoke and fire (instanced), each added by whoever makes it. */
+/** Meshes of smoke and fire (instanced), each added by whoever makes it. userData.calm: how many of its puffs are no reason for it. */
 export const veils=new Set();
 export const veiled=()=>{
   let n=0;
-  for (const m of veils) if (m.visible && m.parent) n+=m.geometry.instanceCount;
+  for (const m of veils) if (m.visible && m.parent) n+=m.geometry.instanceCount-(m.userData.calm ?? 0);
   return n>FEW;
 };
 

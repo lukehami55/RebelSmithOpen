@@ -216,7 +216,7 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
   veils.add(mesh);
   const F=n=>new Float32Array(capacity*n);
   const p=F(3),v=F(3),size=F(2),color=F(3),colorEnd=F(3),alpha=F(1),age=F(1),life=F(1),spin=F(2),drag=F(1),lift=F(1),seed=F(1),kind=F(1),fade=F(1),floor=F(1),stretch=F(1),heat=F(1),wind=F(1),ease=F(1),wide=F(1),foot=F(1),cool=F(1),sway=F(1),fold=F(1);
-  const alive=new Uint8Array(capacity),BUCKETS=192,heads=new Int32Array(BUCKETS),next=new Int32Array(capacity);
+  const alive=new Uint8Array(capacity),calm=new Uint8Array(capacity),BUCKETS=192,heads=new Int32Array(BUCKETS),next=new Int32Array(capacity);
   // What hangs over each (see `sky` below), and the height at which it is cut: past the edge of a ceiling that climbs out of the way.
   const cover=additive?null:new Array(capacity).fill(null),roof=F(1);
   // Places nobody has, last given back first taken.
@@ -235,7 +235,7 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
     if (o.weak && live>capacity*.82) return;
     const i=slot(o.weak);
     if (i<0) return;
-    alive[i]=1;
+    alive[i]=1;calm[i]=o.calm?1:0; // (calm: of no weight to the shade behind it, render/veil.js)
     p[i*3]=o.x;p[i*3+1]=o.y;p[i*3+2]=o.z;
     v[i*3]=o.vx || 0;v[i*3+1]=o.vy || 0;v[i*3+2]=o.vz || 0;
     size[i*2]=o.size;size[i*2+1]=o.sizeEnd ?? o.size;
@@ -289,7 +289,7 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
     }
   }
   function update(dt,camera,windX,windZ) {
-    let n=0;
+    let n=0,light=0;
     const e=camera.matrixWorld.elements,fx=-e[8],fy=-e[9],fz=-e[10],cx=e[12],cy=e[13],cz=e[14];
     heads.fill(-1);
     for (let i=0;i<capacity;i++) {
@@ -309,7 +309,7 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
       if (cover && roof[i]<1e5) under(i,k,dt);
       if (p[k+1]<floor[i]) {p[k+1]=floor[i];v[k+1]*=-.35;v[k]*=.6;v[k+2]*=.6;}
       spin[i*2]+=spin[i*2+1]*dt;
-      n++;
+      n++;light+=calm[i];
       if (additive) {write(n-1,i,camera);continue;}
       const z=(p[k]-cx)*fx+(p[k+1]-cy)*fy+(p[k+2]-cz)*fz,b=Math.max(0,Math.min(BUCKETS-1,Math.floor(Math.log2(1+Math.max(0,z))*18)));
       next[i]=heads[b];heads[b]=i;
@@ -318,7 +318,7 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
       let o=0;
       for (let b=BUCKETS-1;b>=0;b--) for (let i=heads[b];i>=0;i=next[i]) write(o++,i,camera);
     }
-    live=n;
+    live=n;mesh.userData.calm=light;
     quad.instanceCount=n;mesh.visible=n>0;
     if (n) for (const a of all) {a.clearUpdateRanges();a.addUpdateRange(0,n*4);a.needsUpdate=true;}
   }
