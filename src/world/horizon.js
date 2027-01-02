@@ -57,9 +57,13 @@ const OPENED=/* glsl */`
     float pane=c.x*c.y*max(body,step(style,5.5)*street),fine=1.-smoothstep(.3,.9,max(w.x,w.y)),room=bHash(id+who*91.);
     // Between the panes of a glass front lie dark panels, not wall.
     vec3 wall=diffuseColor.rgb*(glassy?mix(1.,.34,body*(style>4.5?c.x:1.)):1.);
-    vec3 glass=style>5.5?vec3(.055):mix(vec3(.062,.07,.078),vec3(.1,.135,.165),glassy?.85:style>2.5?.5:.1);
+    vec3 glass=style>5.5?vec3(.055):mix(vec3(.062,.07,.078),vec3(.1,.135,.165),glassy?.3:style>2.5?.5:.1);
     glass+=vec3(.2,.19,.17)*mix(.12,step(.72,room)*(.35+.4*fract(room*17.)),fine)*(glassy?.3:style>5.5?0.:1.);
     diffuseColor.rgb=mix(wall,glass,pane);
+#if NUM_RECT_AREA_LIGHTS > 3
+    // Coated glass gives back the sky about it, by day and by night.
+    if (glassy) totalEmissiveRadiance+=mix(vec3(dot(rectAreaLights[0].color,vec3(.3,.59,.11))),rectAreaLights[0].color,.65)*pane*.26*(.85+.3*who);
+#endif
     if (uNight>.02 && style<5.5) {
       float shift=tenantLight(bHash(floor(id*vec2(.33,1.))+who*7.),home),lit=step(mix(home?.95:.92,home?.48:.62,shift),room),mean=mix(.05,.45,tenantLight(.5,home));
       totalEmissiveRadiance+=(home?vec3(1.,.68,.415):vec3(1.,.795,.60))*mix(mean,lit,fine)*pane*.18*uNight;
