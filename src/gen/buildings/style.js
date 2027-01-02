@@ -234,7 +234,16 @@ export const leafLine=(figures,least=.14)=>!figures || figures.known===false?lea
 /** The covering of one wing or block as the picture shows it: each was laid in its own year, white, grey or ballast. */
 export const deckTone=c=>{if (!c) return null;const m=c[0]*.3+c[1]*.59+c[2]*.11,s=m>.3?.32:.6;return c.map(v=>Math.max(.05,Math.min(.7,m+(v-m)*s)));};
 
-/** Robust roof tone (linear) from imagery, skipping overhanging trees. Evidence only. */
+/**
+ * Whether a pixel (0..255) lies in the shade, by the pavement of its block: under three tenths of its light, and blue, as only the sky lights it. On 262 pictures
+ * the same ground gave back .33 of its red, .43 of its green and .52 of its blue in a shadow.
+ */
+const shaded=(r,b,light,sun)=>light<sun*.3 && linear(b/255)>1.5*Math.max(.002,linear(r/255));
+
+/**
+ * Robust roof tone (linear) from imagery, skipping overhanging trees and what lies in the shade: a roof seen only there says nothing, and its kit has a colour of
+ * its own. (Brought to daylight by the figures above, half-shaded roofs were as far off their sunlit half as the usual colour of their kind.) Evidence only.
+ */
 export function roofSample(tile,ring,insideFn,box) {
   const im=tile.imagery;
   if (!im) return null;
@@ -244,9 +253,9 @@ export function roofSample(tile,ring,insideFn,box) {
   // The block sampler reads both bands at once. Point samplers can return
   // their own colour array and may have no infrared at this point.
   const pixels=im.blockAt && evidence?.pixels;
-  const gain=roofGain(figures),leaf=leafLine(figures);
+  const gain=roofGain(figures),leaf=leafLine(figures),sun=figures?.known===false || !figures?.light?0:linear(figures.light/255);
   const step=Math.max(1.1,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/160)),found=[];
-  let seen=0;
+  let seen=0,dim=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
     if (!insideFn(x,z)) continue;
     seen++;
@@ -263,15 +272,26 @@ export function roofSample(tile,ring,insideFn,box) {
       [r,g,b]=c;
     }
     if (n===null && g>r*1.06 && g>b*1.12) continue;
+    if (sun && shaded(r,b,.3*linear(r/255)+.59*linear(g/255)+.11*linear(b/255),sun)) {dim++;continue;}
     found.push([r,g,b,r*.3+g*.59+b*.11]);
   }
-  if (found.length<6 || found.length<seen*.12) return null;
+  if (found.length<6 || found.length<seen*.12 || found.length<dim*.4) return null;
   found.sort((a,b)=>a[3]-b[3]);
   // A white roof is white against its yard; where the yard is as white, there is no picture.
   if (found[0][3]>=254 && [[-12,-12],[12,-12],[12,12],[-12,12]].every(([u,v])=>(im.color(u<0?box[0]+u:box[2]+u,v<0?box[1]+v:box[3]+v) ?? [255,255,255]).every(q=>q>=254))) return null;
   const band=found.slice(Math.floor(found.length*.4),Math.ceil(found.length*.8)),sum=[0,0,0];
   for (const c of band) for (let k=0;k<3;k++) sum[k]+=linear(Math.min(255,c[k]*cast[k])/255)/band.length;
   return sum.map(v=>Math.max(.006,(v-.012)*gain));
+}
+
+/** Whether the photo shows mostly leaves over an outline: what the survey met there may be the trees. False without a photo that tells. */
+export function underTrees(tile,insideFn,box) {
+  const im=tile.imagery;
+  if (!im?.ndvi) return false;
+  const leaf=leafLine(readEvidence(tile)?.stats((box[0]+box[2])/2,(box[1]+box[3])/2));
+  let n=0,green=0;
+  for (let z=box[1]+.5;z<box[3];z++) for (let x=box[0]+.5;x<box[2];x++) if (insideFn(x,z)) {const v=im.ndvi(x,z) ?? null;if (v!==null) {n++;if (v>leaf) green++;}}
+  return green>n/2;
 }
 
 const from=(random,entries)=>pick(random,entries);

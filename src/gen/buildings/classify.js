@@ -107,8 +107,8 @@ export function classify(f) {
     return 'house';
   }
   // Walls of two floors are no shed's, however small the footprint: a home of the campus, a stair tower, a wing of the hall beside it.
-  // A long narrow one is a link between halls, and its height does not say whether it is a wall or a bridge: left as it was.
-  const link=area/len<4.6 && len*len>area*3,low=area<110 && (link || !(f.seen?.good && f.seen.eave>4.6));
+  // A long narrow one, or one that fills the gap between two halls, is a link, and its height does not say whether it is a wall or a bridge: left as it was.
+  const link=area/len<4.6 && len*len>area*3 || near.halls>1,low=area<110 && (link || !(f.seen?.good && f.seen.eave>4.6));
   if (zone.industrial) return low?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
   if (zone.education) return low?'shed':'school';
   if (zone.commercial || zone.retail || lot.parking>.08 || lot.aisles) {
@@ -208,7 +208,7 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
   let h=seen?.good && mapped>2.4?mapped:levels?Math.max(base,levels*3.9+.8):mapped;
   const top={strip:8.5,retail:10.5,bigbox:13,pad:7.2,warehouse:16,barn:11,school:15,civic:22,church:20,canopy:7.5}[kind] ?? 12;
   const low={strip:4.4,retail:4.4,bigbox:6.8,pad:4.2,warehouse:4.6,barn:4.2,school:4.2,civic:4.2,church:5,canopy:4.6}[kind] ?? 3;
-  if (seen && h>2.4) return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round((seen.flat || seen.eave<h*.55?h:seen.eave)/4.4)):1,mapped,height:Math.max(2.8,Math.min(40,h)),seen:true};
+  if (seen && h>2.4) return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round((seen.flat || seen.level || seen.eave<h*.55?h:seen.eave)/4.4)):1,mapped,height:Math.max(2.8,Math.min(40,h)),seen:true};
   if (!h || h>top*1.6) h=base;
   return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round(h/4.4)):1,mapped,height:Math.max(low,Math.min(top,h))};
 }
