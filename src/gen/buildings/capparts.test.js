@@ -1,7 +1,8 @@
 import {coneFinish,roofFinish} from './parts-style.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {capOf,capShare,capSteps,setCap,withoutCap} from './capparts.js';
+import {capOf,capShare,capSteps,seatOf,setCap,twinOf,withoutCap} from './capparts.js';
+import {capTones} from './dome.js';
 import {wholeMass} from './masses.js';
 import {exposedWalls,raise} from './parts-walls.js';
 import {loft} from './parts-emit.js';
@@ -123,4 +124,28 @@ test('a dome without colour in the picture is not the gold the map says; a cone 
   assert.ok(chroma(roofFinish(s,fin,[.5,.36,.12]).colour)>.3);
   assert.ok(chroma(roofFinish(s,fin,null).colour)>.3);
   assert.ok(Math.max(...coneFinish([.1,.12,.11]).colour)<.2 && Math.min(...coneFinish([.6,.6,.58]).colour)>.4);
+});
+
+test('the level square block a dome over slopes stands on is found, and a dome straight out of slopes or over one wide deck has none',()=>{
+  const ring=box(0,0,60,50),f=frame(0,0,0),ridge=(x,z)=>17-Math.abs(z-25)*.2,top=dome(30,25,7,19.5,6,18),on=(x,z)=>Math.max(Math.abs(x-30),Math.abs(z-25))<10;
+  const h=(x,z)=>Math.hypot(x-30,z-25)<7?top(x,z):on(x,z)?18:ridge(x,z),cap={x:30,z:25,r:7,eave:19.5,rise:6,base:18},q=seatOf(survey(h),cap,ring,f);
+  assert.ok(q && Math.abs(q.y-18)<.3 && q.box.every((v,i)=>Math.abs(v-[20,15,40,35][i])<=2),JSON.stringify(q));
+  assert.equal(seatOf(survey((x,z)=>Math.hypot(x-30,z-25)<7?top(x,z):ridge(x,z)),{...cap,base:16},ring,f),null,'slopes');
+  assert.equal(seatOf(survey((x,z)=>Math.hypot(x-30,z-25)<7?top(x,z):18),cap,ring,f),null,'one deck');
+});
+
+test('a building with two alike ends has its cap at both, and only where both show it',()=>{
+  const ends=[10,50],ring=[...circle(10,25,8).filter(p=>p[0]<15).sort((a,b)=>Math.atan2(a[1]-25,10-a[0])-Math.atan2(b[1]-25,10-b[0])),...circle(50,25,8).filter(p=>p[0]>45).sort((a,b)=>Math.atan2(b[1]-25,b[0]-50)-Math.atan2(a[1]-25,a[0]-50))];
+  const r=ring[0][1]<25?ring:[...ring].reverse(),f=frame(30,25,0),h=two=>(x,z)=>{const e=ends.find((e,i)=>(two || !i) && Math.hypot(x-e,z-25)<8);return e===undefined?5:5+5*Math.sqrt(1-(Math.hypot(x-e,z-25)/8)**2);},cap={k:1,x:10,z:25,r:8,eave:5,rise:5,base:5,n:45};
+  const q=twinOf(survey(h(true)),cap,r,[],f);
+  assert.ok(q && Math.hypot(q.x-50,q.z-25)<1.5 && Math.abs(q.eave-5)<.7,JSON.stringify(q));
+  assert.equal(twinOf(survey(h(false)),cap,r,[],f),null,'the other end is level');
+  assert.equal(twinOf(survey(h(true)),{...cap,x:30},box(0,0,60,50),[],f),null,'one in the middle has none');
+});
+
+test('a dome is read where the picture has it, and the ledge about it says whether its drum is of brick',()=>{
+  const reg={ring:box(0,0,60,50),frame:frame(0,0,0)},tile=rim=>({imagery:{color:(x,z,out=[])=>{const d=Math.hypot(x-33,z-23),c=d<8?[210,212,214]:d<10.5?rim:[90,92,95];for (let k=0;k<3;k++) out[k]=c[k];return out;}}}),at={x:30,z:25,r:8};
+  const pale=capTones(tile([190,188,180]),at,reg),red=capTones(tile([170,92,74]),at,reg);
+  assert.ok(Math.min(...pale.tone)>.35,JSON.stringify(pale));
+  assert.equal(pale.red,false);assert.equal(red.red,true);
 });

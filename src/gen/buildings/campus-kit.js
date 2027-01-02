@@ -2,6 +2,7 @@
 // One pure layout per stretch of wall, campusWall(), is what is drawn.
 import {rng,hashPoint,hashString,pick,weighted} from '../../core/rng.js';
 import {ROOFS,WALLS,rgb,nearest} from './palette.js';
+import {paintOf} from './roofcolour.js';
 import {ROOF,WALL,FINISH,tileTone,mix,scale,mappedWall} from './style.js';
 import {polygon,box,post} from './mesh.js';
 import {pane,OPEN} from './openings.js';
@@ -112,8 +113,8 @@ function todayOf(p,{wall,stone,metal,floors}) {
 export function campusRoofing(tint) {
   // Clay on halls of brick is a dull red, not the peach and orange of tracts in the sun. Half of a tiled roof lies in its own shade, and no other roof is that red; a dark one with a cast of blue is only dark.
   const c=tint?.colour,red=c && (tint.hue===0?c[0]>c[1]*1.4:tint.hue===1 && c[0]>c[1]*1.6 && c[1]>c[2]);
-  if (!c || !(tint.share>(red?.2:.34)) || tint.cool && !tint.sure && Math.max(...c)<.24) return null;
-  return red?{code:ROOF.tile,colour:nearest(CLAY,scale(tileTone(tint.colour),.5))}:tint.cool?{code:ROOF.seam,colour:nearest(ROOFS.seam,tint.colour)}:null;
+  if (!c || !(tint.share>(red?.2:tint.cool && tint.sure?.3:.34)) || tint.cool && !tint.sure && Math.max(...c)<.24) return null;
+  return red?{code:ROOF.tile,colour:nearest(CLAY,scale(tileTone(tint.colour),.5))}:tint.cool?{code:ROOF.seam,colour:tint.sure?paintOf(tint):nearest(ROOFS.seam,tint.colour)}:null;
 }
 /** Doors on other sides of a large public hall that have a tall corner of their own as well, thirty metres and more from the great ones: one, two from 7000 m2. */
 function second(way,area) {

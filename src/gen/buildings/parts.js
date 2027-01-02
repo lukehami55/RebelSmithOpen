@@ -379,7 +379,9 @@ export function buildParts(sink,p,tile,ctx) {
     if (s.round && s.round.r>2.6 && H>3.2 && s.y1-s.rh>parts.body && !s.finial && !s.column) drums.add(s);
   }
   // The drum under a dome that stands on a hall.
-  for (const s of list) if (s.cap && s.round) {const own=walls.filter(w=>list[w.solid]===s).flatMap(w=>w.spans);if (own.length && own.every(q=>q.b0>1) && s.top.eave-Math.max(...own.map(q=>q.b0))>2.2) drums.add(s);}
+  for (const s of list) if (s.cap && s.round) {const own=walls.filter(w=>list[w.solid]===s).flatMap(w=>w.spans);if (!own.length || !own.every(q=>q.b0>1)) continue;if (s.top.eave-Math.max(...own.map(q=>q.b0))>2.2) drums.add(s);}
+  // Over a hall of brick it is of stone, unless the photograph shows it red.
+  for (const s of list) if (s.round && fin.brick && s.drumRed===false && (s.cap || drums.has(s)) && !s.wall && !s.wallMat && walls.every(w=>list[w.solid]!==s || w.spans.every(q=>q.b0>1))) s.wallF={...s.wallF,colour:stone,code:STONE};
   for (const s of list) {
     if (s.finial) finial(sink,...centroid(s.ring),floor+s.foot,floor+s.y1,Math.sqrt(s.area/Math.PI)*.8,s.roofF?.colour ?? (s.wall?s.wallF.colour:style==='tower'?[.5,.52,.54]:scale(stone,.7)));
     else if (s.column) supportPost(sink,s,floor,tile,fin,style,stone);

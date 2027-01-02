@@ -186,6 +186,68 @@ export function capOf({cells,ground},ring,holes=[]) {
   return found.filter(c=>!found.some(q=>q!==c && Math.hypot(q.x-c.x,q.z-c.z)<3 && q.score<c.score)).sort((a,b)=>b.n*b.rise-a.n*a.rise)[0] ?? null;
 }
 
+/**
+ * The level square block a dome over sloped roofs stands on, as the survey met it: {box (in the frame of the building), y (over the survey's ground)} or null. It
+ * grows from the dome outwards as long as each strip along a side is level with it.
+ */
+export function seatOf({cells,ground},cap,ring,frame) {
+  if (cap.whole || cap.span<5.5 || !(cap.base>2)) return null;
+  const {x0,z0,step,cols,rows,y}=cells,[cu,cv]=frame.local(cap.x,cap.z),all=[];
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    const h=y[j*cols+i]-ground,x=x0+(i+.5)*step,z=z0+(j+.5)*step;
+    if (h===h && Math.hypot(x-cap.x,z-cap.z)>cap.r+step*.3 && Math.abs(x-cap.x)+Math.abs(z-cap.z)<cap.r*6 && inside(x,z,ring)) {const [u,v]=frame.local(x,z);all.push([u-cu,v-cv,h]);}
+  }
+  // The corners beside the round foot say how high it is; the slopes about it are left out with what lies farther off.
+  const near=all.filter(([u,v])=>Math.max(Math.abs(u),Math.abs(v))<cap.r+step);
+  if (near.length<6) return null;
+  const top=middle(near.map(q=>q[2])),level=q=>Math.abs(q[2]-top)<.8,to=[cap.r,cap.r,cap.r,cap.r],most=cap.r*1.9+2;
+  const strip=(s,from,far)=>all.filter(q=>{const a=q[s%2]*(s<2?1:-1),b=q[1-s%2],l=(1-s%2);return a>from && a<=far && b<to[l] && b>-to[l+2];});
+  if (near.filter(level).length<near.length*.7) return null;
+  for (let more=true;more;) {
+    more=false;
+    for (let s=0;s<4;s++) {
+      const q=strip(s,to[s],to[s]+step);
+      if (to[s]+step<=most && q.length>2 && q.filter(level).length>=q.length*.7) {to[s]+=step;more=true;}
+    }
+  }
+  const own=all.filter(([u,v])=>u<to[0] && u>-to[2] && v<to[1] && v>-to[3]);
+  // It stands out: beyond two sides at the least the roof lies lower, or there is none.
+  const out=[0,1,2,3].filter(s=>{const q=strip(s,to[s]+step*.5,to[s]+step*2.5);return q.length<3 || middle(q.map(p=>p[2]))<top-.9;});
+  // Gentle slopes either way from a ridge are level for a while too.
+  const fall=k=>{const n=own.length,m=own.reduce((t,q)=>t+Math.abs(q[k]),0)/n,h=own.reduce((t,q)=>t+q[2],0)/n;return own.reduce((t,q)=>t+(Math.abs(q[k])-m)*(q[2]-h),0)/own.reduce((t,q)=>t+(Math.abs(q[k])-m)**2,1e-6);};
+  if (own.filter(level).length<own.length*.75 || Math.max(Math.abs(fall(0)),Math.abs(fall(1)))>.11 || out.length<2 || to.some(d=>d>=most)) return null;
+  return {box:[cu-to[2],cv-to[3],cu+to[0],cv+to[1]],y:top};
+}
+
+const wayOf=(frame,u,v)=>{const [x,z]=frame.world(u,v),[a,b]=frame.world(0,0);return [x-a,z-b];};
+/** The same cap once more at the other end of a building that has two alike, or null: where the outline repeats, and the survey met the same curve or nothing against it. */
+export function twinOf({cells,ground},cap,ring,holes,frame) {
+  if (cap.whole) return null;
+  const {x0,z0,step,cols,rows,y}=cells,L=ring.map(p=>frame.local(...p)),mid=k=>(Math.min(...L.map(p=>p[k]))+Math.max(...L.map(p=>p[k])))/2,um=mid(0),vm=mid(1),[cu,cv]=frame.local(cap.x,cap.z);
+  const share=(x,z,flip)=>{let n=0,k=0;for (let a=-1.3;a<=1.31;a+=.2) for (let b=-1.3;b<=1.31;b+=.2) {
+    const [du,dv]=frame.localDir(a*cap.r,b*cap.r),[dx,dz]=wayOf(frame,du*flip[0],dv*flip[1]),p=inside(cap.x+a*cap.r,cap.z+b*cap.r,ring),q=inside(x+dx,z+dz,ring);
+    if (p || q) {n++;if (p && q) k++;}
+  }return n?k/n:0;};
+  let best=null;
+  for (const flip of [[-1,-1],[-1,1],[1,-1]]) for (let a=-2;a<=2;a+=.5) for (let b=-2;b<=2;b+=.5) {
+    const u=(flip[0]<0?2*um-cu:cu)+a,v=(flip[1]<0?2*vm-cv:cv)+b,[x,z]=frame.world(u,v);
+    if (Math.hypot(x-cap.x,z-cap.z)<cap.r*2.05) continue;
+    const s=share(x,z,flip)-.004*Math.hypot(a,b);
+    if (!best || s>best.s) best={s,x,z,flip};
+  }
+  if (!best || best.s<.8) return null;
+  const own=[];
+  for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
+    const h=y[j*cols+i]-ground,x=x0+(i+.5)*step,z=z0+(j+.5)*step,d=Math.hypot(x-best.x,z-best.z);
+    if (h>1.2 && d<cap.r-step*.3 && inside(x,z,ring) && !holes.some(q=>inside(x,z,q))) own.push(h-cap.eave-cap.rise*capShare(cap,d/cap.r));
+  }
+  if (own.length<Math.max(8,(cap.n ?? 20)*.45)) return null;
+  const by=middle(own.slice()),near=own.reduce((t,v)=>t+Math.min(3,Math.abs(v-by)),0)/own.length;
+  if (Math.abs(by)>1.5 || near>Math.max(.5,.12*cap.rise)) return null;
+  const turn=([a,b])=>{const [u,v]=frame.localDir(a,b);return wayOf(frame,u*best.flip[0],v*best.flip[1]);};
+  return {...cap,x:best.x,z:best.z,eave:cap.eave+by,base:cap.base,lantern:0,...(cap.dir?{dir:turn(cap.dir)}:{})};
+}
+
 const regionOf=s=>polygonRegion([{outer:s.ring,holes:s.holes ?? []}]),ringsOf=region=>toPolygons(region).map(p=>({ring:cleanRing(fromRing(p.outer),.05),holes:p.holes.map(h=>cleanRing(fromRing(h),.12)).filter(h=>h.length>2)})).filter(p=>p.ring.length>2);
 /** Plan of the cap within the outline. */
 function planOf(cap,ring,holes) {

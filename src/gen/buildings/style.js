@@ -232,7 +232,7 @@ export const roofGain=figures=>figures?.known===false || !figures?.light?.62:Mat
 export const leafLine=(figures,least=.14)=>!figures || figures.known===false?least:Math.max(least,figures.paved+(figures.green-figures.paved)*.22);
 
 /** The covering of one wing or block as the picture shows it: each was laid in its own year, white, grey or ballast. */
-export const deckTone=c=>{if (!c) return null;const m=c[0]*.3+c[1]*.59+c[2]*.11,s=m>.3?.32:.6;return c.map(v=>Math.max(.05,Math.min(.7,m+(v-m)*s)));};
+export const deckTone=(c,dark=.6)=>{if (!c) return null;const m=c[0]*.3+c[1]*.59+c[2]*.11,s=m>.3?.32:dark;return c.map(v=>Math.max(.05,Math.min(.7,m+(v-m)*s)));};
 
 /**
  * Whether a pixel (0..255) lies in the shade, by the pavement of its block: under three tenths of its light, and blue, as only the sky lights it. On 262 pictures
