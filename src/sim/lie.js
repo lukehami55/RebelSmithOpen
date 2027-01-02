@@ -1,27 +1,16 @@
-import {distanceText} from './rules.js';
 import {crownOf,crownWidth} from './crowns.js';
 
-/** The grade from one pin to the other, not the tilt under the ball. */
-export function grade(rise,run) {
-  if (!Number.isFinite(rise) || run<1) return 'Grade unknown';
-  const percent=Math.round(Math.abs(rise)*100/run);
-  return percent?`${percent}% ${rise>0?'uphill':'downhill'}`:'Level';
-}
-
 export function obstacleName(kind) {
-  return ({chains:'Chain-out',tray:'Rim',band:'Top band',pole:'Pole',tree:'Tree',building:'Building',fence:'Fence',car:'Car',wall:'Wall',ground:'Terrain',vegetation:'Vegetation',foliage:'Leaves'})[kind] ?? 'Obstacle';
+  return ({chains:'Chain-out',tray:'Rim',band:'Top band',pole:'Pole',tree:'Tree',building:'Building',fence:'Fence',car:'Car',wall:'Wall',ground:'Terrain',vegetation:'Bushes',foliage:'Leaves'})[kind] ?? 'Obstacle';
 }
 
-/** Sight at standing height. Limit the probe to the near field on cross-country routes. */
+/** What stands first on the line from here to the target at standing height: {kind, at: metres}, kind null where it is clear. Limit the probe to the near field on cross-country routes. */
 export function readLie(arena,s,target,yaw,radius) {
   const run=Math.hypot(target.x-s.x,target.z-s.z),known=!arena.view.tileAt || arena.view.tileAt(target.x,target.z);
-  const rise=known?target.y-(s.y-radius):NaN;
-  const g=arena.view.groundAt(s.x,s.z,s.y);
-  const surface=s.end==='water'?'Water':!g || g.provisional?'Unknown':s.y-radius>g.y+.5?'Elevated':arena.env.ground(s.x,s.z,s.y)?.kind.name ?? 'Unknown';
-  const dy=known?rise:0,length=Math.hypot(run,dy),reach=Math.min(240,length);
+  const dy=known?target.y-(s.y-radius):0,length=Math.hypot(run,dy),reach=Math.min(240,length);
   const dx=Math.sin(yaw),dz=Math.cos(yaw),eye=s.y-radius+1.5;
   const hit=run>.1 && arena.view.raycast(s.x,eye,s.z,dx*run/length,dy/length,dz*run/length,reach,{sheer:false});
-  let kind=hit?.kind,at=(hit?.t ?? reach)*run/(length || 1);
+  let kind=hit?.kind ?? null,at=(hit?.t ?? reach)*run/(length || 1);
   // The solid ray sees trunks. A low branch may hide the board before
   // the first solid hit, while a high canopy still leaves it in sight.
   if (at>.1 && arena.view.solids?.crowns) {
@@ -36,6 +25,5 @@ export function readLie(arena,s,target,yaw,radius) {
       }
     }
   }
-  const warning=kind?`${obstacleName(kind)} at ${distanceText(at)} · Aim with ← →`:'';
-  return {surface,grade:grade(rise,run),warning};
+  return {kind,at};
 }

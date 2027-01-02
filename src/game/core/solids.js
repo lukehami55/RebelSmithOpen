@@ -3,7 +3,7 @@
 import {CELL,HOLLOW,Soup,floorGrid,gatherGrid,rayGrid,rayTriangle,solidBuilder,unpackSolid} from '../physics/solid.js';
 import {boxOf,discOverlap,segmentHit} from '../physics/shapes.js';
 import {standIns} from './standins.js';
-import {FORM_SIZE} from '../../gen/vegetation/species.js';
+import {FORM_SIZE,TREES} from '../../gen/vegetation/species.js';
 import {SPANS,onSpan} from '../../gen/props/spans.js';
 
 const TILE=256,BIN=16,STRIDE=12,BUDGET=1.1,NEAR=70;
@@ -76,7 +76,7 @@ export function createSolids(source,collidersAt=(x,z,r)=>source.colliders?.(x,z,
     if (entry.bushes) return entry.bushes;
     const {bounds:[w,n],instances}=entry.tile,bins=entry.bushes=Array.from({length:324},()=>[]);
     for (const packet of instances ?? []) {
-      const size=/^veg:/.test(packet.kind) && FORM_SIZE[packet.kind.slice(4)];
+      const form=/^veg:/.test(packet.kind) && packet.kind.slice(4),size=form && !TREES.includes(form) && FORM_SIZE[form]; // under a tree one walks freely
       if (!size || size[0]<.55) continue;
       for (let k=0;k<packet.count;k++) {
         const d=packet.data,o=k*STRIDE,h=size[0]*d[o+5],r=size[1]*Math.max(d[o+4],d[o+6]);

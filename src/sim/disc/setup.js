@@ -1,14 +1,16 @@
-// Disc golf's setup: a course on the map, and how many of its holes. A click on a tee plays that hole alone.
+// Disc golf's setup: a course on the map, how many of its holes, and which way the disc curves. A click on a tee plays that hole alone.
 import {el} from '../dom.js';
 import {createChoice} from '../cards.js';
 import {generate,hole} from './course.js';
 
-const COUNTS=[1,3,9,18],picture=n=>`setup/holes-${COUNTS.findLast(c=>c<=n)}`;
+const COUNTS=[1,3,9,18],FEW=3,picture=n=>`setup/holes-${COUNTS.findLast(c=>c<=n)}`;
 const cards=list=>list.map(n=>({id:n,name:String(n),picture:picture(n)}));
 
-export function coursePicker() {
-  const choice=createChoice({label:'Holes',options:cards(COUNTS),chosen:9,onPick(n) {wished=n;if (course) choose(course.holes.slice(0,n));}});
-  let map,say,place,change=()=>{},catalog=[],pending=null,busy=false,course=null,selected=[],wished=9;
+/** flight: the disc's (flight.js); its turn is the one thing about a throw that the camera cannot see. */
+export function coursePicker(flight) {
+  const choice=createChoice({label:'Holes',options:cards(COUNTS),chosen:FEW,onPick(n) {wished=n;if (course) choose(course.holes.slice(0,n));}});
+  const curve=createChoice({label:'Curve',options:[{id:1,name:'Left',picture:'setup/curve-left'},{id:-1,name:'Right',picture:'setup/curve-right'}],chosen:flight.hand,onPick(way) {flight.hand=way;}});
+  let map,say,place,change=()=>{},catalog=[],pending=null,busy=false,course=null,selected=[],wished=FEW;
   // Asked for at once and not after the map: who types quickly finds the courses, not only places of the same name.
   const list=fetch(import.meta.env.BASE_URL+'disc-courses.json').then(async r=>{if (!r.ok) throw new Error(`Course list ${r.status}`);catalog=await r.json();});
   const listed=Promise.race([list.catch(()=>{}),new Promise(done=>setTimeout(done,2500))]);
@@ -31,8 +33,8 @@ export function coursePicker() {
       if (request.signal.aborted) return;
       course=found;busy=false;
       place(course.name);map.put('start',null);
-      const count=course.holes.length,list=[...new Set([...COUNTS.filter(n=>n<=count),count])],n=list.includes(wished)?wished:Math.min(9,count);
-      choice.set(cards(list),list.includes(n)?n:count);
+      const count=course.holes.length,list=[...new Set([...COUNTS.filter(n=>n<=count),count])],n=Math.max(...list.filter(n=>n<=wished));
+      choice.set(cards(list),n);
       choose(course.holes.slice(0,choice.value));
     } catch (error) {
       if (request.signal.aborted) return;
@@ -42,7 +44,7 @@ export function coursePicker() {
     }
   }
   return {
-    rows:[el('h2',{textContent:'Holes'}),choice.node],pick,clear,
+    rows:[el('h2',{textContent:'Holes'}),choice.node,el('h2',{textContent:'Disc curves'}),curve.node],pick,clear,
     get ready() {return Boolean(course && selected.length);},
     get busy() {return busy;},
     async init(ui) {

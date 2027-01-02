@@ -118,7 +118,7 @@ function begin(plan) {
   const {effects,houses,engine,createRide}=kit,blaze=createBlaze({units:plan.units,emit:(type,e)=>burning(type,e)});
   const round=createRound({blaze,stands:plan.stands,hazards:plan.hazards.map(h=>({...h})),emit:(type,e)=>told(type,e),wind:{x:1.6,z:1.2}});
   game={plan,blaze,round,ride:createRide({road:plan.road,stands:plan.stands,still:reduced()}),reach:createReach(),highlights:createHighlights(blaze),
-    clock:0,way:null,wayIn:0,stirred:0,lastThrow:-9,lastOut:-99,hint:'',hintFor:0,spoken:new Set(),soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[],crews:[{},{},{}]};
+    clock:0,way:null,wayIn:0,stirred:0,lastThrow:-9,lastOut:-99,soaked:0,heat:0,look:null,hydrants:plan.hydrants.map(h=>({...h})),vent:null,brands:[],crews:[{},{},{}]};
   pullTrees();houses.begin(plan.units);kit.people.begin(plan);kit.fixtures.begin([...game.hydrants,...plan.hazards]);
   engine.show(true);
   effects.particles.blow=round.wind;
@@ -135,8 +135,6 @@ function heard(type,e) {
   if (type==='collapse') {game?.ride.kick(.5);kit.houses.shower(e.x,e.y+1,e.z,1.4,Math.min(6,e.size*.4));}
 }
 const say=(...a)=>hud.call(...a);
-/** A hint shown only the first time it is of use. */
-function once(key,text) {if (game.spoken.has(key)) return;game.spoken.add(key);game.hint=text;game.hintFor=6;}
 const called=({kind,b})=>/barn/.test(kind)?'Barn':b.height>11 || b.area>360 || /mainstreet|strip|shop|store|office|commercial|retail|industrial|school|church/.test(kind)?'Building':'House';
 /** What the fire itself did. */
 function burning(type,{unit,seat,ember}) {
@@ -164,7 +162,7 @@ function told(type,e) {
   else if (type==='ember') {
     const s=e.seat,from=e.from ?? {x:s.x-20*Math.sign(round.wind.x),y:s.y+8,z:s.z-12*Math.sign(round.wind.z)};
     game.brands.push({seat:s,flight:e.flight,t:0,from:{x:from.x,y:from.y+1,z:from.z}});
-  } else if (type==='settled') {sound.event('ember');once('ember','Embers! Wet that roof');}
+  } else if (type==='settled') {sound.event('ember');}
   else if (type==='kindled') {if (!round.moving) kit.houses.shower(e.seat.x+e.seat.nx*.4,e.seat.y,e.seat.z+e.seat.nz*.4,.5,.6);}
   else if (type==='wind') say('Wind is turning','warn');
   else if (type==='flare') {
@@ -172,7 +170,7 @@ function told(type,e) {
     for (const s of e.seats) {kit.houses.shower(s.x,s.y,s.z,1.1,1.2);sound.event('light',s);}
   } else if (type==='hazard') {
     const gas=e.kind==='gas';
-    say(gas?'Gas tank! Cool it':'Car on fire! Soak it','bad');
+    say(gas?'Gas tank!':'Car on fire!','bad');
     game.vent=kit.destruct.fire.hold({x:e.x,y:e.y-.3,z:e.z,length:gas?.7:1.6,width:gas?.7:1.2,height:.3,tall:gas?2.1:1.1,size:1.4});
   } else if (type==='cooled') {say('Cooled!','good');stopVent();sound.event('out');}
   else if (type==='boom') blow(e);
@@ -430,9 +428,9 @@ function show(dt) {
   if (round.danger) {marks.push(ring(round.danger,'danger',round.danger.left/round.danger.total));sound.event('warn');}
   // Once there is more than a throw or two can put out, the hydrant is worth one.
   const main=round.phase!=='learn' && round.load>2.4 && !round.moving && game.hydrants.find(h=>!h.open && h.stands.includes(round.stand)),at=main && ring(main,'main',1);
-  if (at && !at.off) {marks.push(at);once('hydrant','Hit the hydrant!');}
-  if (game.hintFor>0 && (game.hintFor-=dt)<=0) game.hint='';
-  const hint=round.begun?game.hint:game.clock<1.2?'':link.hosted?'Throw at the fire':'Point at the fire. Hold, then let go';
+  if (at && !at.off) marks.push(at);
+  // Only whoever plays with a mouse has to be told how.
+  const hint=link.hosted || round.begun || game.clock<1.2?'':'Point at the fire. Hold, then let go';
   hud.show({progress:round.progress,left:round.left,angle:Math.atan2(w.z*s-w.x*c,w.x*s+w.z*c)*180/Math.PI,strong:Math.hypot(w.x,w.z)>4,hint,marks},dt);
 }
 

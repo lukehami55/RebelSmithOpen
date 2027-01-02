@@ -274,7 +274,10 @@ export function installChunks() {
   #else
     #define LAMP_DIFFUSE material.diffuseColor
   #endif
-  if ( rectAreaLights[ 3 ].color.x > 0.0 ) reflectedLight.directDiffuse += lampLight( geometryPosition, geometryNormal, BRDF_Lambert( LAMP_DIFFUSE ) );
+  #ifndef LAMP_GAIN
+    #define LAMP_GAIN 1. // asphalt throws more of it along the ground (core/albedo.js)
+  #endif
+  if ( rectAreaLights[ 3 ].color.x > 0.0 ) reflectedLight.directDiffuse += lampLight( geometryPosition, geometryNormal, BRDF_Lambert( LAMP_DIFFUSE ) * LAMP_GAIN );
 #endif
 `+ShaderChunk.lights_fragment_begin.slice(after);
   ShaderChunk.lights_fragment_maps=ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );','')+`
