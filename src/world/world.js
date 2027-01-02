@@ -57,7 +57,8 @@ const CANOPY_SCOUT=new URLSearchParams(globalThis.location?.search ?? '').get('c
 // ?ease=0: the workers never go at half time (perf audit).
 const EASE=new URLSearchParams(globalThis.location?.search ?? '').get('ease')!=='0';
 const SHELF=28,SHELF_BYTES=130e6,LIMIT=45000,RUSH=24;
-const ORDER={water:1,waterDeep:1,recPaint:1,paint:2,wear:2,recFabric:2};
+// Rock first: what lies behind a face need not be painted under it.
+const ORDER={rock:-.5,water:1,waterDeep:1,recPaint:1,paint:2,wear:2,recFabric:2};
 
 export class World {
   /** options: {scene, renderer, ground (materials), materials (other), instancer, radius, crew (tile workers)} */
