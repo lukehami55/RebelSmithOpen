@@ -26,7 +26,7 @@ export const WALLS={
   barn:list('#7a3a30 #8b8478 #d9d4c7'),
   panel:list('#8e9294 #666a6e #b4b5b1 #5a5f64 #9c978c'),
   // Grey (2), teal (2), navy (2), bronze, near black, silver: what tinted and coated panes look like with little sky in them.
-  glass:list('#4f5a5e #5b5f62 #2f5350 #40646a #2c3852 #3d4c60 #4b3e33 #282b2f #7f898d'),
+  glass:list('#4f5a5e #5b5f62 #2f5350 #40646a #333c4e #3d4c60 #4b3e33 #282b2f #8a8d8a'),
   // Polished and flamed granite of office towers: pink, rose brown, brown, warm and cool grey.
   granite:list('#a98d80 #94766a #7b665c #8d857d #6f6c6a #b5a092'),
   concrete:list('#b3ada2 #a7a39b #b8b2a6'),
