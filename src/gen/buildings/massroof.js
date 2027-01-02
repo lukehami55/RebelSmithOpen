@@ -247,10 +247,12 @@ function asMet(p,solids,floor,least,all=true) {
     if (own.length<10) return s;
     const miss=t=>off(own,q=>heightAt(t,q[0],q[1]));
     // A ridge the short way over a long piece shows one huge gable: it is kept only where no roof along the piece is as near.
+    // Where the planes tell enough they also tell how steep.
+    const most=all?2:Math.max(s.slope,Math.tan(p.obs.pitch*Math.PI/180))*1.3;
     let best=s,least1=miss(s)+(across?0:-.2);
     for (const axis of ['u','v']) for (const hip of [false,true]) for (const slope of [.06,.2,.35,.5,.7,.95,1.25,1.6]) {
       const half=(axis==='u'?D:W)/2;
-      if (slope*half>14 || (axis==='u'?W<D*.65:D<W*.65)) continue;
+      if (slope*half>14 || slope>most || (axis==='u'?W<D*.65:D<W*.65)) continue;
       const at=e=>solid({...s,axis,slope,eave:e,hip:[hip,hip],hipped:hip}),low=at(0),t=at(Math.max(least,Math.min(top-slope*half,middle(own.map(q=>q[2]-heightAt(low,q[0],q[1])))))),m=miss(t);
       if (m<least1) {best=t;least1=m;}
     }
