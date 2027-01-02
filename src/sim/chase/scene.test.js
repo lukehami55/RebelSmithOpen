@@ -111,6 +111,17 @@ test('the look comes down out of the air in one move, short, and the truck stand
   assert.deepEqual(o.heard,['door_open','door','ignition']);
 });
 
+test('the look ends beside the driver, behind the open door, in an alley too',()=>{
+  const o=opened();
+  let there=null;
+  while (!o.opening.done) {o.game.update(o.opening.step(1/60));if (o.opening.door>.75) there=o.camera.position.clone();}
+  const {truck}=o.game,side=p=>Math.atan2(p.x-truck.x,p.z-truck.z);
+  assert.ok(side(there)>1.3 && side(there)<2.2,`${side(there).toFixed(2)} rad round from the nose`);
+  const {game,scene}=opened(),wall=game.truck.x+4.3,open=p=>p.y>1 && p.x<wall && p.x>game.truck.x-3;
+  const look=planLook({plan:scene,truck:game.truck,ground:()=>0,see:()=>false,open});
+  assert.ok(look.round?.tight && look.round.to.r<4.4,JSON.stringify(look.round));
+});
+
 test('a throw hurries it along without a cut',()=>{
   const whole=watch(opened()),o=opened(),run=watch(o,1);
   assert.ok(run.time<whole.time*.55,`${run.time.toFixed(1)} of ${whole.time.toFixed(1)} s`);
@@ -118,7 +129,18 @@ test('a throw hurries it along without a cut',()=>{
   assert.ok(o.seated);
 });
 
-test('the end is one move as well: off the bed and round to the truck, won or lost, on a straight or in a bend',()=>{
+/** Is any of the truck in the picture: its corners, its middle? And all of its cab? */
+function inPicture(camera,truck) {
+  const s=Math.sin(truck.yaw),c=Math.cos(truck.yaw),e=camera.matrixWorldInverse.elements,v=camera.position.clone();
+  const see=(right,y,ahead)=>{
+    v.set(truck.x+right*c+ahead*s,truck.y+y,truck.z-right*s+ahead*c);
+    const deep=-(e[2]*v.x+e[6]*v.y+e[10]*v.z+e[14]);
+    v.project(camera);
+    return deep>.1 && Math.abs(v.x)<=1 && Math.abs(v.y)<=1;
+  };
+  return {any:[-1,1].some(k=>[.6,1.3].some(y=>[-2.9,-1.5,0,1.2,2.8].some(z=>see(k,y,z)))),cab:[-.9,.9].every(k=>see(k,1.8,.3) && see(k,.9,2.6))};
+}
+test('the end is one move as well: off the bed, over the cab and ahead of the truck, which never leaves the picture',()=>{
   const bend={length:900,lead:100,tail:100,run:700,at:s=>{s=Math.max(0,Math.min(900,s));const a=s/90;return {x:90*(1-Math.cos(a)),z:90*Math.sin(a),dx:Math.sin(a),dz:Math.cos(a),width:9};}};
   for (const route of [road(),bend]) for (const won of [true,false]) {
     const game=createPursuit({route,lead:100,random:()=>.4});
@@ -129,16 +151,25 @@ test('the end is one move as well: off the bed and round to the truck, won or lo
     const {truck}=game,camera=new PerspectiveCamera(63,16/9,.1,5000),s=Math.sin(truck.yaw),c=Math.cos(truck.yaw);
     camera.position.set(truck.x-1.4*s,2.18+truck.y,truck.z-1.4*c);camera.rotation.set(-.13,truck.yaw,0,'YXZ');camera.updateMatrixWorld();
     const ending=createEnding({camera,game,route,fov:60}),last=camera.clone();
-    let turn=0,jump=0,speed=truck.speed;
+    let turn=0,jump=0,speed=truck.speed,whole=0,when='';
     for (let i=0;i<60*7;i++) {
       const before=camera.position.clone();
       game.aftermath(1/60);ending.step(1/60);
+      const {any,cab}=inPicture(camera,truck);
+      assert.ok(any,`no truck in the picture ${(i/60).toFixed(2)} s after it was ${game.result}`);
+      if (!cab) whole=(i+1)/60;
+      const dx=camera.position.x-truck.x,dz=camera.position.z-truck.z,ahead=dx*Math.sin(truck.yaw)+dz*Math.cos(truck.yaw);
+      if (ahead>-.7 && ahead<2.4) assert.ok(camera.position.y>truck.y+2.4,`${camera.position.y.toFixed(2)} m over the cab`);
       turn=Math.max(turn,last.quaternion.angleTo(camera.quaternion));
-      jump=Math.max(jump,Math.abs(before.distanceTo(camera.position)*60-speed));speed=before.distanceTo(camera.position)*60;
+      const now=before.distanceTo(camera.position)*60;
+      // (The first picture still has the knock in it that ended the chase.)
+      if (i && Math.abs(now-speed)>jump) {jump=Math.abs(now-speed);when=`${(i/60).toFixed(2)} s after it was ${game.result}`;}
+      speed=now;
       last.copy(camera);
     }
+    assert.ok(whole<2.6,`all of the cab only after ${whole.toFixed(1)} s`);
     assert.ok(turn<.04,`turns ${turn.toFixed(3)} rad in a frame`);
-    assert.ok(jump<2.4,`changes its speed by ${jump.toFixed(1)} m/s in a frame`);
+    assert.ok(jump<2.4,`changes its speed by ${jump.toFixed(1)} m/s in a frame, ${when}`);
     assert.ok(camera.position.y>4 && ending.over);
     const to=[truck.x-camera.position.x,truck.z-camera.position.z],l=Math.hypot(...to),e=camera.matrixWorld.elements;
     assert.ok((-e[8]*to[0]-e[10]*to[1])/l>.8,'it looks at the truck');
@@ -146,11 +177,56 @@ test('the end is one move as well: off the bed and round to the truck, won or lo
   }
 });
 
+test('who looks at an officer beside him as it ends has the truck in the picture again at once',()=>{
+  for (const aside of [-1.34,-1,1,1.34]) {
+    const route=road(),game=createPursuit({route,lead:100,random:()=>.4});
+    game.truck.s=797;
+    for (let i=0;i<9000 && !game.result;i++) game.update(1/60);
+    const {truck}=game,camera=new PerspectiveCamera(63,16/9,.1,5000);
+    camera.position.set(truck.x,2.18,truck.z-1.4);camera.rotation.set(-.13,truck.yaw+aside,0,'YXZ');camera.updateMatrixWorld();
+    const ending=createEnding({camera,game,route,fov:60}),last=camera.quaternion.clone();
+    let lost=0,turn=0;
+    for (let i=0;i<240;i++) {
+      game.aftermath(1/60);ending.step(1/60);
+      if (!inPicture(camera,truck).any) lost=(i+1)/60;
+      turn=Math.max(turn,last.angleTo(camera.quaternion));last.copy(camera.quaternion);
+    }
+    assert.ok(lost<.24,`looking ${aside} aside, no truck for ${lost.toFixed(2)} s`);
+    assert.ok(turn<.066,`${turn.toFixed(3)} rad in a frame`);
+  }
+});
+test('a tree where the road ends keeps the eye by the truck, not in its crown',()=>{
+  const run=leaves=>{
+    const route=road(),game=createPursuit({route,lead:100,random:()=>.4});
+    game.truck.s=797;
+    for (let i=0;i<9000 && !game.result;i++) game.update(1/60);
+    const {truck}=game,camera=new PerspectiveCamera(63,16/9,.1,5000);
+    camera.position.set(truck.x,2.18,truck.z-1.4);camera.rotation.set(-.13,truck.yaw,0,'YXZ');camera.updateMatrixWorld();
+    const ending=createEnding({camera,game,route,fov:60,leaves});
+    let inside=0,least=Infinity,fast=0,lost=0;
+    for (let i=0;i<60*8;i++) {
+      const z=camera.position.z;
+      game.aftermath(1/60);ending.step(1/60);
+      const p=camera.position;
+      if (leaves(p.x,p.y,p.z)) inside++;
+      if (!inPicture(camera,truck).any) lost++;
+      if (i>200) least=Math.min(least,p.z-truck.z);
+      if (i>60) fast=Math.max(fast,z-p.z);
+    }
+    return {inside,least,fast,lost,truck};
+  };
+  const free=run(()=>false),stop=free.truck.z+7,tree=run((x,y,z)=>y>2.4 && y<9 && z>stop && z<stop+8);
+  assert.equal(free.inside+free.lost,0);
+  assert.equal(tree.inside,0,`${tree.inside} pictures in the crown`);
+  assert.equal(tree.lost,0);
+  assert.ok(tree.least>4.2 && tree.fast<.06,`${tree.least.toFixed(1)} m ahead, back by ${tree.fast.toFixed(3)} m in a frame`);
+});
+
 test('a bridge right after the finish is passed beneath, not through',()=>{
   const route=road(),game=createPursuit({route,lead:100,random:()=>.4});
   game.truck.s=797;
   for (let i=0;i<9000 && !game.result;i++) game.update(1/60);
-  const {truck}=game,camera=new PerspectiveCamera(63,16/9,.1,5000),z0=truck.z+9;
+  const {truck}=game,camera=new PerspectiveCamera(63,16/9,.1,5000),z0=truck.z+25;
   camera.position.set(truck.x,2.18,truck.z-1.4);camera.rotation.set(-.13,truck.yaw,0,'YXZ');
   // Its beams hang 4.4 m over the road, for 14 m of it.
   const ending=createEnding({camera,game,route,fov:60,ceiling:(x,y,z)=>z>z0 && z<z0+14?4.4-y:Infinity});

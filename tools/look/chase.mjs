@@ -10,6 +10,21 @@ const session=await launch(),page=await session.context.newPage(),errors=[];
 page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
 page.on('console',m=>{if (m.type()==='error') console.error(m.text().slice(0,250));});
 const shoot=name=>page.screenshot({path:out+'/'+name+'.jpg',quality:88});
+/** A picture of the street, and that there is one: everything else here goes on as well in front of a black canvas. */
+async function street(name) {
+  const data=(await shoot(name)).toString('base64');
+  const light=await page.evaluate(async data=>{
+    const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0)),image=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
+    const canvas=new OffscreenCanvas(64,36),g=canvas.getContext('2d');
+    g.drawImage(image,0,image.height*.35,image.width,image.height*.4,0,0,64,36);
+    const d=g.getImageData(0,0,64,36).data;
+    let sum=0;
+    for (let i=0;i<d.length;i+=4) sum+=(d[i]+d[i+1]+d[i+2])/3;
+    return sum/(d.length/4);
+  },data);
+  console.log(name,'brightness',light.toFixed(0));
+  assert.ok(light>25,`${name}: the picture is black`);
+}
 const state=()=>page.evaluate(()=>window.chase.state);
 async function checkRoute() {
   const coverage=await page.evaluate(()=>{
@@ -60,7 +75,7 @@ try {
     return true;
   },null,{timeout:900000,polling:'raf'}).finally(()=>clearInterval(tell));
   assert.notEqual(await state(),'setup',await page.locator('.setup .status').textContent());
-  await shoot('opening');
+  await street('opening');
   await checkRoute();
   const start=await page.evaluate(()=>window.start);
   assert.equal(start.speed,0);
@@ -70,7 +85,7 @@ try {
   assert.equal(await state(),'playing',await page.locator('.setup .status').textContent());
   assert.ok(await page.evaluate(s=>window.chase.game.truck.s>s && window.chase.game.health===100,start.s));
   await page.waitForFunction(()=>window.chase.game.focus);
-  await shoot('bed');
+  await street('bed');
   await page.keyboard.press('Escape');
   assert.equal(await state(),'paused');
   assert.equal(await page.locator('.chase-end').isVisible(),false);
@@ -89,7 +104,7 @@ try {
       window.send({type:'shot',x:.5,y:.4,speed:11});
   },null,{timeout:40000});
   assert.ok(await page.evaluate(()=>window.chase.game.score>0));
-  await shoot('skid');
+  await street('skid');
   // A pileup can clear all remaining pursuers on a sprint. Test the
   // simulator throw while the run is live, even if the lane is empty.
   await page.waitForFunction(()=>window.chase.game.ready || window.chase.game.result);
@@ -102,7 +117,7 @@ try {
   });
   if (launched!==null) {
     assert.ok(launched);
-    await shoot('throw');
+    await street('throw');
   }
   if (!flag('lose')) {
     await page.waitForFunction(()=>{
@@ -148,7 +163,7 @@ try {
     await shoot('roll');
     await page.waitForTimeout(1200);
   } else await page.waitForTimeout(2900);
-  await shoot('replay');
+  await street('replay');
   await page.waitForFunction(()=>window.chase.state==='finished');
   assert.equal(await page.evaluate(()=>JSON.stringify(window.chase.game.stats)),snapshot);
   assert.deepEqual(await page.evaluate(()=>window.posts),result.posts);

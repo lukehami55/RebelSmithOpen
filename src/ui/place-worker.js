@@ -122,7 +122,18 @@ async function search({id,q,lat,lon,limit=14}) {
   send(true);
 }
 
+/** Whoever is about a point, nearest first: the block it lies in, then those round it while there are too few. */
+async function about({id,lat,lon,limit=8}) {
+  const near={lat,lon},all=rings(lat,lon,2),found=[];
+  for (let r=0;r<=2 && found.length<limit;r++) {
+    const lists=await Promise.all(all.filter(b=>b.r===r).map(b=>block(BLOCK,b.x,b.y).catch(error=>{if (!r) throw error;return [];})));
+    found.push(...lists.flat().filter(p=>p.t && p.s).map(p=>({...p,m:metres(near,p)})));
+  }
+  postMessage({id,list:found.sort((a,b)=>a.m-b.m).slice(0,limit),done:true});
+}
+
 self.onmessage=({data})=>{
+  if (data.type==='about') {about(data).catch(error=>postMessage({id:data.id,error:String(error.message ?? error)}));return;}
   if (data.type==='search') {asked=data.id;search(data).catch(error=>postMessage({id:data.id,error:String(error.message ?? error)}));}
   else if (data.type==='warm') for (const b of rings(data.lat,data.lon,1).slice(0,data.count ?? 4)) block(BLOCK,b.x,b.y).catch(()=>{});
 };

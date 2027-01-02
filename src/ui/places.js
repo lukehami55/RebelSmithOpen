@@ -10,6 +10,9 @@ const STATES={Alabama:'AL',Arizona:'AZ',Arkansas:'AR',California:'CA',Colorado:'
   'New Hampshire':'NH','New Jersey':'NJ','New Mexico':'NM','New York':'NY','North Carolina':'NC','North Dakota':'ND',Ohio:'OH',Oklahoma:'OK',Oregon:'OR',Pennsylvania:'PA','Rhode Island':'RI','South Carolina':'SC',
   'South Dakota':'SD',Tennessee:'TN',Texas:'TX',Utah:'UT',Vermont:'VT',Virginia:'VA',Washington:'WA','West Virginia':'WV',Wisconsin:'WI',Wyoming:'WY'};
 
+/** CO: Colorado. */
+export const stateName=code=>Object.keys(STATES).find(name=>STATES[name]===code) ?? code;
+
 export function describe(p) {
   const street=p.street?[p.housenumber,p.street].filter(Boolean).join(' '):p.housenumber && p.name?`${p.housenumber} ${p.name}`:'';
   const title=p.name && p.name!==street && p.name!==p.street?p.name:street || p.name || '';
