@@ -35,7 +35,7 @@ vec3 lawnDrift(float c){return 1.+clamp(-c,-.25,.4)*vec3(.99,.5,.75);}
 // Mower stripes: blades laid from the eye are paler than those laid toward it, so they show looking along them and fade looking across.
 // eye: from the point to the eye, flat and of length one; px: metres a pixel covers there.
 float lawnStripe(vec2 n,float lot,vec2 eye,float px){
-  float turn=mod(lot,9.),much=lot<0.?0.:lot<9.?1.:lot<18.?.3*step(4.5,turn):lot<36.?0.:.22;
+  float turn=mod(lot,9.),much=lot<0.||lot>=9.?0.:.4;
   if (much<=0. || px>.7) return 0.;
   float a=turn*.349,c=cos(a),s=sin(a);
   float wave=sin((dot(n,vec2(c,s))+.16*sin(dot(n,vec2(-s,c))*.21))*3.);
