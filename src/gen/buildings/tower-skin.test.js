@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {towerFinish} from './finishes.js';
 import {unplanned} from './far-face.js';
 import {glassOdds,skinOfColour} from './tower-skin.js';
 import {WALLS} from './palette.js';
+import {COATED} from './shaders/coated.js';
 
 const tower=(id,height,area,{b={},f={},...rest}={})=>({kind:'tower',era:'new',built:{year:2029,replaced:true},b:{id,...b},f:{area,wid:Math.sqrt(area),near:{},zone:{},lot:{},year:0,region:{lat:39,lon:-84},...f},massing:{height},district:{group:'midwest'},...rest});
 const share=(n,make,is)=>Array.from({length:n},(_,i)=>is(towerFinish(make('t'+i)))).filter(Boolean).length/n;
@@ -57,4 +59,10 @@ test('a tower keeps its wall, and its neighbours seldom wear the same',()=>{
 test('a block nobody has planned is guessed by the same rule',()=>{
   const b={id:'q',kind:'office',height:140,area:2400,box:[0,0,49,49],facadeColor:'#CAC3BB'};
   assert.ok(Math.min(...unplanned(b).wall)>.3);
+});
+
+test('near walls and far blocks mirror the sky by one rule, in the tone of the pane',()=>{
+  const near=readFileSync(new URL('./shaders/facade.js',import.meta.url),'utf8'),far=readFileSync(new URL('../../world/horizon.js',import.meta.url),'utf8');
+  for (const text of [near,far]) for (const name of ['COATED','coatGain(','coatTint(']) assert.ok(text.includes(name),name);
+  assert.ok(/float coatGain/.test(COATED) && /vec3 coatTint/.test(COATED));
 });
