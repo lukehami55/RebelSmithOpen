@@ -65,6 +65,8 @@ const once=(p,make)=>{
   fitted.set(p.f,{obs:p.obs,kind:p.kind,front:p.front,solids});
   return solids;
 };
+/** The highest eave of a garage: two floors of rooms over the cars. */
+const ROOMS_ABOVE=9.6;
 /** Roof of a garage or shed on `floor`: solids over it, or null where the outline gives no wings. */
 export const outbuildingSolids=(p,floor)=>once(p,p=>shedRoof(p,floor));
 function shedRoof(p,floor) {
@@ -75,8 +77,9 @@ function shedRoof(p,floor) {
   const solids=dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:i?h-.2:h,slope:Math.min(shed?.5:p.district.pitch,2.4/(Math.min(W,D)/2)),axis,type:p.district.hip>.6?'hip':'gable',storeys:1}));
   // A level roof as the survey has it: no gable is made up for it.
   const level=obs?.good && obs.flat?flatMeasured(p,floor ?? obs.ground+(p.lift ?? .1)):0;
-  if (level>1.6 && level<6) return dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:Math.max(least,level)-(i?.02:0),slope:0,axis:long,type:'flat',storeys:1}));
-  return asSeen(p,solids,finish,least,o,6);
+  const most=kind==='garage'?ROOMS_ABOVE:6;
+  if (level>1.6 && level<most) return dec.wings.map((w,i)=>finish({rect:w.rect.slice(),eave:Math.max(least,level)-(i?.02:0),slope:0,axis:long,type:'flat',storeys:1}));
+  return asSeen(p,solids,finish,least,o,most);
 }
 /** A barn: one steep body and lower wings; null where the outline is no barn's. */
 export const barnSolids=p=>once(p,barnRoof);

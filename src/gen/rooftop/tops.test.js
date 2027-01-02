@@ -159,6 +159,16 @@ test('walls of two floors are no shed, however small the footprint; a low one st
   assert.equal(classify(f('education',9,false)),'shed','without a good survey nothing is known');
 });
 
+test('a garage as high as two floors has windows to the room over the cars; a low one has none up there',()=>{
+  for (const [eave,some] of [[2.8,false],[5.8,true],[8.4,true]]) {
+    const at={a:0,b:0,c:100+eave,area:63,pitch:0,polygon:[[-4.5,-3.5],[4.5,-3.5],[4.5,3.5],[-4.5,3.5]]},t=lot({kind:'garage',w:9,d:7,roof:{points:900,confidence:.9,ground:100,eave,ridge:eave+.1,p95:eave+.1,flat:true,pitch:0,axis:null,peaks:[],planes:[at]}}),g=generateBuildings(t),p=hydrate(t.buildingPlan.byId.get('one'));
+    assert.equal(p.kind,'garage');assert.deepEqual(g.meta.errors,[]);
+    assert.ok(over(g.meshes,0,0).some(v=>Math.abs(v-100-eave)<.3),`${eave}: ${over(g.meshes,0,0).map(v=>v.toFixed(1))}`);
+    const panes=g.meshes.filter(m=>m?.material==='bldgOpening').flatMap(m=>Array.from({length:m.position.length/3},(_,i)=>m.position[i*3+1]));
+    assert.equal(panes.some(y=>y>103.1),some,`${eave}`);
+  }
+});
+
 test('a hall with a turret is as high as most of its roof, not as the turret; a glass tower of which only the foot was seen keeps its height',()=>{
   const at=(x0,x1,y,a=0)=>({a,b:0,c:100+y,area:(x1-x0)*16,pitch:Math.atan(Math.abs(a))*180/Math.PI,polygon:[[x0,-8],[x1,-8],[x1,8],[x0,8]]});
   const of=(high,height)=>{
