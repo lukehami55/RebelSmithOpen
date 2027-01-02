@@ -19,6 +19,7 @@ test('a roof that falls on every side from a level middle is a deck roof, and on
   assert.ok(q && Math.abs(q.top-114)<.1 && Math.abs(q.rise-4)<.7 && Math.abs(q.wide-4)<.9,JSON.stringify(q));
   const other={
     level:()=>14,
+    'a low ridge over steep feet':d=>d<4?10+d:14+(d-4)*.25,
     'half of its edge lawn':d=>d<1?7:14,
     'a storey set back':d=>d<4?10:14,
     'a parapet':d=>d<1?15:14,

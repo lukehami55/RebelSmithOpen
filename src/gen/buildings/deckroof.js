@@ -54,6 +54,9 @@ export function deckSeen(p) {
       const a=middle(low.map(q=>q.y)),h=middle(hi.map(q=>q.y));
       if (mean(cells,q=>q.y-(q.d<at?a:h))<all) return null;
     }
+    // The middle lies level: where it goes on rising inwards it is the foot of a ridge.
+    const core=cells.filter(q=>q.d>wide && Math.abs(q.y-top)<1.5),d0=core.reduce((t,q)=>t+q.d,0)/core.length,y0=core.reduce((t,q)=>t+q.y,0)/core.length;
+    if (core.reduce((t,q)=>t+(q.d-d0)*(q.y-y0),0)>.16*core.reduce((t,q)=>t+(q.d-d0)**2,0)) return null;
     // Every side falls.
     for (let k=0;k<4;k++) {
       const own=clear.filter(q=>q.side===k && q.d<Math.max(2.6,wide*.7)).map(q=>top-q.y);

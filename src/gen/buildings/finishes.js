@@ -206,7 +206,8 @@ export function towerFinish(p) {
 function mappedFinishes(p,style,finish,wall) {
   const b=p.b;
   if (b.roofMaterial || b.roofColor) {
-    const m=String(b.roofMaterial ?? '').toLowerCase();
+    // Of slopes round a level middle a word for a flat roof tells the middle.
+    const m=String(b.roofMaterial ?? '').toLowerCase().replace(p.deckTone?/gravel|membrane|rubber|bitumen|concrete/g:/$^/,'');
     const code=/metal|copper|steel|zinc|\btin\b|alumini?um/.test(m)?ROOF.seam:
       /shingle|slate/.test(m)?ROOF.shingle:/tile|terracotta/.test(m)?ROOF.tile:
       /gravel/.test(m)?ROOF.gravel:/membrane|rubber|bitumen|concrete/.test(m)?ROOF.membrane:null;
