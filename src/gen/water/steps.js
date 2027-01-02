@@ -21,6 +21,22 @@ export function lineOf(f) {
   return drawn.get(f);
 }
 
+/**
+ * Two stretches of one crest may miss each other by a hand's breadth, and the upper river is seen through the crack. Ends of pieces [a, b] that meet
+ * no other and are each other's nearest within `reach` metres become one point.
+ */
+export function weld(pieces,reach=.5) {
+  const ends=pieces.flatMap(p=>[[p,0],[p,1]]),at=([p,k])=>p[k],far=(a,b)=>Math.hypot(at(a)[0]-at(b)[0],at(a)[1]-at(b)[1]);
+  const loose=ends.filter(e=>!ends.some(q=>q!==e && far(e,q)<.01)),next=new Map();
+  for (const e of loose) {
+    let least=reach;
+    for (const q of loose) if (q[0]!==e[0] && far(e,q)<least) {least=far(e,q);next.set(e,q);}
+  }
+  const pairs=[...next].filter(([a,b])=>next.get(b)===a && ends.indexOf(a)<ends.indexOf(b));
+  for (const [a,b] of pairs) {const m=[(at(a)[0]+at(b)[0])/2,(at(a)[1]+at(b)[1])/2];a[0][a[1]]=m;b[0][b[1]]=m;}
+  return pieces;
+}
+
 /** list: [[[x,z]...]] lines. null where there are none; else {lines, parts(x0,z0,x1,z1), near(x,z,d)}. */
 export function barriers(list) {
   const lines=list.filter(p=>p.length>1);
@@ -157,7 +173,9 @@ export function fallsInSurvey({raw,use,size,at,near,dry=()=>NaN}) {
   }
   for (const {at:p,from,used} of open) if (!used) {
     const l=Math.hypot(p[0]-from[0],p[1]-from[1]),dx=(p[0]-from[0])/l,dz=(p[1]-from[1])/l,side=o=>reading(p[0]+dx*5-dz*o,p[1]+dz*5+dx*o);
-    if (Math.abs(side(12)-side(-12))>=DROP) lines.push([p,[p[0]+dx*7.9,p[1]+dz*7.9]]);
+    // (Not where another line goes by: one river falls once.)
+    const end=[p[0]+dx*7.9,p[1]+dz*7.9],taken=kept.some(({cuts:[a,b]})=>Math.min(segmentDistance((p[0]+end[0])/2,(p[1]+end[1])/2,a,b),segmentDistance(...end,a,b))<3.5);
+    if (!taken && Math.abs(side(12)-side(-12))>=DROP) lines.push([p,end]);
   }
   return lines;
 }

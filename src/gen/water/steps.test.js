@@ -6,7 +6,7 @@ import {whiten} from './surface.js';
 import {clearOf} from './brink.js';
 import {farLevel} from './far.js';
 import {waterLevels} from './levels.js';
-import {barriers,fallsInSurvey,lineOf,mappedSteps} from './steps.js';
+import {barriers,fallsInSurvey,lineOf,mappedSteps,weld} from './steps.js';
 import {freshBays,holdStill,placesOf,surveyedLevel} from './still.js';
 
 // A river 60 m wide falling 5 m, as a survey has it: a slope 24 m wide.
@@ -143,7 +143,9 @@ test('over rock the sheet is broken: thick and thin, one edge where two pieces m
   assert.equal(falls.length,3);
   assert.deepEqual(falls.map(f=>f.free.filter(Boolean).length).sort(),[0,1,1]);
   const s=fallSheets(falls,box,{beside:()=>103}),rock=fallRock(falls,box,null);
-  assert.ok(s.white.some(v=>v<.5) && s.white.some(v=>v>4),'some of it is thin, some thick');
+  const full=s.pour.filter((_,i)=>i%5===3),since=s.pour.filter((_,i)=>i%5===2),foot=s.pour.filter((_,i)=>i%5===4);
+  assert.ok(Math.max(...full)-Math.min(...full)>.1,'some of it is thin, some thick');
+  assert.ok(since.every((v,i)=>v>=0 && v<=foot[i]+1e-9) && Math.abs(foot[0]-Math.sqrt(6/4.9))<1e-9,'it falls as long as six metres take');
   // Row by row: the last column of a piece is the first of the next.
   const rows=falls.map(f=>{const q=fallSheets([f],box,{beside:()=>103}),n=q.y.length/9;return [0,1,2,3,4,5,6,7,8].map(r=>{const at=c=>[q.p[(r*n+c)*2],q.y[r*n+c],q.p[(r*n+c)*2+1]];return [at(f.free[0]?1:0),at(n-1-(f.free[1]?1:0))];});}),apart=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
   assert.ok([0,1,2,3,4,5,6,7,8].every(r=>[[0,1],[1,2],[1,0],[2,1]].filter(([i,j])=>apart(rows[i][r][1],rows[j][r][0])<.1).length===2));
@@ -156,6 +158,28 @@ test('over rock the sheet is broken: thick and thin, one edge where two pieces m
   }
 });
 
+test('a brook falls in threads no wider than itself and a little fan, its sides thinned out to rock',()=>{
+  const make=slim=>{const plan={found:[Object.assign([[0,-1.2],[0,1.2]],{slim})],distance:()=>-1,level:x=>x<0?108:100},falls=fallsOf({vectors:{},padded:[-99,-99,99,99]},plan),s=fallSheets(falls,[-50,-50,50,50],{beside:()=>100});return {s,rock:fallRock(falls,[-50,-50,50,50],null)};};
+  const wide=({p},keep=()=>true)=>{const z=p.filter((_,i)=>i%2 && keep(i>>1));return Math.max(...z)-Math.min(...z);},a=make(true),b=make(false);
+  assert.ok(wide(a.s)<2.4+2*(1.3+.1),`${wide(a.s)}`);assert.ok(wide(a.s,i=>a.s.y[i]>107)<3.6);assert.ok(wide(b.s)>8);
+  // What stands past the ends holds no water, of a brook and of a river alike.
+  for (const {s} of [a,b]) {const z=s.p.filter((_,i)=>i%2),far=Math.max(...z);assert.ok(s.y.every((_,i)=>s.p[i*2+1]<far-.01 || s.pour[i*5+3]<0));}
+  assert.ok(new Set(a.s.pour.filter((_,i)=>i%5===3).map(v=>v.toFixed(1))).size>5,'thick and thin');
+  assert.ok(wide({p:a.rock.position.filter((_,i)=>i%3!==1)})>8,'rock reaches past it');
+});
+test('a brook comes down over the ledges of the survey, one short drop after another, rock under each',()=>{
+  const slim={x:0,z:0},level=x=>x<0?109:100,ground=x=>x<-1?109:x<2?106:x<6?103:100,plan={found:[Object.assign([[0,-1.2],[0,1.2]],{slim})],distance:()=>-1,level};
+  for (const [rawHeight,many] of [[ground,3],[x=>Math.max(100,Math.min(109,108-x*1)),2]]) {
+    const tile={vectors:{},padded:[-99,-99,99,99],rawHeight},falls=fallsOf(tile,{...plan}),[f]=falls;
+    assert.ok(f.steps.length>=many && f.steps[0].top===109 && f.steps.at(-1).foot===100,JSON.stringify(f.steps));
+    assert.ok(f.steps.every((s,i)=>s.top>s.foot && (!i || s.u>f.steps[i-1].u && s.top<=f.steps[i-1].foot+1e-9)));
+    const s=fallSheets(falls,[-50,-50,50,50],{beside:()=>100}),rock=fallRock(falls,[-50,-50,50,50],null),rows=3+5*(f.steps.length-1)+3,across=s.y.length/(1+5*f.steps.length);
+    assert.ok(Number.isInteger(across) && rows>0 && [...s.y,...s.p,...rock.position].every(Number.isFinite));
+    // Down the middle of it the water only goes down and out, its time only on.
+    const c=across>>1,col=Array.from({length:1+5*f.steps.length},(_,r)=>r*across+c);
+    for (let r=2;r<col.length;r++) {const a=col[r-1],b=col[r];assert.ok(s.y[b]<=s.y[a]+.35 && s.p[b*2]>=s.p[a*2]-.4 && s.pour[b*5+2]>=s.pour[a*5+2]-1e-9);}
+  }
+});
 test('the white a fall sends down the river is the same from either side of a tile border',()=>{
   const plan={found:[[[238,0],[238,8]],[[238,8],[238,16]]],distance:()=>-9,level:x=>x<238?108:100},falls=fallsOf({vectors:{},padded:[-99,-99,400,99]},plan),far=falls.map(f=>({...f,x:f.x-14}));
   for (const list of [falls,far]) for (const z of [2,8,13]) assert.ok(Math.abs(whiteAt(list,256,z,[0,0,256,256])-whiteAt(list,256,z,[256,0,512,256]))<1e-9);
@@ -205,4 +229,61 @@ test('a ledge in the pool below a mapped weir, and a rock in it, are not the upp
   const l=waterLevels({bounds:[-64,-64],side,step:2,heights},mask,mask,{bars:barriers([[[100,-70],[100,330]]]),rivers:new Set([3]),falls:new Set([3])});
   for (let z=40;z<=220;z+=4) for (let x=104;x<=200;x+=4) assert.ok(l.sample(x,z)<106,`${x},${z} ${l.sample(x,z)}`);
   assert.ok(Math.abs(l.sample(90,128)-118)<.5);
+});
+
+test('a weir at the edge of a high fall is drawn as water over rock, an ordinary one as its own smooth sheet',()=>{
+  const drawn=drop=>{const works=[{kind:'weir',width:0,points:[[60,128],[100,128]],box:[60,128,100,128]}],tile={vectors:{works},padded:[-64,-64,320,320],bounds:[0,0,256,256]};return fallsOf(tile,{distance:()=>-20,level:(x,z)=>z<128?100+drop:100});};
+  const low=drawn(2),high=drawn(25);
+  assert.ok(low.length>10 && low.every(f=>!f.wild && !f.full));
+  assert.ok(high.length>10 && high.every(f=>f.wild && f.full && f.wet.length===2));
+  const sheets=fallSheets(high,[0,0,256,256]);
+  assert.ok(Number.isFinite(sheets.pour[0]) && Number.isNaN(fallSheets(low,[0,0,256,256]).pour[0]));
+});
+
+test('two stretches of a crest that miss each other by a little are joined, and nothing is seen through the joint',()=>{
+  const made=()=>[[[0,0],[8,0]],[[8.15,.1],[16,0]],[[16,0],[24,2]],[[30,2],[38,2]]],open=made(),shut=weld(made());
+  assert.ok(!barriers(open).parts(8.05,-4,8.1,4) && barriers(shut).parts(8.05,-4,8.1,4));
+  assert.deepEqual(shut[0][1],shut[1][0]);
+  assert.deepEqual(shut[3],open[3]);
+  assert.deepEqual([shut[1][1],shut[2]],[open[1][1],open[2]]);
+  const other=weld(made().reverse().map(([a,b])=>[b,a]));
+  assert.deepEqual(other[3][0],shut[0][1]);
+});
+
+test('past an open end the sheet that lies low is water that has fallen, not the clear edge',()=>{
+  const works=[{kind:'weir',width:0,points:[[60,128],[100,128]],box:[60,128,100,128]}],tile={vectors:{works},padded:[-64,-64,320,320],bounds:[0,0,256,256]};
+  const falls=fallsOf(tile,{distance:()=>-20,level:(x,z)=>z<128?125:100}),s=fallSheets(falls,[0,0,256,256],{beside:x=>x<60 || x>100?103:100});
+  let low=0;
+  s.y.forEach((y,i)=>{const x=s.p[i*2];if ((x<59 || x>101) && y<110) {low++;assert.ok(s.pour[i*5+2]>1.5,`${s.pour[i*5+2]}`);}});
+  assert.ok(low>6,`${low}`);
+});
+
+/** Water everywhere, as high as surface(x,z), surveyed every two metres; bars: mapped lines. */
+function leveled(surface,bars=null) {
+  const side=193,heights=new Float32Array(side*side),mask=new Uint8Array(side*side).fill(3);
+  for (let j=0;j<side;j++) for (let i=0;i<side;i++) heights[j*side+i]=surface(-64+i*2,-64+j*2);
+  return waterLevels({bounds:[-64,-64],side,step:2,heights},mask,mask,{bars:bars && barriers(bars),rivers:new Set([3]),falls:new Set([3])});
+}
+/** The river's height a little above its edge, every 4 m along it. */
+const lipOf=(l,lo,hi,away=3)=>l.found.filter(([a,b])=>a[1]>lo && b[1]>lo && a[1]<hi && b[1]<hi).map(([a,b])=>{
+  const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2,d=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=(b[1]-a[1])/d*away,nz=(a[0]-b[0])/d*away;
+  return Math.max(l.sample(x+nx,z+nz),l.sample(x-nx,z-nz));
+});
+
+test('a wide fall has one lip: level all along, though the survey rounds its edge off more in one place than in another',()=>{
+  const l=leveled((x,z)=>{const w=10+8*Math.sin(z/17)**2,t=Math.max(0,Math.min(1,(x-96)/w));return 150-50*t;}),lip=lipOf(l,0,250);
+  assert.ok(lip.length>20);
+  assert.ok(Math.max(...lip)-Math.min(...lip)<.5 && Math.abs(lip[0]-150)<.5,`${Math.min(...lip)} ${Math.max(...lip)}`);
+});
+
+test('the ledge between a weir and the fall below it is river to its edge, not pool',()=>{
+  // A weir at x=60 with 3 m of drop, then 44 m of river at 117, then 75 m down over some 12 m.
+  const l=leveled(x=>x<60?120:x<104?117:Math.max(42,117-(x-104)*6.2),[[[60,-70],[60,330]]]);
+  for (let z=20;z<=230;z+=6) for (let x=64;x<=100;x+=4) assert.ok(Math.abs(l.sample(x,z)-117)<.6,`${x},${z} ${l.sample(x,z)}`);
+  assert.ok(Math.abs(l.sample(50,128)-120)<.5);
+});
+
+test('of two falls one below the other each keeps a lip of its own',()=>{
+  const l=leveled(x=>x<90?109:x<130?104:96),at=x=>l.sample(x,128);
+  assert.ok(Math.abs(at(72)-109)<.5 && Math.abs(at(108)-104)<.5 && Math.abs(at(118)-104)<.5 && Math.abs(at(144)-96)<.5,`${at(72)} ${at(108)} ${at(118)} ${at(144)}`);
 });

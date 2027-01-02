@@ -20,6 +20,7 @@ import {applyTunnelFacts} from './roads.js';
 import {FeatureSource,createEvidence} from '../world/feature-evidence.js';
 import {loadExposure} from '../gen/water/exposure.js';
 import {freshBays,loadStill} from '../gen/water/still.js';
+import {onwardOf} from '../gen/water/white.js';
 import {dropLots} from '../gen/ground/hillside.js';
 import {FINE_REACH,fineIn,readFine,steps} from './survey-fine.js';
 
@@ -119,8 +120,10 @@ export class TileSource {
     const seen=places.length?this.elevation.under(places,origin,signal,allow):null;
     // So is the ground under a whole stadium, which one tile builds.
     const spans=[padded,...venueAsks({vectors,bounds}).map(v=>v.box),...structureBoxes([...vectors.roads,...vectors.rails,...vectors.paths],padded).map(box=>box.map((v,i)=>i<2?v-44:v+44))];
-    for (const box of spans) for (const [sx,sz] of this.elevation.sheetsUnder(box)) netHint(this.elevation.geoOf(sx,sz,origin),geo);
-    const under=(await lap('spans',Promise.all(spans.map(box=>this.elevation.cover(box,origin,signal,allow))))).flat(),far=blockSampler([...new Set(under)]);
+    // Where a river runs: the ground it runs down to (gen/water/white.js).
+    const down=onwardOf(vectors,bounds);
+    for (const box of [...spans,...down]) for (const [sx,sz] of this.elevation.sheetsUnder(box)) netHint(this.elevation.geoOf(sx,sz,origin),geo);
+    const [under,below]=await lap('spans',Promise.all([spans,down].map(async list=>(await Promise.all(list.map(box=>this.elevation.cover(box,origin,signal,allow)))).flat()))),far=blockSampler([...new Set(under)]);
     dropLots(vectors,far);
     await lap('facts',facts);
     const images=await lap('photos',Promise.all(blocks.values())),imagery=imagerySampler(images),features=await lap('features',gathering);
@@ -138,7 +141,7 @@ export class TileSource {
       dem.fine=await fineIn(fine,signal,{now:awaited,near:()=>wantedSoon(`${tx},${tz}`,bounds),again}).catch(()=>{signal.throwIfAborted();degraded.push('1 m survey');return null;});
     };
     return {key:`${tx},${tz}`,tx,tz,took,settle,degraded,lacks,photos:[...new Set(images.map(b=>b?`${b.source} ${b.from}`:'none'))].join(' '),bounds,padded,origin,seed:hashPoint((tx+(origin.tile0?.[0] ?? 0))*64,(tz+(origin.tile0?.[1] ?? 0))*64,7),region:regionAt(lat,lon,terrain.heights[(side*side-1)/2]),
-      vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,sight,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
+      vectors,crops:this.crops,dem,rawHeight:latticeSampler(dem),far,onward:below.length?blockSampler([...new Set(below)]):null,sight,imageryBlock:images.find(b=>b?.key===`${Math.floor(tx*TILE/BLOCK)},${Math.floor(tz*TILE/BLOCK)}`) ?? null,
       imageBlocks:images,imagery,evidence:createEvidence({imagery,...features,height:far}),decisions:{},exposure:await exposure,still:water,housing};
   }
 }
