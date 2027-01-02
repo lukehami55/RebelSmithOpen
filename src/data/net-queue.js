@@ -10,14 +10,22 @@ export function laneOf(url) {
   const u=new URL(url),service=/^imagery\./.test(u.host)?u.pathname.match(/services\/([^/]+)/)?.[1]:null;
   return service?`${u.host}/${service}`:u.host;
 }
-/** A bucket answers to three names, and a browser opens six connections to each. The same file always goes by the same name. */
-export function byName(url) {
-  if (!url.startsWith(POINTS)) return url;
+/**
+ * A bucket answers to several names, and a browser opens six connections to each. The same file always goes by the same name; of the
+ * street map, a few files of a hundred gigabytes, the same piece (range). Asked again (tries) it goes by the next: one name may be out of order.
+ */
+export function byName(url,range='',tries=0) {
+  const names=NAMES.find(([first])=>url.startsWith(first));
+  if (!names) return url;
+  const what=url.slice(names[0].length)+range;
   let h=0;
-  for (let i=POINTS.length;i<url.length;i++) h=h*31+url.charCodeAt(i)|0;
-  return url.replace(POINTS,NAMES[(h>>>0)%3]);
+  for (let i=0;i<what.length;i++) h=h*31+what.charCodeAt(i)|0;
+  return url.replace(names[0],names[((h>>>0)+tries)%names.length]);
 }
-const POINTS='https://s3-us-west-2.amazonaws.com/usgs-lidar-public/',NAMES=[POINTS,'https://usgs-lidar-public.s3.us-west-2.amazonaws.com/','https://s3.us-west-2.amazonaws.com/usgs-lidar-public/'];
+const NAMES=[
+  ['https://s3-us-west-2.amazonaws.com/usgs-lidar-public/','https://usgs-lidar-public.s3.us-west-2.amazonaws.com/','https://s3.us-west-2.amazonaws.com/usgs-lidar-public/'],
+  ['https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/','https://overturemaps-extras-us-west-2.s3.amazonaws.com/'],
+];
 export const laneLimit=host=>LANES.find(([test])=>test.test(host))[1];
 // While someone waits to be let in: twice as many. On a busy evening one picture takes these from two to forty seconds, however many or
 // large they are, and six at a time meant three quarters of a minute before the first tile. Nothing more is asked for, only sooner.

@@ -64,7 +64,7 @@ function bring(job,lane) {
       const stop=new AbortController();
       stops.push(stop);open++;
       try {
-        const response=await fetch(byName(job.url),{signal:AbortSignal.any([job.controller.signal,stop.signal,AbortSignal.timeout(job.limit)]),headers:job.range?{range:job.range}:{},cache});
+        const response=await fetch(byName(job.url,job.keep?job.range:'',job.tries),{signal:AbortSignal.any([job.controller.signal,stop.signal,AbortSignal.timeout(job.limit)]),headers:job.range?{range:job.range}:{},cache});
         const got={status:response.status,ok:response.ok,headers:[...response.headers],body:await response.arrayBuffer()};
         open--;
         if (refused(got.status) && open) poor=got;

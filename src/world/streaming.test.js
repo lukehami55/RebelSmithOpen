@@ -532,6 +532,19 @@ test('what waits for a service that is down is told at once, and one goes to see
   queue.add(job('looks'));queue.add(job('told'));
   assert.deepEqual([sent,refused],[['looks'],['told']]);
 });
+test('the pieces of the street map go by two names of their bucket, each piece always by the same',async()=>{
+  const {byName,laneLimit}=await import('../data/net-queue.js'),{overtureUrl}=await import('../data/sources.js');
+  const url=overtureUrl('2026-12-16.0','base'),hosts={},range=i=>`bytes=${i*7919}-${i*7919+16383}`;
+  for (let i=0;i<600;i++) {
+    const named=byName(url,range(i));
+    assert.equal(named,byName(url,range(i)));assert.equal(new URL(named).pathname,new URL(url).pathname);
+    hosts[new URL(named).host]=(hosts[new URL(named).host] ?? 0)+1;
+  }
+  assert.deepEqual(Object.keys(hosts).sort(),['overturemaps-extras-us-west-2.s3.amazonaws.com','overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com']);
+  assert.ok(Object.values(hosts).every(n=>n>240),JSON.stringify(hosts));
+  assert.equal(laneLimit('prd-tnm.s3.amazonaws.com'),6);
+  assert.equal(byName('https://example.org/a',range(1)),'https://example.org/a');
+});
 test('sister services on one host wait in lines of their own',()=>{
   const base='https://imagery.nationalmap.gov/arcgis/rest/services/';
   assert.notEqual(laneOf(base+'USGSNAIPImagery/ImageServer/exportImage?a=1'),laneOf(base+'USGSNAIPPlus/ImageServer/exportImage?a=1'));
