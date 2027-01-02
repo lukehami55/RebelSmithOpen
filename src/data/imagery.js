@@ -40,24 +40,42 @@ export const BLOCK=512, BLOCK_PAD=16;
 
 // JPEG export has no acquisition date. A mixed mosaic, overview, or incomplete
 // catalogue answer cannot reliably date the picture.
+// A tile's houses wait for the year, and it is asked of the same service as the photographs: behind those that hang it once stood in line for
+// up to fifty seconds, for its limit counts from when it is sent. So it has YEAR ms in all where the service says nothing to anybody, and
+// where it does answer others, YEAR_SLOW (behind the loading screen YEAR_ARRIVING). One known to be silent is not asked. A tile made
+// without says so, and is made again (building-dates.js).
+const YEAR=3500,YEAR_SLOW=7000,YEAR_ARRIVING=15000;
+function yearWait(server,signal) {
+  const controller=new AbortController(),began=performance.now(),most=arriving()?YEAR_ARRIVING:YEAR_SLOW;
+  let timer=null,over=false;
+  const look=async()=>{
+    const ago=await netSpoke(server.url),left=Math.min(YEAR-ago,began+most-performance.now());
+    if (over) return;
+    if (left>0) timer=setTimeout(look,left);
+    else controller.abort(new DOMException('The year did not come in time','TimeoutError'));
+  };
+  timer=setTimeout(look,YEAR);
+  return {signal:AbortSignal.any([signal,controller.signal]),done() {over=true;clearTimeout(timer);}};
+}
 /** -> the year; null where it cannot be told; undefined while the catalogue does not answer. */
 export async function flightYear(block,origin,signal,{again=false}={}) {
   const server=SERVERS.find(s=>s.name===block.survey);
   if (!server) return null;
-  const name='flight,'+block.survey+','+block.stamp;
-  const blob=await locked(name,signal,()=>agreedPhoto(name,async()=>{
+  if (!again && resting(server)) return UNKNOWN;
+  const name='flight,'+block.survey+','+block.stamp,wait=again?{signal,done() {}}:yearWait(server,signal);
+  const blob=await locked(name,wait.signal,()=>agreedPhoto(name,async()=>{
     const geo=geoBounds(block.bounds,origin),[xmin,ymin,xmax,ymax]=geo;
     const geometry=JSON.stringify({xmin,ymin,xmax,ymax,spatialReference:{wkid:4326}});
     const query=new URLSearchParams({f:'json',where:'Category=1',geometry,geometryType:'esriGeometryEnvelope',
       inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'Year',returnGeometry:false});
-    const response=await netFetch(server.url.replace(/exportImage$/,'query?')+query,{signal,geo,rank:RANK.photo,limit:again?15000:3500,elsewhere:!again});
+    const response=await netFetch(server.url.replace(/exportImage$/,'query?')+query,{signal:wait.signal,geo,rank:RANK.photo,limit:again?15000:YEAR,elsewhere:!again});
     if (!response.ok) throw new Error(`NAIP catalogue HTTP ${response.status}`);
     const data=await response.json(),rows=data.features;
     if (data.error) throw new Error('NAIP catalogue refused');
     if (!rows?.length || data.exceededTransferLimit) return null;
     const dates=rows.map(({attributes:a})=>Number(a.year ?? a.Year));
     return dates.every(y=>y===dates[0] && y>=1990 && y<2100)?new Blob([String(dates[0])]):null;
-  },signal,()=>true));
+  },signal,()=>true)).catch(error=>{signal.throwIfAborted();if (!wait.signal.aborted) throw error;return UNKNOWN;}).finally(()=>wait.done());
   return blob?Number(await blob.text()):blob;
 }
 
@@ -439,12 +457,14 @@ export function attachPhotos(port) {
     const a=answers.get(data.id);
     if (!a) return;
     answers.delete(data.id);
+    // The blocks are read there, so it is known there which service is left alone: the same is known here.
+    if (data.resting) for (const s of SERVERS) healthOf(s).rest=performance.now()+(data.resting[s.name] ?? -Infinity);
     if (data.error) a.reject(Object.assign(new Error(data.error),{late:data.late}));else a.resolve(data.block);
   };
 }
 /** Reader: answers a tile worker's line from its own source (source() gives the current one). */
 export function servePhotos(port,source) {
-  const jobs=new Map();
+  const jobs=new Map(),left=()=>Object.fromEntries(SERVERS.filter(resting).map(s=>[s.name,healthOf(s).rest-performance.now()]));
   port.onmessage=async ({data})=>{
     if (data.want) {source().imagery.want(data.bx,data.bz,data.want);return;}
     if (data.cancel) {jobs.get(data.cancel)?.abort();jobs.delete(data.cancel);return;}
@@ -455,13 +475,13 @@ export function servePhotos(port,source) {
     imagery.blocks.most=Math.max(imagery.blocks.most,84e6);
     try {
       const block=await imagery.block(data.bx,data.bz,data.origin,controller.signal,{again:data.again});
-      if (!block) {port.postMessage({id:data.id,block});return;}
+      if (!block) {port.postMessage({id:data.id,block,resting:left()});return;}
       // The scout still owns the bands for crowns and other clients. Give
       // each receiving worker one private copy and transfer ownership of it.
       const rgb=block.rgb.slice(),cir=block.cir.slice();
-      port.postMessage({id:data.id,block:{...block,rgb,cir}},[rgb.buffer,cir.buffer]);
+      port.postMessage({id:data.id,block:{...block,rgb,cir},resting:left()},[rgb.buffer,cir.buffer]);
     }
-    catch (error) {if (!controller.signal.aborted) port.postMessage({id:data.id,error:String(error.message ?? error),late:Boolean(error.late)});}
+    catch (error) {if (!controller.signal.aborted) port.postMessage({id:data.id,error:String(error.message ?? error),late:Boolean(error.late),resting:left()});}
     finally {jobs.delete(data.id);}
   };
 }
