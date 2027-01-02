@@ -172,8 +172,8 @@ test('a garage as high as two floors has windows to the room over the cars; a lo
 
 test('a hall with a turret is as high as most of its roof, not as the turret; a glass tower of which only the foot was seen keeps its height',()=>{
   const at=(x0,x1,y,a=0)=>({a,b:0,c:100+y,area:(x1-x0)*16,pitch:Math.atan(Math.abs(a))*180/Math.PI,polygon:[[x0,-8],[x1,-8],[x1,8],[x0,8]]});
-  const of=(high,height)=>{
-    const t=lot({kind:'school',w:30,d:16,height,roof:{points:900,confidence:.9,ground:100,eave:5.6,ridge:high,p95:high-.2,flat:false,pitch:5,axis:null,peaks:[],planes:[at(-15,0,6.2,.09),at(0,12,6.3,-.09),at(12,15,high-.2)]}});
+  const of=(high,height,up=0)=>{
+    const t=lot({kind:'school',w:30,d:16,height,roof:{points:900,confidence:.9,ground:100,eave:5.6,ridge:high,p95:high-.2,flat:false,pitch:5,axis:null,peaks:[],planes:[at(-15,0,6.2+up,.09),at(0,12,6.3+up,-.09),at(12,15,high-.2)]}});
     return {t,p:hydrate(t.buildingPlan.byId.get('one'))};
   };
   const {t,p}=of(11.5,11.5),g=generateBuildings(t);
@@ -181,4 +181,7 @@ test('a hall with a turret is as high as most of its roof, not as the turret; a 
   const [d]=decksOf(p,t);
   assert.ok(Math.abs(d.y-105.9)<.8,`${p.kind} ${d.y}`);assert.ok(over(g.meshes,-4,0).some(y=>Math.abs(y-d.y)<.3));
   assert.ok(decksOf(of(38,39).p,t)[0].y>125);
+  // Its floors go by the height it is built at, not by a low eave: no blank wall over one row of windows.
+  const q=of(12.5,12.5,1.8).p;
+  assert.ok(q.f.height>7.5 && q.f.height<9,`${q.f.height}`);assert.equal(q.massing.storeys,2);
 });
