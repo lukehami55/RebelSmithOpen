@@ -291,16 +291,16 @@ export function createRound({blaze,stands,hazards=[],random=Math.random,emit=()=
 
 /** What to call it, as it was: {result: won|held|hard|lost, title, detail}. Nobody who lost half the block is told it was held. Pure. */
 export function verdict({of,saved,lost}) {
-  const share=of?saved/of:1,gone=`${lost} lost. Everyone is safe. `;
+  const share=of?saved/of:1,gone=`${lost} lost. Everyone is safe.`;
   if (share===1) return {result:'won',title:'Block saved',detail:'Everyone is safe, and so is the whole block.'};
-  if (share>=.75) return {result:'held',title:'Held the line',detail:gone+'Wet roofs downwind to save them all.'};
-  if (share>.5) return {result:'hard',title:'Hard night',detail:gone+'Put out the biggest fire first.'};
-  if (saved) return {result:'lost',title:share===.5?'Half lost':'The fire won',detail:gone+'Put out the biggest fire first.'};
-  return {result:'lost',title:'Burnt out',detail:'Everyone is safe. Wet the next roof before it lights.'};
+  if (share>=.75) return {result:'held',title:'Held the line',detail:gone};
+  if (share>.5) return {result:'hard',title:'Hard night',detail:gone};
+  if (saved) return {result:'lost',title:share===.5?'Half lost':'The fire won',detail:gone};
+  return {result:'lost',title:'Burnt out',detail:'Everyone is safe.'};
 }
-/** Letter and points for a round. Homes first, then how little harm came to them, then how many throws did something. */
-export function rate({of,saved,harm},{throws,helped,killed,embers,saves}) {
+/** The letter for a round. Homes first, then how little harm came to them, then how many throws did something. */
+export function rate({of,saved,harm},{throws,helped}) {
   const share=of?saved/of:1,accuracy=throws?helped/throws:0,mark=Math.round(70*share+18*share*(1-harm)+12*Math.min(1,accuracy*1.15));
   const grade=share===1 && mark>=96?'S':mark>=80?'A':mark>=62?'B':mark>=42?'C':'D';
-  return {grade,mark,accuracy:Math.round(accuracy*100),points:saved*1000+Math.round(share*(1-harm)*600)+killed*40+embers*60+saves*150};
+  return {grade,mark,accuracy:Math.round(accuracy*100)};
 }

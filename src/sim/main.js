@@ -3,9 +3,11 @@
 //   simulator.html?projectile=golf|frisbee|football|soccer
 import './sim.css';
 import './disc/style.css';
-import {golfDisc} from './disc/flight.js';
+import {discFor,golfDisc} from './disc/flight.js';
 import {basketContact} from './disc/basket.js';
 import {coursePicker} from './disc/setup.js';
+import {facing} from './disc/course.js';
+import {createShade} from './disc/shade.js';
 import {clearPads,padsOf} from './disc/pad.js';
 import {createBasketView,clearDecorativeGolf,enableSound,rattle} from './disc/view.js';
 import {toWorld} from '../data/geography.js';
@@ -22,6 +24,7 @@ import {createSetup} from './setup.js';
 import {early} from './balls.js';
 import {TREK} from './games.js';
 import {createHud} from './hud.js';
+import {measured} from './bar.js';
 import {obstacleName,readLie} from './lie.js';
 import {clicking,createCharge} from './charge.js';
 import {createArrival} from '../ui/arrival.js';
@@ -45,7 +48,7 @@ const SAMPLES={
 // Only ready accepts a new shot.
 let state='setup',paused=false,stage=null,arena=null,play=null,ballView=null,targetView=null,follow=null,pins=null,building=null;
 let source=null,arrivalStart=null,arrivalAt=0,practice=null;
-let shots=0,yaw=0,aside=0,start=null,next=null,flown=null,hit=false,since=0,last=0,solidBy=0,reach=0;
+let shots=0,yaw=0,ahead=0,aside=0,shade=null,start=null,next=null,flown=null,hit=false,since=0,last=0,solidBy=0,reach=0;
 const target={x:0,y:0,z:0,...TARGET},tee={x:0,z:0};
 
 const link=createLink(receive),CLICK=clicking(params) || disc && !link.hosted;
@@ -54,7 +57,7 @@ let course=null,scores=[];
 const discOptions=disc?{sample,onNext:nextHole}:null;
 const hud=createHud({ball,onAim:aimBy,onMenu:pause,onResume:resume,onRestart:newRound,onSetup:toSetup,
   discOptions,charge:CLICK?createCharge({sample,word:ball.ground?'shoot':'throw',onShot:receive}):null,onQuiet() {if (state==='ready') ready();}});
-const setup=createSetup(disc?{ball,onPlay:beginCourse,target:false,title:'Disc Golf',heading:'Select a course',words:{pin:'Course'},disc:coursePicker()}:{...TREK,ball,onPlay:open});
+const setup=createSetup(disc?{ball,onPlay:beginCourse,target:false,title:'Disc Golf USA',heading:'Select a course',words:{pin:'Course'},disc:coursePicker(ball.flight)}:{...TREK,ball,onPlay:open});
 const arriving=createArrival({onCancel:toSetup});
 document.body.append(arriving.root);
 
@@ -79,6 +82,7 @@ async function build() {
   ballView.show(false);
   if (disc) made.world.onRestore(tile=>{clearDecorativeGolf(tile);if (course) clearPads(tile,padsOf(course.holes,made.origin));});
   targetView=disc?createBasketView(made.scene):createTargetView(made.scene);
+  if (disc) shade=createShade(made,arena.view);
   follow=createFollow(made.camera,arena.view);
   // What stands at the target is known exactly once its tile is.
   made.world.onTile((kind,tile)=>{const b=tile.bounds;if (kind==='add' && target.x>=b[0] && target.x<b[2] && target.z>=b[1] && target.z<b[3]) seat();});
@@ -184,37 +188,34 @@ function newRound() {
 function face(glide) {
   const s=play.state;
   aside=0;
-  yaw=Math.atan2(target.x-s.x,target.z-s.z);
+  yaw=ahead=disc?facing(s,target):Math.atan2(target.x-s.x,target.z-s.z);
   follow.aim(s,yaw,ball.radius,glide);
   if (state==='arriving' && follow.blending) return;
   if (follow.blending) {become('returning');return;}
   atTee();
 }
 function atTee() {
-  const first=state==='arriving';
   hud.play(true);
+  hud.disc?.far(Math.hypot(target.x-play.state.x,target.z-play.state.z));
   become('ready');
   ready();
-  if (!disc && first && Math.hypot(start.x,start.z)>1.5) hud.say('You start beside the pin: something stands on it',4);
 }
 function survey() {
-  const info=readLie(arena,play.state,target,yaw,ball.radius);
-  if (practice) info.surface='Practice · '+info.surface;
-  hud.plan.lie(info,aside);
+  // On a course the disc goes where it is thrown: there is something to go round only where a house stands in the way.
+  hud.turns(!disc || aside!==0 || ['building','wall','fence'].includes(readLie(arena,play.state,target,yaw,ball.radius).kind));
 }
 function ready() {
   survey();
   if (disc && CLICK) hud.say('Hold to throw · Drag for height',0,'ready');
-  else if (CLICK) hud.say(shots?'Ready for your next shot':'Hold Space or the button. Drag up for height',0,'ready');
-  else if (link.hosted) hud.say('Ready · Waiting for tracker',0,'ready');
+  else if (CLICK) hud.say(shots?'':'Hold Space or the button. Drag up for height',0,'ready');
+  else if (link.hosted) hud.say('');
   else hud.say('Open in the launcher to use the tracker',0,'rejected');
 }
 /** A way round what stands between the ball and the target. Right on screen is a smaller yaw. */
 function aimBy(way) {
   if (!input().armed || follow.blending) return;
-  const s=play.state;
   aside=Math.max(-Math.PI,Math.min(Math.PI,aside+way*.012));
-  yaw=Math.atan2(target.x-s.x,target.z-s.z)-aside;
+  yaw=ahead-aside;
   follow.turn(yaw);
   survey();
 }
@@ -223,24 +224,24 @@ function aimBy(way) {
 function receive(data) {
   const {connected,armed}=input();
   if (!connected) return false;
-  const shot=readShot(data,()=>{if (state==='ready') hud.say('Shot rejected · Check speed or motion',2,'rejected');});
+  const shot=readShot(data,()=>{if (state==='ready') hud.say('Shot not read',2,'rejected');});
   if (!shot) return false;
   if (!armed) {
-    if (state==='moving') hud.say('Shot ignored · Wait for ready',1.4,'rejected');
+    if (state==='moving') hud.say('Shot ignored',1.4,'rejected');
     return false;
   }
+  if (disc) ball.flight.profile=discFor(shot.speed);
   const s=play.state,launch=launchOf(shot,ball);
   shots++;
   tee.x=s.x;tee.z=s.z;reach=0;
   flown={speed:Math.hypot(launch.side,launch.up,launch.forward),angle:Math.atan2(launch.up,Math.hypot(launch.side,launch.forward))*180/Math.PI};
   hud.shots(shots);hud.stats(null);hud.say('');
-  hud.plan.launch();ballView.landed(null);
+  ballView.landed(null);
   // Thrown from the hand, above where the last one came to rest.
   if (!ball.ground) play.place(s.x,s.y-ball.radius+launch.release,s.z);
   ballView.trail.clear();
   ballView.trail.add(s.x,s.y,s.z);
   play.launch(worldVelocity(launch,yaw),shots);
-  if (disc) flown.rpm=Math.round(Math.abs(s.spin)*30/Math.PI);
   flown.rolling=s.mode==='roll';
   follow.chase();
   since=0;
@@ -277,8 +278,7 @@ function stopped() {
   // A roll has zero carry. A shot intercepted before landing has no ground measurement.
   const carry=flown.rolling?0:flown.landing?s.carry:null;
   Object.assign(flown,{carry,total,bounces:s.bounces,surface:s.surface,end:s.end});
-  hud.stats([['Speed',hud.speed(flown.speed)],...(disc?[['Est. RPM',flown.rpm]]:[]),['Launch',`${flown.angle.toFixed(1)}°`],['Carry',carry===null?'—':hud.length(carry)],['Total',hud.length(total)]]);
-  hud.plan.lie(readLie(arena,s,target,Math.atan2(target.x-s.x,target.z-s.z),ball.radius),0);
+  hud.stats([measured(hud.speed(flown.speed),''),[`${flown.angle.toFixed(1)}°`,'launch'],...(carry?[measured(hud.length(carry),'carry')]:[]),measured(hud.length(total),'total')]);
   since=0;
   become('rest');
   if (hit) return;
@@ -286,15 +286,15 @@ function stopped() {
     if (disc) hud.shots(++shots);
     const p=arena.openNear(play.dry.x,play.dry.z);
     next={x:p.x,y:p.y+ball.radius,z:p.z};
-    hud.say(disc?(wet?'Water · +1 penalty':'Lost disc · +1 penalty'):wet?'In the water. Next shot from the edge':'Lost. Next shot from where it was last seen');
+    hud.say(disc?(wet?'Water · +1 penalty':'Lost disc · +1 penalty'):wet?'In the water':'Lost');
   } else if (reach<.5 && flown.speed>4) {
     // Struck and gone nowhere: wedged where it lies.
     const p=arena.openNear(s.x,s.z,1.5);
     next={x:p.x,y:p.y+ball.radius,z:p.z};
-    hud.say('Stuck. Next shot from open ground');
+    hud.say('Stuck');
   } else {
     const ob=flown.obstacle;
-    hud.say(ob?`${obstacleName(ob.kind)} at ${hud.length(ob.at)} · ${hud.length(total)} total`:`${hud.length(total)} total`);
+    hud.say(ob?`${obstacleName(ob.kind)} at ${hud.length(ob.at)}`:'');
   }
 }
 function carryOn() {
@@ -383,6 +383,7 @@ function frame(now) {
     follow.from(arriving.pose);
     ballView.update(dt,play.state,play.plane,stage.camera,true);
     targetView.update(stage.camera,now);
+    shade?.update(dt,play.state,facing(play.state,target),pins);
     stage.draw(dt);
     if (!arriving.ready && now-arrivalAt<7000) return;
     arriving.leave();
@@ -407,13 +408,10 @@ function frame(now) {
   }
   stage.update(s,dt);
   const far=Math.hypot(target.x-s.x,target.z-s.z);
-  hud.distance(far);
   hud.tag(stage.camera,target.x,target.y+(disc?1.85:TARGET.h+.3),target.z,far);
   hud.update(now);
-  if (state!=='arriving') {
-    const heading=state==='rest'?Math.atan2(target.x-s.x,target.z-s.z):yaw;
-    hud.plan.update(now,arena.view,s,target,heading,state==='rest' || state==='moving'?flown?.landing:null,follow.obscured);
-  }
+  hud.plan.update(now,arena.view,s,target,state==='ready' || state==='arriving' || state==='returning');
+  shade?.update(dt,state==='moving'?stage.camera.position:s,yaw,pins);
   ballView.update(paused?0:dt,s,play.plane,stage.camera,state==='ready' || state==='arriving' || state==='returning');
   targetView.update(stage.camera,now);
   stage.draw(dt);
@@ -428,4 +426,4 @@ if (params.has('qa')) window.sim={setup,link,ball,target,receive,open,beginCours
   get shotReport() {return flown;},
   makePlay(id,contact) {const p=projectileFrom(id);return createBall(p,contact?createContact(p,arena):arena.env);},
   get state() {return state;},get shots() {return shots;},get hit() {return hit;},get paused() {return paused;},get yaw() {return yaw;},get start() {return start;},
-  get stage() {return stage;},get arena() {return arena;},get play() {return play;},get follow() {return follow;}};
+  get stage() {return stage;},get arena() {return arena;},get play() {return play;},get follow() {return follow;},get shade() {return shade;}};

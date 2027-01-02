@@ -11,6 +11,25 @@ export function hole({path,par},i) {
   return {number:i+1,start:points[0],target:points.at(-1),length,path,estimated:!par,par:par || (length>230?5:length>122?4:3)};
 }
 
+/** What is still to come of the hole's way from a lie: the bends not yet passed, then the basket. way: [[x,z],...]. Pure. */
+export function wayOn(s,way) {
+  let near=Infinity,next=way.length-1;
+  for (let i=1;i<way.length;i++) {
+    const [ax,az]=way[i-1],[bx,bz]=way[i],dx=bx-ax,dz=bz-az,k=Math.max(0,Math.min(1,((s.x-ax)*dx+(s.z-az)*dz)/(dx*dx+dz*dz || 1)));
+    const d=Math.hypot(ax+k*dx-s.x,az+k*dz-s.z);
+    if (d<near-.01) {near=d;next=i;}
+  }
+  while (next<way.length-1 && Math.hypot(way[next][0]-s.x,way[next][1]-s.z)<15) next++;
+  return way.slice(Math.max(0,next));
+}
+/** Which way to face at a lie: along the way of the hole where it bends, but never so far that the basket is off the picture. */
+export function facing(s,target) {
+  const direct=Math.atan2(target.x-s.x,target.z-s.z),on=wayOn(s,target.route ?? []);
+  if (on.length<2) return direct;
+  const turn=Math.atan2(on[0][0]-s.x,on[0][1]-s.z)-direct,aside=Math.atan2(Math.sin(turn),Math.cos(turn));
+  return direct+Math.max(-.5,Math.min(.5,aside));
+}
+
 export function scorecard(holes,scores) {
   const par=holes.slice(0,scores.length).reduce((s,h)=>s+h.par,0);
   const total=scores.reduce((s,n)=>s+n,0);
