@@ -3,12 +3,11 @@
 // browser's cache, and searched here, off the page.
 import {PMTiles,FetchSource,findTile,zxyToTileId} from 'pmtiles';
 import {decodeMvtTile,latLonToTileXY} from '../data/upstream-geo.js';
-import {MapSource} from '../data/sources.js';
+import {isGone,MapSource,overtureUrl} from '../data/sources.js';
 import {withinLower48} from '../data/lower48.js';
 import {kindOf,score} from './place-match.js';
 import {metres} from '../game/nav/geo.js';
 
-const BASES=['https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles','https://tiles.overturemaps.org'];
 const STORE='rebelsmith-places-2',BLOCK=12,MOST=3.5e6,HELD=60;
 const blocks=new Map(); // `${z}/${x}/${y}` -> records | Promise
 let archive=null,release=null,store=null;
@@ -20,11 +19,12 @@ async function open() {
   store ??=await caches.open(STORE).catch(()=>null);
   for (;;) {
     let gone=0;
-    for (const base of BASES) {
-      const source=new FetchSource(`${base}/${release}/places.pmtiles`),p=new PMTiles(source);
-      try {const header=await p.getHeader();return archive={p,source,header};} catch (error) {gone+=/40[34]|410/.test(error.message);}
+    for (let round=0;round<2;round++) {
+      if (round) await new Promise(done=>setTimeout(done,700));
+      const source=new FetchSource(overtureUrl(release,'places')),p=new PMTiles(source);
+      try {const header=await p.getHeader();return archive={p,source,header};} catch (error) {gone+=isGone(error);}
     }
-    const next=gone===BASES.length?await map.nextRelease(release,{signal:new AbortController().signal,count() {}}):null;
+    const next=gone===2?await map.nextRelease(release,{signal:new AbortController().signal,count() {}}):null;
     if (!next) break;
     release=next;
   }
