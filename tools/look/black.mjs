@@ -2,7 +2,7 @@
 // a store nothing had been drawn into, and only a leap of the eye or a held picture starts it afresh. Every game is loaded with an even and an
 // odd number of pictures drawn behind the loading screen (the meter's two stores change places with each): one more is drawn right before the
 // first one seen where the number is not the one wanted, with the eye and the count of turns put back as they were.
-// node tools/look/black.mjs [--games chase,golf,destruction,fire,monster] [--ends even,odd] [--stall] [--out work/black]
+// node tools/look/black.mjs [--games chase,golf,destruction,fire,monster] [--ends even,odd] [--monster talon] [--stall] [--out work/black]
 // --stall: then, in play, a page that stands for 3 s, one that is frozen for 4 s (a tab in the background), and graphics that are lost.
 import {mkdir} from 'node:fs/promises';
 import {arg,flag,launch} from './lib.mjs';
@@ -58,6 +58,7 @@ try {
     const page=await session.context.newPage(),began=Date.now(),id=`${String(n++).padStart(2,'0')}-${game}-${end}`,errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(hook,end==='odd'?1:0);
+    if (arg('monster','')) await page.addInitScript(id=>localStorage.setItem('rebelsmith.monster',JSON.stringify({monster:id})),arg('monster',''));
     const light=[],see=async what=>{const l=await bright(page,`${out}/${id}-${light.length}.jpg`);light.push(l);return `${what ?? await page.evaluate(`${GAME}.state`)} ${l}`;};
     try {
       await page.goto(session.url.replace(/index\.html$/,'')+`simulator.html?qa&click&quality=${quality}&${game==='golf'?'projectile':'mode'}=${game}${game==='destruction'?'&projectile=frisbee':''}${game==='fire'?'&at=41.7508,-88.1535':''}`,{timeout:180000});

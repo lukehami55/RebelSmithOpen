@@ -37,6 +37,14 @@ const KINDS={
   call:rate=>echo(throat(rate,4.4,{pitch:[[0,42],[.9,61],[2.2,70],[3.3,52],[4.4,30]],loud:[[0,0],[.5,.8],[2,1],[3.4,.6],[4.4,0]],open:[[0,0],[1.4,.5],[2.4,.6],[4.4,0]],rough:[[0,.2],[2,.5],[4.4,.3]],seed:71}),rate,[[.6,.4,.07],[1.15,.28,.05],[1.9,.17,.04]]),
   pain:rate=>echo(throat(rate,1.5,{pitch:[[0,118],[.18,150],[.6,105],[1.5,58]],loud:[[0,0],[.04,1],[.5,.85],[1.1,.3],[1.5,0]],open:[[0,.8],[.3,1],[1.5,.2]],rough:[[0,1],[.8,.7],[1.5,.4]],seed:23}),rate,[[.29,.22,.1],[.55,.13,.06]]),
   grunt:rate=>throat(rate,.75,{pitch:[[0,82],[.2,92],[.75,50]],loud:[[0,0],[.03,.9],[.35,.6],[.75,0]],open:[[0,.4],[.75,.1]],rough:[[0,.9],[.75,.5]],seed:37}),
+  // A great bird of prey's cry over the growl of a chest as large as a bus.
+  shriek:rate=>{
+    const high=throat(rate,2.6,{pitch:[[0,190],[.16,410],[.7,500],[1.5,380],[2.6,150]],loud:[[0,0],[.07,.9],[.6,1],[1.5,.75],[2.2,.25],[2.6,0]],open:[[0,.5],[.4,1],[1.6,.8],[2.6,.2]],rough:[[0,.5],[.4,.95],[1.6,1],[2.6,.7]],seed:83}),deep=throat(rate,2.6,{pitch:[[0,50],[.4,86],[1.4,70],[2.6,36]],loud:[[0,0],[.2,.8],[1.4,1],[2.6,0]],open:[[0,.1],[.6,.7],[2.6,.1]],rough:[[0,.7],[2.6,.7]],seed:89});
+    return echo(high.map((v,i)=>v*.72+deep[i]*.6),rate,[[.33,.27,.14],[.62,.17,.09],[1.02,.1,.05]]);
+  },
+  // One stroke of its wings, and three seconds of all they have.
+  beat:rate=>noise(rate,1,(t,w,l,d)=>{const u=t,k=Math.sin(Math.PI*u**.62)**2;return k*(d*17+l*2.6*(.7+.3*Math.sin(t*47)));},97),
+  gale:rate=>{const a=band(rate),b=band(rate);return noise(rate,3.4,(t,w,l,d)=>{const env=Math.min(1,t*2.6)*Math.min(1,(3.4-t)*1.5),g=.6+.4*Math.sin(TAU*.92*t-1);return env*g*(d*15+l*2.4+a(w,310+170*Math.sin(t*2.3),2.2)*.55+b(w,760+240*Math.sin(t*3.1+1),5)*.2);},101);},
   // Air drawn in past the teeth, rising: what says the fire is coming.
   inhale:rate=>{const a=band(rate),b=band(rate);let l=0;return noise(rate,3,(t,w)=>{l+=(w-l)*.4;const u=t/3,k=Math.sin(Math.PI*Math.min(1,u*1.03))**.8;return (a(l,260+900*u*u,2.4)*.9+b(l,90+60*u,3)*1.3)*k*(.8+.2*Math.sin(TAU*(9+14*u)*t));},41);},
   fire:rate=>{const a=band(rate);return noise(rate,3.2,(t,w,l,d)=>{const env=(1-E(-t*9))*Math.min(1,(3.2-t)*2.2);return env*(l*3.2*(.75+.25*Math.sin(t*61)*Math.sin(t*23.7))+d*11+a(w,420+80*Math.sin(t*7),1.4)*.5);},43);},

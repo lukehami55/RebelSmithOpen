@@ -91,18 +91,13 @@ export function createBallView(scene,p) {
   const body=new THREE.Group(),shape=meshOf(p),trail=createTrail(scene);
   body.add(shape);
   // Where the ball lies, when it is too small to see in the grass.
-  const ring=marker('#76ff03',true),halo=marker('#ffffff',false),landing=marker('#ffbf47',true);
-  scene.add(body,ring,halo,landing);
-  landing.visible=false;
+  const ring=marker('#76ff03',true),halo=marker('#ffffff',false);
+  scene.add(body,ring,halo);
   const axis=new THREE.Vector3(),turn=new THREE.Quaternion(),ahead=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),m=new THREE.Matrix4(),q=new THREE.Quaternion(),zero=new THREE.Vector3();
   let spiral=0;
   return {
     trail,
-    show(on) {body.visible=on;if (!on) {ring.visible=halo.visible=landing.visible=false;trail.clear();trail.draw(1);}},
-    landed(point) {
-      landing.visible=Boolean(point);
-      if (point) landing.position.set(point.x,point.y-p.radius+.025,point.z);
-    },
+    show(on) {body.visible=on;if (!on) {ring.visible=halo.visible=false;trail.clear();trail.draw(1);}},
     /** s: ball state; plane: a disc's normal; waiting: it lies ready to be played. */
     update(dt,s,plane,camera,waiting) {
       body.position.set(s.x,s.y,s.z);
@@ -130,7 +125,6 @@ export function createBallView(scene,p) {
       halo.visible=s.end!=='basket' && !(p.flight && waiting);
       halo.position.copy(body.position);halo.quaternion.copy(camera.quaternion);
       halo.scale.setScalar(Math.max(size*scale*1.65,far*.018));
-      if (landing.visible) landing.scale.setScalar(Math.max(.28,camera.position.distanceTo(landing.position)*.039));
       ring.visible=s.end!=='basket' && (waiting || s.mode==='rest');
       if (ring.visible) {
         const beat=1+.12*Math.sin(performance.now()/260);

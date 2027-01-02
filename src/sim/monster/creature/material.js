@@ -34,9 +34,14 @@ const PARS=/* glsl */`
   }
 `;
 
-export function createCreatureMaterial(source,{still=false,grain=createGrain()}={}) {
+/** Where the giant's eyes are, how large, and where its breath glows through: another kind brings its own. */
+const EYE=[2.96,49.76,18.55,.8],GULLET=[0,43.6,14.5],FACE=[24,47,-4,12];
+const glsl=v=>v.map(n=>(+n).toFixed(3)).join(', ');
+
+export function createCreatureMaterial(source,{still=false,grain=createGrain(),kind={}}={}) {
+  const {weak:places=WEAK,eye=EYE,gullet=GULLET,face=FACE}=kind;
   const uniforms={
-    uEmber:{value:new THREE.Vector4(.3,0,0,0)},uOpen:{value:WEAK.map(()=>new THREE.Vector2())},uWeak:{value:WEAK.map(w=>new THREE.Vector4(...w.at,w.glow))},uWay:{value:WEAK.map(w=>new THREE.Vector3(...w.way).normalize().multiplyScalar(1.6))},
+    uEmber:{value:new THREE.Vector4(.3,0,0,0)},uOpen:{value:places.map(()=>new THREE.Vector2())},uWeak:{value:places.map(w=>new THREE.Vector4(...w.at,w.glow))},uWay:{value:places.map(w=>new THREE.Vector3(...w.way).normalize().multiplyScalar(1.6))},
     uScar:{value:Array.from({length:SCARS},()=>new THREE.Vector4(0,-999,0,1))},uScarLook:{value:Array.from({length:SCARS},()=>new THREE.Vector2())},
     uGrain:{value:grain},uTiles:{value:source.userData.metres/TILE},uFill:{value:0},uSea:{value:new THREE.Vector2(DRY,NaN)},uWet:env.uWet,
   };
@@ -88,7 +93,7 @@ export function createCreatureMaterial(source,{still=false,grain=createGrain()}=
           shed += uOpen[ i ].y * exp( - d * d * .5 ) * ( .12 + .88 * max( 0.0, dot( face, normalize( uWeak[ i ].xyz + uWay[ i ] - vBind ) ) ) );
         }
         // breath on its way up: chest, throat, mouth
-        burn += max( 0.0, uEmber.y ) * smoothstep( 11.0, 3.0, distance( vBind, vec3( 0.0, 43.6, 14.5 ) ) ) * 2.6;`}
+        burn += max( 0.0, uEmber.y ) * smoothstep( 11.0, 3.0, distance( vBind, vec3( ${glsl(gullet)} ) ) ) * 2.6;`}
         // the rim of the molten part lies where the heat passes one half; a slow cloud gnaws at it and lets crusts drift over it
         float churn = texture2D( uGrain, vMapUv * uTiles * .33 + uEmber.z * vec2( .010, - .007 ) ).a - .5;
         float heat = max( gHeat + bare * .22 * smoothstep( .1, .4, gHeat ), gWound * .9 );
@@ -96,8 +101,8 @@ export function createCreatureMaterial(source,{still=false,grain=createGrain()}=
         float pool = smoothstep( .5 - w, .58 + w, f ), core = smoothstep( .58, 1.0, f );
         float crust = smoothstep( .06, .46, churn - gBroad.b * .6 + gFine.b * .5 ) * ( 1.0 - core * .45 );
         float h = ( pool * ( .55 + .65 * core ) * ( 1.0 - .85 * crust ) + smoothstep( .12, .6, heat ) * .10 ) * ( burn + gWound );
-        ${still?'':`vec3 eye = vec3( abs( vBind.x ), vBind.yz ) - vec3( 2.96, 49.76, 18.55 );
-        if ( dot( eye, eye ) < .8 ) h = gHeat * ( .5 + burn );`}
+        ${still?'':`vec3 eye = vec3( abs( vBind.x ), vBind.yz ) - vec3( ${glsl(eye.slice(0,3))} );
+        if ( dot( eye, eye ) < ${eye[3].toFixed(3)} ) h = gHeat * ( .5 + burn );`}
         diffuseColor.rgb *= 1.0 - .8 * pool;
         totalEmissiveRadiance = emberOf( h ) * mix( 5.2, 1.5, uEmber.w );
         ${still?'':`// an open place lights the stone about it
@@ -107,13 +112,13 @@ export function createCreatureMaterial(source,{still=false,grain=createGrain()}=
         totalEmissiveRadiance += diffuseColor.rgb * mix( vec3( 1.0, .7, .45 ), vec3( .52, .54, .66 ), smoothstep( 4.0, 46.0, vBind.y ) ) * under * exp( - max( 0.0, vBind.y ) / 48.0 ) * uEmber.w * .21;
         // a light of its own for the game to ask for: the sky on its edges, and a soft one on the face, so that a shaded street does not black it out
         if ( uFill > 0.0 ) {
-          float edge = 1.0 - max( 0.0, dot( normal, normalize( vViewPosition ) ) ), rim = edge * edge * edge, face = smoothstep( 24.0, 47.0, vBind.y ) * smoothstep( - 4.0, 12.0, vBind.z );
+          float edge = 1.0 - max( 0.0, dot( normal, normalize( vViewPosition ) ) ), rim = edge * edge * edge, face = smoothstep( ${glsl(face.slice(0,2))}, vBind.y ) * smoothstep( ${glsl(face.slice(2))}, vBind.z );
           totalEmissiveRadiance += diffuseColor.rgb * uFill * ( vec3( .80, .86, 1.0 ) * rim * 2.6 + vec3( 1.0, .95, .88 ) * ( .22 + .78 * face ) * ( 1.0 - edge * .6 ) * .9 ) * mix( 1.0, .4, uEmber.w );
-          if ( dot( eye, eye ) < .8 ) totalEmissiveRadiance *= 1.0 + uFill;
+          if ( dot( eye, eye ) < ${eye[3].toFixed(3)} ) totalEmissiveRadiance *= 1.0 + uFill;
         }`}
       }`);
   };
-  material.customProgramCacheKey=()=>'creature'+(still?'.still':'')+SCARS;
+  material.customProgramCacheKey=()=>'creature'+(still?'.still':'')+SCARS+(kind.file ?? '');
   material.userData.uniforms=uniforms;
   return material;
 }

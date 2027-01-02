@@ -74,7 +74,7 @@ async function build() {
   made.grass.cap=GRASS_MS;
   arena=createArena(made.world);
   source=createMapSource(made.world);
-  fight=await createFight({stage:made,arena,detail:tierOf(settings.quality).detail,quality:settings.quality,base,sound,calm:reduced(),room:Number(params.get('room') ?? ROOM),
+  fight=await createFight({stage:made,arena,detail:tierOf(settings.quality).detail,quality:settings.quality,base,sound,calm:reduced(),room:Number(params.get('room') ?? ROOM),monster:cards.monster,
     hooks:{round:told,hit:struck,missed,begin() {hud.begin();become('playing');since=0;}}});
   hourFor=light.hourFor;
   stage=made;
@@ -99,7 +99,7 @@ function told(type,e) {
   else if (type==='topple' || type==='ruin') {opened.id=null;hud.say('');become('ending');hud.hide();}
   else if (type==='over') finish(e.result==='won');
 }
-function struck(out) {hud.struck(out.great);if (out.kind==='open') hud.say(DONE[out.weak],2.4);}
+function struck(out) {hud.struck(out.great);if (out.kind==='open') hud.say(fight.foe.done[out.weak] ?? DONE[out.weak],2.4);}
 function missed() {if (!opened.id && fight.round.state==='walk') hud.say('Wide',1.6);}
 
 // --- a round ---------------------------------------------------------------------------
@@ -117,6 +117,8 @@ async function open(chosen,route) {
     await (building ??= build());
     if (id!==visit) return;
     fight.reset();
+    await fight.use(cards.monster);
+    if (id!==visit) return;
     // Unless an hour was asked for, the one whose sun is on the monster's face as it comes.
     if (!params.has('hour')) stage.sky.hour=hourFor(route.path);
     stage.open(place);

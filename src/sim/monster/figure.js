@@ -16,9 +16,13 @@ export const PLAIN={
   near:66,far:172,best:[106,84],
   /** How high over its foot the helicopter may stand before that counts against a place. */
   low:26,
+  /** How far under its foot it may: only for what flies, which is not to be looked at against nothing but sky. */
+  under:Infinity,
   /** Metres it usually goes above the ground at s metres of its road: 0 for all that walks or swims. Only for choosing places beforehand:
    *  how high it is now is `giant.at.y`. */
   above:s=>0,
+  /** Metres it is beside its road at s, to the side of (-dz,dx): where that is planned before it is chosen where to stand. */
+  aside:s=>0,
   /** Metres it swings off its road: the stands are chosen for its road with this much more room about it, the picture follows `giant.at`. */
   roam:0,
   /** The room it takes up, which the helicopter flies round or over: a radius, and how far up from its foot. */

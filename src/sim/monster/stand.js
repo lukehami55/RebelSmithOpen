@@ -13,6 +13,8 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k;
 /** Metres between two looks at its road; the blades' room about a stand; degrees: the narrowest and the widest picture; the seconds a usual ride takes. */
 const STATION=12,CLEAR=9,NARROW=36,WIDEST=64,RIDE=5.6;
 const spring=()=>({x:0,v:0});
+/** So far up from the middle of the picture to its edge may the top of it stand: over that is the door's upper edge, which leans as the helicopter does. */
+const AIR=.5;
 
 /** heli: the machine (helicopter.js) that is put about the eye, or null; figure(): what it must know of the monster (figure.js); calm: no sway, no jolts. */
 export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=()=>TITAN,calm=false}) {
@@ -60,12 +62,13 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
     leg={film:flight.film,seconds:flight.seconds,t:0,to:flight.to,then};thinking=null;
     pos.y+=up.x;up.x=up.v=upTo=asked=over=0;hidden=soon=stuck=0;tight=false;
   }
-  /** Works out the way to a place over the next few frames, and then flies it. strip: where something comes down, to be kept clear of;
-   *  past(x,z): the least height over what lies there, to either end of the way. With one of them m is only what is to stay in sight. */
-  function fly(to,{pace:p=PACES.ride,seconds=0,bows,m=null,strip=null,past=null,then=null,still=false,takes=0}={}) {
+  /** Works out the way to a place over the next few frames, and then flies it. strip: where something comes down, to be kept clear of; sight: what is not to be lost from sight on the way, where that is not m;
+   *  only(way): whether the way found ({lift,unseen,seconds}, passage.js) is worth flying: else it stays where it is, and refused() is told.
+   *  past(x,z): the least height over what lies there, to either end of the way. With a strip or past, m is only what is to stay in sight. */
+  function fly(to,{pace:p=PACES.ride,seconds=0,bows,m=null,strip=null,past=null,sight=m,then=null,still=false,only=null,refused=null,takes=0}={}) {
     parked=still;
     const need=keeps(past || strip?null:m,strip);
-    thinking={to:{x:to.x,y:to.y,z:to.z},then,m,options:{pace:p,seconds,bows,need:past?(x,z)=>Math.max(need(x,z),past(x,z)):need,tight:past?(x,z)=>Math.max(roofs.tight(x,z),past(x,z)):roofs.tight,worth:blind(m,takes?walks(takes):null)},search:null};
+    thinking={to:{x:to.x,y:to.y,z:to.z},then,m,only,refused,options:{pace:p,seconds,bows,need:past?(x,z)=>Math.max(need(x,z),past(x,z)):need,tight:past?(x,z)=>Math.max(roofs.tight(x,z),past(x,z)):roofs.tight,worth:blind(sight,takes?walks(takes):null)},search:null};
     if (bows?.length===1) think(Infinity);
   }
   function think(ms) {
@@ -75,6 +78,7 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
     thinking.search ??= passage({from:here(),to,...options});
     for (;;) {
       const r=thinking.search.next();
+      if (r.done && thinking.only && !thinking.only(r.value)) {const {refused}=thinking;thinking=null;refused?.(r.value);return;}
       if (r.done) {depart(planned({from:here(),v:vel,to,...options,worth:null,bows:[r.value.bow]}),then);return;}
       if (performance.now()>end) return;
     }
@@ -85,7 +89,7 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
   function* survey(chosen) {
     way=chosen;stands.length=legs.length=0;
     const f=figure(),near=f.near+f.roam*.5,far=f.far+f.roam*.5,L=way.length,count=Math.max(4,Math.round(L/STATION))+1,step=L/(count-1),feet=[],places=[];
-    for (let i=0;i<count;i++) {const s=i*step,p=way.at(s);feet.push({...p,s,y:(ground(p.x,p.z)?.y ?? 0)+f.above(s)});}
+    for (let i=0;i<count;i++) {const s=i*step,p=way.at(s),a=f.aside(s);p.x-=p.dz*a;p.z+=p.dx*a;feet.push({...p,s,y:(ground(p.x,p.z)?.y ?? 0)+f.above(s)});}
     const beyond=s=>{const p=way.at(Math.min(L,s)),over=Math.max(0,s-L);return {...p,x:p.x+p.dx*over,z:p.z+p.dz*over};};
     for (let s=near;s<L+118;s+=24) {
       const p=beyond(s),foot=feet[Math.min(count-1,Math.max(0,Math.round((s-100)/step)))],base=ground(foot.x,foot.z)?.y ?? foot.y;
@@ -93,10 +97,10 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
         const x=p.x-p.dz*side,z=p.z+p.dx*side,g=view.groundAt(x,z);
         yield;
         if (!g) continue;
-        const floor=Math.max(g.y,base-12),roof=top(x,z);
+        const floor=Math.max(g.y,base-12),roof=top(x,z),lift=Math.max(0,foot.y-f.under-floor-12);
         let tried=0,last=-Infinity;
-        for (const high of [12,18,26,36,48,64,82]) { // never over its head if it can be helped: it towers over the player
-          const y=Math.max(floor+high,roof+9);
+        for (const low of [12,18,26,36,48,64,82]) { // never over its head if it can be helped: it towers over the player
+          const high=low+lift,y=Math.max(floor+high,roof+9);
           if (y>floor+high+14 || y<last+4 || !roomy(x,y,z)) continue; // a tower stands there: the next height is for it
           last=y;
           const cost=new Float32Array(count).fill(Infinity),shown=new Float32Array(count);
@@ -108,7 +112,7 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
             for (const [h,a,w] of f.shows) part+=w*sees(x,y,z,q.x-q.dz*a,q.y+h,q.z+q.dx*a);
             shown[i]=part;any=Math.max(any,part);
             // Nearer to it each time: at the last it stands over the player.
-            cost[i]=(1-part)*14+(part<.5?8:0)+Math.max(0,y-q.y-f.low)*lerp(.1,.17,late)+Math.abs(d-lerp(f.best[0],f.best[1],late))*.035+(1-front)*2.2;
+            cost[i]=(1-part)*14+(part<.5?8:0)+Math.max(0,y-q.y-f.low)*lerp(.1,.17,late)+Math.max(0,q.y-f.under-y)*.12+Math.abs(d-lerp(f.best[0],f.best[1],late))*.035+(1-front)*2.2;
           }
           if (any<.4) continue;
           const full=crowded(x,y,z,foot)*.22;
@@ -171,16 +175,17 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
     } else if (over && !blocked(m,-7) && !(next && blocked(next,-7))) over=Math.max(0,over-3);
     upTo=asked+over;
   }
-  /** m: where the monster is {x,y,z}, s: how far it has come; close: it comes near on purpose, and is not fled from; urge: it was struck. */
-  function update(dt,m,s,{urge=false,close=false,...picture}={}) {
+  /** m: where the monster is {x,y,z}, bound: the place it is on its way to and stays at, if it says so; s: how far it has come; close: it comes near on purpose, and is not fled from; urge: it was struck;
+   *  aims: something of it is open and seen from here: it stays until that is over, unless it is lost from sight. */
+  function update(dt,m,s,{urge=false,close=false,bound=null,aims=false,...picture}={}) {
     const f=figure();
     if (lastS!==null && dt>0) pace+=(clamp((s-lastS)/dt,0,30)-pace)*Math.min(1,dt);
     lastS=s;
-    if (!leg && !thinking && !parked && at<stands.length-1 && !ship.spinning) {
+    if (!leg && !thinking && !parked && at<stands.length-1 && !ship.spinning && !(aims && hidden<.5)) {
       const h=alt ?? stands[at],near=Math.hypot(h.x-m.x,h.z-m.z),longer=Math.max(0,(legs[at]?.seconds ?? RIDE)-RIDE);
       // Thrown aside by a blow it goes on to the next stand early, but never so early that the monster is still small from there; and a way
       // that takes longer is begun sooner.
-      const open=next=>Math.hypot(next.x-m.x,next.z-m.z)<f.far && [24,42].every(k=>sees(next.x,next.y,next.z,m.x,m.y+k/58*f.tall,m.z)>.2);
+      const open=next=>Math.hypot(next.x-m.x,next.z-m.z)<f.far && [m,bound].every(q=>!q || [24,42].every(k=>sees(next.x,next.y,next.z,q.x,q.y+k/58*f.tall,q.z)>.2));
       tight=!close && near<f.near-4;
       if ((s>h.s1-longer*pace*.6 || tight || urge && s>lerp(h.s0,h.s1,.6)) && (ask-=dt)<=0) {
         ask=.15;
@@ -193,7 +198,9 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
     }
     frame(dt,m,{...picture,s,close});
   }
-  function frame(dt,m,{height,fill=.6,seek=true,s,close=false,aside=null}={}) {
+  /** above {x,y,z,now}: the top of what is to keep air over it, where it will be in a moment: the picture is aimed higher for that, whatever goes
+   *  out of it below; but not that itself, as high as it is now. */
+  function frame(dt,m,{height,fill=.6,seek=true,s,close=false,aside=null,above=null}={}) {
     const f=figure();
     clock+=dt;
     think(3);
@@ -205,6 +212,11 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
     // On the way too: what comes between while it flies is flown over.
     if (seek && !close && !thinking && !ship.spinning) clear(dt,m,s);
     const d=Math.max(40,Math.hypot(pos.x-m.x,pos.y+up.x-m.y-f.tall*.4,pos.z-m.z)),to=[m.x+(aside?.[0] ?? 0),m.y+f.tall*(height ?? f.middle),m.z+(aside?.[1] ?? 0)];
+    if (above) {
+      const y=pos.y+up.x,part=Math.atan(AIR*Math.tan(lens.x*Math.PI/360)),far=Math.hypot(above.x-pos.x,above.z-pos.z),on=Math.hypot(to[0]-pos.x,to[2]-pos.z);
+      const rise=Math.min(1.2,Math.atan2(above.y-y,far)-part,Math.atan2((above.now ?? above.y)-y,far)+part*.8);
+      to[1]=Math.max(to[1],y+Math.tan(rise)*on);
+    }
     look.forEach((q,i)=>{if (fresh) {q.x=to[i];q.v=0;} else follow(q,to[i],dt,.5);});
     const half=Math.max(f.tall,f.wide/camera.aspect*.9)*.5,ideal=turning?.goal?.level?lens.x:clamp(2*Math.atan(half/fill/d)*180/Math.PI+wide,NARROW,WIDEST); // no wider while what is beside the picture changes
     if (fresh) {lens.x=ideal;lens.v=0;} else follow(lens,ideal,dt,.8);
@@ -298,7 +310,7 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
     survey,update,frame,ship,
     /** How often the picture has jumped: never, or something is wrong. */
     get cuts() {return cuts;},
-    get stands() {return stands;},get legs() {return legs;},get at() {return at;},get riding() {return Boolean(leg || thinking);},get position() {return pos;},get speed() {return vel;},
+    get stands() {return stands;},get legs() {return legs;},get at() {return at;},get riding() {return Boolean(leg || thinking);},/** Where it goes to is not settled yet. */get choosing() {return Boolean(thinking);},get position() {return pos;},get speed() {return vel;},
     /** Seconds until it is where it flies to. */
     get left() {return leg?leg.seconds-leg.t:thinking?3:0;},
     get yaw() {return yaw;},get pitch() {return pitch;},
@@ -322,11 +334,13 @@ export function createStand({camera,arena,canopy,ground,roofs,heli=null,figure=(
     /** The monster is too near, and the next stand does not show it yet. */
     get tight() {return !leg && !thinking && !parked && tight && stuck>0;},
     shift(p,m) {const lost=hidden>.6;alt={...stands[at],...p};fly(alt,{m,pace:lost?PACES.quick:PACES.ride,seconds:lost?2.4:3.6});},
-    /** How much of a picture from there to a place is a roof or a wall close by, 0..1. And how much of the straight way to p loses sight of the monster at m, 0..1. */
+    /** How much of a picture from there to a place is a roof or a wall close by, 0..1. And how much of the straight way to p (from q) loses sight of the monster at m, 0..1. */
     crowd:(x,y,z,to)=>crowded(x,y,z,to)/6,
-    blind(p,m) {const q=here(),f=figure();let n=0;for (const k of [.2,.4,.6,.8]) if (sees(lerp(q.x,p.x,k),lerp(q.y,p.y,k),lerp(q.z,p.z,k),m.x,m.y+f.tall*.66,m.z)<.3) n++;return n/4;},
+    blind(p,m,q=here()) {const f=figure();let n=0;for (const k of [.2,.4,.6,.8]) if (sees(lerp(q.x,p.x,k),lerp(q.y,p.y,k),lerp(q.z,p.z,k),m.x,m.y+f.tall*.66,m.z)<.3) n++;return n/4;},
     /** Where it is, or will be in a moment. */
     get goal() {return leg?leg.to:thinking?thinking.to:camera.position;},
+    /** The way from one place to another as it would be flown (go), a bow a step: {lift,unseen,seconds}. */
+    trial:(from,to,{pace:p=PACES.ride,seconds=0,strip=null,sight=null}={})=>passage({from,to,pace:p,seconds,need:keeps(null,strip),tight:roofs.tight,worth:blind(sight)}),
     /** Flies to a place and stays there. */
     go(p,options={}) {fly(p,{...options,still:true});},
     /** Flies to the first stand; the round goes on from there. */

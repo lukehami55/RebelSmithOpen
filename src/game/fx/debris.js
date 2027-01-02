@@ -40,10 +40,47 @@ function shapes() {
   };
 }
 
+/** Broken stone has a grain: seen from near by, a piece of one plain colour with flat sides looks like a toy. Measured in metres, so that a large piece
+ *  is not a small one enlarged; what is finer than a dot of the picture fades out, so that nothing glitters far away. */
+function grained(material) {
+  material.onBeforeCompile=s=>{
+    s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vGrain;')
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+#ifdef USE_INSTANCING
+vGrain=position*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz))+vec3(3.7,1.9,5.3)*float(gl_InstanceID%64);
+#else
+vGrain=position;
+#endif`);
+    s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
+varying vec3 vGrain;
+float grainHash(vec3 p) {p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float grain(vec3 p) {vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+return mix(mix(mix(grainHash(i),grainHash(i+vec3(1,0,0)),f.x),mix(grainHash(i+vec3(0,1,0)),grainHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(grainHash(i+vec3(0,0,1)),grainHash(i+vec3(1,0,1)),f.x),mix(grainHash(i+vec3(0,1,1)),grainHash(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
+      .replace('#include <color_fragment>',`#include <color_fragment>
+float grainDot=length(fwidth(vGrain)),grainRise=0.;
+if (grainDot<.16) {
+float a=1.-smoothstep(.06,.16,grainDot),b=1.-smoothstep(.02,.055,grainDot),c=1.-smoothstep(.006,.018,grainDot);
+float broad=grain(vGrain*2.7)*.65+grain(vGrain*6.1+3.)*.35,mid=b>0.?grain(vGrain*14.):.5,fine=c>0.?grain(vGrain*47.):.5;
+float pit=smoothstep(.7,.86,mid)*b,pebble=smoothstep(.72,.8,grain(vGrain*23.+7.))*b;
+diffuseColor.rgb*=1.+a*(broad-.5)*.8+b*(mid-.5)*.35+c*(fine-.5)*.55-pit*.3;
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.33)))*(.75+.8*fine),pebble*.5);
+grainRise=a*broad*.12;
+}`)
+      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+if (grainRise!=0.) {
+vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition),r1=cross(py,normal),r2=cross(normal,px);float turn=dot(px,r1);
+normal=normalize(abs(turn)*normal-sign(turn)*(dFdx(grainRise)*r1+dFdy(grainRise)*r2)*faceDirection);
+}`);
+  };
+  material.customProgramCacheKey=()=>'game-stone';
+  return material;
+}
+
 export function createDebris(scene,groundAt,{detail=1,onTrail=null,onHit=null,wind=null}={}) {
   const sets={},m=new THREE.Matrix4(),dq=new THREE.Quaternion(),axis=new THREE.Vector3(),sc=new THREE.Vector3(),color=new THREE.Color();
   for (const [kind,[geometry,cap,options]] of Object.entries(shapes())) {
     const capacity=Math.max(8,Math.round(cap*Math.min(1.4,detail))),material=new THREE.MeshStandardMaterial(options),mesh=new THREE.InstancedMesh(geometry,material,capacity);
+    if (/chunk|brick|slab/.test(kind)) grained(material);
     mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3).fill(1),3);
     Object.assign(mesh,{frustumCulled:false,castShadow:!/shard|casing|leaf/.test(kind),receiveShadow:true,count:0,visible:false,name:'debris '+kind});
     scene.add(mesh);

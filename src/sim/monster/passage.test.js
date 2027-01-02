@@ -24,6 +24,12 @@ test('taken out of a flight it goes on from it without a jump in speed',()=>{
   const v={x:0,y:3,z:17},p=planned({from:{x:0,y:26,z:-10},to:{x:0,y:24,z:170},v,need,tight,pace:PACES.quick}),{hard,fast}=flown(p,v);
   assert.ok(hard<95,`pull ${hard}`);assert.ok(fast<PACES.quick.most*1.5,`${fast}`);
 });
+test('the speed it left with is what it was then: the helicopter goes on changing it while it flies',()=>{
+  const v={x:14,y:2,z:9},{film,seconds}=planned({from:{x:0,y:26,z:-10},to:{x:0,y:24,z:170},v,need,tight});
+  let last=film.at(0),fast=0;
+  for (let t=1/30;t<seconds;t+=1/30) {const p=film.at(t);for (const i of ['x','y','z']) v[i]=(p[i]-last[i])*30;fast=Math.max(fast,Math.hypot(v.x,v.y,v.z));last=p;}
+  assert.ok(fast<80,`${fast} m/s`);
+});
 test('it goes round the monster and not through it',()=>{
   const flat=()=>9,m={x:0,z:60},off=(x,z)=>Math.hypot(x-m.x,z-m.z)<40?82:9,p=planned({from:{x:0,y:20,z:-30},to:{x:0,y:20,z:150},need:off,tight:flat});
   for (let t=0;t<=p.seconds;t+=.1) {const q=p.film.at(t);assert.ok(Math.hypot(q.x-m.x,q.z-m.z)>36 || q.y>72,`${t}`);}

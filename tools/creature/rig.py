@@ -2,6 +2,7 @@
 Everything here is written by hand for this game; nothing is taken from a model, scan or film.
 One side is described; the other is its mirror (bone names end in L, the mirror's in R)."""
 import numpy as np
+from prims import CAP, both, primitives, unit
 
 # The skull, the arm and the leg are each written down in a place of their own and set on the body here.
 NECK_END, SKULL = np.array([0, 47.9, 12.5]), 1.13
@@ -75,10 +76,8 @@ COVERS = [  # plates over the weak places, each turning about a hinge at its far
 # the places that can open: where, which way they look, how far the molten flesh reaches
 WEAK = {'chest': ((0, 38.4, 10.2), (0, -.05, 1), 4.0), 'throat': ((0, 42.3, 12.9), (0, -.62, .78), 2.6), 'kneeL': (leg((8.2, 12.9, 5.8)), (0, 0, 1), 2.6), 'back': ((0, 37.0, -8.8), (0, .1, -1), 3.6)}
 
-
-def unit(v):
-    v = np.asarray(v, float)
-    return v / np.linalg.norm(v)
+# the sculptor's grid: from, to, how coarse, for x, y and z
+LINES = ([(-25, -6, 1), (-6, 6, .8), (6, 25, 1)], [(-.6, 24, 1), (24, 44, 1.3), (44, 58, .8)], [(-57, -12, 1.6), (-12, 8, 1), (8, 30, .8)])
 
 
 # The arm is drawn hanging and bound standing off a little, so that its rock never grows into the flank.
@@ -115,20 +114,7 @@ def bones():
     for k, at in enumerate(TAIL[:-1]):
         side.append((f'tail{k}', p, np.array(at, float)))
         p = f'tail{k}'
-    out = []
-    for n, p, a in side:
-        out.append((n, p, a))
-    for n, p, a in side:
-        if n.endswith('L'):
-            out.append((n[:-1] + 'R', p[:-1] + 'R' if p.endswith('L') else p, a * [-1, 1, 1]))
-    # parents first
-    done, order = set([None]), []
-    while len(order) < len(out):
-        for b in out:
-            if b[0] not in done and b[1] in done:
-                done.add(b[0])
-                order.append(b)
-    return order
+    return both(side)
 
 
 BONES = bones()
@@ -136,31 +122,7 @@ INDEX = {b[0]: i for i, b in enumerate(BONES)}
 AT = {b[0]: b[2] for b in BONES}
 
 # ---------------------------------------------------------------------------------------------------------------- flesh
-CAP, ELL = 0, 1
-ROW = 27  # type, op, bone, k, a3, b3, ra, rb, bulge, su, sv, frame9, armour
-
-
-def frame(way, up):
-    w = unit(way)
-    up = np.asarray(up, float)
-    if abs(np.dot(w, unit(up))) > .98:
-        up = np.array([0, 0, 1.0]) if abs(w[2]) < .9 else np.array([1.0, 0, 0])
-    u = unit(np.cross(up, w))
-    v = np.cross(w, u)
-    return np.array([u, v, w])
-
-
-def cap(bone, a, b, ra, rb, k=1.0, su=1.0, sv=1.0, up=(0, 1, 0), bulge=0.0, op=1, armour=0.0):
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    f = frame(b - a, up)
-    return np.concatenate([[CAP, op, INDEX[bone], k], a, b, [ra, rb, bulge, su, sv], f.ravel(), [armour]])
-
-
-def ell(bone, c, r, k=1.0, rot=(0, 0, 0), op=1, armour=0.0):
-    x, y, z = np.radians(rot)
-    cx, sx, cy, sy, cz, sz = np.cos(x), np.sin(x), np.cos(y), np.sin(y), np.cos(z), np.sin(z)
-    m = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]) @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
-    return np.concatenate([[ELL, op, INDEX[bone], k], c, r, [0, 0, 0, 1, 1], m.T.ravel(), [armour]])
+cap, ell = primitives(INDEX)
 
 
 def flesh():

@@ -51,6 +51,8 @@ function player(kind) {
   },100);
 }
 try {
+  // --monster talon: that one's card is the one that was chosen last.
+  if (arg('monster','')) await page.addInitScript(id=>localStorage.setItem('rebelsmith.monster',JSON.stringify({monster:id})),arg('monster',''));
   await page.addInitScript(()=>{
     const posts=[];
     window.chrome=Object.assign(window.chrome ?? {},{webview:{postMessage:m=>posts.push(m),addEventListener:(type,f)=>window.send=data=>f({data})}});
@@ -179,7 +181,7 @@ try {
       if (inside && open) {shown+=w;if (q.part==='head') head=true;}
       else if (inside && h) {const k=`${h.kind}/${h.material ?? ''}${h.collider?.gone?'/gone':''}@${Math.round(h.t)}`;block[k]=(block[k] ?? 0)+1;}
     }
-    return {head,body:+(shown/all).toFixed(2),cam:[Math.round(e.x),Math.round(e.y-(v.groundAt(e.x,e.z)?.y ?? 0)),Math.round(e.z)],cuts:m.fight.stand.cuts,block};
+    return {rescue:m.fight.rescue,head,body:+(shown/all).toFixed(2),cam:[Math.round(e.x),Math.round(e.y-(v.groundAt(e.x,e.z)?.y ?? 0)),Math.round(e.z)],cuts:m.fight.stand.cuts,block};
   };
   let opening=null,lastStill=0,tracing=null,traced=false,profiling=null,profiled=false,profAt=0;
   const mark=async(label,when)=>{if (when && !seen.has(label)) {seen.add(label);await shoot(label);await covering(label);}};
@@ -215,7 +217,7 @@ try {
     if (s.landed && !seen.has('strike')) {landedAt=Date.now();console.log('strike',JSON.stringify(await page.evaluate(sees)));await mark('strike',true);}
     if (landedAt && Date.now()-landedAt>2500 && !seen.has('lying')) {console.log('lying',JSON.stringify(await page.evaluate(sees)));await mark('lying',true);if (until==='down') break;}
     await mark('ruin',s.round==='ruin');
-    if (still && s.state==='playing' && Date.now()-lastStill>still*1000) {lastStill=Date.now();await shoot(`t${Math.round(s.clock)}-hp${Math.round(s.hp)}-s${Math.round(s.s)}-${s.act ?? 'walk'}`);}
+    if (still && /^(playing|ending)$/.test(s.state) && Date.now()-lastStill>still*1000) {lastStill=Date.now();await shoot(`t${Math.round(s.clock)}-hp${Math.round(s.hp)}-s${Math.round(s.s)}-${s.act ?? 'walk'}`);}
     if (s.state==='finished') break;
     if (until==='play' && s.clock>Number(arg('seconds',60))) break;
     await page.waitForTimeout(120);

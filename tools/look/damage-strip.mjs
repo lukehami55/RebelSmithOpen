@@ -9,7 +9,7 @@ import {installDamage} from './damage-page.js';
 
 const out=resolve(arg('out','work/damage'));
 await mkdir(out,{recursive:true});
-const PLACES={playground:[41.77031,-88.16017],house:[41.7508,-88.1535],house2:[35.8700,-78.8400],house3:[33.3010,-111.8300],brick:[42.3300,-71.0700],tower:[39.5400,-104.8900],street:[36.1538925,-95.9536921],nightfire:[41.7508,-88.1535],
+const PLACES={playground:[41.77031,-88.16017],house:[41.7508,-88.1535],house2:[35.8700,-78.8400],house3:[33.3010,-111.8300],brick:[42.3300,-71.0700],tower:[39.5400,-104.8900],topple:[41.8786,-87.6359],street:[36.1538925,-95.9536921],nightfire:[41.7508,-88.1535],
   trees:[41.77031,-88.16017],park2:[41.73584,-88.10561],fuel:[41.74715,-88.16784],bridge:[41.8038,-88.0557],shops:[41.77135,-88.20316],fences:[41.7027,-88.2590],dock:[42.38938,-88.18071],poles:[36.1538925,-95.9536921],cars:[39.5400,-104.8900]};
 // what: the class of thing in the middle of the picture; fire: [seconds, from (u,v,h), weapon]; times: frames.
 const SCENES={
@@ -19,6 +19,8 @@ const SCENES={
   house3:{what:'house',eye:[20,11,18],hour:12,acts:[[0,'strike']],times:[.2,.6,1.2,2,3.5,7,20,45]},
   brick:{what:'building',eye:[30,10,28],hour:14,acts:[[0,'strike'],[1.5,'strike',[3,3]]],times:[-.1,.4,1.2,2,2.8,4,7,20]},
   tower:{what:'tall',eye:[62,26,60],hour:14,acts:[[0,'strike'],[1.5,'strike',[6,4]],[3,'strike',[-6,-4]]],times:[-.1,.4,2,3.5,4.5,6,9,20]},
+  // Struck once, and then all of it comes down as the game brings a tower down; the times count from there.
+  topple:{what:'tall',eye:[74,38,68],hour:14,acts:[],fell:true,times:[0,.6,1.2,2,3,4.5,7,12]},
   street:{what:'lamp',eye:[9,3,9],hour:13,acts:[[0,'car']],times:[-.1,.2,.5,.9,1.5,2.5,5,12]},
   poles:{what:'pole.utility',eye:[14,5,16],hour:13,acts:[[0,'car']],times:[-.1,.2,.6,1,1.6,2.5,5,12]},
   fences:{what:'fence',eye:[8,3,8],hour:13,acts:[[0,'car'],[1,'shots',[3,0]],[2,'rocket',[-6,0]]],times:[-.1,.3,.8,1.4,2.2,3,6,14]},
@@ -40,7 +42,7 @@ for (const name of picked) {
   if (page) await page.close();
   ({page,logs}=await openGame(session,place,{query:`quality=${quality}&radius=${radius}`}));
   await page.evaluate(`(${installDamage.toString()})()`);
-  const spot=await page.evaluate(({what,eye,hour,keep})=>{
+  const spot=await page.evaluate(({what,eye,hour,keep,fell})=>{
     const D=window.damage,r=window.rebel,list=[],centre=c=>c.type==='cylinder'?[c.x,c.z]:c.ring.reduce((s,[x,z])=>[s[0]+x/c.ring.length,s[1]+z/c.ring.length],[0,0]);
     r.game.setPaused(true);r.setHour(hour);
     for (let k=0;k<400 && r.game.world.solids.pending;k++) r.game.world.solids.update(0,0,true);
@@ -54,25 +56,46 @@ for (const name of picked) {
     }
     const H=r.home ?? {x:0,z:0};
     list.sort((a,b)=>Math.hypot(a.x-H.x,a.z-H.z)-Math.hypot(b.x-H.x,b.z-H.z));
-    const q=keep ?? list[0];
-    if (!q) return null;
     if (keep) return keep;
-    // The clearest of four corners to stand at.
-    let best=null;
+    // What is to come down has to be seen down to its foot, and above it: the nearest of which that is so.
+    if (fell) for (const e of list) e.grow=1;
+    let q=null,best=null;
+    for (q of fell?list.filter(e=>e.h>32):list.slice(0,1)) {
+    best=null;
+    // The clearest of the corners to stand at.
     for (const [sx,sz] of [[1,1],[-1,1],[1,-1],[-1,-1],[1.4,0],[-1.4,0],[0,1.4],[0,-1.4]]) {
       const e=[q.x+sx*eye[0]*q.grow,0,q.z+sz*eye[2]*q.grow];
       e[1]=Math.max(D.ground(e[0],e[2]),D.ground(q.x,q.z))+eye[1]*q.grow;
       const l=Math.hypot(q.x-e[0],q.y-e[1],q.z-e[2]),h=r.game.world.raycast(e[0],e[1],e[2],(q.x-e[0])/l,(q.y-e[1])/l,(q.z-e[2])/l,l,{ground:true}),score=(h && h.t<l-6*q.grow?h.t/l:1)*10-[.15,.3,.45,.6,.75].reduce((s,u)=>s+r.game.world.solids.crowns(e[0]+(q.x-e[0])*u,e[2]+(q.z-e[2])*u,1.5,[]).filter(t=>(t.h ?? 8)+1>0).length,0);
+      if (fell) {const m=[q.x-e[0],q.y+q.h*.8-e[1],q.z-e[2]],d=Math.hypot(...m),top=r.game.world.raycast(...e,m[0]/d,m[1]/d,m[2]/d,d,{ground:true});if (score<9.9 || top && top.t<d-26) continue;}
       if (!best || score>best.score) best={score,e};
     }
+    if (best) break;
+    }
+    if (!best) return null;
     Object.assign(q,{eye:best.e,near:[q.x+(best.e[0]-q.x)*.48,0,q.z+(best.e[2]-q.z)*.48]});q.near[1]=D.ground(q.near[0],q.near[2])+2.6;
     return q;
   },{...s,keep:spots[name]?.spot ?? null});
-  if (!spot) {console.log(name,'nothing here');continue;}
+  if (!spot) {console.log(name,'nothing here');if (s.fell) process.exitCode=1;continue;}
   const frames=[];
   await page.evaluate(({spot})=>{window.damage.sim(.2);window.damage.view(spot.eye,[spot.x,spot.y+.5,spot.z]);},{spot});
   let t=0;
   const acts=[...s.acts];
+  if (s.fell) {
+    const told=await page.evaluate(({spot})=>{
+      const D=window.damage,r=window.rebel,g=r.game;let b=null;
+      for (const t of r.world.tiles.values()) for (const q of t.meta.buildings?.structures ?? []) if (Math.hypot(q.centre[0]-spot.x,q.centre[2]-spot.z)<1 && q.height>18) b=q;
+      const own=r.world.colliders(spot.x,spot.z,30).filter(c=>c.id===b?.id && !c.gone);
+      D.rocket([spot.eye[0],spot.eye[1],spot.eye[2]],[spot.x,b.base+12,spot.z],true);D.sim(.4);
+      // The same dice on every build from here.
+      let a=7;Math.random=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};
+      const c=own.find(c=>!c.gone);if (c) g.destruct.collapse(c,'strike');
+      let n=0;while (n<120 && own.some(c=>!c.gone)) {D.sim(1/30);n++;}
+      return {height:b?.height,parts:own.length,gone:own.filter(c=>c.gone).length,after:n};
+    },{spot});
+    console.log(name,JSON.stringify(told));if (!told.parts || told.gone<told.parts) process.exitCode=1;
+    spot.y+=told.height*.25;
+  }
   const step=async to=>{
     while (acts.length && acts[0][0]<=to) {
       const [when,kind,off=[0,0]]=acts.shift();
@@ -121,4 +144,4 @@ o.save(sys.argv[1],quality=88)`,`${out}/${name}.jpg`,...frames,s.times.join(',')
 }
 await writeFile(out+'/report.json',JSON.stringify(report,null,1));
 await session.close();
-process.exit(0);
+process.exit(process.exitCode ?? 0);

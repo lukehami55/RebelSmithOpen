@@ -1,6 +1,6 @@
 // Save the City is one shot from the flight over the town to the end of the results: whole rounds, stepped a thirtieth of a second at a time,
 // with the picture's place, direction and width read at every step. A jump in any of them, or a layer over the picture, fails.
-// node tools/look/oneshot.mjs --at 44.9772,-93.2654 [--name x] [--dist dir --nobuild] [--out work/oneshot] [--quality balanced] [--seed 1] [--hasty] (skipped with win as well) [--calm] (less motion asked for) [--view] (and how well the monster is seen in a further round; [--film 200,240,1]: with pictures of these seconds of it) [--width 1024 --height 768]
+// node tools/look/oneshot.mjs --at 44.9772,-93.2654 [--name x] [--dist dir --nobuild] [--out work/oneshot] [--quality balanced] [--seed 1] [--hasty] (skipped with win as well) [--calm] (less motion asked for) [--monster talon] [--view] (and how well the monster is seen in a further round; [--film 200,240,1]: with pictures of these seconds of it) [--width 1024 --height 768]
 //   [--plan full|win|lose|skip] what is played: win: boarded in full, a piece not shot down, won, the fall watched, again; lose: skipped, not
 //   stopped, lost, again; skip: skipped at --skip s after PLAY, only until play begins; full: win and then lose.
 //   [--short] the lost round is set on to near its end: only to look at that (what is measured then has the jump in it)
@@ -23,6 +23,7 @@ page.on('pageerror',e=>errors.push(String(e.stack).slice(0,500)));
 page.on('console',m=>{if (m.type()==='error') errors.push(m.text().slice(0,300));});
 let shots=0,bad=[];const phases=[],all=[];
 try {
+  if (arg('monster','')) await page.addInitScript(id=>localStorage.setItem('rebelsmith.monster',JSON.stringify({monster:id})),arg('monster',''));
   await page.addInitScript(seed=>{
     window.chrome=Object.assign(window.chrome ?? {},{webview:{postMessage() {},addEventListener:(type,f)=>window.send=data=>f({data})}});
     let x=seed>>>0;Math.random=()=>{x=x+0x6D2B79F5|0;let t=Math.imul(x^x>>>15,1|x);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};

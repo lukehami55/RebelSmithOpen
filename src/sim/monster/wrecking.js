@@ -12,7 +12,7 @@ const KNEE=13,WADE=13.5;
 /** More than this it does not bring down by walking on it: it breaks its way through. Square metres, metres. */
 const HOUSE=1100,TALL=34;
 /** Seconds ahead of a limb that what it is going into is broken; how much larger than itself the way it breaks is; seconds between looks. */
-const LEAD=.34,ROOMY=.7,LOOK=.066,LIMB=/^(arm|tail)/;
+const LEAD=.34,ROOMY=.7,LOOK=.066,LIMB=/^(arm|tail|wing)/;
 const AHEAD=3.4,PREPARING=2,FALLING=3,SMOKING=6,BURNING=3;
 
 /** What it costs that it falls on this: nothing costs as much as what is to be protected. */
@@ -134,7 +134,9 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     for (const s of plants?.shrubs?.(x,z,r*.8) ?? []) if (bushes++<10 && plants.takeShrub(s.x,s.z,.08)) effects.leaves(s.x,s.y+s.height*.5,s.z,.4,s.tint,.5);
   }
   /** The bridge it walks or falls through: one stretch at a time, as long as any stands within reach. */
-  function bridge(x,z,reach,dx,dz,r=13) {return destruct.breach(x,z,reach,r,{dx,dz});}
+  function bridge(x,z,reach,dx,dz,r=13) {const d=destruct.breach(x,z,reach,r,{dx,dz});if (d) spans.push({x,z,r});return d;}
+  /** Where a bridge has been broken since the town was last given back. */
+  const spans=[];
   /** A foot comes down. */
   function footfall({x,y,z,force=1},{dx,dz}) {
     const g=view.groundAt(x,z,y+3),gy=g?.y ?? y,wet=view.waterAt(x,z),deep=wet && wet.y>gy+.3,hard=/road|asphalt|concrete|pav|walk|lot|bridge/.test(`${g?.surface ?? ''}${g?.finish ?? ''}`);
@@ -329,6 +331,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     /** Buildings that stand about a place, nearest first. */
     about(x,z,r) {return town.filter(e=>!gone(e) && ringGap(e.ring,x,z)<r).sort((a,b)=>ringGap(a.ring,x,z)-ringGap(b.ring,x,z));},
     get town() {return town;},
+    get spans() {return spans;},
     /** How many have come down since the town was last whole. */
     get felled() {return fallen.length;},get falling() {return destruct.wreck.moving;},get waiting() {return coming.size;},
     /** What it is after: the building at the pin (of all that stands within its walls, the greatest), or the nearest to the pin. */
@@ -346,6 +349,6 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
     /** How near a place is to it, metres. */
     toKept(x,z) {let d=Infinity;for (const e of kept) d=Math.min(d,ringGap(e.ring,x,z));return d;},
     /** After the town was given back, whole or as it was a moment ago. */
-    restore() {safe=true;for (const e of town) {e.c=e.c0;e.dead=false;if (!gone(e)) {e.fall=null;e.shaken=false;}}coming.clear();torn.clear();asked.clear();seen=[];last=null;wait=.4;held=false;ruins.length=fallen.length=0;onRoad();},
+    restore() {safe=true;for (const e of town) {e.c=e.c0;e.dead=false;if (!gone(e)) {e.fall=null;e.shaken=false;}}coming.clear();torn.clear();asked.clear();seen=[];last=null;wait=.4;held=false;ruins.length=fallen.length=spans.length=0;onRoad();},
   };
 }

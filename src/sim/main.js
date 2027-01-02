@@ -173,7 +173,7 @@ function placeStart(x=0,z=0) {
 }
 function resetRound() {
   shots=0;hit=false;paused=false;next=null;flown=null;
-  ballView.landed(null);ballView.trail.clear();
+  ballView.trail.clear();
   targetView.win(false);
   hud.closed();hud.shots(0);hud.stats(null);
   play.place(start.x,start.y+ball.radius,start.z);
@@ -236,7 +236,6 @@ function receive(data) {
   tee.x=s.x;tee.z=s.z;reach=0;
   flown={speed:Math.hypot(launch.side,launch.up,launch.forward),angle:Math.atan2(launch.up,Math.hypot(launch.side,launch.forward))*180/Math.PI};
   hud.shots(shots);hud.stats(null);hud.say('');
-  ballView.landed(null);
   // Thrown from the hand, above where the last one came to rest.
   if (!ball.ground) play.place(s.x,s.y-ball.radius+launch.release,s.z);
   ballView.trail.clear();
@@ -257,7 +256,6 @@ function track(s) {
   ballView.trail.add(s.x,s.y,s.z);
   if (s.bounces && !flown.landing && !flown.rolling) {
     flown.landing={x:s.x,y:s.y,z:s.z,surface:s.surface};
-    ballView.landed(flown.landing);
   }
   reach=Math.max(reach,Math.hypot(s.x-tee.x,s.z-tee.z));
   if (hit) return false;
@@ -316,7 +314,6 @@ function carryOn() {
   play.place(p.x,p.y,p.z);
   next=null;
   ballView.trail.clear();
-  ballView.landed(null);
   face(true);
 }
 

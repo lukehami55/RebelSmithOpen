@@ -9,6 +9,22 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),smooth=k=>k*k*(3-2*k),turnTo=(a,b
 const SUNK=54,RISEN=3; // metres it is under when it starts from water; how far before its road it stands up in it
 export const GATE=62; // metres it comes before its road begins: out from behind what stands there
 
+/** The ways a body could fall from a place, each with what stands under it: {yaw,cost,high}, high: the highest of that. */
+export function fallsFrom(wrecking,{x,z},length=64,width=12) {
+  const costs=[];
+  for (let k=0;k<24;k++) {
+    const yaw=k/24*Math.PI*2,sx=Math.sin(yaw),cz=Math.cos(yaw);
+    let cost=0,high=0;
+    for (const e of wrecking.about(x+sx*length/2,z+cz*length/2,length*.62)) {
+      let gap=Infinity;
+      for (let d=6;d<=length;d+=6) gap=Math.min(gap,ringGap(e.ring,x+sx*d,z+cz*d));
+      if (gap<width) {cost+=worthOf(e);high=Math.max(high,e.height);}
+    }
+    costs.push({yaw,cost,high});
+  }
+  return costs;
+}
+
 export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,hooks}) {
   const at={x:0,y:0,z:0,yaw:0,dx:0,dz:1},look={x:0,y:0,z:0};
   let way=null,round=null,s=-GATE,turn=0,want=null,plan=null,fire=0,fireClock=0,walked=0,trodden=0,landing=null,clock=0,gate=GATE,deep=false,foam=0,told=null,hurls=1,lying=0,settle=0;
@@ -237,19 +253,6 @@ export function createGiant({creature,view,ground,wrecking,destruct,effects,eye,
     get opener() {return wrecking.beside({...at,...along(14)},creature.reach+9,9)?['hurl','swipe','breath','lunge']:['hurl','breath','lunge','swipe'];},
     topple(yaw) {leave();landing=null;creature.act('topple',{yaw});},
     /** The ways it could fall from here, each with what stands under it: {yaw,cost}. */
-    falls(length=64,width=12) {
-      const costs=[];
-      for (let k=0;k<24;k++) {
-        const yaw=k/24*Math.PI*2,sx=Math.sin(yaw),cz=Math.cos(yaw);
-        let cost=0;
-        for (const e of wrecking.about(at.x+sx*length/2,at.z+cz*length/2,length*.62)) {
-          let gap=Infinity;
-          for (let d=6;d<=length;d+=6) gap=Math.min(gap,ringGap(e.ring,at.x+sx*d,at.z+cz*d));
-          if (gap<width) cost+=worthOf(e);
-        }
-        costs.push({yaw,cost});
-      }
-      return costs;
-    },
+    falls:()=>fallsFrom(wrecking,at),
   };
 }

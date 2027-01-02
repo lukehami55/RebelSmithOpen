@@ -1,6 +1,8 @@
 // The pictures on the cards of Save the City's setup, taken of the monster itself: one subject in the dark, lit from behind.
 import * as THREE from 'three';
 import {createCreature} from '../../src/sim/monster/creature/index.js';
+import {TITAN} from '../../src/sim/monster/creature/titan.js';
+import {FLYER} from '../../src/sim/monster/flyer/kind.js';
 import {broken} from '../../src/sim/monster/ruins.js';
 import {rng} from '../../src/core/rng.js';
 
@@ -24,16 +26,20 @@ ground.receiveShadow=true;scene.add(ground);
   Object.assign(stones,{castShadow:true,receiveShadow:true,frustumCulled:false});scene.add(stones);}
 const camera=new THREE.PerspectiveCamera(30,1,.5,2000);
 
-const creature=await createCreature({scene,base:'/',quality:'high',renderer});
+const KINDS={titan:TITAN,talon:FLYER};
+let creature=null,shown=null;
 /** Each: its size, what it does and for how long, how angry it is, which places are open, and from where it is seen. */
 const SHOTS={
   titan:{size:[1252,360],act:'roar',at:1.45,hurt:.35,open:[],eye:[-34,33,80],to:[1.5,44,8],fov:25,yaw:.12},
+  // Over the rooftops, its wings up, its beak open.
+  talon:{size:[1252,360],act:'roar',at:1.5,hurt:.3,open:[],y:66,how:{beat:.25,rate:.3,raise:20,pitch:26,legs:-.2,crest:.9},eye:[-40,54,96],to:[4,66.5,2],fov:25,yaw:.22},
 };
 async function take(name,over={}) {
   const s={...SHOTS[name],...over};
+  if (shown!==name) {creature?.dispose();creature=await createCreature({scene,base:'/',quality:'high',renderer,kind:KINDS[name]});shown=name;}
   creature.reset();creature.place(0,0,s.yaw);creature.hurt=s.hurt;creature.fill=0;
   for (const id of ['chest','throat','kneeL','kneeR','back']) creature.setWeak(id,s.open.includes(id)?'open':'armoured');
-  const dt=1/60,go=t=>{for (let k=0;k<t;k+=dt) creature.update(dt,{x:0,z:0,yaw:s.yaw,ground:()=>0,look:{x:s.eye[0]*.5,y:30,z:90}});};
+  const dt=1/60,go=t=>{for (let k=0;k<t;k+=dt) creature.update(dt,{x:0,z:0,yaw:s.yaw,ground:()=>0,...(s.how && {y:s.y,how:s.how}),look:{x:s.eye[0]*.5,y:s.how?s.y-8:30,z:90}});};
   go(4);if (s.act) creature.act(s.act,{side:'L',seconds:3.4});go(s.at);
   const [w,h]=s.size;scene.fog.far=s.far ?? 330;
   renderer.setPixelRatio(1);renderer.setSize(w*2,h*2);camera.aspect=w/h;camera.fov=s.fov;camera.position.set(...s.eye);camera.lookAt(...s.to);camera.updateProjectionMatrix();

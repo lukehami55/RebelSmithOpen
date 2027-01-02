@@ -32,3 +32,30 @@ test('with no town left anywhere there is still the sky, and it is told so in ti
   const {stand,go,m}=hover(()=>0),t=go(beast(m),12);
   assert.ok(t<12);assert.ok(!stand.level);
 });
+test('what is to keep air over it does: the picture is aimed higher, smoothly, and not where that is so already',()=>{
+  const {stand,camera}=hover(()=>0,30),m={x:35,y:10,z:120},top={x:35,y:80,z:126},at=()=>new THREE.Vector3(top.x,top.y,top.z).project(camera).y;
+  for (let k=0;k<90;k++) stand.frame(1/30,m,{seek:false,height:.5});
+  const before=at(),pitch=stand.pitch;let was=pitch,most=0;
+  for (let k=0;k<90;k++) {stand.frame(1/30,m,{seek:false,height:.5,above:top});most=Math.max(most,Math.abs(stand.pitch-was)*30);was=stand.pitch;}
+  assert.ok(before>.6,`it stood at ${before}`);assert.ok(at()<.53,`it stands at ${at()}`);assert.ok(most<.6,`${most} rad/s`);
+  const high=stand.pitch;top.y=20;for (let k=0;k<90;k++) stand.frame(1/30,m,{seek:false,height:.5,above:top});
+  assert.ok(Math.abs(stand.pitch-pitch)<.01 && high>pitch);
+});
+test('looked down on, it is not lost below the picture while that waits for its leap',()=>{
+  const {stand,camera}=hover(()=>0,90),m={x:35,y:0,z:110},low=()=>new THREE.Vector3(35,20,110).project(camera).y;
+  for (let k=0;k<60;k++) stand.frame(1/30,m,{seek:false,height:.3});
+  for (let k=0;k<90;k++) stand.frame(1/30,m,{seek:false,height:.3,above:{x:35,y:95,z:110,now:20}});
+  assert.ok(low()>-.55,`its head stands at ${low()}`);
+});
+test('it does not leave for its next stand while the player aims at what is open, but at once when that is over or is lost from sight',()=>{
+  const left=(aims,wall=false)=>{
+    const {stand}=hover((i,j)=>wall && j===2?200:0),m={x:35,y:0,z:150};
+    stand.stands.push({x:34,y:70,z:34,s0:0,s1:50},{x:60,y:70,z:20,s0:50,s1:400});
+    for (let t=0;t<6;t+=1/30) {stand.update(1/30,m,80,{aims:aims(t)});if (stand.riding) return t;}
+    return Infinity;
+  };
+  assert.ok(left(()=>false)<.5);
+  assert.equal(left(()=>true),Infinity);
+  const t=left(t=>t<3);assert.ok(t>=3 && t<3.5,`${t}`);
+  assert.ok(left(()=>true,true)<5,'hidden it goes all the same');
+});
