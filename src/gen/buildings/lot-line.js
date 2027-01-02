@@ -25,11 +25,16 @@ export function clearRuns(beside,height,id,e,{floor,top,reach=2.5}) {
   return out.filter(q=>q.s1-q.s0>=STEP*.9 && top-q.y>=LEAST);
 }
 
-/** The storeys of a clear stretch that have windows: {y0,y1,rows}, whole storeys of the building, or null. */
-export function clearRows(y,{floor,top,storeys}) {
-  const y1=top-1.2,own=(y1-floor)/storeys,fh=own>2.8 && own<4.6?own:(y1-floor)/Math.max(1,Math.round((y1-floor)/3.5));
-  const all=Math.round((y1-floor)/fh),k=Math.max(1,Math.ceil((y+.5-floor)/fh)),rows=all-k;
-  return rows>0?{y0:floor+k*fh,y1,rows}:null;
+/**
+ * The windows of a clear stretch: {y0,y1,rows}, or null. Where the band lies hangs on the storeys the wall is divided by, as with every other
+ * panel of these fronts; floors, the count of floors that is known, says only how many rows stand in it.
+ */
+export function clearRows(y,{floor,top,storeys,floors=storeys}) {
+  const y1=top-1.2,high=y1-floor,fits=n=>high/n>2.8 && high/n<4.6,fh=high/(fits(storeys)?storeys:Math.max(1,Math.round(high/3.5)));
+  const k=Math.max(1,Math.ceil((y+.5-floor)/fh)),all=Math.round(high/fh);
+  if (k>=all) return null;
+  const y0=floor+k*fh;
+  return {y0,y1,rows:fits(floors)?Math.max(1,Math.round((y1-y0)*floors/high)):all-k};
 }
 
 /** One side in seven is kept closed. */

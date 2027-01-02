@@ -22,6 +22,9 @@ test('windows stand in whole storeys above the roof beside them',()=>{
     assert.ok(q.y0>y && q.y1===128.8 && Number.isInteger(q.rows) && (q.y1-q.y0)/q.rows>2.8 && (q.y1-q.y0)/q.rows<4.7,JSON.stringify(q));
   }
   assert.equal(clearRows(127,{floor:100,top:130,storeys:8}),null);
+  // Fewer floors than storeys: the same band with fewer rows in it.
+  const many=clearRows(109,{floor:100,top:130,storeys:9}),few=clearRows(109,{floor:100,top:130,storeys:9,floors:7});
+  assert.ok(few.y0===many.y0 && few.y1===many.y1 && few.rows<many.rows);
 });
 test('few sides are kept closed',()=>{
   let n=0;for (let s=0;s<256;s++) for (let i=0;i<8;i++) n+=keptClosed(s,i);

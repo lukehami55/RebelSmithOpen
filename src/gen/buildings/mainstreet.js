@@ -239,7 +239,7 @@ export function nameWalls(p,walls,cornerShop,n) {
 /** Back and party walls. */
 function blank(sink,p,e,side,{floor,top,storeys,rows=storeys,random,seed,grade,open,ctx,tile}) {
   // Over a lower neighbour a tall wall has its windows (lot-line.js): a band of them in the shader, a plain wall about it.
-  const runs=open<2.5 && ctx?clearRuns((x,z)=>ctx.nearBuildings(x,z,1),(x,z)=>tile.height(x,z),p.id,e,{floor,top}).map(q=>({...q,band:clearRows(q.y,{floor,top,storeys:rows})})).filter(q=>q.band):[];
+  const runs=open<2.5 && ctx?clearRuns((x,z)=>ctx.nearBuildings(x,z,1),(x,z)=>tile.height(x,z),p.id,e,{floor,top}).map(q=>({...q,band:clearRows(q.y,{floor,top,storeys,floors:rows})})).filter(q=>q.band):[];
   const plain=(s0,s1,y0,y1)=>wallQuad(sink,e,s0,s1,y0,y1,side.code,side.colour,seed,{top,floor}),shut=runs.length>0 && keptClosed(seed,e.i);
   let done=0;
   if (!shut) for (const {s0,s1,band:{y0,y1,rows}} of runs) {
