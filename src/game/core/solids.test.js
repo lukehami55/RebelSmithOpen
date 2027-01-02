@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createSolids} from './solids.js';
 import {packSolid} from '../physics/solid.js';
 import {foldNear} from '../../core/fold.js';
+import {STRIDE} from '../../core/packets.js';
 import {NearDetail} from '../../world/near.js';
 import {World} from '../../world/world.js';
 
@@ -86,4 +87,11 @@ test('a tile that comes back is met as it was left, from the shelf and made anew
     s.go(40);
     assert.deepEqual(s.strikes(),LEFT);
   }
+});
+test('leaves that hold one back are those of shrubs and hedges; under a tree the way is free',()=>{
+  const s=setup(),tile=s.put(sent()),plant=(form,x,size)=>{const data=new Float32Array(STRIDE);data.set([x,0,40,0,size,size,size]);return {kind:'veg:'+form,count:1,data};};
+  tile.instances=[plant('maple',40,1),plant('thicket',80,1)];
+  assert.equal(s.solids.brush(41,40,1.6),0);
+  assert.ok(s.solids.brush(80.2,40,1.6)>.5);
+  assert.equal(s.solids.brush(80.2,40,4),0);
 });

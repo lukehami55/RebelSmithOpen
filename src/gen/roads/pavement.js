@@ -6,6 +6,7 @@ import {decide} from '../../world/feature-evidence.js';
 import {readingStretch} from './network.js';
 import {CONCRETE_SHARE} from './pavement-table.js';
 import {CHIPS,roadFinish} from './surface.js';
+import {ASPHALT,measured} from '../../core/albedo.js';
 
 const CLASS={motorway:0,trunk:1,primary:2,secondary:3,tertiary:4,residential:5,unclassified:5,living_street:5};
 // Worn asphalt shows its stone. Basalt, trap and greenstone of both coasts' uplands are dark, the limestone and dolomite between the
@@ -79,7 +80,7 @@ export function asphaltLevel({state=0,name='',light=null,pave=null,rural=false})
   return clamp(level,since!=null && since<.3?.02:.2,.88);
 }
 /** What a level gives back of the light (render/ground-materials.js has the same line). */
-export const asphaltTone=level=>.045+.32*level**1.3;
+export const asphaltTone=level=>measured('road')?ASPHALT[0]+ASPHALT[1]*level:.045+.32*level**1.3;
 
 /** How a street has broken up (the lane sheet draws it, render/lane-sheet.js): not at all to speak of, a crack here and there, everywhere and
  *  left open, everywhere and filled with tar. */
