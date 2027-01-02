@@ -31,7 +31,7 @@ function waveTexture() {
   for (let o=0;o<h.length;o++) {rms+=sx[o]*sx[o]+sz[o]*sz[o];top+=h[o]*h[o];}
   rms=Math.sqrt(rms/h.length/2);top=Math.sqrt(top/h.length);
   const data=new Uint8Array(SIZE*SIZE*4),byte=v=>Math.max(0,Math.min(255,Math.round(127.5+v*127.5)));
-  for (let o=0;o<h.length;o++) {data[o*4]=byte(sx[o]/rms/3.2);data[o*4+1]=byte(sz[o]/rms/3.2);data[o*4+2]=byte(h[o]/top/3);data[o*4+3]=255;}
+  for (let o=0;o<h.length;o++) {data[o*4]=byte(sx[o]/rms/3.2);data[o*4+1]=byte(sz[o]/rms/3.2);data[o*4+2]=byte(h[o]/top/3);data[o*4+3]=Math.floor(random()*256);} // (alpha: chance alone, for wGrain)
   const t=new THREE.DataTexture(data,SIZE,SIZE);
   Object.assign(t,{wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping,minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:true,anisotropy:4});
   t.needsUpdate=true;
@@ -74,6 +74,8 @@ vec4 wT(vec2 uv,float scale){return textureLod(waves,uv,max(0.,wFine-log2(scale)
 vec2 wSlope;
 float wHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float wNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wHash(i),wHash(i+vec2(1,0)),f.x),mix(wHash(i+vec2(0,1)),wHash(i+vec2(1,1)),f.x),f.y);}
+// The same from a table, in one look instead of four sums: it comes round after 256 cells, so only for what moves or is small in the picture.
+float wGrain(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return textureLod(waves,(i+f+.5)/256.,0.).a;}
 vec2 wRot(vec2 p,float c,float s){return vec2(p.x*c-p.y*s,p.x*s+p.y*c);}
 // The footprint of a grazing pixel is long in just one direction. Keep its
 // short axis sharp, even in a conditional sample. Transform slopes back to
@@ -92,9 +94,9 @@ vec2 wCarried(vec2 p,float scale,vec2 flow,vec2 drift,vec2 turn){
 // Churned water, carried by the current: white torn along the stream, milky where air is in it, dark where it wells up. w: how much
 // it is churned. Returns how white, and how bright the white is. Of noise that never repeats; each scale settles to its mean with distance.
 vec2 wTorn(vec2 p,vec2 along,vec2 seen){
-  float w=wNoise(p*.7+3.)-.5,m=0.;
-  for (int i=-1;i<2;i++) m+=wNoise(wRot((p+along*float(i))*1.25+w*1.3,.8,.6));
-  return vec2(mix(.5,m/3.,seen.x),seen.y>0.?mix(.5,wNoise(wRot(p*4.3+vec2(w,-w)*3.,.6,-.8)),seen.y):.5);
+  float w=wGrain(p*.7+3.)-.5,m=0.;
+  for (int i=-1;i<2;i++) m+=wGrain(wRot((p+along*float(i))*1.25+w*1.3,.8,.6));
+  return vec2(mix(.5,m/3.,seen.x),seen.y>0.?mix(.5,wGrain(wRot(p*4.3+vec2(w,-w)*3.,.6,-.8)),seen.y):.5);
 }
 vec2 wChurn(vec2 p,vec2 flow,float w){
   float span=2.6,a=fract(time/span),b=fract(time/span+.5),px=exp2(wFine)/256.;
@@ -108,7 +110,7 @@ vec2 wChurn(vec2 p,vec2 flow,float w){
 float wClump(vec2 c,float v,float s,float u,float seen){
   if (seen<=0.) return .5;
   float i=floor(v),f=v-i;vec2 q=c*s+u;const vec2 k=vec2(.618034,.414214);
-  float a=wNoise(q+fract(i*k)*57.),b=wNoise(q+fract((i+1.)*k)*57.);
+  float a=wGrain(q+fract(i*k)*57.),b=wGrain(q+fract((i+1.)*k)*57.);
   return mix(.5,mix(a,b,b>a?smoothstep(0.,.34,f):f),seen);
 }
 float wPour=-1.,wMist=0.; // wPour: how much falling water hides, film and all; -1: this lies. wMist: how much of it its own spray hides
@@ -179,6 +181,9 @@ const WAVES=/* glsl */`
     vec2 q=p+vec2(1.8,3.2)*swell;
     vec2 s=vec2(0.);
     float near=1.-smoothstep(60.,190.,range),mid_=1.-smoothstep(130.,400.,range),big=1.-smoothstep(170.,640.,range);
+    #ifndef FAR_WATER
+    if (pours) near=mid_=big=0.; // (what falls has no ripples)
+    #endif
     #ifndef FAR_WATER
     if (near>0. && wIce<1.) {
       vec2 riff=q+wRot(swell,.28,-.96)*1.3;
@@ -280,7 +285,7 @@ const WAVES=/* glsl */`
         // Short drops: finer, and drawn out into threads, for there is no time to part. One or the other: a pace that changed along a fall would tear it.
         // A pixel that spans several clumps has their mean.
         #define POUR(s,t) (1.-smoothstep(.35,.9,max(wide*(s),pourLong*(t))))
-        float own=wNoise(c*1.3+9.)*1.6+wNoise(c*4.3+5.)*.9;
+        float own=wGrain(c*1.3+9.)*1.6+wGrain(c*4.3+5.)*.9;
         float broad=wClump(c,since*.12+own*.12,.11,5.,1.),strand=wClump(c,since*.3+own*.3,.5*fine,3.,POUR(.5*fine,.3)),lump=mix(late<1.?wClump(c,since*mix(3.6,2.4,small)+own*2.2,1.5*fine,11.,POUR(1.5*fine,3.6)):.5,late>0.?wClump(c,since*9.+own*2.2,1.1*fine,17.,POUR(1.1*fine,9.)):.5,late)+(late>0.?(wClump(c,since*3.+own*1.1,.42,29.,POUR(.42,3.))-.5)*.8*late:0.), // (faster, it breaks again, and goes in clouds of such clumps)
           tuft=wClump(c,since*mix(17.,7.5,small)+own*2.2,4.3*fine,23.,POUR(4.3*fine,17.)),hair=wClump(c,since*mix(46.,21.,small)+own*2.2,mix(14.,19.,small),37.,POUR(mix(14.,19.,small),46.));
         float sway=(strand-.5)*.9+(broad-.5)*.7;
@@ -294,7 +299,7 @@ const WAVES=/* glsl */`
         vec3 clear=mix(vec3(.028,.066,.052),vec3(.075,.145,.115),strand*.5+lump*.5);
         // Before the lowest fifth hangs a cloud of it, in billows that climb and sink.
         if (pours && last>1.5) {
-          float h=min(1.,tau/last),billow=wNoise(c*.055+vec2(time*.06,-time*.045))*.6+wNoise(c*.16+vec2(-time*.11,time*.09)+h*2.5)*.4;
+          float h=min(1.,tau/last),billow=wGrain(c*.055+vec2(time*.06,-time*.045))*.6+wGrain(c*.16+vec2(-time*.11,time*.09)+h*2.5)*.4;
           wMist=.92*smoothstep(1.5,2.9,last)*smoothstep(.66,.97,h*h+(billow-.5)*.5)*smoothstep(.1,.6,full);
         }
         float shows=max(there*mix(.74,.96,white),wMist);
