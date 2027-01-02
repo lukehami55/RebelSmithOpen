@@ -23,7 +23,9 @@ import {buildGallery} from './gallery.js';
 import {wharfWall} from './waterfront.js';
 import {touchesWall} from './public-wall.js';
 import {hallWall,marquee,bayHall} from './landmark-fronts.js';
-import {soleCounter} from './street-wall.js';
+import {soleCounter,soleBank} from './street-wall.js';
+import {bankFloor} from './bank-front.js';
+import {parapet} from './parapet.js';
 import {fireEscape,windowUnit} from './upstairs.js';
 import {cutFace,cornerPiece,roundCorner,openToCorner,cutTo,drawCorner,returnWall,onWalk,oldLook,shut} from './corner-shop.js';
 import {longCover,drawLongCover} from './long-cover.js';
@@ -90,7 +92,7 @@ function shopRow(p,e,edges,n) {
   const tenants=tenantsOn(p,walls[e.i] ?? e,walls,n*per),cuts=frontCuts(p,e,n);
   // A bay round the corner that holds the pin of a shop is that shop's.
   const other=end=>{const q=e.role==='front' && roundCorner(p,e,edges,end);return Boolean(q && busySide(p,q) && shopRow(p,q,edges,frontCount(p,q)).at(end?0:-1).shops.at(end?0:-1).t);};
-  const row=Array.from({length:n},(_,i)=>shopsOf(p,e,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i),
+  const row=Array.from({length:n},(_,i)=>shopsOf(p,e,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i),soleBank(p)?[]:
     [i===0 && cornerPiece(p,e,edges,0,cuts[1],other(0)),i===n-1 && cornerPiece(p,e,edges,1,cuts[n]-cuts[n-1],other(1))]));
   // Who has the building alone has one door in its front, in the middle where the map does not say, and windows beside it.
   const one=soleCounter(p),bays=one && row.flatMap(q=>q.shops);
@@ -324,8 +326,8 @@ function facade(sink,p,e,s0,s1,f,o) {
   // when a low single-storey shop has very little parapet to spare.
   const band=Math.min(.72,(top-head)*.42,f.look==='bracket'?top-head-1:Infinity),up=f.rise+(f.crest?.5+.06*w:0);
   // Shops: one or two to a front, each with its own door.
-  const {stair,shops}=o.unit,low=Math.min(y0,floor),old=oldLook(f),open=[];
-  if (!adobe && !o.gallery && !o.walk) for (const q of shops) if (!hall(p,e,q,o) && !touchesWall(p,e,q.s0+.42,q.s1-.42)) q.opening=(q.pieces ?? []).reduce((v,c)=>openToCorner(v,q.s0,q.s1,c),shopOpening(q,{seed,old}));
+  const {stair,shops}=o.unit,low=Math.min(y0,floor),old=oldLook(f),open=[],bank=!adobe && !o.gallery && !o.walk && soleBank(p);
+  if (!adobe && !bank && !o.gallery && !o.walk) for (const q of shops) if (!hall(p,e,q,o) && !touchesWall(p,e,q.s0+.42,q.s1-.42)) q.opening=(q.pieces ?? []).reduce((v,c)=>openToCorner(v,q.s0,q.s1,c),shopOpening(q,{seed,old}));
   // Who has the building alone has one shopfront in it, of one make and colour.
   if (soleCounter(p)) for (const q of shops) if (q.opening) q.opening.k=p.seed>>>0;
   // A bay beside the one door of a bank is a window.
@@ -341,7 +343,9 @@ function facade(sink,p,e,s0,s1,f,o) {
   }
   // The sign field ends under the first upstairs windows, or below the cornice of a one-storey front.
   const inset=/pier|stonefront|deco|bracket/.test(f.look)?.42:.08,signTop=Math.min(from-.12+(storeys<2?9:0),top-(f.look==='bracket'?1.05:.5));
-  for (const q of shops) {
+  let named=head;
+  if (bank) bankFloor(sink,p,e,shops,{y0,head,signTop,seed,old,trim:f.trim,wall:f.colour,sash:f.shop,inset,tenant:soleCounter(p)});
+  else for (const q of shops) {
     if (touchesWall(p,e,q.s0+.42,q.s1-.42)) continue;
     if (o.gallery && !q.t && !p.biz?.tenants?.some(t=>t.food || /store|shop|boutique|market/.test(t.place?.category))) {
       const h=Math.min(3.4,o.gallery.y-y0-.65);
@@ -379,6 +383,7 @@ function facade(sink,p,e,s0,s1,f,o) {
       // The name of a business that has the whole front stands over the middle of it.
       const all=shops.length>1 && soleCounter(p),c=(s0+s1)/2;
       const s=shopSign(sink,e.F,{s0:all?c-3.4:q.s0+inset,s1:all?c+3.4:q.s1-inset,...all && {mix:[40,40,75]},head,y1:signTop,y0,t:q.quiet?null:t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
+      named=Math.max(named,s.y+(s.cover==='awning'?.25:0));
       if (canopy && !o.long) canopyOver(sink,e,q.s0,q.s1,glass.bar!=null && glass.bar>y0+2.65?glass.bar+.04:Math.min(head-.02,y0+3.15),f,tile);
       if (q.t && !q.quiet && !recipeById(q.t.brand) && !canopy && (seed+Math.round(q.s0))%3===0) {
         const {field,ink}=signColours(q.t,q.opening.k),as=c=>'#'+c.map(v=>Math.round(255*Math.min(1,v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)).toString(16).padStart(2,'0')).join('');
@@ -390,6 +395,9 @@ function facade(sink,p,e,s0,s1,f,o) {
   const T=sink.buf('bldgTrim','all',false);
   if (/pier|stonefront|deco|bracket/.test(f.look)) for (const [s,cut] of [[s0+.2,0],[s1-.2,1]]) box(T,e.F,s-.22,s+.22,shops.some(q=>q.opening && q.pieces?.some(c=>c.end===cut && c.kind!=='pier'))?head+.05:y0,top-.75,0,f.look==='pier'?.14:.09,f.look==='deco'?mix(f.colour,f.trim,.6):scale(f.colour,f.code===WALL.brick?.93:1.04),STONE,'bd');
   upper(sink,e,s0,s1,f,{...o,from,contacts:p.contacts?.[e.i],lived:livedIn(p,f,o)});
+  // A wall with no windows in it over the shop carries something else.
+  const over=p.contacts?.[e.i];
+  if (o.rows<2 && !bank && !o.gallery && !o.walk && e.role!=='back' && !over?.length && !shaded(f,o,from,w)) parapet(sink,e,s0,s1,f,{y0:Math.max(from,named+.12),top,seed:(p.seed+Math.round(s0*16))>>>0,bays:shops.map(q=>[q.s0,q.s1])});
   crown(sink,e,s0,s1,f,{...o,up});
   if (adobe) vigas(sink,e,s0,s1,top-.9,f);
   if (adobe && storeys<3 && (p.f.seed>>3)%9<5 && !coveredAt(p,e,(s0+s1)/2)) portal(sink,e,s0,s1,y0,f,o);
@@ -467,6 +475,15 @@ function livedIn(p,f,{i,open,gallery,primary}) {
   const biome=p.f.region?.biome,u=(p.seed*31+i*47)%100;
   return {units:u%10<5 && !/^(california|northwest|hawaii|mountain)$/.test(biome),escape:primary!==false && open>2.5 && u<({northeast:45,midwest:9}[biome] ?? 0)};
 }
+// A storey from which on the upper wall is laid out as a high one, read off photographs (36 fronts of known height set it, 54 of other towns tested it), m.
+const TALL=3.9;
+/** What a storey fh high asks of its windows: a high one under arched or hooded heads has high windows, a plain one has a plain
+ * window and more wall. -> {h, head}: the height of the glass, and the head over it (a high old front has one, never a bare hole). */
+export function upperWindow(f,fh,{broad=false,gallery=false}={}) {
+  const adobe=f.look==='adobe',tall=fh>TALL,head=f.look==='bracket' && (f.lintel==='arch' || tall && f.lintel==='flat')?'arch':f.lintel==='stone'?'stone':null;
+  const old=adobe?1.2:broad?1.65:gallery?2.48:1.95;
+  return {h:Math.min(tall && head==='arch' && !broad?Math.max(old,Math.min(2.6,fh*.62)):old,fh-.75),head};
+}
 /** Windows above the shops. */
 function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,side=false,contacts,gallery,lived=null}) {
   const n=rows-1,y1=top-(f.look==='bracket'?1.25:1),H=y1-from,w=s1-s0,adobe=f.look==='adobe';
@@ -480,9 +497,12 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
   const broad=/pier|modern|plain|deco/.test(f.look) && f.wide && !side,pitch=side?3.1:broad?3.3:gallery?2.65:1.95,k=Math.max(1,Math.round((w-.9)/pitch)),step=(w-.9)/k,ww=broad?Math.min(2.5,step-.6):Math.min(gallery?1.27:1.05,step-.5);
   if (ww<.5) return;
   const N=sink.near('bldgTrim',FADE.trim);
+  const {h,head}=upperWindow(f,fh,{broad,gallery});
+  // On old fronts the first sill is at most 1.7 m over the shop (19 of 20 of 87).
+  const lift=Math.min(1.7,(fh-h)*.45);
   const frame=adobe?f.trim:mix(f.trim,[.3,.28,.25],luminance(f.trim)<.2?0:.15),sill={kind:'sill',colour:adobe?scale(f.colour,1.05):f.trim};
   for (let j=0;j<n;j++) for (let i=0;i<k;i++) {
-    const s=s0+.45+step*(i+.5),h=Math.min(adobe?1.2:broad?1.65:gallery?2.48:1.95,fh-.75),y=from+j*fh+(fh-h)*.45;
+    const s=s0+.45+step*(i+.5),y=from+j*fh+lift;
     if (h<.7) continue;
     if (contacts?.some(([a,b])=>s+ww/2>a && s-ww/2<b)) continue;
     if (grade && grade(s)>y-.3) continue;
@@ -490,23 +510,32 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
     casing(sink,e.F,s,y,ww,h,sill);
     if (lived?.units && !broad && (seed+i*13+j*29)%11<2) windowUnit(sink,e.F,{s,y,seed:seed+i+j});
     if (adobe) box(N,e.F,s-ww/2-.18,s+ww/2+.18,y+h+.02,y+h+.22,0,.04,f.trim,[FINISH.wood,FADE.trim],'b');
-    else if (f.lintel==='stone') box(N,e.F,s-ww/2-.14,s+ww/2+.14,y+h+.02,y+h+.26,0,.06,f.trim,[FINISH.concrete,FADE.trim],'b');
-    else if (f.lintel==='arch' && f.look==='bracket') {
+    else if (head==='stone') box(N,e.F,s-ww/2-.14,s+ww/2+.14,y+h+.02,y+h+.26,0,.06,f.trim,[FINISH.concrete,FADE.trim],'b');
+    else if (head==='arch') {
       // A segmental lintel with a projecting keystone. Fewer faces
       // than the two solid rectangular courses it replaces.
+      // Of the colour of the wall it would be seen only by the shadow of its keystone.
+      const hood=Math.abs(luminance(f.trim)-luminance(f.colour))<.12?scale(f.trim,.7):f.trim;
       const half=ww/2+.12,at=(t,dy)=>e.F(s+t*half,y+h+.02+dy+.17*(1-t*t),.085);
       for (let k=-2;k<2;k++) {
         const a=k/2,b=a+.5;
-        polygon(N,[at(a,0),at(b,0),at(b,.15),at(a,.15)],f.trim,null,[FINISH.paint,FADE.trim]);
+        polygon(N,[at(a,0),at(b,0),at(b,.15),at(a,.15)],hood,null,[FINISH.paint,FADE.trim]);
       }
-      box(N,e.F,s-.105,s+.105,y+h+.13,y+h+.39,0,.12,f.trim,[FINISH.paint,FADE.trim],'b');
+      box(N,e.F,s-.105,s+.105,y+h+.17,y+h+.39,0,.1,hood,[FINISH.paint,FADE.trim],'bd');
     }
   }
   if (lived?.escape && n>1 && k>2 && !broad && !contacts?.length) {
-    const h=Math.min(1.95,fh-.75),at=Math.min(k-2,seed%(k-1)),s=s0+.45+step*(at+1);
-    fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+(fh-h)*.45,foot:from-1.4,seed});
+    const at=Math.min(k-2,seed%(k-1)),s=s0+.45+step*(at+1);
+    fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+lift,foot:from-1.4,seed});
   }
   belt();
+  // High storeys leave much wall, and old masons laid a course in it: between two rows of windows, and over the highest one under the cornice.
+  if (side || adobe || fh<=TALL) return;
+  const course=(y,d)=>box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,y,y+.14,0,d,f.trim,STONE,'bd');
+  for (let j=1;j<n;j++) course(from+j*fh-.07,.06);
+  // One old wall in twenty has more than 3.5 m from its top windows to its edge: such a wall gets a course whatever its look.
+  const over=top-y1+fh-h-lift;
+  if (/bracket|pier|stonefront/.test(f.look) && over>2 || over>3.5) course(top-1.62,.07);
 }
 
 /** What ends the wall against the sky. */
