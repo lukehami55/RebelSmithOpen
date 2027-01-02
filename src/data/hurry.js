@@ -24,8 +24,8 @@ export function tooLate(bounds,began,{patience=6000,before=12,from=26,now=perfor
   const speed=Math.hypot(who.vx,who.vz),waited=now-began;
   if (waited<=patience || from && speed<=from) return false;
   const gap=gapToBox(who.x,who.z,bounds);
-  // Who stands still is on it or not; behind the loading screen it is waited for.
-  if (speed<REST) return gap<1 && !awaited(who);
+  // Who stands still is on it or not; behind the loading screen (quick, also before it is known which tiles are waited for) there is time.
+  if (speed<REST) return gap<1 && !who.quick;
   return etaOf(bounds,who)<before && (gap<speed*before || gap<NEXT && waited>LONG);
 }
 

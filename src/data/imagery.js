@@ -330,7 +330,7 @@ async function mapTile(z,x,y,signal) {
   });
 }
 
-const HURRY=5000; // ms the mosaic has where the photograph came too late: the player is at the door
+const HURRY=12000; // ms the mosaic has where the photograph came too late: one try, for the player is at the door
 /** Basemap mosaic of any window: RGBA bytes, north up. */
 export async function basemap(bounds,origin,size,zoom,signal) {
   const [west,south,east,north]=geoBounds(bounds,origin),n=2**zoom;
