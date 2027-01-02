@@ -5,6 +5,7 @@ import earcut from 'earcut';
 import {ringEdges,flatRoof,copingEdge,roofSpots,segmentDistance} from './flat.js';
 import {placement,emitRoof,wallPolygon,FADE} from './shell.js';
 import {polygonRoof,roofAlong} from './roof.js';
+import {raisedDecks,flatMeasured} from './massroof.js';
 import {pane,casing,dripTrim,OPEN,MUNTIN} from './openings.js';
 import {houseFloor,gradeAlong,neighbourClearance,roomBefore} from './site.js';
 import {lamp} from './house.js';
@@ -65,11 +66,19 @@ export function ringRise(p,roof,e,eave) {
   const rise=roofAlong(roof,p.reg.frame.local(...e.at(0)),p.reg.frame.local(...e.at(e.len)));
   return rise.some(q=>Math.max(q[2],q[3])>eave+.1)?rise.map(([a,b,y,z])=>[a*e.len,b*e.len,Math.max(eave,y),Math.max(eave,z)]):[];
 }
+const floorsOf=p=>Math.max(1,Math.round(p.massing.storeys)),storeyOf=(p,measured)=>p.obs?.good && p.obs.flat?Math.max(2.5,(measured-.05)/floorsOf(p)):p.kind==='rowhouse' || p.kind==='tripledecker'?2.95:STOREY;
+/** How far the walls of a flat-roofed home stand over its roof. */
+export const flatParapet=p=>p.kind==='rowhouse'?.45:p.kind==='tripledecker'?.25:.5;
+/** Top of those walls over the floor, the roof where the survey saw it: one rule for the kit that builds them and the one that sets things on the roof. */
+export function flatTop(p,floor) {
+  const measured=flatMeasured(p,floor);
+  return measured>2.6?measured+flatParapet(p):floorsOf(p)*storeyOf(p,measured)+.35;
+}
 /** mode: 'poly' (hip over any outline), 'flat' (parapet). */
 export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   const {reg,style,random,seed,district}=p,ring=reg.ring,slab=isSlab(tile.region),row=p.kind==='rowhouse',deck3=p.kind==='tripledecker';
-  const site=houseFloor(tile,ring,p.door,slab && !row,p.raise),floor=site.floor,storeys=Math.max(1,Math.round(p.massing.storeys)),storey=p.obs?.good && p.obs.flat?Math.max(2.5,(p.obs.eave-p.lift-.05)/Math.max(1,Math.round(p.massing.storeys))):row || deck3?2.95:STOREY;
-  const measured=p.obs?.good?p.obs.eave-p.lift:0,eaveRel=mode==='flat' && measured>2.6?measured+.3:storeys*storey+(mode==='flat'?.35:.02),base=site.lo-.5,edges=ringEdges(ring,p);
+  const site=houseFloor(tile,ring,p.door,slab && !row,p.raise),floor=site.floor,storeys=floorsOf(p),storey=storeyOf(p,mode==='flat'?flatMeasured(p,floor):p.obs?.good?p.obs.eave-p.lift:0);
+  const eaveRel=mode==='flat'?flatTop(p,floor):storeys*storey+.02,base=site.lo-.5,edges=ringEdges(ring,p);
   const {code,colour,rowTrim}=p.finish;
   const masonry=code===WALL.brick || code===WALL.stone || Boolean(p.finish.smooth),stucco=code===WALL.stucco,reveal=masonry?.11:stucco?.13:.055;
   const trim=masonry?'sill':stucco?'none':'board',trimColour=p.finish.smooth?scale(colour,1.12):masonry?[.5,.47,.42]:style.trim,old=p.built?.year<1946,flats=!row && !deck3 && old && masonry && mode==='flat',shared=rowOf(p);
@@ -81,10 +90,12 @@ export function buildRingHouse(sink,p,tile,ctx,mode='poly') {
   const onEdge=e=>p.door?segmentDistance(p.door.x,p.door.z,e.a,e.b):9;
   const front=edges.filter(e=>onEdge(e)<.05 && e.len>2).sort((a,b)=>b.len-a.len)[0] ?? edges.filter(e=>e.role==='front').sort((a,b)=>b.len-a.len)[0] ?? edges.slice().sort((a,b)=>b.len-a.len)[0];
   const G=p.ringGarage,garageOn=G && edges.find(e=>e.nx*G.dirX+e.nz*G.dirZ>.9 && segmentDistance(G.x,G.z,e.a,e.b)<.05);
-  const parapet=row?.45:deck3?.25:.5;
+  const parapet=flatParapet(p);
   if (mode==='flat') {
     const c=p.finish.roof.colour;
     flatRoof(sink,{ring,y:floor+eaveRel-parapet,parapet,thick:.22,code:p.finish.roof.code,colour:c,coping:stucco?mix(colour,[.5,.45,.4],.15):rgb('#57524b'),seed,frame:reg.frame,inner:scale(colour,.85)});
+    // An upper floor over part of it, a roof room.
+    if (!p.b.part) raisedDecks(sink,p,{y0:floor+eaveRel-parapet,code,colour,roof:p.finish.roof,facade:{floorH:2.95,bay:3.2,style:code===WALL.brick?16:0},home:true});
     for (const q of roofSpots(ring,reg.frame,random,{count:3,margin:1.6})) {const [x,z]=reg.frame.world(q.u,q.v);sink.instance('bldgPipe',x,floor+eaveRel-parapet,z,0,1.2,1.6,1.2);}
   }
   for (const e of edges) {

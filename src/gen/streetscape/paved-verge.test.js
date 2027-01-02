@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {extent} from '../../data/geography.js';
 import {planWalks} from './walks.js';
-import {stripJoints} from './kerb-strip.js';
+import {stripJoints,pavedStations} from './kerb-strip.js';
 
 // One street along x with its kerb 5 m out, a walk 9 m out and a building whose wall begins `back` metres behind the walk's far edge.
 function strip(kind,{density=3,back=5,curbed=true,rural=false}={}) {
@@ -63,6 +63,14 @@ test('paving and turf meet without a hole, and a crown or a car makes no bed',()
   assert.ok(half.verges.some(p=>Math.abs(Math.min(...p.map(q=>q[0]))-end)<1e-6));
   assert.ok(Math.abs(end-4)<4,`ends at ${end}`);
   assert.equal(whole.pavedVerges.length,1);
+});
+test('a few metres of bare strip between two paved pieces are paved as well, a green bed or a longer stretch is not',()=>{
+  // Stations 2 m apart: shops, then `gap` of them where nothing says what the strip is, then shops again.
+  const between=(gap,green)=>pavedStations(picture(green),Array.from({length:20+gap},(_,i)=>({a:[i*2,0],b:[i*2,4],dense:i<10 || i>=10+gap,asked:false}))).every(Boolean);
+  assert.ok(between(4,lawnBehind));
+  assert.ok(!between(4,(x,z)=>x>18 && x<30),'a bed');
+  assert.ok(!between(9,lawnBehind),'a yard');
+  assert.ok(!pavedStations(picture(lawnBehind),Array.from({length:12},(_,i)=>({a:[i*2,0],b:[i*2,4],dense:i<8,asked:false})))[9],'not past the last shop');
 });
 test('a walk that runs under a building is beside it',()=>{
   assert.ok(along([['office',0,-3]],lawnBehind).pavedVerges.length>0);

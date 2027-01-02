@@ -23,6 +23,7 @@ import {courtPrisms} from './parts-roof.js';
 import {fillShops} from './shop-trades.js';
 import {bodyWall,massesOf} from './bodyform.js';
 import {paved,secondFront} from './corner-shop.js';
+import {marquee,theatreName} from './landmark-fronts.js';
 
 export function baseGround(p,tile,plan) {
   const parent=p.b.part?plan?.byId.get(p.b.parentId):null;
@@ -56,13 +57,15 @@ export function buildHighrise(sink,p,tile,plan,ctx) {
   const {baseCode,baseColour}=s,roof=s.roof.colour;
   if (pitch) emitPitch(sink,p,floor,pitch,{style:pitchStyle(p),code:s.style===3?WALL.panel:code,colour:s.style===3?scale(s.colour,.6):s.colour,seed});
   else flatRoof(sink,{ring,holes:p.b.holes ?? [],y:roofY,parapet,code:s.roof.code,colour:roof,coping:scale(s.colour,.55),seed,frame:reg.frame,inner:scale(s.colour,.75),wings:p.wings,thick:Math.min(.35,Math.sqrt(A)*.04)});
-  const front=mainFront(edges),shut=[],name=ownName(p),brand=p.brand?recipeById(p.brand):null;
+  const hall=p.b.part || p.campus?'':theatreName(p);
+  let name=ownName(p);
+  const front=mainFront(edges),shut=[],brand=p.brand?recipeById(p.brand):null;
   const crown=crownOf(p,height,fh,ground);
   let door=null;
   for (const e of edges) {
     const cut=crown;
     if (ground) wallQuad(sink,e,0,e.len,g.lo-.6,y0,WALL.concrete,rgb('#8a867f'),seed,{top,floor:y0});
-    if (podium) {const r=streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main:e===front,tile,top});if (e===front && r) {door=r.door;shut.push(...r.shut);}}
+    if (podium) {const r=streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main:e===front,tile,top,hall});if (e===front && r) {door=r.door;shut.push(...r.shut);if (r.named) name='';}}
     if (ground && lowOffice && !podium && e===front && bodyTop-y0>=3.15) {
       streetLevel({sink,p,e,y0,podium:bodyTop-y0,baseCode,baseColour,random,seed,s,main:true,tile,top});
     } else {
@@ -178,7 +181,7 @@ function cityShops({p,e,use,main,quiet,shopWing,held,podium,seed,n,w,mid,tile,y0
 }
 
 // Lobby, shopfronts and service doors at the sidewalk.
-function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,tile,top}) {
+function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,tile,top,hall=''}) {
   const wall=(a,b,y,z)=>wallQuad(sink,e,a,b,y,z,baseCode,baseColour,seed,{top,floor:y0}),[mx,mz]=e.at(e.len/2,3);
   if (e.len<3.5 || tile.surfaceAt?.(mx,mz)==='building') {wall(0,e.len,y0,y0+podium);return;}
   const head=podium-.95,second=secondFront(p,e,tile),quiet=e.role==='rear' && !second,n=Math.max(1,Math.round(e.len/(s.residential?5.2:4.6))),w=e.len/n;
@@ -230,7 +233,14 @@ function streetLevel({sink,p,e,y0,podium,baseCode,baseColour,random,seed,s,main,
     }
     if (main && i===mid) {
       pane(sink,e.F,c,y0+.02,Math.min(3.6,gw),head,OPEN.entrance,s.frame,seed,.35);
-      const publicEntry=use==='hotel' || use==='medical';
+      const publicEntry=use==='hotel' || use==='medical',reach=[2.6,2,1.5].find(d=>paved(tile,e,c,d));
+      if (hall && reach && !coveredAt(p,e,c)) {
+        const half=Math.min(c-.2,e.len-c-.2,4.4);
+        marquee(sink,p,e,{s:c,w:half,y:y0+3.1,depth:reach,top,name:hall,seed});
+        out.named=true;
+        out.shut.push([c-half,c+half,y0+3,y0+4.5]);
+        continue;
+      }
       const cw=Math.min(c,e.len-c,publicEntry?5.4:Math.min(3,gw*.75)),cy=y0+Math.min(3.3,head+.1);
       const clear=d=>!tile.surfaceAt || [-1,0,1].every(k=>
         !/road|building|water|driveway|parking/.test(tile.surfaceAt(...e.at(c+k*cw,d))));

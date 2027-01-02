@@ -2,6 +2,7 @@
 // contact intervals from the block survey and evaluate access per edge.
 import {overlaps} from '../../data/geography.js';
 import {ringEdges} from './flat.js';
+import {theatreName} from './landmark-fronts.js';
 
 export const touchesWall=(p,e,a,b)=>p.contacts?.[e.i]?.some(([lo,hi])=>a<hi-.04 && b>lo+.04);
 
@@ -9,6 +10,8 @@ export function venueOf(p) {
   if (p.b.area<260 || p.parts || p.b.parts?.length) return false;
   const venue=/^(theatre|theater|cinema|theatre_venue|movie_theater|performing_arts_theater)$/;
   if (venue.test(p.b.kind)) return true;
+  // One that has the name and the size of a hall, and no row of shops in it.
+  if (p.b.kind==='entertainment' && theatreName(p) && !(p.biz?.tenants?.length>1)) return true;
   return /^(entertainment|commercial|civic|public|building|yes|)$/.test(p.b.kind) &&
     /\b(theat(?:er|re)|cinema|playhouse|auditorium)\b/i.test(p.b.name) &&
     !!p.biz?.tenants?.some(t=>venue.test(t.place?.category) && t.place.confidence>=.65);

@@ -59,6 +59,7 @@ import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoo
 import {ringEdges} from './flat.js';
 import {churchEnd,naveEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
+import {freeBlock} from './mainstreet-style.js';
 import {goesRound} from './corner-shop.js';
 import {shopSide} from './street-wall.js';
 import {readPublicWalls} from './public-wall.js';
@@ -214,7 +215,7 @@ export function planBuildings(tile) {
     if (r.obs) {
       // A flat roof is as high as its main deck; what stands on it is added as pieces.
       const deck=r.obs.levels?.find(l=>l.area>b.area*.18);
-      r.f.height=mappedOr(b,r.obs.ridge,deck?deck.y+.5:r.obs.flat?r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5));r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good};
+      r.f.height=mappedOr(b,r.obs.ridge,deck?deck.y+.5:r.obs.flat?r.obs.good && b.area<110?r.obs.eave+.5:r.obs.ridge:r.obs.eave+Math.min(r.obs.ridge-r.obs.eave,b.area<480?9:4.5));r.f.seen={eave:r.obs.eave,ridge:r.obs.ridge,flat:r.obs.flat,good:r.obs.good,deck:deck?.area>b.area*.5?deck.y+.5:0};
       // Storeys counted on a mast or a spire are worthless (far more than any roof here could hold); a mapped count the roof only
       // undershoots (an older or lower survey part, a parapet missed) is kept: num_floors outranks a LiDAR guess at storeys.
       if (r.f.levels && r.f.levels*3.3>r.obs.ridge*2.5+3) r.f.levels=0;
@@ -932,6 +933,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
     else if (kind==='strip' || kind==='retail') rowDoors.push(p);
     else if (kind==='mainstreet') {
       readPublicWalls(p,r.face,paths);
+      freeBlock(p);
       if (!p.auditorium) p.door=mainstreetDoor(p,paths);
     }
     else if (kind==='apartment') p.door=apartmentDoor(p,paths) ?? p.door;

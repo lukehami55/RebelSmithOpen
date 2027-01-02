@@ -3,6 +3,7 @@
 // park next door or the shade of the trees says of a single building. Pure: records with their faces in, shares and kinds out.
 import {recipeById} from '../brands/catalogue.js';
 import {premisesTrade} from './premises.js';
+import {floorHeight,floorsIn} from './floors.js';
 
 const HALF=60,CELL=50;
 /** Outlines this near are drawn of walls that touch, m. */
@@ -12,6 +13,9 @@ const CONVERTS=/^(house|rowhouse|townhouse|tripledecker|apartment|civic|pad|reta
 const OWN_USE=/^(house|detached|bungalow|cabin|villa|farm|static_caravan|church|cathedral|chapel|mosque|synagogue|temple|religious|school|university|college|kindergarten|education|hospital|government|public|civic|post_office|courthouse|townhall|fire_station|museum|library|stadium|grandstand|parking|garage|garages|carport|shed|shelter|pavilion|kiosk|hut|roof|canopy|hangar|barn|silo|storage_tank|dormitory|transportation|train_station|bus_station|station|terminal|industrial|warehouse|factory)$/;
 const HOMES=/^(semidetached_house|semi|terrace|duplex|residential)$/;
 const HOUSES=/^(house|rowhouse|townhouse|tripledecker|apartment|midrise)$/;
+const HALL=/\b(theat(?:er|re)|cinema|playhouse)\b/i;
+/** A theatre or cinema by its own name, and large, long and high enough to have a hall in it. A height nobody knows is not enough. */
+export const isHall=(name,area,long,height)=>HALL.test(name ?? '') && area>=330 && area<=2600 && long>=26 && height>=6.6 && height<=30;
 /** Shops for certain, or a counter in something that is no home. */
 const trades=r=>r.kind==='mainstreet' || !/^(church|school)$/.test(r.kind) && r.face.trade>=(r.kind==='house'?.75:.45);
 
@@ -110,18 +114,27 @@ export function ownHouse(r) {
   const chain=t.brand?recipeById(t.brand):null;
   return Boolean(premisesTrade(q) || q.confidence>=.75 && (CARE.test(q.category ?? '') || chain?.match && chain.food));
 }
+/** The bank, clinic or post office that is the only business known in a building of a row, or null: it has the whole front, with one door. */
+export function soleCounter(p) {
+  const T=p.biz?.tenants ?? [],q=T.length===1 && T[0].place;
+  return q && p.b.area<=1200 && (premisesTrade(q)?.type==='bank' || q.confidence>=.75 && CARE.test(q.category ?? ''))?T[0]:null;
+}
 /** The side on which a building that was taken for something else belongs to the shops of its street, or -1. */
 export function wallFront(r) {
   const {f,face:F}=r;
   if (!F || !CONVERTS.test(r.kind) || r.b.part || r.campus || r.worship || r.wharf || r.storage || r.salesOffice || r.biz?.fuel || OWN_USE.test(f.kind)) return -1;
   if (f.area<60 || f.area>(r.kind==='strip'?2600:4200) || f.parts && f.area>1500 || f.year>1975) return -1;
   if ((f.levels || Math.round((f.height || 0)/3.7))>5) return -1;
-  const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null,sure=F.trade>=.75;
+  // A theatre belongs to its street as a shop does, whatever roof its hall has.
+  const brand=r.biz?.anchor?.brand?recipeById(r.biz.anchor.brand):null,hall=isHall(r.b.name,f.area,f.len,f.height),sure=F.trade>=.75 || hall;
   // A lane to a window, or bays, need room beside the building.
   if (brand && (brand.fuel || (brand.drive || brand.bays) && f.near.gap>3)) return -1;
   // A chain looks like itself, in a row as on its own lot; and what touches no neighbour is left what it was taken for alone: of the buildings judged
-  // by eye nearly every one wrongly made a shop of the row stood free.
-  if (brand?.match || ownHouse(r) || !(F.run>1 || f.near.gap<=TOUCH)) return -1;
+  // by eye nearly every one wrongly made a shop of the row stood free. A theatre
+  // is known by its name and its size, and often has a lane beside it.
+  if (brand?.match || ownHouse(r) || !(hall || F.run>1 || f.near.gap<=TOUCH)) return -1;
+  // A large or high block that shares no wall is no shop of the row because one stands close by: something must be sold there for certain.
+  if (!sure && F.run<2 && (f.area>900 || (f.levels || floorsIn(f.height || 0,floorHeight('mainstreet')))>2)) return -1;
   // A home among shops stays a home: under a pitched roof, in a zone of homes, or by itself with nothing known to be sold there.
   if (!sure && (f.zone.residential || HOMES.test(f.kind) || f.seen?.good && !f.seen.flat || F.trade<.3 && f.near.gap>4)) return -1;
   // Among homes the wall alone says little: a terrace stands at the walk as shops do, wall to wall. There must be a counter in it, or it is one flat
