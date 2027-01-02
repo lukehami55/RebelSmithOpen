@@ -512,12 +512,14 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
     else if (head==='arch') {
       // A segmental lintel with a projecting keystone. Fewer faces
       // than the two solid rectangular courses it replaces.
+      // Of the colour of the wall it would be seen only by the shadow of its keystone.
+      const hood=Math.abs(luminance(f.trim)-luminance(f.colour))<.12?scale(f.trim,.7):f.trim;
       const half=ww/2+.12,at=(t,dy)=>e.F(s+t*half,y+h+.02+dy+.17*(1-t*t),.085);
       for (let k=-2;k<2;k++) {
         const a=k/2,b=a+.5;
-        polygon(N,[at(a,0),at(b,0),at(b,.15),at(a,.15)],f.trim,null,[FINISH.paint,FADE.trim]);
+        polygon(N,[at(a,0),at(b,0),at(b,.15),at(a,.15)],hood,null,[FINISH.paint,FADE.trim]);
       }
-      box(N,e.F,s-.105,s+.105,y+h+.13,y+h+.39,0,.12,f.trim,[FINISH.paint,FADE.trim],'b');
+      box(N,e.F,s-.105,s+.105,y+h+.13,y+h+.39,0,.12,hood,[FINISH.paint,FADE.trim],'b');
     }
   }
   if (lived?.escape && n>1 && k>2 && !broad && !contacts?.length) {
