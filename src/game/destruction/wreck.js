@@ -90,7 +90,21 @@ function createSolid() {
   return o;
 }
 
-export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{}}) {
+/** The plainest look of a piece: its shape and its colours, without what its own material makes of them. Shares the shape's numbers. */
+export function simple(g,tint=new THREE.Color(1,1,1)) {
+  const out=new THREE.BufferGeometry(),own=g.attributes.color,n=g.attributes.position.count;
+  for (const k of ['position','normal','aPiece']) if (g.attributes[k]) out.setAttribute(k,g.attributes[k]);
+  if (own?.itemSize===3) out.setAttribute('color',own);
+  else {
+    const c=new Uint8Array(n*3),t=tint.toArray().map(v=>Math.round(Math.min(1,v)*(own?255:150)));
+    for (let i=0;i<n;i++) for (let k=0;k<3;k++) c[i*3+k]=own?own.array[i*own.itemSize+k]*(own.normalized?1:255):t[k];
+    out.setAttribute('color',new THREE.BufferAttribute(c,3,true));
+  }
+  out.boundingBox=g.boundingBox;out.boundingSphere=g.boundingSphere;
+  return out;
+}
+/** isReady(mesh): is its program linked (render/prepare.js)? ask([meshes]): they are wanted now. Without these every look is linked before play. */
+export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{},isReady=null,ask=()=>{}}) {
   const uDustMap=noise ?? {value:null},stills=new Map();
   const uClock={value:0},group=new THREE.Group(),handles=new Set(),baking=[],pages=new Set();
   let job=null,broad=Infinity; // broad: pieces longer than twice this lie all but flat (a game may ask; none does by default)
@@ -343,12 +357,12 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     for (let k=0;k<total;k++) data[(at+k)*EACH*4+3]+=late;
     record.end+=late;
     texture.needsUpdate=true;
-    for (const m of meshes) parent.add(m);
+    for (const m of meshes) {parent.add(m);if (m.userData.base!==ruin) cover(m,ruin,page,parent);}
     const handle={meshes,count:total,at,page,baked:false,owner,aloft:record.aloft, // aloft: what lies on a floor of its owner, and falls again when that goes (dropIn)
       until:record.end+.8,done:false,box:record.box.clone().expandByScalar(3),vertices:meshes.reduce((s,m)=>s+m.geometry.attributes.position.count,0),centre:record.box.getCenter(new THREE.Vector3()),
       remove() {
         if (handle.gone) return;
-        for (const m of meshes) {m.parent?.remove(m);m.geometry.dispose();}
+        for (const m of meshes) {bare(m);m.parent?.remove(m);m.geometry.dispose();}
         meshes.length=0;
         if (!handle.baked) release(handle);
         handles.delete(handle);handle.gone=true;
@@ -364,6 +378,21 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     handles.add(handle);
     onDirty(handle.box);
     return handle;
+  }
+  // A piece whose own look is not linked yet is drawn in the plainest one, which always is, and its own is asked for at once: nothing that
+  // flies waits for the driver, and nothing is missing.
+  const covered=new Map(); // mesh -> what is drawn in its place
+  function cover(mesh,ruin,page,parent) {
+    if (!isReady || isReady(mesh)) return;
+    const over=new THREE.Mesh(simple(mesh.geometry,mesh.userData.base.color),variant(ruin,page));
+    Object.assign(over,{castShadow:mesh.castShadow,receiveShadow:true,matrixAutoUpdate:false,customDepthMaterial:mesh.customDepthMaterial,name:mesh.name+', plain'});
+    over.matrix.copy(mesh.matrix);
+    mesh.visible=false;covered.set(mesh,over);parent.add(over);ask([mesh]);
+  }
+  function bare(mesh) {
+    const over=covered.get(mesh);
+    if (!over) return;
+    covered.delete(mesh);over.parent?.remove(over);over.geometry.dispose();mesh.visible=true;
   }
   const waiting=[],V2=new THREE.Vector3(),Q2=new THREE.Quaternion();
   /**
@@ -609,10 +638,11 @@ export function createWreck(scene,{renderer,camera,heap,noise=null,onDirty=()=>{
     handles,
     update(dt) {
       uClock.value+=dt;
+      for (const [mesh,over] of covered) {over.astir=mesh.astir;over.geometry.boundingSphere=mesh.geometry.boundingSphere;if (isReady(mesh)) bare(mesh);}
       heap.update(uClock.value);
       for (const h of handles) if (!h.done && uClock.value>h.until) {h.done=true;onDirty(h.box);if (!h.aloft.length) baking.push(h);} // over a floor it stays as it is: it may fall again
       for (let k=waiting.length-1;k>=0;k--) if (uClock.value>waiting[k].at) waiting.splice(k,1)[0].f();
-      if (baking.length && uClock.value>baking[0].until+SETTLE-.7) { // at rest it has all its dust
+      if (baking.length && uClock.value>baking[0].until+SETTLE-.7 && !baking[0].meshes.some(m=>covered.has(m))) { // at rest it has all its dust
         job??=bake(baking[0]);
         const end=performance.now()+3;
         while (performance.now()<end) if (baking[0].gone || job.next().done) {baking.shift();job=null;break;}

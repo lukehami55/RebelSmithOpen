@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,framed,linkedOf,withoutUnlinked} from './prepare.js';
+import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,framed,linkedOf,withoutUnlinked,mayDraw,readyToDraw} from './prepare.js';
 
 test('while loading, no more programs are linked at a time than asked for, each is questioned once it is linked, and all get made',()=>{
   const programs=[],scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),made=new Set();
@@ -175,4 +175,84 @@ test('while others are still being linked it is told what can be drawn already: 
   caster.material=new THREE.MeshPhongMaterial({name:'new'});prepare([scene]);
   assert.ok(!linkedOf(caster) && linkedOf(plain));
   assert.ok(!linkedOf(new THREE.Mesh()));
+});
+
+/** A stage whose programs are linked when told: one for each name. */
+function stage() {
+  const programs=[],of=new Map(),byName=new Map(),order=[];
+  const begin=name=>{if (!byName.has(name)) {const p={program:{},name,linked:false,asked:0,isReady() {return this.linked;},getUniforms() {assert.ok(this.linked,name+' is asked before it is linked');this.asked++;},getAttributes() {}};byName.set(name,p);programs.push(p);if (name.includes('-')) order.push(name);}return byName.get(name);};
+  const compile=root=>root.traverse(o=>{of.set(o.material,{currentProgram:begin(o.material.name || 'shade')});});
+  const gl={SIGNALED:1,SYNC_STATUS:2,SYNC_GPU_COMMANDS_COMPLETE:3,fenceSync:()=>({}),deleteSync() {},flush() {},getSyncParameter:()=>1};
+  const renderer={info:{programs},properties:{get:m=>of.get(m) ?? {}},getContext:()=>gl,getRenderTarget:()=>null,setRenderTarget() {},compile};
+  const scene=new THREE.Scene(),hidden=new THREE.Group();hidden.visible=false;scene.add(hidden);
+  let serial=0;
+  return {programs,order,scene,view:{renderer,compileOnly:compile},link(...names) {for (const p of programs) if (!names.length || names.includes(p.name)) p.linked=true;},
+    add(name,{late=false,attribute=null}={}) {
+      const g=new THREE.BoxGeometry(),m=new THREE.MeshPhongMaterial({name}),o=new THREE.Mesh(g,m),key=name+'#'+serial;
+      if (attribute) g.setAttribute(attribute,new THREE.BufferAttribute(new Float32Array(72),3));
+      m.customProgramCacheKey=()=>'stage '+name;m.userData.key=key;serial++;
+      (late?hidden:scene).add(o);if (late) prepare([o],true,true);
+      return o;
+    }};
+}
+
+test('what the place does not show yet is not waited for, and nobody draws it before it is linked; with nothing else to do it is linked while the place is made',()=>{
+  const s=stage(),seen=s.add('seen-1'),rest=['rest-1','rest-2'].map(name=>s.add(name,{late:true}));
+  prepareWith(s.view,s.scene,new THREE.PerspectiveCamera(),()=>0);
+  for (let k=0;k<5;k++) {prepareLoading(4,1e9,400000+k);s.link();}
+  assert.deepEqual(s.order,['seen-1'],'the place stands: nothing more is begun');
+  assert.equal(prepareLoading(4,1e9,400010),0);
+  assert.deepEqual([seen,...rest].map(mayDraw),[true,false,false]);
+  // Made before: one at a time of them, and still nothing is waited for.
+  assert.equal(prepareLoading(4,1e9,400020,true),0);
+  assert.deepEqual(s.order,['seen-1','rest-1']);
+  assert.equal(prepareLoading(4,1e9,400021,true),0);assert.equal(s.order.length,2);
+  assert.equal(mayDraw(rest[0]),false);
+  s.link();prepareLoading(4,1e9,400022,true);
+  assert.ok(mayDraw(rest[0]) && !mayDraw(rest[1]));
+  // Something in the place needs the one that is under way: that is waited for.
+  const now=s.add('rest-2',{attribute:'extra'});prepare([now]);
+  assert.equal(prepareLoading(4,1e9,400030),1);
+  s.link();assert.equal(prepareLoading(4,1e9,400031),0);assert.ok(linkedOf(now));
+  // A driver that has to make its programs is not given any to spare.
+  for (let k=0;k<5;k++) {s.add('hard-'+k);prepare([s.scene]);prepareLoading(4,1e9,410000+k*5000);prepareLoading(4,1e9,410016+k*5000);s.link();prepareLoading(4,1e9,412000+k*5000);}
+  const n=s.order.length;const spare=s.add('rest-3',{late:true});
+  for (let k=0;k<4;k++) prepareLoading(4,1e9,440000+k,true);
+  assert.equal(s.order.length,n);spare.removeFromParent();
+});
+
+test('in play the slow lane goes one at a time and rests, what something waits for goes first, two at a time; each is drawn once as a speck',()=>{
+  const s=stage(),late=['lane-1','lane-2','lane-3','lane-4','lane-5'].map(name=>s.add(name,{late:true}));
+  let pace=0,now=500000;
+  prepareWith(s.view,s.scene,new THREE.PerspectiveCamera(),()=>pace);
+  for (let k=0;k<3;k++) prepareLoading(4,1e9,now++);
+  const frame=(ms=16)=>{prepareTick(now+=ms);const n=s.scene.children.filter(o=>o.name==='debut').length;s.scene.onAfterRender();return n;};
+  for (let k=0;k<5;k++) frame();
+  assert.deepEqual(s.order,[],'not now');
+  pace=.5;frame();
+  assert.deepEqual(s.order,['lane-1']);
+  for (let k=0;k<10;k++) frame(100);
+  assert.equal(s.order.length,1,'one at a time');assert.equal(readyToDraw(late[0]),false);
+  s.link();let specks=0;
+  for (let k=0;k<4;k++) specks+=frame();
+  assert.equal(specks,1);assert.ok(readyToDraw(late[0]));
+  assert.equal(s.order.length,1,'it rests');
+  frame(600);assert.equal(s.order.length,2);
+  // A weapon is out, a piece flies: at once, whatever the pace.
+  pace=0;prepare.hurry([late[3]]);prepare.hurry([late[4]],true);
+  frame();frame();
+  assert.deepEqual(s.order.slice(2),['lane-5']);
+  s.link('lane-2');frame();assert.equal(s.order.length,4);
+  frame();assert.equal(s.order.length,4,'no more than two');
+  assert.equal(readyToDraw(late[4]),false);
+  // Another thing of the same look, never handed over, is ready when that is.
+  const like=new THREE.Mesh(late[4].geometry,late[4].material.clone());like.material.customProgramCacheKey=late[4].material.customProgramCacheKey;
+  assert.equal(readyToDraw(like),false);
+  s.link();for (let k=0;k<4;k++) frame();
+  assert.ok(readyToDraw(late[4]) && readyToDraw(like));
+  assert.equal(readyToDraw(late[2]),false);
+  // Back to a loading place: what is hurried then is waited for.
+  prepareLoading(4,1e9,now+=16);prepare.hurry([late[2]]);
+  assert.equal(prepareLoading(4,1e9,now+=16),1);assert.equal(s.order.at(-1),'lane-3');
+  s.link();assert.equal(prepareLoading(4,1e9,now+=16),0);
 });

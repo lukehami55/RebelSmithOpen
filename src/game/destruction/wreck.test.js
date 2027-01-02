@@ -179,3 +179,26 @@ test('the stand-ins drawn before play have the numbers the fallen pieces will ha
   for (const m of h.meshes) {assert.ok(made.has(kind(m)),kind(m));assert.ok(!m.geometry.attributes.aPiece);}
   assert.equal(PLAIN.length,3);
 });
+test('a piece whose own look is not linked yet is drawn plain in its place, its own is asked for at once, and it is not laid down for good before that',()=>{
+  const linked=new Set(),asked=[],scene=new THREE.Scene(),base=new THREE.MeshStandardMaterial({color:0x808080}),ruin=new THREE.MeshStandardMaterial({vertexColors:true}),
+    wreck=createWreck(scene,{heap:createHeap(),isReady:m=>linked.has(m),ask:some=>asked.push(...some)});
+  const wall={material:'bldgWall',stride:6,layout:[{name:'position',size:3,type:Float32Array},{name:'normal',size:3,normalized:true,type:Int8Array}],count:6,data:new Float32Array([0,0,0,0,0,127, 4,0,0,0,0,127, 4,3,0,0,0,127, 0,0,0,0,0,127, 4,3,0,0,0,127, 0,3,0,0,0,127])};
+  const blow=()=>wreck.add(panels([wall],{cell:1.5,seed:4}),{materialFor:()=>base,ruin,ground:()=>0,random:rng(3),extra:2,where:()=>[2,1,0],move:c=>({x:c.c[0],z:c.c[2]+1,start:0,vy:0,spin:0})});
+  const h=blow(),own=h.meshes.find(m=>m.userData.base===base),shown=()=>wreck.group.children.filter(m=>m.visible),plain=()=>shown().find(m=>/plain/.test(m.name));
+  assert.ok(!own.visible && plain());
+  assert.deepEqual(asked,[own],'the stuff of ruins is always linked');
+  const g=plain().geometry;
+  assert.equal(g.attributes.position,own.geometry.attributes.position);assert.equal(g.attributes.aPiece,own.geometry.attributes.aPiece);
+  assert.deepEqual([g.attributes.color.itemSize,g.attributes.color.normalized,g.attributes.color.count],[3,true,own.geometry.attributes.position.count]);
+  assert.ok(g.attributes.color.array.every(v=>v>20 && v<120));
+  assert.equal(plain().customDepthMaterial,own.customDepthMaterial);
+  for (let i=0;i<100;i++) wreck.update(1);
+  assert.ok(!h.baked && plain(),'it waits');
+  linked.add(own);wreck.update(.1);
+  assert.ok(own.visible && !plain());
+  for (let i=0;i<100 && !h.baked;i++) wreck.update(1);
+  assert.ok(h.baked);
+  // One that goes before its look has come leaves nothing behind.
+  const k=blow();assert.ok(plain());k.remove();assert.ok(!plain());
+  wreck.dispose();base.dispose();ruin.dispose();
+});
