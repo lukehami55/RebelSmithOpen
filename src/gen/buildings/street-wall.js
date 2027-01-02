@@ -119,6 +119,8 @@ export function soleCounter(p) {
   const T=p.biz?.tenants ?? [],q=T.length===1 && T[0].place;
   return q && p.b.area<=1200 && (premisesTrade(q)?.type==='bank' || q.confidence>=.75 && CARE.test(q.category ?? ''))?T[0]:null;
 }
+/** Whether that one is a bank: its street floor is a wall with openings, not glass from pier to pier. */
+export const soleBank=p=>{const t=soleCounter(p);return Boolean(t) && premisesTrade(t.place)?.type==='bank';};
 /** The side on which a building that was taken for something else belongs to the shops of its street, or -1. */
 export function wallFront(r) {
   const {f,face:F}=r;

@@ -14,13 +14,14 @@ import {claimedByRanges} from '../ranges/read.js';
 import {site,rectangle,road} from '../../catalogue/existing/sample-site.js';
 import {decksOf,level} from './decks.js';
 
-function lot({kind='',name='',category='',w=40,d=24,levels=0,height=0,slope=0,roof=null}) {
+function lot({kind='',name='',category='',w=40,d=24,levels=0,height=0,slope=0,roof=null,imagery=null}) {
   const t=site(),b={...rectangle(w,d),id:'one',kind,name,height,minHeight:0,levels,part:false};
   t.vectors.buildings=[b];t.vectors.nearBuildings=[b];
   if (category) t.vectors.places=[{id:'pin',name:name || 'Somebody',brand:'',category,kinds:[category],confidence:.99,x:0,z:0}];
   t.vectors.roads=[road([[-80,d/2+25],[80,d/2+25]],{cls:'secondary'})];
   t.height=t.rawHeight=(x,z)=>100+z*slope;
   if (roof) t.lidar={roofs:{one:roof},stats:{}};
+  if (imagery) t.imagery=imagery;
   t.buildingPlan=planBuildings(t);
   return t;
 }
@@ -79,12 +80,26 @@ test('a bell tower is as tall as the map says and has no deck',()=>{
 
 test('one level deck seen over most of a shop is its height, whatever the floors the map counts',()=>{
   const f={region:{},area:900,near:{}},seen={good:true,flat:true,deck:10.9,eave:10.5,ridge:11.4};
-  assert.deepEqual(massing('mainstreet',{...f,levels:1,height:10.9,seen},()=>.5),{storeys:1,floors:1,mapped:10.9,height:11.35,seen:true});
+  assert.deepEqual(massing('mainstreet',{...f,area:2400,levels:1,height:10.9,seen},()=>.5),{storeys:1,floors:1,mapped:10.9,height:11.35,seen:true});
+  const shop=massing('mainstreet',{...f,area:430,levels:1,height:10.9,seen},()=>.5);
+  assert.deepEqual([shop.storeys,shop.height],[3,11.35],'one shop window under seven metres of bare wall is no shop');assert.ok(shop.floors>1);
   assert.equal(massing('mainstreet',{...f,levels:3,height:28.5,seen:{...seen,deck:28.5}},()=>.5).height,28.95);
   assert.equal(massing('mainstreet',{...f,levels:3,height:28.5,seen:{...seen,deck:28.5}},()=>.5).storeys,7);
   assert.ok(Math.abs(massing('mainstreet',{...f,levels:3,height:12.1,seen:{...seen,deck:10.2}},()=>.5).height-10.65)<1e-6,'the deck that was seen, not the height on the map');
   assert.ok(massing('mainstreet',{...f,levels:3,height:28.5,seen:{...seen,deck:0}},()=>.5).height<13,'a deck over a small part says nothing');
   assert.equal(massing('mainstreet',{...f,levels:3,height:20.7,seen:{good:true,flat:false,eave:14.4,ridge:19.5}},()=>.5).height,14.9);
+});
+
+test('floors nobody counted go by the deck that was seen, however high the map has the shop',()=>{
+  const f={region:{},area:600,near:{}},seen={good:true,flat:true,deck:10.8,eave:10.3,ridge:11.4},of=(o,s={})=>massing('mainstreet',{...f,levels:0,height:14.5,seen:{...seen,...s},...o},()=>.5);
+  assert.equal(of({}).storeys,3);assert.ok(Math.abs(of({}).height-11.25)<1e-6,String(of({}).height));
+  assert.ok(Math.abs(of({height:7.2},{deck:5.7}).height-6.15)<1e-6);
+  assert.ok(Math.abs(of({levels:3,height:8.4},{deck:8.4}).height-8.85)<1e-6,'floors that were counted may be low ones');
+  assert.ok(Math.abs(of({cornice:{storeys:2,floors:2,height:9.5},height:9.5},{deck:9.5}).height-9.95)<1e-6,'nor does a row of old fronts change what was seen');
+  assert.ok(Math.abs(of({},{flat:false,deck:0,mid:9}).height-9.45)<1e-6,'the middle of a roof that is not level');
+  assert.ok(Math.abs(of({},{deck:0,mid:9}).height-9.45)<1e-6,'or that has no one deck over most of it');
+  assert.ok(Math.abs(of({levels:2,height:3.5},{deck:3.9}).height-4.35)<1e-6,'two floors do not fit under it');
+  assert.equal(of({cornice:{storeys:2,floors:2,height:9.5}},{good:false}).height,9.5);
 });
 
 test('a strip of something low beside a flat roof is not its eave',()=>{
@@ -106,6 +121,8 @@ test('a roof on posts stands where the survey saw its deck; without one, over a 
   const p=(o,more={})=>({f:{area:218},b:{area:218},obs:{good:true,ground:100,levels:[{y:7.8,area:210}],...o},...more});
   assert.ok(Math.abs(coverHeight(p({}),100.2)-7.28)<.01);
   assert.equal(coverHeight(p({levels:[{y:7.8,area:90}]}),100.2),3.1);
+  assert.ok(Math.abs(coverHeight(p({levels:[]},{f:{area:218,seen:{mid:9.5}}}),100.2)-8.48)<.01,'a sloped or stepped one at the middle of what was seen');
+  assert.equal(coverHeight(p({levels:[]},{f:{area:218,seen:{mid:14.5}}}),100.2),3.1,'no table on stilts');
   assert.equal(coverHeight(p({good:false}),100.2),3.1);
   assert.equal(coverHeight(p({levels:[{y:1.9,area:210}]}),100.2),3.1,'a car park is not a roof');
   assert.ok(coverHeight(p({},{fuel:true}),100.2)<=5);
@@ -141,5 +158,38 @@ test('walls of two floors are no shed, however small the footprint; a low one st
   assert.equal(classify(f('education',9)),'school');
   assert.equal(classify(f('industrial',9)),'warehouse');
   assert.equal(classify({...f('education',9),len:20,wid:3}),'shed','a link between two halls is no tall wall');
+  assert.equal(classify({...f('education',9),near:{touching:2,halls:2,bigger:true,count:3,medianArea:900}}),'shed','nor is what fills the gap between them');
   assert.equal(classify(f('education',9,false)),'shed','without a good survey nothing is known');
+});
+
+test('a garage as high as two floors has windows to the room over the cars; a low one has none up there',()=>{
+  for (const [eave,some] of [[2.8,false],[5.8,true],[8.4,true]]) {
+    const at={a:0,b:0,c:100+eave,area:63,pitch:0,polygon:[[-4.5,-3.5],[4.5,-3.5],[4.5,3.5],[-4.5,3.5]]},t=lot({kind:'garage',w:9,d:7,roof:{points:900,confidence:.9,ground:100,eave,ridge:eave+.1,p95:eave+.1,flat:true,pitch:0,axis:null,peaks:[],planes:[at]}}),g=generateBuildings(t),p=hydrate(t.buildingPlan.byId.get('one'));
+    assert.equal(p.kind,'garage');assert.deepEqual(g.meta.errors,[]);
+    assert.ok(over(g.meshes,0,0).some(v=>Math.abs(v-100-eave)<.3),`${eave}: ${over(g.meshes,0,0).map(v=>v.toFixed(1))}`);
+    const panes=g.meshes.filter(m=>m?.material==='bldgOpening').flatMap(m=>Array.from({length:m.position.length/3},(_,i)=>m.position[i*3+1]));
+    assert.equal(panes.some(y=>y>103.1),some,`${eave}`);
+  }
+  // Under trees the height may be theirs: the photo has to show the roof.
+  const roof=eave=>({points:900,confidence:.9,ground:100,eave,ridge:eave+.1,p95:eave+.1,flat:true,pitch:0,axis:null,peaks:[],planes:[{a:0,b:0,c:100+eave,area:63,pitch:0,polygon:[[-4.5,-3.5],[4.5,-3.5],[4.5,3.5],[-4.5,3.5]]}]});
+  for (const [v,high] of [[-.2,true],[.6,false]]) {
+    const near=(x,z)=>v>0 && Math.hypot(x,z)<12,t=lot({kind:'garage',w:9,d:7,roof:roof(8.4),imagery:{color:(x,z)=>near(x,z)?[70,100,60]:[120,118,115],ndvi:(x,z)=>near(x,z)?v:-.2,nir:()=>null,blockAt:()=>null}}),g=generateBuildings(t);
+    assert.deepEqual(g.meta.errors,[]);assert.equal(Math.max(...over(g.meshes,0,0))>107,high,`${v}`);
+  }
+});
+
+test('a hall with a turret is as high as most of its roof, not as the turret; a glass tower of which only the foot was seen keeps its height',()=>{
+  const at=(x0,x1,y,a=0)=>({a,b:0,c:100+y,area:(x1-x0)*16,pitch:Math.atan(Math.abs(a))*180/Math.PI,polygon:[[x0,-8],[x1,-8],[x1,8],[x0,8]]});
+  const of=(high,height,up=0)=>{
+    const t=lot({kind:'school',w:30,d:16,height,roof:{points:900,confidence:.9,ground:100,eave:5.6,ridge:high,p95:high-.2,flat:false,pitch:5,axis:null,peaks:[],planes:[at(-15,0,6.2+up,.09),at(0,12,6.3+up,-.09),at(12,15,high-.2)]}});
+    return {t,p:hydrate(t.buildingPlan.byId.get('one'))};
+  };
+  const {t,p}=of(11.5,11.5),g=generateBuildings(t);
+  assert.deepEqual(g.meta.errors,[]);
+  const [d]=decksOf(p,t);
+  assert.ok(Math.abs(d.y-105.9)<.8,`${p.kind} ${d.y}`);assert.ok(over(g.meshes,-4,0).some(y=>Math.abs(y-d.y)<.3));
+  assert.ok(decksOf(of(38,39).p,t)[0].y>125);
+  // Its floors go by the height it is built at, not by a low eave: no blank wall over one row of windows.
+  const q=of(12.5,12.5,1.8).p;
+  assert.ok(q.f.height>7.5 && q.f.height<9,`${q.f.height}`);assert.equal(q.massing.storeys,2);
 });

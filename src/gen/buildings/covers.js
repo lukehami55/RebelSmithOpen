@@ -10,9 +10,12 @@ import {planGallery} from './gallery.js';
 
 const CLEAR={fuel:4.6,carport:2.6,shelter:3.1};
 export const headroom=(kind,h)=>kind==='fuel'?Math.min(5,Math.max(4.5,(h || 5.5)-.9)):CLEAR[kind];
-/** The underside of a cover over `hi`, the highest ground along it. One level deck the survey saw over most of it is how high it stands. */
+/** A roof on posts without one level deck higher than this is a link or a bridge between two halls: no table on stilts is made of it. */
+const STILTS=10;
+/** The underside of a cover over `hi`, the highest ground along it. One level deck the survey saw over most of it is how high it stands;
+ *  the middle of what was seen where it slopes or steps (plan.js: f.seen.mid, half a metre over the roof). */
 export function coverHeight(p,hi) {
-  const deck=p.obs?.good && !p.fuel?p.obs.levels?.find(q=>q.area>p.b.area*.5):null,seen=deck?p.obs.ground+deck.y-.32-hi:0;
+  const deck=p.obs?.good && !p.fuel?p.obs.levels?.find(q=>q.area>p.b.area*.5):null,mid=p.obs?.good && !p.fuel && !deck && p.f.seen?.mid<STILTS+.5?p.f.seen.mid:0,seen=deck || mid?p.obs.ground+(deck?deck.y:mid-.5)-.32-hi:0;
   return seen>=(p.clearHeight>4?4:2.4)?Math.min(16,seen):p.clearHeight ?? headroom(p.fuel?'fuel':p.f.area>60?'shelter':'carport',p.massing?.height);
 }
 

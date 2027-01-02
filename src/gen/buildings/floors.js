@@ -5,11 +5,16 @@
 /** per: metres to a floor; extra: what is left over. */
 const FLOORS={
   // 92 buildings of main streets in 40 towns, 4.4 to 22 m: 67 right, 13 too many, 12 too few; 3.9 and .6 had 58, 27 and 7.
-  mainstreet:{per:4.4,extra:1},
+  // one: the height up to which one row of windows may stand over the shop. Of 59 old fronts with one row, 19 of 20 have at most 3.9 m of bare wall in
+  // that storey, below and above its windows together; a higher wall has a second row (61 of 91 counted buildings right with it, 62 without).
+  mainstreet:{per:4.4,extra:1,one:10.7},
 };
-/** {per, extra} for a kind of building. */
+/** {per, extra, one} for a kind of building. */
 export const floorHeight=kind=>FLOORS[kind] ?? FLOORS.mainstreet;
 /** Floors in a height. */
-export const floorsIn=(height,{per,extra=0},{least=1,cap=Infinity}={})=>Math.max(least,Math.min(cap,Math.round((height-extra)/per)));
+export const floorsIn=(height,{per,extra=0,one=Infinity},{least=1,cap=Infinity}={})=>{
+  const n=Math.round((height-extra)/per);
+  return Math.max(least,Math.min(cap,n===2 && height>one?3:n));
+};
 /** The greatest height that still has n floors. */
-export const tallest=(n,{per,extra=0})=>(n+.5)*per+extra;
+export const tallest=(n,{per,extra=0,one=Infinity})=>Math.min((n+.5)*per+extra,n===2?one:Infinity);

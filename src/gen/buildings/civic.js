@@ -647,6 +647,17 @@ function storeOf(p,plan) {
 }
 const contrastOn=(fascia,look)=>Math.abs(Math.sqrt(luminance(fascia))-Math.sqrt(luminance(look.ink)))>.2?look.ink:look.panel ?? look.stripe;
 
+/** Rooms over the cars, where the walls are high enough for them: a board at their floor and a row of sash windows to each. */
+function roomsAbove(sink,F,s0,s1,h,style,seed) {
+  const floors=Math.min(2,Math.floor((h-2.55)/2.25)),each=(h-2.65)/Math.max(1,floors),len=s1-s0,trim={kind:'board',colour:style.trim};
+  if (floors<1 || len<2) return;
+  const n=Math.max(1,Math.min(4,Math.round(len/3))),w=Math.min(.95,len/n-.7);
+  box(sink.buf('bldgTrim','all',false),F,s0,s1,2.5,2.66,0,.03,style.trim,[FINISH.paint,0],'ud');
+  for (let k=0;k<floors;k++) for (let i=0;i<n;i++) {
+    const s=s0+len*(i+.5)/n,y=2.65+each*k+Math.min(.8,each-1.7),tall=Math.min(1.35,each-.95);
+    pane(sink,F,s,y,w,tall,OPEN.hung,style.frame,seed+i*5+k*11,.05);casing(sink,F,s,y,w,tall,trim);
+  }
+}
 /** Detached garages, sheds, long garage rows. */
 export function buildOutbuilding(sink,p,tile) {
   const {reg,random,seed,style,kind}=p;
@@ -659,6 +670,7 @@ export function buildOutbuilding(sink,p,tile) {
   for (const f of faces) {
     const q=f.spans.filter(v=>v.ground),F=place.face(f.line);
     if (!q.length || f.solid) continue;
+    if (kind==='garage') roomsAbove(sink,F,q[0].s0,q.at(-1).s1,h,style,seed);
     const s0=q[0].s0,s1=q.at(-1).s1,len=s1-s0,mid=(s0+s1)/2,at=s=>{const l=f.line,[x,z]=reg.frame.world(l.u+l.ru*s+l.nu*.3,l.v+l.rv*s+l.nv*.3);return tile.height(x,z)-floor;};
     if (shed) {
       if (f.side===front && len>1.3) pane(sink,F,mid,.03,Math.min(1.5,len-.4),1.75,len>2?OPEN.service:OPEN.service,scale(style.trim,.9),seed,.03);
