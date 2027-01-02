@@ -201,12 +201,15 @@ function cellsOver({obs,b,reg},floor) {
   return out;
 }
 const middle=ys=>ys.sort((a,b)=>a-b)[ys.length>>1],off=(seen,h)=>seen.reduce((t,q)=>t+Math.min(6,Math.abs(h(q)-q[2])),0)/seen.length;
-/** Whether slopes are nearer to what the survey met than one level roof at the height most of it has: clearly, unless no one height holds half of it. */
+/**
+ * Whether slopes are nearer to what the survey met than one level roof at the height most of it has. Low slopes lie close to that height everywhere, and the traced planes
+ * told them already: there a little is enough. Where the map speaks for a higher roof than they do, and one height holds half of it, they have to be clearly nearer.
+ */
 export function slopesSeen(p,{solids,eave},floor) {
   const roofs=solids.filter(s=>s.walls && !s.decor),seen=cellsOver(p,floor);
   if (seen.length<20) return false;
   const mid=middle(seen.map(q=>q[2])),held=seen.filter(q=>Math.abs(q[2]-mid)<1).length/seen.length;
-  return off(seen,([u,v])=>Math.max(eave,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v))))<off(seen,()=>mid)*(held<.5?.93:.8);
+  return off(seen,([u,v])=>Math.max(eave,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v))))<off(seen,()=>mid)*(held<.5 || !farUnder(p)?.93:.8);
 }
 /**
  * What the pieces of a roof leave of the outline of a hall (bays, turrets, strips beside them): level decks {outer, holes, y over the floor} in the

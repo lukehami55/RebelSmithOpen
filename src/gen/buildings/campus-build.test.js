@@ -116,6 +116,7 @@ test('the end of a roof is a hip where the heights there fall away, and as it wa
   const half=seen([true,true]);
   for (let n=0;n<half.y.length;n++) if (n%20<5) half.y[n]=NaN;
   assert.deepEqual(weighedEnds({obs:{good:true,cells:half},b:{},reg:{frame}},[roof([false,false])],1)[0].hip,[true,true]);
+  assert.deepEqual(weighedEnds({obs:{good:true,cells:seen([true,true])},b:{},reg:{frame},campus:{age:'new'}},[roof([false,false])],1)[0].hip,[false,false],'a hall of today');
   // Not where another roof stands against that end.
   const wing=solid({rect:[-34,-12,-20,12],eave:9,slope:.5,axis:'v',type:'gable',hip:[false,false],walls:true,over:[.5,.5,.5,.5]});
   assert.deepEqual(weighedEnds({obs:{good:true,cells:half},b:{},reg:{frame}},[roof([false,false]),wing],1)[0].hip,[false,true]);
@@ -138,6 +139,9 @@ test('towers over the sloped roof of an old hall stand where the survey met them
   assert.ok(Math.abs(mid.x-30)<1 && Math.abs(mid.z-8)<1 && !mid.out.some(Boolean));
   // Returns at every height, a long upper floor, a small step, a chimney, a hall of today, a roof under trees.
   assert.equal(seen((x,z)=>x>26 && x<34 && z<7?[29,18,24,21,33,26.5][(x*3+z*5)%6|0]+x*.9:0).length,0,'crowns');
+  const crown=[[37.7,30.8,30.9,27.2],[34,31.5,29.1,25],[28.6,26,24.7,19]],leaning=(x,z)=>x<8 && z<6?crown[(z-1)/2][(x-1)/2]:0,stages=(x,z)=>x<8 && z<6?[[24,24.1,30,24],[30,30.1,30,24.2],[24.1,24,24,24]][(z-1)/2][(x-1)/2]:0;
+  assert.equal(seen(leaning).length,0,'a crown over the corner');
+  assert.equal(seen(stages).length,1,'a tower of two stages there');
   assert.equal(seen((x,z)=>x>20 && x<44 && z>4 && z<12?24:0).length,0,'a floor set back');
   assert.equal(seen((x,z)=>x>26 && x<34 && z>4 && z<12?17:0).length,0);
   assert.equal(seen((x,z)=>x===31 && z===7?26:0).length,0);
@@ -178,12 +182,12 @@ test('blocks at two heights are no slope, and an arch is one only where that is 
   assert.equal(notArched(arch,{...vault,along:0},hallRoof(g)),false);
 });
 
-test('a pitched roof goes round a court, never over it',()=>{
+for (const slope of [.7,.24]) test(`a pitched roof goes round a court, never over it, at a slope of ${slope}`,()=>{
   const court=[[-8,-3],[8,-3],[8,3],[-8,3]],ring=rectangle(60,40).outer,cells={x0:-30,z0:-20,step:1,cols:60,rows:40,y:[]};
-  const big=court.map(([u,v])=>[u*2,v*3]),y=(u,v)=>{const d=Math.min(30-Math.abs(u),20-Math.abs(v)),e=Math.max(Math.abs(u)-16,Math.abs(v)-9);return e<0?NaN:8+.7*Math.max(0,Math.min(d,e));};
+  const big=court.map(([u,v])=>[u*2,v*3]),y=(u,v)=>{const d=Math.min(30-Math.abs(u),20-Math.abs(v)),e=Math.max(Math.abs(u)-16,Math.abs(v)-9);return e<0?NaN:8+slope*Math.max(0,Math.min(d,e));};
   for (let j=0;j<40;j++) for (let i=0;i<60;i++) cells.y.push(100+y(-29.5+i,-19.5+j));
-  const side=(a,b,c,poly)=>({a,b,c,poly,area:200,pitch:35}),r=metRoof(()=>0,{b:{outer:ring,holes:[big],height:12,area:1824},p:{kind:'civic',f:{area:1824,height:12,levels:0,x:0,z:0},reg:{ring,local:ring,orthogonal:true,box:[-30,-20,30,20],frame:frame(0,0,0)}},
-    obs:{cells,eave:8,ridge:12.5,pitch:35,planes:[side(0,.7,22,[[-30,-20],[30,-20],[24,-14],[-24,-14]]),side(0,-.7,22,[[-30,20],[30,20],[24,14],[-24,14]])]}});
+  const side=(a,b,c,poly)=>({a,b,c,poly,area:200,pitch:Math.atan(slope)*57.3}),r=metRoof(()=>0,{b:{outer:ring,holes:[big],height:10,area:1824},p:{kind:'civic',f:{area:1824,height:10,levels:0,x:0,z:0},reg:{ring,local:ring,orthogonal:true,box:[-30,-20,30,20],frame:frame(0,0,0)}},
+    obs:{cells,eave:8,ridge:8+6*slope,pitch:Math.atan(slope)*57.3,planes:[side(0,slope,8+20*slope,[[-30,-20],[30,-20],[24,-14],[-24,-14]]),side(0,-slope,8+20*slope,[[-30,20],[30,20],[24,14],[-24,14]])]}});
   const roof=measuredPitch(r,100.1);
   assert.ok(roof && roof.solids.length>=4);
   for (const [u,v] of [[0,0],[12,6],[-12,-6]]) assert.ok(!roof.solids.some(s=>within(s,u,v)),`${u} ${v}`);

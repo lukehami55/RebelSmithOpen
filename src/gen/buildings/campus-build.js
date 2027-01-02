@@ -38,10 +38,11 @@ function layPitched(p,tile) {
 /**
  * The ends of a hall's roofs that are drawn as a gable and that the surveyed heights show as a hip; the map's word where the heights are even.
  * The planes the survey traced say little of an end: a hip is the smallest slope of a roof and often has none. A hip that was traced stays:
- * against aerial photographs 23 of 25 ends turned to a hip were right, and 1 of 4 turned to a gable.
+ * against aerial photographs 23 of 25 ends turned to a hip were right, and 1 of 4 turned to a gable. Of a hall of today 4 of 5 were wrong, in two rounds: what
+ * falls away there is mostly a strip of slopes about a level middle. Its ends stay.
  */
 export function weighedEnds(p,solids,floor) {
-  const {obs,b,reg}=p,c=obs?.good && obs.cells;
+  const {obs,b,reg}=p,c=obs?.good && p.campus?.age!=='new' && obs.cells;
   if (!c) return solids;
   const said=mappedForm(b),cells=[];
   for (let n=0;n<c.y.length;n++) {
@@ -172,6 +173,8 @@ export function towersOver(p,solids,floor) {
       const e=[m[0],m[1]];e[k]+=s*t;
       if (!inside(...reg.frame.world(...e),reg.ring)) {o[side]=t;break;}
     }
+    // A tree leans over a wall, never over the middle of a roof: its crown has hardly two places of one height beside each other, a tower's stages have.
+    if (o.some(t=>t!==false) && q.filter(a=>q.some(b=>b!==a && Math.abs(a[2]-b[2])<.5 && Math.hypot(a[0]-b[0],a[1]-b[1])<c.step*1.5)).length<q.length*.6) continue;
     const [hv,hu,lv,lu]=o.map((t,i)=>t===false?half[i%2?0:1]:t+.55),[x,z]=reg.frame.world(m[0]+(hu-lu)/2,m[1]+(hv-lv)/2);
     out.push({x,z,w:hu+lu,d:hv+lv,top:top+floor-obs.ground,flat:ys.filter(y=>top-y<1).length>=ys.length*.6,out:o.map(t=>t!==false)});
   }
