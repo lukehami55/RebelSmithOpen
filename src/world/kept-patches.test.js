@@ -5,7 +5,7 @@ import {frameOf} from '../data/frame.js';
 import {transferables} from '../core/packets.js';
 
 globalThis.__TILE_VERSION__='made by this';
-const {PacketCache}=await import('./finished-tiles.js'),{serveWrites}=await import('./tile-store.js');
+const {PacketCache,packetKey}=await import('./finished-tiles.js'),{serveWrites}=await import('./tile-store.js');
 const {origin}=frameOf(41,-91),map={releaseName:'r1',knownRelease:async()=>'r1'},still={vx:0,vz:0};
 
 test('far country made of all it reads comes back as it was; made without something, or in passing, it does not',async t=>{
@@ -46,4 +46,19 @@ test('far country made of all it reads comes back as it was; made without someth
   assert.equal(sent.length,4,'the page is not told');
   const now=await cache.patch(map,origin,'0:3,3',{});
   assert.deepEqual([now.complete,now.nearly,...now.terrain.position],[true,false,4,5,6]);
+});
+
+test('far country without windows is not stored for a game that looks from on high, nor taken from a store that holds it',async()=>{
+  const cache=new PacketCache(),sent=[],{origin}=frameOf(41,-91),block=face=>({complete:true,blocks:[{tx:0,tz:0,position:new Float32Array(3),...(face?{face:new Int16Array(4)}:{})}]});
+  cache.attach({postMessage:m=>sent.push(m.key)});
+  cache.keepPatch('r1',origin,{facades:true},'0:1,1',block(false),[]);
+  assert.equal(sent.length,0);
+  cache.keepPatch('r1',origin,{facades:true},'0:1,1',block(true),[]);
+  cache.keepPatch('r1',origin,{},'0:1,1',block(false),[]);
+  assert.equal(sent.length,2);assert.notEqual(sent[0],sent[1],'the other games keep theirs under a key of its own');
+  const {patches}=await import('./tile-store.js'),db=await patches.open(),key=face=>packetKey('made by this','r1',origin,`0:${face?8:7},0`,{facades:true});
+  for (const face of [false,true]) await new Promise(settled=>patches.put(db,key(face),{saved:Date.now(),packet:block(face)},10,{settled}));
+  cache.keys=null;
+  assert.equal(await cache.patch(map,origin,'0:7,0',{facades:true}),null,'made anew');
+  assert.ok((await cache.patch(map,origin,'0:8,0',{facades:true})).blocks[0].face);
 });
