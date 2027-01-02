@@ -5,7 +5,7 @@ import {lengthOf,samples} from '../../core/line.js';
 import {hashPoint} from '../../core/rng.js';
 import {overlaps} from '../../data/geography.js';
 import {brinksOf} from './brink.js';
-import {cragOf,cragged,thins} from './crag.js';
+import {cragOf,cragged,shoulder,thins} from './crag.js';
 import {CUT,lineOf} from './steps.js';
 import {whiteSeen} from './white.js';
 
@@ -122,7 +122,7 @@ export function fallsOf(tile,plan) {
   for (const [a,b] of pairs) mitre(a,b);
   // Past an open end: does water go down there too, or is it the bank?
   const rocky=out.filter(f=>f.wild);
-  for (const f of rocky) f.wet=[-1,1].map(k=>plan.distance(...endOf(f,k,f.half+1,2))<-1);
+  for (const f of rocky) {f.wet=[-1,1].map(k=>plan.distance(...endOf(f,k,f.half+1,2))<-1);f.bank=[-1,1].map(k=>Math.max(0,-plan.distance(...endOf(f,k,0))));}
   out.brinks=brinksOf([...out,...gates]);
   const full=rocky.length?fullness(whiteSeen(tile,plan),plan):null;
   for (const f of rocky) {f.full=full;f.crag=cragged(tile,f);}
@@ -331,7 +331,7 @@ export function fallRock(falls,bounds,origin,beside=()=>NaN,under=.9) {
   const position=[],normal=[],index=[];
   for (const f of falls) {
     if (!f.wild || !owns(f,bounds)) continue;
-    const o=position.length/3,columns=columnsOf(f,origin).map(c=>c.tail && f.crag && thins(f,c.k<0?0:1)?{...c,tail:.4}:c),face=faceOf(f); // (no rock beside what thins out into the river)
+    const o=position.length/3,columns=columnsOf(f,origin).map(c=>c.tail && f.crag && (thins(f,c.k<0?0:1) || shoulder(f,c.k<0?0:1))?{...c,tail:.4}:c),face=faceOf(f); // (no rock beside what thins out into the river; into a bank the kit's own goes on)
     const across=columns.length;
     for (const [u,t,level] of face) for (const c of columns) {
       const p=fixedOf(f.x+f.dx*c.k*f.l/2,f.z+f.dz*c.k*f.l/2,origin),d=c.top-c.foot,at=(size,salt)=>noise([p[0]+t*d*.7,p[1]-t*d*.7],size,salt),rough=at(2.6,11)*.6+at(1.1,12)*.4;

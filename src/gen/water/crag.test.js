@@ -62,3 +62,14 @@ test('at an open end in mid-river the rock goes down well under the pool, for th
     else assert.ok(all>40 && hung<all*.02,`drop ${drop}: ${hung} of ${all} corners hang`);
   }
 });
+
+test('where the bank is near the open end of a high fall the rock runs on into it',()=>{
+  const top=bank=>{
+    const {tile,plan,falls}=fall(20);
+    for (const f of falls) f.bank=[bank,bank];
+    const crag=cragsOf(tile,plan),f=falls.find(f=>f.free.some(Boolean)),k=f.free[0]?-1:1,over=f.l/2+7;
+    return crag.height(f.x+k*f.dx*over+f.dz*f.o*.6,f.z+k*f.dz*over-f.dx*f.o*.6)-100;
+  };
+  assert.ok(top(9)>18,`${top(9)}`);
+  assert.ok(top(40)<10,`${top(40)}`);
+});
