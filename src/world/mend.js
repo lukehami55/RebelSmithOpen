@@ -1,6 +1,7 @@
 // A tile whose laser survey, crop labels or any other source did not come in time is made without it and says so (tile.degraded). It is
-// made again here while it stands, and the whole tile takes its place only where nobody sees it happen: behind the loading screen, or
-// while the tile and the shadows it throws are out of the picture. Until then the better one is kept in hand.
+// made again here while it stands, and the whole tile takes its place only where nobody sees it happen: behind the loading screen, while
+// the tile and the shadows it throws are out of the picture, or where it is so small in it, or so well hidden by hills and houses, that a
+// tile could take the far country's place there too (reveal.js). Until then the better one is kept in hand.
 import * as THREE from 'three';
 import {gapTo} from './scheduler.js';
 import {better,mapless} from './map-outage.js';
@@ -9,6 +10,8 @@ const FIRST=6000,MOST=120000,TRIES=9; // ms before the first try, and between tr
 const BOUNDLESS=3000; // the ground's buffers claim every height (gen/ground/mesh.js)
 const HELD=7,CLOSE=2; // better tiles kept in hand at once, and of these the ones that stand where the eye is and may wait long
 
+/** Marks of a tile that lacks nothing one could see: it stands on the next service's photographs, or the catalogue did not tell their year. */
+const WHOLE=new Set(['photographs: stand-in','photo dates']);
 /** Made without the table of homes or the 1 m survey: its houses are of other kinds than they will be, its walls are banks, and the player may be on the way to them. */
 const other=tile=>tile.degraded.some(d=>d==='homes table' || d==='1 m survey');
 const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),STILL={x:0,y:1,z:0};
@@ -32,6 +35,7 @@ export function unseen(camera,bounds,packets,light=STILL) {
 export class Mender {
   constructor(world,{unseenBy=unseen}={}) {
     Object.assign(this,{world,unseenBy});
+    this.atOnce=false; // for the tools: a camera that never turns gets each better tile as it comes
     this.reset();
   }
   reset() {
@@ -44,11 +48,16 @@ export class Mender {
     this.held=false; // a game that has planned on the town as it stands, and gives it back as it was: nothing is put in, nothing asked for
     this.count={tried:0,failed:0,mended:0,gone:0,last:''};
   }
-  /** For the tools. */
-  report() {return {...this.count,trying:this.jobs.size,hand:this.hand.size};}
+  /** For the tools. owing: tiles that stand without a source and are still to be asked for. */
+  report() {
+    let owing=0;
+    for (const tile of this.world.tiles.values()) owing+=tile.degraded.length>0 && !((this.known.get(tile)?.tries ?? 0)>=TRIES || tile.rest || broken(tile));
+    return {...this.count,trying:this.jobs.size,hand:this.hand.size,owing};
+  }
 
-  /** Is there something that may still come if it is waited for behind the loading screen? Until the first try that finds nothing new. */
-  get hopeful() {return !this.count.failed && [...this.world.tiles.values()].some(t=>t.degraded.length && !mapless(t) && !t.rest);}
+  /** Is there something that may still come if it is waited for behind the loading screen? Until the first try that finds nothing new.
+   *  A whole photograph of the next service is no such thing: the first one is silent, and its answer would be waited for in vain. */
+  get hopeful() {return !this.count.failed && [...this.world.tiles.values()].some(t=>t.degraded.some(d=>!WHOLE.has(d)) && !mapless(t) && !t.rest);}
 
   /** Each frame. */
   update(now=performance.now()) {
@@ -62,7 +71,7 @@ export class Mender {
     if (this.held) return;
     // One a frame, and never in the frame in which another tile is put in.
     if (this.hand.size && !w.fresh && !w.queue.length) for (const [key,{tile,data}] of this.hand) {
-      if (w.quick || !tile.shown || w.view && this.hidden(tile,data.meshes)) {
+      if (w.quick || this.atOnce || !tile.shown || w.view && (this.hidden(tile,data.meshes) || w.reveal?.slight(tile,now))) {
         this.hand.delete(key);
         w.exchange(tile,data);
         this.count.mended++;

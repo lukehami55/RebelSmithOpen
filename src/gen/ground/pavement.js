@@ -4,7 +4,7 @@
 import {extent,insidePolygon,overlaps} from '../../data/geography.js';
 import {cellAt,createGrid,distanceTo,fillPolygon} from './raster.js';
 import {readEvidence,toneOf} from './evidence.js';
-import {boxSum} from './hard-read.js';
+import {boxSum,saylessAt} from './hard-read.js';
 import {metres} from './pixels.js';
 import {hillsides} from './hillside.js';
 import {dryPlots} from './mineral.js';
@@ -172,6 +172,9 @@ export function* pavementSteps(tile,blocked,seeds,streets=null) {
     const beside=grow(mapped.data,1),narrow=where(i=>mask[i] && !mapped.data[i]),deep=grow(narrow,0),back=grow(where(i=>deep[i]>4.2),1);
     for (let i=0;i<size;i++) if (mask[i] && !mapped.data[i] && beside[i]<9 && back[i]>4.6 && !extra[i]) mask[i]=0;
   }
+  // Where the infrared is a guess, grey says nothing: only rows of stalls that are seen to stand there count.
+  const silent=saylessAt(imagery);
+  if (silent) for (let i=0;i<size;i++) if (mask[i] && !extra[i] && silent(w+(i%cols+.5)*step,n+((i/cols|0)+.5)*step)) mask[i]=0;
   // Nothing to gain from tiny leftovers.
   return clip.union(clip.dropSmall(regionOfMask(contour(mask,cols,rows,w,n,step)),110),sure);
 }

@@ -20,13 +20,14 @@ globalThis.OffscreenCanvas=class {
   }};}
 };
 // The three servers, answering as each test says; every request is noted.
-let asked=[],answer=()=>({status:200,ms:0});
+let asked=[],waiting={n:0},answer=()=>({status:200,ms:0});
 const serverOf=url=>/basemap/.test(url)?'map':/geoplatform/.test(url)?'geo':/USGSNAIPImagery/.test(url)?'nmI':'nmP';
 globalThis.fetch=async (url,{signal}={})=>{
   const who=serverOf(String(url)),band=new URL(url).searchParams.get('bandIds')?'cir':'rgb';
   asked.push(`${who} ${band}`);
   const {status,ms,version=''}=answer(who,band);
-  await new Promise((done,fail)=>{const t=setTimeout(done,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});});
+  const open=waiting;open.n++;
+  try {await new Promise((done,fail)=>{const t=setTimeout(done,ms);signal?.addEventListener('abort',()=>{clearTimeout(t);fail(signal.reason);},{once:true});});} finally {open.n--;}
   return new Response(status===200?new Blob([`${who} ${band}${version}`],{type:'image/jpeg'}):'no',{status,headers:{'content-type':status===200?'image/jpeg':'text/plain'}});
 };
 const {frameOf,surveyKey}=await import('./frame.js');
@@ -396,6 +397,121 @@ test('a service that stands in for the first is waited for less long, unless a t
   assert.equal(patienceWith({name:'USGSNAIPPlus'},true),patienceWith({name:PREFERRED},false));
 });
 
+// Time by hand: every wait runs in steps of half a second. While no request is out the machine is at work itself (reading, hashing), however long
+// it takes on a busy day: that is let finish before the clock goes on.
+const pause=setTimeout;
+const slowly=async (t,job)=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  t.mock.method(AbortSignal,'timeout',limit=>{const c=new AbortController();setTimeout(()=>c.abort(new DOMException('time is up','TimeoutError')),limit);return c.signal;});
+  waiting={n:0}; // what an earlier test left unanswered does not count
+  let over=false,ms=0;
+  const start=performance.now();let at=0;
+  t.mock.method(performance,'now',()=>start+at);
+  const done=job().then(value=>({value}),error=>({error})).finally(()=>{over=true;});
+  for (;!over && ms<200000;ms+=500) {
+    at+=500;t.mock.timers.tick(500);await new Promise(setImmediate);await new Promise(setImmediate);
+    // Real time for the work between two answers, also while a service that never answers is being waited for.
+    // On a busy computer the work takes longer: a pause that ends late is not counted, or this clock would run ahead of it.
+    for (let i=0,late=0;i<(waiting.n?2:20) && !over && (i<2 || !waiting.n);i++) {
+      const from=process.hrtime.bigint();
+      await new Promise(done=>pause(done,5));
+      if (Number(process.hrtime.bigint()-from)>25e6 && late++<20) i--;
+    }
+  }
+  t.mock.timers.reset();performance.now.mock?.restore();
+  return {...await done,ms};
+};
+test('a slow service that stands in is kept waiting beside the next one, and the first whole pair is taken',async t=>{
+  await setVisit('beside');asked=[];
+  answer=who=>who==='geo'?{status:403,ms:0}:{status:200,ms:who==='nmI'?26000:60000};
+  const source=await worker(),{value,ms}=await slowly(t,()=>source.block(41,3,origin,signal));
+  assert.equal(value.source,'naip');
+  assert.equal(value.survey,'USGSNAIPImagery','what it had begun was not thrown away');
+  assert.ok(ms>=26000 && ms<30000,`${ms}`);
+  assert.equal(asked.filter(a=>a==='nmI rgb').length,1,'nor asked twice');
+  assert.ok(asked.includes('nmP cir'),'the next was asked meanwhile');
+  assert.equal(value.standin,true);
+});
+test('a first service that says nothing is not waited for alone: the next is asked beside it; one that answers in its usual time is asked alone',async t=>{
+  await setVisit('silent');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?900000:2000});
+  const silent=await slowly(t,async()=>(await worker()).block(47,3,origin,signal));
+  assert.equal(silent.value.survey,'USGSNAIPImagery');assert.equal(silent.value.source,'naip');assert.equal(silent.value.standin,true);
+  assert.ok(silent.ms>=10000 && silent.ms<=11500,`${silent.ms}`);
+  assert.ok(!asked.some(a=>a.startsWith('nmP')));
+  await setVisit('usual');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?3900:0});
+  const usual=await slowly(t,async()=>(await worker()).block(49,3,origin,signal));
+  assert.equal(usual.value.survey,'GeoPlatformNAIP');
+  assert.deepEqual([...new Set(asked)].sort(),['geo cir','geo rgb'],'and nobody else');
+});
+test('one block tries the next service, and the others follow only when the first is still quiet then',async t=>{
+  const many=(source,at)=>Promise.all([0,1,2,3,4].map(i=>source.block(61+2*i,at,origin,signal)));
+  // It answers all at once after nine seconds (a computer that stalled): only the one block's pair was asked of the next.
+  await setVisit('stall');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?9000:2000});
+  const west={geo:[],nm:[]},fetched=globalThis.fetch;
+  globalThis.fetch=(url,o)=>{const who=serverOf(String(url)).slice(0,2)==='nm'?'nm':'geo';west[who].push(Number(new URL(url).searchParams.get('bbox').split(',')[0]));return fetched(url,o);};
+  const stall=await slowly(t,async()=>many(await worker(),3));
+  globalThis.fetch=fetched;
+  assert.deepEqual([...new Set(west.nm)],[Math.max(...west.geo)],'the block farthest from the player');
+  assert.ok(stall.value.every(b=>b.survey==='GeoPlatformNAIP'));
+  assert.equal(asked.filter(a=>a.startsWith('nm')).length,2,asked.join());
+  // It never answers: the others follow as soon as the one has its pair, and the blocks after them do not wait at all.
+  await setVisit('never');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?900000:2000});
+  const source=await worker(),never=await slowly(t,()=>many(source,7));
+  assert.deepEqual(never.value.map(b=>b.survey),Array(5).fill('USGSNAIPImagery'),`${never.ms} ${asked}`);
+  assert.ok(never.ms>=12000 && never.ms<=14500,`${never.ms}`);
+  const later=await slowly(t,()=>source.block(81,7,origin,signal));
+  assert.equal(later.value.survey,'USGSNAIPImagery');assert.ok(later.ms<=3000,`${later.ms}`);
+});
+test('a silent service that is heard again is waited for again, by nobody\'s being asked twice',async t=>{
+  await setVisit('back');asked=[];
+  answer=who=>({status:200,ms:who==='geo'?12000:2000});
+  const source=await worker();
+  const {value}=await slowly(t,async()=>{
+    const first=await source.block(91,3,origin,signal);
+    await new Promise(done=>setTimeout(done,8000));
+    asked=[];answer=()=>({status:200,ms:3000});
+    return [first,await source.block(93,3,origin,signal)];
+  });
+  assert.deepEqual(value.map(b=>b.survey),['USGSNAIPImagery','GeoPlatformNAIP']);
+  assert.ok(!asked.some(a=>a.startsWith('nm')),asked.join());
+});
+test('what the first service sends after the next one has been taken is thrown away whole: colour and infrared are of one service',async t=>{
+  // Its colour is in time, its infrared is not; the next one brings both.
+  await setVisit('late half');asked=[];
+  answer=(who,band)=>({status:200,ms:who!=='geo'?2000:band==='rgb'?1000:12000});
+  const {value}=await slowly(t,async()=>(await worker()).block(51,3,origin,signal));
+  assert.equal(value.source,'naip');assert.equal(value.survey,'USGSNAIPImagery');
+  const pair=await heldPair(`${surveyKey(origin,51,3,512)},pair,1024`,currentVisit(),'GeoPlatformNAIP');
+  assert.deepEqual([pair.rgb.from,pair.cir.from],['USGSNAIPImagery','USGSNAIPImagery']);
+  assert.equal(await pair.rgb.text(),'nmI rgb');assert.equal(await pair.cir.text(),'nmI cir');
+});
+test('how long the first service is waited for alone follows how long it lately took, within bounds',async()=>{
+  const {besideFirst}=await import('./imagery.js');
+  assert.equal(besideFirst([]),8000);
+  assert.equal(besideFirst([900,1800,1200]),8000);
+  assert.equal(besideFirst([6000,7000,800]),12000);
+  assert.equal(besideFirst([30000,40000]),19000);
+});
+test('where the later one is there first it is taken for now, and the tile made again ends on the earlier one',async t=>{
+  await setVisit('later-first');
+  answer=who=>who==='geo'?{status:403,ms:0}:{status:200,ms:who==='nmI'?36000:3000};
+  const first=await slowly(t,async()=>(await worker()).block(43,3,origin,signal));
+  assert.equal(first.value.survey,'USGSNAIPPlus');
+  assert.equal(first.value.source,'naip');
+  assert.ok(first.ms<25000,`${first.ms}`);
+});
+test('services that hang are given up no later than one after the other, and colour alone is the last resort',async t=>{
+  await setVisit('hang');
+  answer=(who,band)=>who==='geo'?{status:400,ms:0}:who==='map'?{status:200,ms:0}:{status:200,ms:who==='nmI' && band==='rgb'?2000:900000};
+  const {value,ms}=await slowly(t,async()=>(await worker()).block(45,3,origin,signal));
+  assert.equal(value.source,'naip without infrared');
+  assert.ok(ms<=39000,`${ms}`);
+});
+
 test('a far patch reads the photograph of its tiles: two pictures of one service, kept, and nothing of another year',async ()=>{
   const {widePhoto}=await import('./imagery.js'),box=[2048,1024,3072,2048];
   await setVisit('wide');asked=[];answer=()=>({status:200,ms:0});
@@ -416,4 +532,29 @@ test('a far patch reads the photograph of its tiles: two pictures of one service
   assert.equal(asked.length,n,'settled for this visit');
   await setVisit('wide after');answer=()=>({status:200,ms:0});
   assert.ok(await widePhoto([4096,1024,5120,2048],origin,signal));
+});
+
+// The last test here: from now on everything is asked through a network worker.
+test('a service is not called silent because this worker was too busy to hear it',async t=>{
+  const {attachNet}=await import('./net.js');
+  let heldBack=0,spoke=null,began=0;
+  const port={postMessage(m) {
+    const say=data=>{const late=Math.max(0,began+heldBack-performance.now());setTimeout(()=>port.onmessage({data:{id:m.id,...data}}),late);};
+    if (m.cancel) return;
+    // The network worker knows when the service last spoke, whoever is late in hearing it.
+    if (m.spoke) {setTimeout(()=>port.onmessage({data:{id:m.id,ago:spoke===null?Infinity:performance.now()-spoke}}),100);return;}
+    port.onmessage({data:{id:m.id,sent:true}});
+    fetch(m.url).then(async r=>{if (/geoplatform/.test(m.url)) spoke=performance.now();say({status:r.status,headers:[...r.headers],body:await r.arrayBuffer()});});
+  }};
+  attachNet(port);
+  const one=async (name,x,geo,late)=>{
+    await setVisit(name);asked=[];spoke=null;heldBack=late;answer=who=>({status:200,ms:who==='geo'?geo:2000});
+    const source=await worker(),got=await slowly(t,()=>{began=performance.now();return source.block(x,11,origin,signal);});
+    return {...got,others:asked.filter(a=>a.startsWith('nm')).length};
+  };
+  const busy=await one('busy',61,6000,11000);
+  assert.equal(busy.value.survey,'GeoPlatformNAIP');assert.equal(busy.others,0,'it spoke after six seconds; this worker heard it after eleven');
+  const mute=await one('mute',63,900000,0);
+  assert.equal(mute.value.survey,'USGSNAIPImagery');assert.equal(mute.others,2);
+  assert.ok(mute.ms>=10000 && mute.ms<=12000,`${mute.ms}`);
 });

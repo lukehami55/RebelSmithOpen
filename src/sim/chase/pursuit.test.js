@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {contact} from './contact.js';
 import {createPursuit} from './pursuit.js';
 import {routeFrom} from './route.js';
 import {readShot} from '../shot.js';
@@ -160,4 +161,67 @@ test('screen placement and velocity affect the landing point independently',()=>
   assert.ok(left.side>centre.side && left.s===centre.s);
   assert.ok(fast.s<centre.s && fast.side===centre.side);
   assert.ok(high.flight>centre.flight);
+});
+
+test('after the getaway everybody comes to rest: nobody drives into the truck, and nothing slides without rolling',()=>{
+  const route={length:900,lead:100,tail:100,run:700,at:s=>({x:0,z:Math.max(0,Math.min(900,s)),dx:0,dz:1,width:9})};
+  let ends=0;
+  for (let seed=1;seed<=60;seed++) {
+    let r=seed*7919>>>0;const random=()=>{r=Math.imul(r^r>>>15,2246822519)+0x9E3779B9>>>0;return r/4294967296;};
+    const game=createPursuit({route,lead:100,random}),{truck}=game;truck.s=690;
+    for (let i=0;i<4000 && !game.result;i++) game.update(1/60);
+    if (game.result!=='won') continue;
+    ends++;
+    for (let i=0;i<60*11;i++) {
+      const {x,z,yaw}=truck;game.aftermath(1/60);
+      const dx=truck.x-x,dz=truck.z-z,s=Math.sin(yaw),c=Math.cos(yaw),along=(dx*s+dz*c)*60,across=Math.abs(dx*c-dz*s)*60;
+      assert.ok(across<Math.abs(along)*.6+.8,`run ${seed}, ${(i/60).toFixed(1)} s: ${across.toFixed(1)} m/s sideways at ${along.toFixed(1)}`);
+      if (i>120) for (const car of game.cars) if (car.kind==='civilian' && !car.wreck) assert.ok(!(contact(truck,car)?.depth>.05),`run ${seed}, ${(i/60).toFixed(1)} s: into a civilian`);
+    }
+    assert.ok(truck.speed<.6,`still at ${truck.speed.toFixed(1)} m/s`);
+  }
+  assert.ok(ends>30);
+});
+
+test('on a bridge that was built narrower than its road, and with a seam in it, nobody ends up in the river',()=>{
+  // From 260 to 620 m the road is a bridge that climbs and falls; its deck reaches 2.1 m to the left and 6 m to the right; at 400 m a slit across it.
+  // The river is no lower than a car may drop from one place to the next: whoever looks for the deck from the wrong height finds the water.
+  const top=z=>z>=260 && z<=620?6*Math.sin((z-260)/360*Math.PI):0;
+  const route={length:1500,at:s=>({x:0,z:s,dx:0,dz:1,width:12.4,bridge:s>=260 && s<=620})};
+  const ground=(x,z,y)=>{
+    if (z<260 || z>620) return 0;
+    const deck=-x>-2.1 && -x<6 && !(z>400 && z<402);
+    return deck && (y===undefined || top(z)<=y+1.6)?top(z):-.9;
+  };
+  let left=0;
+  for (let seed=1;seed<=12;seed++) {
+    let r=seed*7919>>>0;const random=()=>{r=Math.imul(r^r>>>15,2246822519)+0x9E3779B9>>>0;return r/4294967296;};
+    const game=createPursuit({route,ground,random});
+    for (let i=0;i<60*60 && !game.result && game.truck.s<700;i++) {
+      if (i%90===45) game.throwStrip(readShot({type:'shot',x:.5,y:.4,speed:11}));
+      const before=game.truck.y,side=game.truck.side;
+      game.update(1/60);
+      for (const car of [game.truck,...game.cars]) if (!car.wreck) assert.ok(car.y>-.3 && (car.s<262 || car.s>618 || Math.abs(car.y-top(car.s))<.8),`run ${seed}: ${car.kind} ${car.variant ?? ''} in the river at ${car.s.toFixed(0)} m, side ${car.side.toFixed(1)}`);
+      assert.ok(Math.abs(game.truck.y-before)<.3 && Math.abs(game.truck.side-side)<.35,`run ${seed}: jumps at ${game.truck.s.toFixed(0)} m`);
+      if (game.truck.s>262 && game.truck.s<618) left=Math.min(left,game.truck.side);
+    }
+  }
+  assert.ok(left<-.4 && left>-1.3,`it still makes use of what there is: ${left.toFixed(2)} m`);
+});
+
+test('where a bridge was built with a step in it, or stands a step above its road, the cars take it as a slope and go on at the right height',()=>{
+  // The road lies at 0, the bridge begins at 1.7 m, drops from 6 to 3.8 m on the way and comes down again; the river is at -4.
+  const top=z=>z<260?0:z<440?1.7+(z-260)*4.3/180:z<620?3.8*(620-z)/180:0;
+  const route={length:1500,at:s=>({x:0,z:s,dx:0,dz:1,width:12.4,bridge:s>=260 && s<=620})};
+  const ground=(x,z,y)=>y===undefined || top(z)<=y+1.6?top(z):z>=260 && z<620?-4:0;
+  for (let seed=1;seed<=8;seed++) {
+    let r=seed*7919>>>0;const random=()=>{r=Math.imul(r^r>>>15,2246822519)+0x9E3779B9>>>0;return r/4294967296;};
+    const game=createPursuit({route,ground,random}),{truck}=game;
+    for (let i=0;i<60*60 && !game.result && truck.s<700;i++) {
+      const {y,s}=truck;game.update(1/60);
+      assert.ok(Math.abs(truck.y-y)<.02+(truck.s-s)*.35,`run ${seed}: leaps ${(truck.y-y).toFixed(2)} m at ${truck.s.toFixed(0)} m`);
+      for (const car of [truck,...game.cars]) if (!car.wreck) {const over=car.y-top(car.z);assert.ok(over>-.45 && over<2.3,`run ${seed}: ${car.kind} ${over.toFixed(2)} m over the road at ${car.s.toFixed(0)} m`);}
+      if (truck.s>475 && truck.s<618 || truck.s>262 && truck.s<437) assert.ok(Math.abs(truck.y-top(truck.z))<.2,`run ${seed}: ${(truck.y-top(truck.z)).toFixed(2)} m off at ${truck.s.toFixed(0)} m`);
+    }
+  }
 });

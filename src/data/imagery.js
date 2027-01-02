@@ -6,7 +6,7 @@ import {geoBounds} from './geography.js';
 import {surveyKey} from './frame.js';
 import {sharedRead} from './requests.js';
 import {hurried} from './hurry.js';
-import {netFetch,RANK,tileGeo} from './net.js';
+import {netFetch,netSpoke,RANK,tileGeo} from './net.js';
 import {UNKNOWN,agreedMosaic,agreedPair,agreedPhoto,currentVisit,heldPair,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
 import {decoded} from './decode-log.js';
@@ -84,8 +84,8 @@ async function turn(signal,bounds,work) {
 }
 
 // One photograph from one server. A refusal is asked of it again (net-worker.js) before the next server is.
-async function ask(server,query,signal,limit,again) {
-  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:again?false:server===SERVERS[0]?REST:true});
+async function ask(server,query,signal,limit,again,sent=null) {
+  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,sent,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:again?false:server===SERVERS[0]?REST:true});
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
   const blob=await response.blob();
   const bitmap=await createImageBitmap(blob);
@@ -124,31 +124,107 @@ function blank(data) {
  * Colour and infrared of one block, both from the first server in the fixed order that gives both: {rgb, cir}. Where none gives
  * both, colour alone from the first that gave it ({rgb, cir:null, lost}); a mix of two surveys is never made.
  * sure: every server asked before it answered, and has no picture here. Else the one given only stands in for a better one.
+ * One that stands in and is slow is not let go when the next is asked: The National Map's two show one flight, each takes anything from
+ * three seconds to forty, and what was thrown away after nineteen left every fourth place without infrared. The first of them that is
+ * whole is taken; if that is the later one, the tile made again asks for the earlier (request, below), so a place ends on one picture.
  */
-async function inOrder(list,rgbQuery,cirQuery,signal,again) {
-  let last=new Error('NAIP service went down'),partial=null,sure=true;
-  for (const server of list) {
+async function inOrder(list,rgbQuery,cirQuery,signal,again,bounds) {
+  const jobs=[];
+  try {
+    for (const server of list) {
+      signal.throwIfAborted();
+      const job=attempt(server,rgbQuery,cirQuery,signal,again,bounds);
+      jobs.push(job);
+      await Promise.race([job.over,...jobs.map(j=>j.whole),...(again?[]:[job.slow])]);
+      signal.throwIfAborted();
+      if (jobs.some(j=>j.pair)) break;
+    }
+    if (!jobs.some(j=>j.pair)) await Promise.race([Promise.all(jobs.map(j=>j.over)),...jobs.map(j=>j.whole)]);
     signal.throwIfAborted();
-    const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again);
-    // Without colour the infrared is no use: its wait is cut short.
-    const rgb=ask(server,rgbQuery,until,limit,again).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again);
-    const [colour,infrared]=await Promise.allSettled([rgb,cir]);
-    signal.throwIfAborted();
-    if (colour.status==='fulfilled' && infrared.status==='fulfilled') return {rgb:colour.value,cir:infrared.value,sure};
-    last=colour.reason ?? infrared.reason;
-    sure&&=Boolean(colour.reason?.none);
-    if (colour.status==='fulfilled') partial??={rgb:colour.value,cir:null,lost:infrared.reason};
+    const at=jobs.findIndex(j=>j.pair),none=n=>jobs.slice(0,n).every(j=>j.none);
+    if (at>=0) return {...jobs[at].pair,sure:none(at)};
+    const partial=jobs.find(j=>j.colour);
+    if (partial) return {rgb:partial.colour,cir:null,lost:partial.error};
+    throw Object.assign(jobs.at(-1)?.error ?? new Error('NAIP service went down'),{none:none(jobs.length)});
+  } finally {
+    const won=jobs.find(j=>j.pair);
+    for (const j of jobs) j.stop(Boolean(won) && won!==j);
   }
-  if (partial) return partial;
-  throw Object.assign(last,{none:sure});
+}
+/** One server's colour and infrared, asked at once. over: it has said its last word; whole: resolves only when both are there; slow: it has owed an answer for so long that the next is asked beside it. */
+function attempt(server,rgbQuery,cirQuery,signal,again,bounds) {
+  const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again),job={bounds,pair:null,colour:null,error:null,none:false};
+  const first=server.name===PREFERRED,begun=performance.now();
+  let timer=null,tell,left=0,asking=false;
+  job.slow=new Promise(done=>{tell=()=>{quiet.waiting.delete(job);done();};});
+  job.tell=()=>tell();
+  // Of the first service: has it gone quiet? Asked again whenever that may have changed.
+  const look=(certain=false)=>{
+    clearTimeout(timer);
+    const now=performance.now(),after=besideFirst(),last=left?left+BACKUP:Infinity;
+    // A service that says nothing keeps its line full: what stands in that line goes elsewhere too, later.
+    const due=Math.max(left?left+after:begun+3*after,quiet.at+after);
+    if (quiet.sure || now>=last) tell();
+    else if (now<due) timer=setTimeout(()=>look(),Math.min(due,last)-now);
+    else {
+      if (left) timer=setTimeout(()=>look(),last-now);
+      if (quiet.scout || asking) return;
+      // Is it the service that is silent, or this worker that was too busy to hear it?
+      if (!certain) {
+        asking=true;
+        netSpoke(server.url).then(ago=>{asking=false;quiet.at=Math.max(quiet.at,performance.now()-ago);if (quiet.waiting.has(job)) look(true);});
+        return;
+      }
+      // The farthest of them: should the first answer a moment later after all, the ground at the player's feet stays on one service.
+      quiet.scout=[...quiet.waiting.keys()].reduce((a,b)=>etaOf(b.bounds,focus)>etaOf(a.bounds,focus)?b:a,job);
+      quiet.since=now;quiet.scout.tell();
+    }
+  };
+  const sent=()=>{if (left) return;left=performance.now();if (!first) timer=setTimeout(tell,BACKUP);else if (!again) look();};
+  if (first && !again) {quiet.waiting.set(job,look);look();}
+  // Without colour the infrared is no use: its wait is cut short.
+  const rgb=ask(server,rgbQuery,until,limit,again,sent).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again,sent);
+  if (first) for (const one of [rgb,cir]) one.then(heard,error=>{if (error.none) heard();});
+  job.over=Promise.allSettled([rgb,cir]).then(([colour,infrared])=>{
+    if (first && infrared.status==='fulfilled') {took.push(performance.now()-left);if (took.length>8) took.shift();}
+    if (colour.status==='fulfilled') job.colour=colour.value;
+    if (colour.status==='fulfilled' && infrared.status==='fulfilled') job.pair={rgb:colour.value,cir:infrared.value};
+    else {job.error=colour.reason ?? infrared.reason;job.none=Boolean(colour.reason?.none);}
+  });
+  job.whole=new Promise(done=>{job.over.then(()=>{if (job.pair) done();});});
+  job.stop=beaten=>{
+    clearTimeout(timer);quiet.waiting.delete(job);
+    const scout=quiet.scout===job;
+    if (scout) {
+      quiet.scout=null;
+      // The next one brought its pair and the first has still said nothing: nobody waits for it any more.
+      if (beaten && quiet.at<quiet.since) quiet.sure=true;
+    }
+    // One question to a silent service stays open: its answer is for no tile, but it tells that it is back, and how long it takes now.
+    if (first && beaten && quiet.sure && !quiet.ear) {quiet.ear=job;job.over.then(()=>{quiet.ear=null;});}
+    else controller.abort();
+    if (scout) wake();
+  };
+  return job;
 }
 // How long one request may take, ms. A service that takes twenty seconds on a busy evening is not down, and what it has begun is not thrown
 // away: asked anew it takes as long again. (One that does not answer at all is known by net-queue.js Health.)
 const PATIENCE=45000;
 // One that only stands in while the first is down gets less: it has six places, one that hangs in them holds up every tile behind it, and
 // what is made on it is made again anyway (measured with the first one down, driving at 14 m/s: a third fewer tiles stood with 45 s).
-const BACKUP=19000;
-export const patienceWith=(server,again)=>again || server.name===PREFERRED?PATIENCE:BACKUP;
+// So the next is asked beside it after BACKUP, and both are given up when that one has had as long.
+const BACKUP=19000,LAST=SERVERS.at(-1).name;
+// The first service answers in two seconds or so, ninety-eight times in a hundred within four. Once it has answered nothing at all for SILENT,
+// or for twice as long as it lately took, one block asks the next beside it; when that one has brought its pair and the first is still quiet,
+// the others do so too, until it is heard again. (A computer that stalls gets all its answers late and at once: that is no silence, and
+// nobody is asked twice for it.) The whole PATIENCE used to pass before that, and the player stood before the loading screen for it.
+const SILENT=8000,took=[];
+// at: the first service's last answer; sure: it is silent; scout: the block that tries the next, since when; ear: the one still listening
+const quiet={at:-Infinity,sure:false,scout:null,since:0,ear:null,waiting:new Map()};
+const wake=()=>{for (const look of [...quiet.waiting.values()]) look();};
+const heard=()=>{quiet.at=performance.now();if (quiet.sure) {quiet.sure=false;wake();}};
+export const besideFirst=(list=took)=>Math.min(BACKUP,Math.max(SILENT,2*([...list].sort((a,b)=>a-b)[list.length>>1] ?? 0)));
+export const patienceWith=(server,again)=>again || server.name===PREFERRED?PATIENCE:server.name===LAST?BACKUP:2*BACKUP;
 // At speed a photograph that will not come in time is given up for now: the mosaic's answer now is worth more. The tile made of it is
 // made again when there is time (tile-source.js), so what stands here does not depend on how fast one first came by.
 const waited=new Map(); // ground -> when its photograph was first asked for, so that the next tile on it does not wait as long again
@@ -161,7 +237,7 @@ async function request(bounds,origin,size,signal,held=null) {
     const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
     // For a tile made again only the services that should have come before the one held: they have all the time they need.
     const list=held?.cir?SERVERS.slice(0,Math.max(1,SERVERS.findIndex(s=>s.name===held.rgb.from))):SERVERS;
-    return await turn(until.signal,bounds,()=>inOrder(list,rgb,cir,until.signal,Boolean(held)));
+    return await turn(until.signal,bounds,()=>inOrder(list,rgb,cir,until.signal,Boolean(held),bounds));
   }
   catch (error) {
     if (until.late) throw Object.assign(new Error('photograph too late'),{late:true});

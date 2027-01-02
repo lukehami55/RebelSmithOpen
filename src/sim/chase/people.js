@@ -8,10 +8,11 @@ import {BODIES,dressFor} from '../../game/character/wardrobe.js';
 import {FALLS,landing,mirror,tumble} from '../../game/character/tumble.js';
 import {seatPose} from '../../game/character/seated.js';
 import {legTo} from '../../game/character/feet.js';
+import {strideOf} from '../../game/character/gait.js';
 import {env} from '../../render/environment.js';
 import {rng} from '../../core/rng.js';
 import {clamp,lerp,smoothstep,wrap} from '../../game/core/math.js';
-import {lengthOf} from './scene.js';
+import {DOOR,doorSwing,lengthOf} from './scene.js';
 
 const X=new THREE.Vector3(1,0,0),up=new THREE.Vector3(),fore=new THREE.Vector3(),foot=new THREE.Vector3(),knee=new THREE.Vector3(),q=new THREE.Quaternion();
 
@@ -84,22 +85,60 @@ function demand(p,u) {
   p.get('spine').setFromAxisAngle(X,.05);p.get('head').setFromEuler(new THREE.Euler(.02,.12*Math.sin(w),0));
   p.solve();
 }
-/** In at a car's open door: sideways, a foot first, the head under the roof, and sat down. Faces the way the car does; x is the model's own. */
-const SEAT={hip:[0,.86,0],yaw:0,pose:'drive',hands:[[.17,1.12,.42],[-.17,1.12,.42]],feet:.42},still=[];
-function board(p,u) {
-  p.locomotion({speed:0,sway:0,armsFree:1});
-  const y=p.root.y;
-  p.q.forEach((v,i)=>(still[i] ??= new THREE.Quaternion()).copy(v));
-  seatPose(p,SEAT,{});
-  const sit=SEAT.hip[1]-p.offset[0].y,k=smoothstep(.08,.92,u),lead=smoothstep(0,.6,u),dip=Math.sin(Math.PI*smoothstep(.05,.95,u));
-  p.q.forEach((v,i)=>{const n=p.bones[i].name;v.slerp(still[i],1-(/(thigh|shin|foot|toe)R/.test(n)?lead:k));});
-  p.get('spine').premultiply(q.setFromAxisAngle(X,.42*dip));p.get('neck').premultiply(q.setFromAxisAngle(X,.3*dip));
-  p.root.set(0,lerp(y,sit,k),0);
+/** Away with the bag, as fast as it lets him: bent forward from the ankles, fists driven past the ribs (Muybridge, Animal Locomotion, plates 7 and 58). */
+const FLEEING=5.4;
+function flee(p,u) {
+  p.locomotion({speed:FLEEING,phase:u,own:true,armsFree:1});
+  p.lean(.2,0);
+  for (const side of 'LR') {
+    const s=side==='L'?1:-1,k=-s*Math.cos((u-.03)*Math.PI*2); // 1 far ahead, as the other leg is
+    p.arm(side,up.set(s*(.3-.06*k),-1,.82*k-.22),fore.set(-s*(.1+.22*Math.max(0,k)),.12+.62*Math.max(0,k)-.45*Math.max(0,-k),.95),.35);p.curl(side,1.1);
+  }
   p.solve();
 }
-const RIDE=0,SPILL_L=1,SPILL_RIGHT=2,HANDS=3,SHOUT=4,DEMAND=5,BOARD=6,FRAMES=[16,46,46,24,24,24,18];
+// In at the truck's open door, in the truck's own axes (x out to the driver's side, z ahead): round the edge of the door, one foot in, hips over the
+// sill with the head under the roof, sat down, the other foot after it, and the door pulled to by its handle. The figures: the cab in
+// game/vehicles/doors.js and what a man of 1.8 m does there in a hurry, a little over a second.
+const SIT=[.43,.85,.38],WHEEL=[.43,1.25,.8],PULL=.95;
+/** Where his hips are over the ground at u of the way in: [out, ahead]. */
+export const wayIn=u=>[lerp(lerp(DOOR.out,1.06,smoothstep(0,.36,u)),SIT[0],smoothstep(.32,.68,u)),lerp(DOOR.ahead,SIT[2],smoothstep(0,.5,u))];
+const at3=new THREE.Vector3(),pole=new THREE.Vector3(),roll=new THREE.Quaternion(),Z=new THREE.Vector3(0,0,1),natural=new THREE.Vector3();
+function board(p,u) {
+  const [ox,oz]=wayIn(u),bump=(a,b,c)=>smoothstep(a,b,u)*(1-smoothstep(b,c,u)),here=(x,y,z)=>at3.set(x-ox,y,z-oz);
+  p.reset();
+  const hip=lerp(lerp(.93,.99,smoothstep(.12,.36,u)),SIT[1],smoothstep(.42,.68,u))-.018*bump(.64,.7,.8);
+  p.root.set(0,hip-p.offset[0].y,0);
+  // Bent and leaning in while the head goes under the roof, then back against the chair.
+  const pitch=lerp(.2,-.16,smoothstep(.5,.8,u))+.42*bump(.1,.42,.74),side=.3*bump(.14,.42,.72);
+  p.get('spine').setFromAxisAngle(X,pitch*.62).premultiply(roll.setFromAxisAngle(Z,side*.6));
+  p.get('chest').setFromAxisAngle(X,pitch*.38).premultiply(roll.setFromAxisAngle(Z,side*.4));
+  p.get('neck').setFromAxisAngle(X,.12*bump(.1,.42,.74)-pitch*.2);p.get('head').setFromAxisAngle(X,.16*bump(.1,.42,.74)-pitch*.35);
+  p.solve();
+  // Left: a step to the sill, there it carries him, then in after him. Right: from where it stood up over the sill to the pedals.
+  const hop=(k,high)=>high*Math.sin(Math.PI*k);
+  let k=smoothstep(.02,.2,u),m=smoothstep(.56,.82,u);
+  const L=[lerp(lerp(DOOR.out+.1,1.1,k),.55,m),lerp(.09+hop(k,.1),.53,m)+hop(m,.2),lerp(lerp(DOOR.ahead-.12,.34,k),.84,m)],Lt=lerp(.5*Math.sin(Math.PI*k)+.25*smoothstep(.45,.56,u)*(1-m),-.12,m);
+  k=smoothstep(.12,.42,u);
+  const R=[lerp(DOOR.out-.12,.33,k),lerp(.09,.53,k)+hop(k,.26),lerp(DOOR.ahead+.1,.86,smoothstep(.1,.4,u))],Rt=lerp(.35*bump(.06,.16,.34),-.12,k);
+  for (const [s,[x,y,z],turn] of [['L',L,Lt],['R',R,Rt]]) {
+    p.wq[p.index.get('foot'+s)].setFromAxisAngle(X,turn);
+    legTo(p,s,here(x,y,z),pole.set((s==='L'?1:-1)*lerp(.12,.3,smoothstep(.5,.8,u)),.35,1));
+  }
+  // Right hand: the bag across to the far chair, then the wheel. Left: on the edge of the roof, out to the pull of the door and home with it, then the wheel.
+  const bag=bagWay(u),rest=smoothstep(.36,.6,u),a=doorSwing(u),pull=[.79+PULL*Math.sin(a),1.03,1.39-PULL*Math.cos(a)],reach=smoothstep(.6,.74,u)*(1-smoothstep(.95,1,u)),roof=bump(.12,.34,.6);
+  natural.set(ox-.24,hip+.12,oz+.24);
+  p.reach('R',here(lerp(lerp(natural.x,bag[0],smoothstep(0,.08,u)),WHEEL[0]-.17,rest),lerp(lerp(natural.y,bag[1]+.2,smoothstep(0,.08,u)),WHEEL[1],rest),lerp(lerp(natural.z,bag[2],smoothstep(0,.08,u)),WHEEL[2]-.07,rest)),pole.set(-.5,-.8,-.25));p.curl('R',1.15);
+  const wheel=smoothstep(.5,.62,u);
+  natural.set(ox+.24,hip+.06,oz+.2);
+  const g=[lerp(natural.x,WHEEL[0]+.17,wheel),lerp(natural.y,WHEEL[1],wheel),lerp(natural.z,WHEEL[2]-.07,wheel)];
+  p.reach('L',here(lerp(lerp(g[0],.86,roof),pull[0],reach),lerp(lerp(g[1],1.5,roof),pull[1],reach),lerp(lerp(g[2],.62,roof),pull[2],reach)),pole.set(.6,-.75,-.25));p.curl('L',lerp(.7,1.15,wheel));
+  p.solve();
+}
+/** The bag goes in before him: off the back, past the wheel, onto the far chair. In the truck's axes. */
+const bagWay=u=>{const k=smoothstep(0,.36,u);return [lerp(DOOR.out-.1,-.43,k),lerp(1.12,.94,k)+.2*Math.sin(Math.PI*k),lerp(DOOR.ahead-.2,.3,smoothstep(0,.24,u))];};
+const RIDE=0,SPILL_L=1,SPILL_RIGHT=2,HANDS=3,SHOUT=4,DEMAND=5,BOARD=6,FLEE=7,FRAMES=[16,46,46,24,24,24,40,24];
 const EXTRA=[{pose:(p,u)=>ride(p,u*Math.PI*2/1.6)},{pose:(p,u)=>spill(SPILL,once(u,46))(p)},{pose:(p,u)=>spill(SPILL_R,once(u,46))(p)},
-  {pose:hands},{pose:shout},{pose:demand},{pose:(p,u)=>board(p,once(u,18))}].map((c,i)=>({...c,frames:FRAMES[i]}));
+  {pose:hands},{pose:shout},{pose:demand},{pose:(p,u)=>board(p,once(u,40))},{pose:flee}].map((c,i)=>({...c,frames:FRAMES[i]}));
 
 // --- what they wear besides clothes --------------------------------------------------------------------------------------------------------
 const tinted=(g,tint)=>{
@@ -150,29 +189,47 @@ function helmet() {
   }
   return {parts,bone:4,rough:.32};
 }
-/** A black hood with the eyes left free. */
+/** A knitted mask, drawn down into the collar, the eyes left free and edged with a rib. */
 function hood() {
-  const size=[.096,.133,.122],centre=[0,-.084,.009],turn=Math.PI;
+  const size=[.099,.139,.129],centre=[0,-.084,.004],turn=Math.PI,knit=0x1f2228,rib=0x3f444c;
   const eyes=a=>lerp(1.3,1.62,smoothstep(.55,.78,Math.abs(wrap(a))));
-  const top=patch(size,centre,-turn,turn,.001,eyes,0x141417,{thick:.006,na:48,nb:16});
-  const low=patch(size,centre,-turn,turn,1.6,2.66,0x141417,{thick:.006,na:48,nb:12});
-  return {parts:[top,low],bone:4,rough:.95};
+  const top=patch(size,centre,-turn,turn,.001,eyes,knit,{thick:.006,na:48,nb:16});
+  const low=patch(size,centre,-turn,turn,1.6,2.66,knit,{thick:.006,na:48,nb:12});
+  const edge=size.map(v=>v+.0035),brow=patch(edge,centre,-.8,.8,a=>eyes(a)-.085,a=>eyes(a)+.004,rib,{thick:.007,na:28,nb:2}),lip=patch(edge,centre,-.8,.8,1.594,1.68,rib,{thick:.007,na:28,nb:2});
+  const neck=tinted(new THREE.CylinderGeometry(.058,.07,.07,24,3,true).translate(0,-.232,-.026),knit);
+  return {parts:[top,low,brow,lip,neck],bone:4,rough:.95};
 }
-/** A full holdall across the back, its strap over one shoulder. */
+/** A full canvas holdall across the back, its strap over one shoulder: webbing round it, a zip, leather ends, and what is in it bulging out. */
 function holdall() {
-  const cloth=0x23262b,parts=[];
-  const body=new THREE.CapsuleGeometry(.142,.3,6,20).rotateZ(Math.PI/2);
-  // Slack where it is held and heavy below.
-  const at=body.attributes.position;
-  for (let i=0;i<at.count;i++) {const x=at.getX(i),y=at.getY(i);at.setY(i,y*(y>0?.86+.3*Math.abs(x):1.08));at.setX(i,x*1.02);}
-  body.computeVertexNormals();
-  parts.push(tinted(body.translate(0,-.2,-.085),cloth));
-  for (const x of [-.12,.12]) parts.push(tinted(new THREE.TorusGeometry(.146,.0085,6,28).scale(1,1.02,1).rotateY(Math.PI/2).translate(x,-.206,-.085),0x3b4048));
-  parts.push(tinted(new RoundedBoxGeometry(.4,.008,.016,1,.003).translate(0,-.072,-.085),0x8d9095));
-  const strap=new THREE.CatmullRomCurve3([[.27,-.15,-.06],[.215,-.02,.02],[.135,.108,.115],[.06,.09,.232],[-.05,-.055,.29],[-.165,-.21,.235],[-.235,-.27,.1],[-.27,-.22,-.03]].map(v=>new THREE.Vector3(...v)));
-  const ribbon=new THREE.TubeGeometry(strap,44,.017,6);
-  parts.push(tinted(ribbon,0x1b1d21));
-  return {parts,bone:2,rough:.85};
+  const canvas=new THREE.Color(0x6f6349),web=0x2f2a24,leather=0x3d2c21,parts=[],Y=-.2,Z=-.1;
+  const body=new RoundedBoxGeometry(.62,.3,.27,7,.115),plain=body.index?body.toNonIndexed():body;
+  const pos=plain.attributes.position;
+  for (let i=0;i<pos.count;i++) {
+    let x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+    // Heavy below, slack above, and lumps where the bundles lie.
+    const lump=.012*Math.sin(x*19+1)*Math.cos(z*17)+.009*Math.sin(x*41+z*23)*(y>-.05?1:.3);
+    const sag=-.028*(1-(x/.31)**2),k=y<0?1.07:.93+.12*Math.abs(x)/.31;
+    x*=1+.03*Math.sin(y*20);z=z*k+Math.sign(z)*lump*.8;y=y*(y>0?.9:1.04)+sag+(y>0?lump*1.6:0);
+    pos.setXYZ(i,x,y+Y,z+Z);
+  }
+  plain.deleteAttribute('normal');
+  const soft=mergeVertices(plain.deleteAttribute('uv'),1e-4);soft.computeVertexNormals();
+  const g=soft.toNonIndexed();g.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*2),2));
+  const cloth=tinted(g,0xffffff),c=cloth.attributes.color,p2=cloth.attributes.position;
+  for (let i=0;i<c.count;i++) {const y=p2.getY(i)-Y,x=p2.getX(i),shade=.7+.36*clamp((y+.17)/.32,0,1)+.05*Math.sin(x*53+y*31);c.setXYZ(i,canvas.r*shade,canvas.g*shade,canvas.b*shade);}
+  parts.push(cloth);
+  for (const x of [-.13,.13]) {
+    const loop=new THREE.CatmullRomCurve3(Array.from({length:20},(_,i)=>{const a=i/20*Math.PI*2,sx=Math.cos(a),sy=Math.sin(a),n=Math.pow(Math.abs(sx)**4+Math.abs(sy)**4,-.25);return new THREE.Vector3(x,Y+sy*n*.152-.022,Z+sx*n*.148);}),true);
+    parts.push(tinted(new THREE.TubeGeometry(loop,48,.011,5,true),web));
+    // A handle hanging loose from it.
+    const grip=new THREE.CatmullRomCurve3([[x,-.075,-.05],[x*.8,-.03,-.02],[0,-.045,-.012],[-x*.0,-.045,-.012]].map(v=>new THREE.Vector3(...v)));
+    parts.push(tinted(new THREE.TubeGeometry(grip,10,.009,5),web));
+  }
+  for (const x of [-1,1]) parts.push(tinted(new RoundedBoxGeometry(.05,.19,.16,3,.02).translate(x*.302,Y-.03,Z),leather));
+  parts.push(tinted(new RoundedBoxGeometry(.46,.008,.014,1,.003).translate(0,Y+.112,Z),0xa7a9ab));
+  const strap=new THREE.CatmullRomCurve3([[.3,-.16,-.07],[.235,-.03,.015],[.14,.108,.115],[.06,.09,.232],[-.05,-.055,.29],[-.165,-.21,.235],[-.25,-.27,.09],[-.3,-.22,-.05]].map(v=>new THREE.Vector3(...v)));
+  parts.push(tinted(new THREE.TubeGeometry(strap,44,.017,6),web));
+  return {parts,bone:2,rough:.9};
 }
 const HELMET=0,HOOD=1,HOLDALL=2;
 
@@ -188,7 +245,8 @@ function officer(looks) {
 }
 function thief() {
   const d=dressFor('man1',{temp:12,hour:12,weekend:true,R:rng(77)});
-  d.wear=['hoodie','jeans','runners'];d.top=hex(0x2b2d31);d.bottom=hex(0x252c3a);d.shoes=hex(0x3a3b3e);
+  // Not one black shape: a washed grey top, worn blue jeans, pale shoes; the mask is the darkest thing on him.
+  d.wear=['tee','hoodie','jeans','runners'];d.top=hex(0x7e8387);d.bottom=hex(0x526a8e);d.shoes=hex(0xb5b0a5);
   return {type:'man1',dress:d,wears:[HOOD,HOLDALL]};
 }
 /** Whoever is robbed, dressed for what they do there. */
@@ -204,7 +262,7 @@ function victim(who,R) {
   return R()<.5?of('man4'):of('woman1');
 }
 
-export function createCast({scene,assets,view}) {
+export function createCast({scene,assets,view,emit=()=>{}}) {
   const crowd=createCrowd(scene,assets,{extra:EXTRA,gear:[helmet(),hood(),holdall()]}),list=[],riders=new Map(),row=[0,0,0];
   let nextId=1,stage=[];
   const person=(who,more)=>({id:nextId++,scale:1,yaw:0,anim:[0,0,0,0],transition:[0,0],t:Math.random()*3,blend:0,clip:null,...who,...more});
@@ -235,10 +293,43 @@ export function createCast({scene,assets,view}) {
     const c=w.path[j-1],d=w.path[j],m=clamp((far-w.legs[j-1])/(w.legs[j]-w.legs[j-1] || 1),0,1),fx=lerp(c.x,d.x,m)-p.x,fz=lerp(c.z,d.z,m)-p.z;
     if (Math.hypot(fx,fz)>.05) face(p,Math.atan2(fx,fz),dt,9);
     floor(p,p.y);
-    const clip=p.speed>3?'run':p.speed>1.9?'jog':'walk',strides=crowd.strides[p.type];
-    p.t+=p.speed*dt/(strides?.[clip] ?? 1.4);
-    act(p,clip,p.t,dt,.2);
+    const flees=p.role==='robber' && p.speed>2.4,clip=p.speed>3 || flees?'run':p.speed>1.9?'jog':'walk',strides=crowd.strides[p.type],longer=flees?strideOf(FLEEING)/strideOf(5):1;
+    const foot=Math.floor(p.t*2);
+    p.t+=p.speed*dt/((strides?.[clip] ?? 1.4)*longer);
+    // A foot comes down every half stride.
+    if (Math.floor(p.t*2)!==foot && p.speed>1.6) emit('step',{x:p.x,y:p.y,z:p.z,who:p.role,surface:view.floorAt(p.x,p.z,p.y+.7)?.surface});
+    act(p,flees?FLEE:clip,p.t,dt,.2);
     return total-w.s;
+  }
+  // How the bag swings: a weight on a third of a metre of strap, against the back on one side, thrown about by his steps.
+  const HANG=.33,SHOULDER=[.1,.1,.06],turned=new THREE.Matrix4(),euler=new THREE.Euler();
+  function swing(p,dt) {
+    const w=p.hang ??= {a:.02,b:0,y:0,va:0,vb:0,vy:0,v:0},sway=((p.own ??= {})[HOLDALL] ??= {sway:new THREE.Matrix4(),at:new THREE.Matrix4()}).sway;
+    if (dt<=0) return;
+    const pace=clamp((p.speed ?? 0)/5,0,1.1),step=p.t*Math.PI*4,gain=clamp(((p.speed ?? 0)-w.v)/dt,-9,9);w.v=p.speed ?? 0;
+    const push=gain*.6+3.4*pace*Math.sin(step),aside=2.6*pace*Math.sin(step/2),lift=7.5*pace*Math.cos(step+.4);
+    for (let n=Math.max(1,Math.ceil(dt/.008)),h=dt/n;n>0;n--) {
+      w.va+=(-(9.8+lift)/HANG*(w.a-.03)-3.1*w.va+push/HANG)*h;w.a+=w.va*h;
+      if (w.a<-.01) {w.a=-.01;w.va=Math.abs(w.va)*.25;} // against his back
+      if (w.a>.5) {w.a=.5;w.va=0;}
+      w.vb+=(-(9.8+lift)/HANG*w.b-3.4*w.vb+aside/HANG)*h;w.b=clamp(w.b+w.vb*h,-.3,.3);
+      w.vy+=(-210*w.y-9*w.vy-lift)*h;w.y=clamp(w.y+w.vy*h,-.045,.035);
+    }
+    const [x,y,z]=SHOULDER;
+    sway.makeTranslation(x,y+w.y,z).multiply(turned.makeRotationFromEuler(euler.set(w.a,0,w.b))).multiply(turned.makeTranslation(-x,-y,-z));
+  }
+  // Off his back and in at the door before him; from then on it lies on the far chair.
+  const inTruck=new THREE.Matrix4(),spot=new THREE.Vector3(),lie=new THREE.Quaternion(),one=new THREE.Vector3(1,1,1),was=new THREE.Vector3(),wasQ=new THREE.Quaternion(),scaled=new THREE.Vector3();
+  function stow(p,truck,u) {
+    inTruck.compose(spot.set(truck.x,truck.y,truck.z),lie.setFromEuler(euler.set(truck.pitch ?? 0,truck.yaw,truck.roll ?? 0,'YXZ')),one);euler.order='XYZ';
+    const l=p.loose ??= {i:HOLDALL,matrix:new THREE.Matrix4(),from:p.own?.[HOLDALL]?.at.elements[15] && p.own[HOLDALL].at.elements[13]?new THREE.Matrix4().copy(inTruck).invert().multiply(p.own[HOLDALL].at):null};
+    p.wears=[HOOD];
+    // Its own middle is a hand below where it hangs.
+    const [x,y,z]=bagWay(u),k=smoothstep(0,.12,u),turn=smoothstep(.02,.34,u);
+    lie.setFromEuler(euler.set(-.12*turn,1.45*turn,.1*Math.sin(Math.PI*turn)));
+    spot.set(0,-.2,-.1).applyQuaternion(lie).negate();spot.x+=x;spot.y+=y;spot.z+=z;
+    if (l.from && k<1) {l.from.decompose(was,wasQ,scaled);spot.lerpVectors(was,spot.clone(),k);lie.slerpQuaternions(wasQ,lie.clone(),turn);}
+    l.matrix.compose(spot,lie,one).premultiply(inTruck);
   }
   const way=path=>{const legs=[0];for (let i=1;i<path.length;i++) legs.push(legs[i-1]+Math.hypot(path[i].x-path[i-1].x,path[i].z-path[i-1].z));return {path,legs,s:0,length:lengthOf(path)};};
 
@@ -315,15 +406,19 @@ export function createCast({scene,assets,view}) {
       if (robber && !robber.gone) {
         if (boarding!==null) {
           // In at the door, sideways, turning the way the truck faces.
-          const k=clamp(boarding,0,1),e=k*k*(3-2*k),s=Math.sin(truck.yaw),c=Math.cos(truck.yaw),out=lerp(1.5,.43,e),ahead=lerp(robber.along ??= (robber.x-truck.x)*s+(robber.z-truck.z)*c,.1,Math.min(1,e*1.3));
+          const k=clamp(boarding,0,1),s=Math.sin(truck.yaw),c=Math.cos(truck.yaw),[x,z]=wayIn(k),dx=robber.x-truck.x,dz=robber.z-truck.z;
+          // (He need not have come to a stand exactly where the clip begins.)
+          robber.short ??= [dx*c-dz*s-x,dx*s+dz*c-z];
+          const rest=1-smoothstep(0,.2,k),out=x+robber.short[0]*rest,ahead=z+robber.short[1]*rest;
           robber.tilt=k>=1?[truck.pitch ?? 0,truck.roll ?? 0]:null;
           robber.x=truck.x+out*c+ahead*s;robber.z=truck.z-out*s+ahead*c;robber.y=truck.y;
-          face(robber,truck.yaw,dt,12);robber.arms=null;
-          if (k>.62) robber.wears=[HOOD];
-          act(robber,BOARD,k,dt,.14);
+          face(robber,truck.yaw,dt,9);robber.arms=null;
+          stow(robber,truck,k);
+          act(robber,BOARD,k,dt,.12);
           if (k>=1) {robber.held=true;}
         } else if (time<runs) {robber.t+=dt/3.2;act(robber,DEMAND,robber.t,dt);robber.speed=0;}
-        else {left=run(robber,left<2.2?2.6:5.1,dt);robber.arms=robber.hold;}
+        else {left=run(robber,left<1.3?2.7:5.1,dt);robber.arms=robber.hold;}
+        if (boarding===null) swing(robber,dt);
       }
       if (v) {
         const gone=time-runs;
@@ -343,10 +438,11 @@ export function createCast({scene,assets,view}) {
     },
     /** He sits at the wheel, behind dark glass: out of the picture once the chase is on. */
     seat(truck) {
-      const [robber]=stage;
-      if (!robber || robber.gone) return;
+      let [robber]=stage;
+      if (!robber) stage[0]=robber=person(thief(),{x:0,y:0,z:0,role:'robber'});
+      robber.gone=false;
       const s=Math.sin(truck.yaw),c=Math.cos(truck.yaw);
-      robber.x=truck.x+.43*c+.1*s;robber.z=truck.z-.43*s+.1*c;robber.y=truck.y;robber.yaw=truck.yaw;robber.arms=null;robber.wears=[HOOD];
+      robber.x=truck.x+SIT[0]*c+SIT[2]*s;robber.z=truck.z-SIT[0]*s+SIT[2]*c;robber.y=truck.y;robber.yaw=truck.yaw;robber.arms=null;stow(robber,truck,1);
       robber.tilt=[truck.pitch ?? 0,truck.roll ?? 0];
       act(robber,BOARD,1,0,.1);
     },
@@ -365,7 +461,7 @@ export function createCast({scene,assets,view}) {
     },
     clear(camera) {stage=[];riders.clear();list.length=0;crowd.draw(list,camera);},
     /** For looking at (tools/look): every clip's number. */
-    clips:{RIDE,SPILL_L,SPILL_RIGHT,HANDS,SHOUT,DEMAND,BOARD},act,person,officer,thief,victim,HELMET,HOOD,HOLDALL,
+    clips:{FLEE,RIDE,SPILL_L,SPILL_RIGHT,HANDS,SHOUT,DEMAND,BOARD},act,person,officer,thief,victim,HELMET,HOOD,HOLDALL,
   };
 }
 void blendClip;

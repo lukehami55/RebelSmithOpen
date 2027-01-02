@@ -10,14 +10,22 @@ export function laneOf(url) {
   const u=new URL(url),service=/^imagery\./.test(u.host)?u.pathname.match(/services\/([^/]+)/)?.[1]:null;
   return service?`${u.host}/${service}`:u.host;
 }
-/** A bucket answers to three names, and a browser opens six connections to each. The same file always goes by the same name. */
-export function byName(url) {
-  if (!url.startsWith(POINTS)) return url;
+/**
+ * A bucket answers to several names, and a browser opens six connections to each. The same file always goes by the same name; of the
+ * street map, a few files of a hundred gigabytes, the same piece (range). Asked again (tries) it goes by the next: one name may be out of order.
+ */
+export function byName(url,range='',tries=0) {
+  const names=NAMES.find(([first])=>url.startsWith(first));
+  if (!names) return url;
+  const what=url.slice(names[0].length)+range;
   let h=0;
-  for (let i=POINTS.length;i<url.length;i++) h=h*31+url.charCodeAt(i)|0;
-  return url.replace(POINTS,NAMES[(h>>>0)%3]);
+  for (let i=0;i<what.length;i++) h=h*31+what.charCodeAt(i)|0;
+  return url.replace(names[0],names[((h>>>0)+tries)%names.length]);
 }
-const POINTS='https://s3-us-west-2.amazonaws.com/usgs-lidar-public/',NAMES=[POINTS,'https://usgs-lidar-public.s3.us-west-2.amazonaws.com/','https://s3.us-west-2.amazonaws.com/usgs-lidar-public/'];
+const NAMES=[
+  ['https://s3-us-west-2.amazonaws.com/usgs-lidar-public/','https://usgs-lidar-public.s3.us-west-2.amazonaws.com/','https://s3.us-west-2.amazonaws.com/usgs-lidar-public/'],
+  ['https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/','https://overturemaps-extras-us-west-2.s3.amazonaws.com/'],
+];
 export const laneLimit=host=>LANES.find(([test])=>test.test(host))[1];
 // While someone waits to be let in: twice as many. On a busy evening one picture takes these from two to forty seconds, however many or
 // large they are, and six at a time meant three quarters of a minute before the first tile. Nothing more is asked for, only sooner.
@@ -28,6 +36,10 @@ const PHOTO=/^imagery\./,ALL=36;
 // How long an answer the player waits for may take before the same is asked once more, ms: which of the two is served first is chance.
 // A photograph is asked for a third time: its service answers one in five after twenty seconds or more, the same picture asked again in two.
 const SLOW=[[/^imagery\./,[4000,9000]],[DRAWN,[6000]],[/^tnmaccess/,[2500]]];
+// Who gives up sooner than this has learned nothing about the service: the photo services' catalogue, asked for a year and given 3.5 s, used to
+// count as a service that fails, and every photo waiting for it was sent elsewhere.
+const HASTY=5000;
+export const failed=(error,limit)=>!(error.name==='TimeoutError' && limit<HASTY);
 export const slowAfter=host=>SLOW.find(([test])=>test.test(host))?.[1] ?? [];
 
 // Longest a request waits for a resting service, ms.

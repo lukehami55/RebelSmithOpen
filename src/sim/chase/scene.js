@@ -1,7 +1,7 @@
 // Where a getaway begins. The player's pin can lie anywhere, so what is robbed comes from what really stands about it: a shop or a filling
 // station if there is one, else a home, a barn, a workshop, a school; and on an empty road a security van that was made to stop. Pure: all it
 // knows of the world comes through `place`, so it can be tried without one.
-import {clamp} from '../../game/core/math.js';
+import {clamp,smoothstep} from '../../game/core/math.js';
 
 /** What each kind of building is worth as a target, and who works or lives there. */
 const TARGETS={
@@ -20,6 +20,8 @@ export const targetOf=kind=>OF.get(kind) ?? null;
 const REACH=56,RUN=30;
 /** Where he stands to open the driver's door, out from the middle of the truck and ahead of it: behind its free edge, so that it swings past him. */
 export const DOOR={out:1.62,ahead:-.42};
+/** How far the door stands open while he gets in, u of the way: he pulls it to at the end. */
+export const doorSwing=u=>1.12*(1-smoothstep(.72,.98,u));
 
 const at=(p,side,s=0)=>({x:p.x-p.dz*side+p.dx*s,z:p.z+p.dx*side+p.dz*s});
 
