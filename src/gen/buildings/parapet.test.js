@@ -36,6 +36,8 @@ test('they stay on their wall, between the sign and the crown, and off a wall to
   }
   assert.deepEqual([...seen].sort(),['caps','corbel','course','lights','panel','stone']);
   for (let seed=0;seed<50;seed++) assert.equal(draw(front({}),{seed,top:5.1}).P.length,0);
+  // Clear of the small panel some crowns have at 1.15 m under the edge.
+  for (let seed=0;seed<80;seed++) for (const look of ['plain','pier','stonefront']) {const {done,P}=draw(front({look,paneled:true}),{seed});if (!done.caps) for (const q of P) assert.ok(q[1]<7.6-1.15,`${look} ${seed} ${q[1]}`);}
   // No high brick wall is left bare, of plaster half are.
   const bare=(code,look)=>{let n=0;for (let seed=0;seed<400;seed++) n+=!Object.values(draw(front({code,look}),{seed,top:7.8}).done).some(Boolean);return n/400;};
   assert.equal(bare(WALL.brick,'pier'),0);assert.ok(Math.abs(bare(WALL.stucco,'stucco')-.5)<.1);

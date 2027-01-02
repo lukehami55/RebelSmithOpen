@@ -25,7 +25,7 @@ export function parapetPieces(f,seed,high=false) {
 /** The pieces on the wall between y0 (over the sign) and the crown. bays: [s0,s1] of the shops. */
 export function parapet(sink,e,s0,s1,f,{y0,top,seed,bays,clear=()=>true}) {
   if (/adobe|mission|deco/.test(f.look) || s1-s0<3) return null;
-  const cap=top-(CROWN[f.look] ?? .3)-(f.look==='plain' && f.paneled && s1-s0>4.5?.95:0),has=parapetPieces(f,seed,cap-y0>1.9),T=sink.buf('bldgTrim','all',false),N=sink.near('bldgTrim',FADE.trim);
+  const cap=top-(/pier|stonefront|plain/.test(f.look) && f.paneled && s1-s0>4.5?1.25:CROWN[f.look] ?? .3),has=parapetPieces(f,seed,cap-y0>1.9),T=sink.buf('bldgTrim','all',false),N=sink.near('bldgTrim',FADE.trim);
   const tone=f.code===WALL.brick?scale(f.colour,.8):f.trim,a=s0+.5,b=s1-.5,done={};
   let y=y0;
   if (cap-y<.6) return done;
