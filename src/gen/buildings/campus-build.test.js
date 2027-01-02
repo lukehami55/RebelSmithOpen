@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings} from './index.js';
-import {belowRidge,blockPitch,measuredPitch,outbuildingSolids} from './massroof.js';
-import {heightAt,ridgeOf,solid} from './roof.js';
+import {belowRidge,blockPitch,hallRoof,measuredPitch,notArched,outbuildingSolids,pitchRefused} from './massroof.js';
+import {blocksSeen,massParts} from './masses.js';
+import {frame,inside} from './poly.js';
+import {heightAt,ridgeOf,solid,within} from './roof.js';
 import {pitchedCampus,towersOver,weighedEnds} from './campus-build.js';
 import {hydrate} from './plan.js';
 
@@ -141,4 +143,48 @@ test('towers over the sloped roof of an old hall stand where the survey met them
   assert.equal(seen((x,z)=>x===31 && z===7?26:0).length,0);
   assert.equal(seen((x,z)=>x>26 && x<34 && z<5?16.5:0).length,0,'a stair head, no higher than the ridge behind it');
   for (const o of [{age:'new'},{tree:.4},{greek:true}]) assert.equal(seen((x,z)=>x>26 && x<34 && z>4 && z<12?30:0,o).length,0);
+});
+
+/** A building of 40 by 16 m as the survey met it: `met` (u, v) -> height over the ground. */
+function metRoof(met,o={}) {
+  const ring=rectangle(40,16).outer,cells={x0:-20,z0:-8,step:1,cols:40,rows:16,y:[]},plane=(a,b,c,poly,area)=>({a,b,c,poly,area,pitch:Math.atan(Math.hypot(a,b))*180/Math.PI});
+  for (let j=0;j<16;j++) for (let i=0;i<40;i++) cells.y.push(100+met(-19.5+i,-7.5+j));
+  return {kind:'school',b:{outer:ring,holes:[],height:30,area:640,...o.b},f:{area:640,height:30,levels:0,x:0,z:0},reg:{ring,local:ring,orthogonal:true,box:[-20,-8,20,8],frame:frame(0,0,0)},
+    obs:{good:true,flat:false,tree:0,ground:100,eave:8,ridge:14.4,pitch:38.7,cells,planes:[plane(0,.8,14.4,[[-20,-8],[20,-8],[20,0],[-20,0]],410),plane(0,-.8,14.4,[[-20,0],[20,0],[20,8],[-20,8]],410)],...o.obs},massing:{},finish:{},district:{},...o.p};
+}
+
+test('where the survey shows slopes the roof is pitched, whatever height the map gives a spire, for a school or a chapel as for a hall',()=>{
+  const gable=(u,v)=>14.4-.8*Math.abs(v);
+  for (const p of [{},{kind:'apartment'},{kind:'civic'},{kind:'office',campus:{age:'old'}}]) {
+    const r=metRoof(gable,{p}),roof=hallRoof(r);
+    assert.equal(pitchRefused(r),false,JSON.stringify(p));
+    assert.ok(Math.abs(roof.at(0,0)-14.4)<1 && Math.abs(roof.at(0,7)-8.8)<1,`${roof.at(0,0)} ${roof.at(0,7)}`);
+  }
+  // Without cells the traced planes answer. Of an office or a warehouse the map's word still holds.
+  assert.equal(pitchRefused(metRoof(gable,{obs:{cells:null}})),false);
+  for (const kind of ['office','warehouse']) assert.equal(pitchRefused(metRoof(gable,{p:{kind}})),true);
+  // A level roof with a few slopes over it (units, a sloping parapet) and a roof the survey calls flat stay level.
+  assert.equal(pitchRefused(metRoof((u,v)=>Math.abs(u)<4 && Math.abs(v)<3?14:12)),true);
+  assert.equal(pitchRefused(metRoof(gable,{obs:{flat:true}})),true);
+});
+
+test('blocks at two heights are no slope, and an arch is one only where that is nearer',()=>{
+  const r=metRoof(u=>u<0?6:17),m=massParts(r.b,r.reg,r.obs,inside,0,true);
+  assert.ok(m && blocksSeen(m,r.obs,r.reg.frame,()=>11,inside));
+  const g=metRoof((u,v)=>14.4-.8*Math.abs(v)),vault={rect:[-20,-8,20,8],along:1,eave:8,top:14.4,rest:null},arch=metRoof((u,v)=>8+6.4*Math.sqrt(1-(v/8)**2));
+  const n=massParts(g.b,g.reg,g.obs,inside,0,true);
+  assert.ok(!n || !blocksSeen(n,g.obs,g.reg.frame,hallRoof(g).at,inside));
+  for (const along of [0,1]) assert.equal(notArched(g,{...vault,along},hallRoof(g)),true);
+  assert.equal(notArched(arch,{...vault,along:0},hallRoof(g)),false);
+});
+
+test('a pitched roof goes round a court, never over it',()=>{
+  const court=[[-8,-3],[8,-3],[8,3],[-8,3]],ring=rectangle(60,40).outer,cells={x0:-30,z0:-20,step:1,cols:60,rows:40,y:[]};
+  const big=court.map(([u,v])=>[u*2,v*3]),y=(u,v)=>{const d=Math.min(30-Math.abs(u),20-Math.abs(v)),e=Math.max(Math.abs(u)-16,Math.abs(v)-9);return e<0?NaN:8+.7*Math.max(0,Math.min(d,e));};
+  for (let j=0;j<40;j++) for (let i=0;i<60;i++) cells.y.push(100+y(-29.5+i,-19.5+j));
+  const side=(a,b,c,poly)=>({a,b,c,poly,area:200,pitch:35}),r=metRoof(()=>0,{b:{outer:ring,holes:[big],height:12,area:1824},p:{kind:'civic',f:{area:1824,height:12,levels:0,x:0,z:0},reg:{ring,local:ring,orthogonal:true,box:[-30,-20,30,20],frame:frame(0,0,0)}},
+    obs:{cells,eave:8,ridge:12.5,pitch:35,planes:[side(0,.7,22,[[-30,-20],[30,-20],[24,-14],[-24,-14]]),side(0,-.7,22,[[-30,20],[30,20],[24,14],[-24,14]])]}});
+  const roof=measuredPitch(r,100.1);
+  assert.ok(roof && roof.solids.length>=4);
+  for (const [u,v] of [[0,0],[12,6],[-12,-6]]) assert.ok(!roof.solids.some(s=>within(s,u,v)),`${u} ${v}`);
 });

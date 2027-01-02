@@ -44,11 +44,11 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {levelOf,massParts,nearer,STOREY,oneMass} from './masses.js';
+import {blocksSeen,levelOf,massParts,nearer,STOREY,oneMass} from './masses.js';
 import {towerUse} from './finishes.js';
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
-import {pitchRefused,roofLevels} from './massroof.js';
+import {hallRoof,notArched,roofLevels} from './massroof.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -296,7 +296,17 @@ export function planBuildings(tile) {
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside,0,Boolean(r.campus));
-  for (const r of records) if (r.campus?.age && !r.parts && owned.has(key(r.b)) && (r.campus.vault || pitchRefused(r))) {
+  for (const r of records) if (!r.parts && owned.has(key(r.b)) && (r.campus?.age || MASSED.has(r.kind) && r.f.area>700 && r.obs?.good && r.obs.cells && !r.obs.flat)) {
+    const hall=Boolean(r.campus?.age);
+    let roof=!(hall && r.campus.vault && r.obs.flat) && hallRoof(r);
+    // An arch is a gable or a hip where that is clearly nearer to what was met.
+    if (hall && r.campus.vault && roof) {if (roof.at && notArched(r,r.campus.vault,roof)) r.campus.vault=null;else roof=null;}
+    const vault=hall && r.campus.vault;
+    if (roof && !roof.loose) continue;
+    // Blocks at several heights can read as one sloped roof. None of them is a tower at a wall: among slopes that is a tree over the edge.
+    const m=!vault && r.obs?.good && !r.obs.flat && !(r.obs.tree>.25) && r.f.area>420 && massParts(r.b,r.reg,r.obs,inside,0);
+    if (m && blocksSeen(m,r.obs,r.reg.frame,roof?roof.at:()=>r.f.height-.55,inside)) {r.parts=m;continue;}
+    if (roof || !hall) continue;
     levelHall(r,tile);
     r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
   }
@@ -584,12 +594,12 @@ export function surveyed(b,obs,height,later=false) {
 }
 
 /**
- * A hall in one block under a level roof stands as high as the survey saw it where two thirds of the roof and more lie at one height, and its floors are
+ * A hall in one block under a level roof stands as high as the survey saw it where two thirds of the roof and more lie at one height (half, where some of it slopes), and its floors are
  * counted anew for that. Not where it was built or raised after the flight, as the map's year or its floors say (see surveyed), nor for less than a parapet.
  */
 export function levelHall(r,tile) {
-  const {b,f,obs,campus:c}=r,l=obs?.good && obs.flat && !c.vault && !(obs.tree>.25) && !b.parts?.length && levelOf(obs,r.reg.frame,b),h=l && Math.max(3,l.y+.55),per=b.levels>1?b.height/b.levels:0;
-  if (!l || l.share<.65 || Math.abs(h-f.height)<1 || h<f.height && (f.year>tile.lidar?.year || h<f.height*.5 && per>2.6 && per<5.6)) return;
+  const {b,f,obs,campus:c}=r,l=obs?.good && !c.vault && !(obs.tree>.25) && !b.parts?.length && levelOf(obs,r.reg.frame,b),h=l && Math.max(3,l.y+.55),per=b.levels>1?b.height/b.levels:0;
+  if (!l || l.share<(obs.flat?.65:.5) || Math.abs(h-f.height)<1 || h<f.height && (f.year>tile.lidar?.year || h<f.height*.5 && per>2.6 && per<5.6)) return;
   f.height=h;
   delete c.fh;delete c.tall;
   Object.assign(c,campusStoreys(c.use,c.age,h,b.levels>1 && b.levels<40?Number(b.levels):f.levels,obs.ridge,c.greek?2.3:2.7));

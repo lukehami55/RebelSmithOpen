@@ -365,12 +365,22 @@ export function levelOf({cells,ground},frame,{outer,holes=[]}) {
   return ys.length<30?null:{y,share:ys.filter(v=>Math.abs(v-y)<1).length/ys.length};
 }
 
-/** Whether the parts are clearly nearer to what the survey met than the one roof `now` (u, v) -> height over the ground. */
-export function nearer({solids},{ground},{x0,z0,step,cols,rows,y},frame,now,isInside) {
-  let was=0,is=0,n=0;
+/** How far the parts are from what the survey met, and the one roof `now` (u, v) -> height over the ground (both a mean), and the share of it the parts hold within a metre. */
+export function metBy({solids},{ground},{x0,z0,step,cols,rows,y},frame,now,isInside) {
+  let was=0,is=0,n=0,held=0;
   for (let j=0;j<rows;j++) for (let i=0;i<cols;i++) {
     const v=y[j*cols+i]-ground,x=x0+(i+.5)*step,z=z0+(j+.5)*step,s=v===v && solids.filter(s=>isInside(x,z,s.ring) && !s.holes.some(h=>isInside(x,z,h)))[0];
-    if (s) {n++;was+=Math.abs(now(...frame.local(x,z))-v);is+=Math.abs(s.y1-.55-v);}
+    if (s) {const d=Math.abs(s.y1-.55-v);n++;was+=Math.abs(now(...frame.local(x,z))-v);is+=d;held+=Number(d<1);}
   }
-  return was-is>n*.5 && is<was*.6;
+  return {was:was/n,is:is/n,held:held/n};
+}
+/** Whether the parts are clearly nearer to what the survey met than the one roof `now`. */
+export function nearer(parts,obs,cells,frame,now,isInside) {
+  const {was,is}=metBy(parts,obs,cells,frame,now,isInside);
+  return was-is>.5 && is<was*.6;
+}
+/** Whether level blocks are what stands there: they hold three quarters of what was met and lie nearer to it than the roof `now`, or six tenths and far nearer. */
+export function blocksSeen(parts,obs,frame,now,isInside) {
+  const {was,is,held}=metBy(parts,obs,obs.cells,frame,now,isInside);
+  return held>.75?is<was*.9:held>.6 && was-is>.5 && is<was*.6;
 }

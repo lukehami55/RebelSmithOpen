@@ -55,9 +55,10 @@ test('a hall in one block under a level roof stands as high as it was seen, with
   assert.ok(Math.abs(hall({height:11}).f.height-14.55)<.01,'nor does it stand under its roof');
   // Rows of windows are laid out anew, none under 2.7 m, and floors somebody counted are kept where they fit.
   for (const seen of [6,9,12,16,20]) {const {campus:c}=hall({seen});assert.ok((c.h-.9)/c.n>2.7 && (c.h-.9)/c.n<6.3,`${seen}: ${c.n}`);}
+  assert.ok(Math.abs(hall({flat:false}).f.height-14.55)<.01,'nor where a few slopes stand on it');
   assert.equal(hall({levels:4}).campus.n,4);
   // As it was: a parapet's difference, a roof of two heights, trees over it, built since the flight, or with floors that bear out more than twice what was seen.
-  for (const o of [{height:15.2},{low:8},{tree:.4},{year:2018},{height:30,levels:8},{flat:false}]) {const r=hall(o);assert.equal(r.f.height,o.height ?? 21,JSON.stringify(o));assert.equal(r.campus.n,6);}
+  for (const o of [{height:15.2},{low:8},{tree:.4},{year:2018},{height:30,levels:8}]) {const r=hall(o);assert.equal(r.f.height,o.height ?? 21,JSON.stringify(o));assert.equal(r.campus.n,6);}
 });
 
 test('a shop of one tall floor stands as high as it was measured',()=>{
