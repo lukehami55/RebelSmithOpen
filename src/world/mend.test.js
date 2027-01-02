@@ -54,6 +54,23 @@ test('a game that has planned on the town keeps it as it stands: held, nothing i
   assert.equal(m.held,false);
   m.count.failed=1;
   assert.equal(m.hopeful,false,'the service has nothing new: no longer waited for');
+  const on=(...marks)=>new Mender(world(marks.map((d,i)=>tile(2*i,0,d)))).hopeful;
+  assert.equal(on(['photographs: stand-in','photo dates'],['photographs: stand-in']),false,'on the pictures of the next service nothing is missing');
+  assert.equal(on(['photographs: stand-in'],['photographs: stand-in','1 m survey']),true);assert.equal(on(['photographs: no infrared']),true);
+});
+test('one so far off or so well hidden that nobody can tell is put in while the camera stands still, one in plain view is not',()=>{
+  const w=world([tile(0,0,['photographs: no infrared']),tile(4,0,['photographs: no infrared'])]),m=new Mender(w,{unseenBy:()=>false});
+  w.reveal={slight:t=>t.tx===4};
+  m.update(0);m.update(10000);
+  m.receive(whole(w.sent[0]));m.update(10001);
+  m.receive(whole(w.sent.at(-1)));
+  for (let t=10002;t<10010;t++) m.update(t);
+  assert.deepEqual(w.put,['4,0']);
+  assert.deepEqual([m.report().hand,m.report().owing],[1,1]);
+  m.atOnce=true; // a tool whose camera never turns
+  m.update(10010);
+  assert.deepEqual(w.put,['4,0','0,0']);
+  assert.equal(m.report().owing,0);
 });
 
 test('while the service is silent it is asked ever more rarely, another tile each time',()=>{

@@ -2,7 +2,7 @@
 // game's own maps (game/nav/map-worker.js), houses from Overture's footprints as there.
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {Protocol} from 'pmtiles';
-import {MapSource,OVERTURE_S3,RELEASE} from '../data/sources.js';
+import {MapSource,overtureUrl,RELEASE} from '../data/sources.js';
 import {mapBounds,lower48Polygons} from '../data/lower48.js';
 import {INK} from '../game/nav/map-worker-ink.js';
 
@@ -27,7 +27,7 @@ const shade=(id,opacity)=>({id,type:'fill',source:'outside',paint:{'fill-color':
 
 export function style(release=RELEASE) {
   return {version:8,glyphs:'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-    sources:{outside:outside(),open:{type:'vector',url:'https://tiles.openfreemap.org/planet'},houses:{type:'vector',url:`pmtiles://${OVERTURE_S3}/${release}/buildings.pmtiles`,minzoom:14,maxzoom:14}},
+    sources:{outside:outside(),open:{type:'vector',url:'https://tiles.openfreemap.org/planet'},houses:{type:'vector',url:`pmtiles://${overtureUrl(release,'buildings')}`,minzoom:14,maxzoom:14}},
     layers:[
       {id:'ground',type:'background',paint:{'background-color':INK.land}},
       {id:'green',type:'fill',source:'open','source-layer':'landcover',filter:cls('wood','grass'),paint:{'fill-color':INK.green}},

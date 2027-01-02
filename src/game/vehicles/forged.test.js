@@ -32,7 +32,8 @@ for (const type of TYPES) test(`${type}: the forged body fits its numbers, its t
   // What swaps at 36 m, at 110 m and at 190 m keeps its outline.
   for (const [s,most] of [[mid,.07],[low,.12],[far,.22]]) {const b=extent(s);for (const [k,e] of [[2,0],[2,1],[1,1]]) assert.ok(Math.abs(a[k][e]-b[k][e])<most,`axis ${k} ${a[k]} ${b[k]}`);}
   const {door,body}=splitDoor(type);
-  if (!spec.bus) assert.ok(door.triangles>200 && body.triangles<near.triangles+900,`door ${door.triangles}`);
+  // (The one car with an open door has its cabin fitted out: chairs, dashboard, wheel, lining.)
+  if (!spec.bus) assert.ok(door.triangles>200 && door.triangles<2400 && body.triangles<near.triangles+3400,`door ${door.triangles} body ${body.triangles-near.triangles}`);
 });
 
 test('lamps, plates and glass of a forged body are told apart for the shader, and turn signals keep their sides',()=>{

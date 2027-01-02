@@ -10,9 +10,13 @@ import {decoded as noteDecode} from './decode-log.js';
 // did not answer was made from another edition than the next, with other walks, drives and kerbs. Overture keeps an edition about two
 // months. Name the newest at every release of the game.
 export const RELEASE = '2026-12-16.0';
-// Read at the store itself first: the address in front of it refuses everything since the first of January 2027 (410).
-const OVERTURE = 'https://tiles.overturemaps.org';
-export const OVERTURE_S3 = 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles';
+/**
+ * Where a theme of an edition lies. The only place that names the address: the world, the start map and the places all ask here. It is the
+ * bucket Overture's own pages name; tiles.overturemaps.org, once asked first, has answered 410 to everything since January 2027.
+ */
+export const overtureUrl=(release,theme)=>`https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/${release}/${theme}.pmtiles`;
+/** Did the server say that there is no such file, rather than fail? */
+export const isGone=error=>/(HTTP|code:?) (40[34]|410)\b/.test(error.message);
 const OPENFREE = 'https://tiles.openfreemap.org/planet';
 const THEME_LAYERS = {
   buildings:new Set(['building','building_part']),
@@ -43,7 +47,7 @@ class MeteredPMTilesSource extends FetchSource {
   }
   async getBytes(offset, length, signal, etag) {
     const place=places.get(signal) ?? {};
-    const response=await netFetch(this.url,{signal,limit:8000,headers:{range:`bytes=${offset}-${offset+length-1}`},geo:place.geo ?? null,rank:place.rank ?? RANK.streets,keep:true,sent:place.sent ?? null,elsewhere:place.extra || this.url.startsWith(OVERTURE+'/')});
+    const response=await netFetch(this.url,{signal,limit:8000,headers:{range:`bytes=${offset}-${offset+length-1}`},geo:place.geo ?? null,rank:place.rank ?? RANK.streets,keep:true,sent:place.sent ?? null,elsewhere:place.extra});
     if (response.status!==206 && !(response.status===200 && Number(response.headers.get('content-length'))<=length)) throw new Error(`HTTP ${response.status}`);
     const data=await response.arrayBuffer();
     this.count('vector',data.byteLength);
@@ -88,7 +92,7 @@ export class MapSource {
   release() {return this.knownRelease();}
 
   /**
-   * Another edition for one that both mirrors say is gone, or null while the catalogue has none to name. Settled by all workers at once
+   * Another edition for one that is gone, or null while the catalogue has none to name. Settled by all workers at once
    * and kept until that one is gone too, so one place is never two worlds.
    */
   async nextRelease(gone,context) {
@@ -206,29 +210,27 @@ export class MapSource {
     let version=theme==='open'?null:await this.release(),failure=null,partial=null;
     for (;;) {
       partial=null;
-      let absent=false;
-      for (let round=0;round<ROUNDS && !absent;round++) {
+      const url=theme==='open'?null:overtureUrl(version,theme);
+      // Said twice running: one stray refusal does not change the world.
+      let gone=0;
+      for (let round=0;round<ROUNDS && gone<2;round++) {
         if (round) await abortableDelay(500*2**round,context.signal);
-        let gone=0;
-        for (const base of theme==='open'?[null]:[OVERTURE_S3,OVERTURE]) {
-          const url=base && `${base}/${version}/${theme}.pmtiles`;
-          try {
-            const result=await this.readTheme(theme,bbox,context,url,version,partial);
-            partial=partial?{...result,tiles:[...partial.tiles,...result.tiles]}:result;
-            if (!partial.missing.length) return {...partial,tiles:inOrder(partial.tiles),errors:[]};
-            failure=new Error(partial.errors[0]);
-          } catch (error) {
-            context.signal.throwIfAborted();
-            failure=error;
-            gone+=/HTTP (40[34]|410)/.test(error.message);
-            // A read that failed is remembered by the archive reader: start it afresh.
-            if (url) this.archives.delete(url);
-          }
+        try {
+          const result=await this.readTheme(theme,bbox,context,url,version,partial);
+          partial=partial?{...result,tiles:[...partial.tiles,...result.tiles]}:result;
+          if (!partial.missing.length) return {...partial,tiles:inOrder(partial.tiles),errors:[]};
+          failure=new Error(partial.errors[0]);
+          gone=0;
+        } catch (error) {
+          context.signal.throwIfAborted();
+          failure=error;
+          gone=url && !partial && isGone(error)?gone+1:0;
+          // A read that failed is remembered by the archive reader: start it afresh.
+          if (url) this.archives.delete(url);
         }
-        absent=gone===2 && !partial;
       }
       // Another edition is another world: only where this one does not exist.
-      const next=absent?await this.nextRelease(version,context):null;
+      const next=gone===2?await this.nextRelease(version,context):null;
       if (!next) break;
       version=next;
     }

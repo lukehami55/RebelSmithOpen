@@ -20,6 +20,8 @@ export function attachCanopy(port) {
 }
 export const canopyLine=()=>Boolean(line);
 
+/** Which picture a block shows: the same ground may stand on another in the scout, asked for a moment earlier or later. */
+export const pictureOf=b=>`${b.source} ${b.survey} ${b.stamp}`;
 /** Tile worker: asks for the reading. site: from buildSite (its kind and crop rasters and their grid are sent). */
 export function askCanopy(tile,site,signal) {
   const keys=(tile.imageBlocks ?? []).map(b=>b?.key ?? null);
@@ -35,11 +37,11 @@ export function askCanopy(tile,site,signal) {
   // It has been waited for long enough: the worker reads the same photographs itself, as where the scout has let them go.
   job.late=late;
   const [w,n,e,s]=tile.bounds;
-  const nearby=keys.filter(key=>{
+  const nearby=tile.imageBlocks.filter(({key})=>{
     const [x,z]=key.split(',').map(Number);
     return x*BLOCK<e+HALO && (x+1)*BLOCK>w-HALO && z*BLOCK<s+HALO && (z+1)*BLOCK>n-HALO;
   });
-  line.postMessage({id,bounds:tile.bounds,origin:tile.origin,keys:nearby,box:[grid.w,grid.n,grid.e,grid.s],step:grid.step,kind:site.kind,crop:site.crop});
+  line.postMessage({id,bounds:tile.bounds,origin:tile.origin,keys:nearby.map(b=>b.key),pictures:nearby.map(pictureOf),box:[grid.w,grid.n,grid.e,grid.s],step:grid.step,kind:site.kind,crop:site.crop});
   return job;
 }
 
@@ -52,9 +54,10 @@ export function serveCanopy(port,source,turns=null) {
     jobs.set(data.id,controller);
     try {await turns?.take(job);} catch {return;}
     try {
-      const {bounds,origin,keys,box,step,kind,crop}=data,imagery=source().imagery;
+      const {bounds,origin,keys,pictures,box,step,kind,crop}=data,imagery=source().imagery;
       const blocks=keys.map(k=>imagery.retained(...k.split(',').map(Number),origin));
-      if (blocks.some(b=>!b)) {port.postMessage({id:data.id,evicted:true});return;}
+      // Crowns are read from the picture the tile itself is made of, or by the tile's worker.
+      if (blocks.some((b,i)=>!b || pictureOf(b)!==pictures[i])) {port.postMessage({id:data.id,evicted:true});return;}
       const grid=makeGrid(box,step),site={grid,kind,crop,kindAt:(x,z)=>{const k=grid.index(x,z);return k<0?0:kind[k];},cropAt:(x,z)=>{const k=grid.index(x,z);return k>=0 && crop[k]===1;}};
       const canopy=canopyFrom(imagerySampler(blocks),bounds,site);
       // Only transfer arrays allocated for this answer. The shared survey

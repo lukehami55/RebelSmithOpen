@@ -40,6 +40,15 @@
 /* Mist clearing: the words go first, then the model, and the world is already there. */
 .arrival.out{opacity:0;transition:opacity 1.15s ease .25s;pointer-events:none}
 .arrival.out .arrival-words,.arrival.out .arrival-foot,.arrival.out .brand{opacity:0;transition:opacity .4s ease}
+/* Unveiled first (arrival.js): the world is the picture behind the words, and at the end only the words go, off its edges. */
+.arrival.bare{background:none}
+.arrival.bare .arrival-stage{display:none}
+.arrival.bare.out{opacity:1;transition:none}
+.arrival.bare .arrival-words,.arrival.bare .brand{text-shadow:0 1px 3px rgb(0 0 0 / .75),0 2px 24px rgb(0 0 0 / .6)}
+.arrival.bare.out .arrival-words,.arrival.bare.out .arrival-foot,.arrival.bare.out .brand{opacity:1;transition:transform .42s cubic-bezier(.6,0,.9,.4)}
+.arrival.bare.out .arrival-words{transform:translateX(-110vw)}
+.arrival.bare.out .brand{transform:translateY(-12rem)}
+.arrival.bare.out .arrival-foot{transform:translateY(110%)}
 @media (max-height:620px){.arrival .brand{top:1rem}.arrival-words{top:4.4rem}.arrival-words h1{font-size:clamp(2rem,10vh,3.6rem)}.arrival-foot{padding-top:2rem}.stages li.done{display:none}}
 @media (max-width:700px){.arrival-row{gap:.5rem}.arrival-row .status{flex-basis:100%}.arrival-row .btn{padding:0 1.15rem}.arrival .brand img{max-width:55vw;height:auto}}
 @media (max-width:700px){.arrival-words h1{font-size:clamp(2.4rem,12vw,4rem)}.arrival-stage::after{background:radial-gradient(120% 60% at 60% 50%,rgb(118 255 3 / .07),transparent 60%),linear-gradient(rgb(11 12 14 / .7),transparent 45%)}.stages{font-size:.85rem;gap:.2rem 1rem}}
