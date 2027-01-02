@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {Mender,unseen} from './mend.js';
 import {better} from './map-outage.js';
+import {photosOwed} from '../data/tile-source.js';
 import {patient} from '../data/patience.js';
 
 const tile=(tx,tz,degraded=['lidar'])=>({key:`${tx},${tz}`,tx,tz,degraded,shown:true,colliders:[],packets:[],bounds:[tx*256,tz*256,tx*256+256,tz*256+256]});
@@ -177,4 +178,18 @@ test('the ground, whose buffers claim every height, does not keep a tile in the 
   assert.ok(new Mender(w).hidden(t),'behind the eye');
   w.tiles.set('0,-2',Object.assign(tile(0,-2),{packets:t.packets}));
   assert.ok(!new Mender(w).hidden(w.tiles.get('0,-2')),'before it');
+});
+test('ground made in a hurry is asked for again by the game itself until every photograph is there, and is then the whole tile',()=>{
+  const hurried=photosOwed([{late:true},{late:true},{source:'naip'},{source:'naip'}]),t=tile(0,0,hurried),w=world([t]),m=new Mender(w,{unseenBy:()=>true});
+  assert.deepEqual(hurried,['photographs: in a hurry 2']);
+  for (let i=0;i<3;i++) w.pending.set(`5,${i}`,{}); // others are still being made
+  m.update(0);m.update(10000);
+  assert.deepEqual(w.sent.map(s=>[s.type,s.key,s.mend]),[['load','0,0',hurried]]);
+  // One of the two came: that is worth having, and it goes on.
+  m.receive({...whole(w.sent[0]),degraded:photosOwed([{late:true},{source:'naip'},{source:'naip'},{source:'naip'}])});
+  m.update(10001);m.update(10002);m.update(20000);
+  assert.deepEqual(w.sent.at(-1).mend,['photographs: in a hurry 1']);
+  m.receive(whole(w.sent.at(-1)));m.update(20001);
+  assert.deepEqual(w.put,['0,0','0,0']);
+  assert.deepEqual([w.tiles.get('0,0').degraded,m.report().owing,w.sent.length],[[],0,2]);
 });
