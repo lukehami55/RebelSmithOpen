@@ -158,3 +158,16 @@ test('walls of two floors are no shed, however small the footprint; a low one st
   assert.equal(classify({...f('education',9),len:20,wid:3}),'shed','a link between two halls is no tall wall');
   assert.equal(classify(f('education',9,false)),'shed','without a good survey nothing is known');
 });
+
+test('a hall with a turret is as high as most of its roof, not as the turret; a glass tower of which only the foot was seen keeps its height',()=>{
+  const at=(x0,x1,y,a=0)=>({a,b:0,c:100+y,area:(x1-x0)*16,pitch:Math.atan(Math.abs(a))*180/Math.PI,polygon:[[x0,-8],[x1,-8],[x1,8],[x0,8]]});
+  const of=(high,height)=>{
+    const t=lot({kind:'school',w:30,d:16,height,roof:{points:900,confidence:.9,ground:100,eave:5.6,ridge:high,p95:high-.2,flat:false,pitch:5,axis:null,peaks:[],planes:[at(-15,0,6.2,.09),at(0,12,6.3,-.09),at(12,15,high-.2)]}});
+    return {t,p:hydrate(t.buildingPlan.byId.get('one'))};
+  };
+  const {t,p}=of(11.5,11.5),g=generateBuildings(t);
+  assert.deepEqual(g.meta.errors,[]);
+  const [d]=decksOf(p,t);
+  assert.ok(Math.abs(d.y-105.9)<.8,`${p.kind} ${d.y}`);assert.ok(over(g.meshes,-4,0).some(y=>Math.abs(y-d.y)<.3));
+  assert.ok(decksOf(of(38,39).p,t)[0].y>125);
+});

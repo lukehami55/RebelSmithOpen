@@ -48,7 +48,7 @@ import {massParts,nearer,STOREY,oneMass} from './masses.js';
 import {towerUse} from './finishes.js';
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
-import {pitchRefused,roofLevels} from './massroof.js';
+import {blockPitch,measuredPitch,pitchRefused,roofLevels} from './massroof.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -586,6 +586,18 @@ function middle(obs,ring) {
   const ys=roofSamples(obs,(u,v)=>inside(u,v,ring)).map(q=>q[2]).sort((a,b)=>a-b);
   return ys.length<14?0:ys[ys.length>>1]+.5;
 }
+/**
+ * The height of a hall, an office or a shop on its own lot whose roof the survey saw well, where no one deck covers most of it and no sloped roof fits: it is
+ * built level, at its highest returns (a turret, a stair head, a tree), over nearly all of its own roof. Where three quarters of that roof lie more than a metre lower, and within
+ * a storey of each other, it gets the middle. Not where the map knows a height like the highest returns, more than three times the middle: a tower of glass gives few.
+ */
+function levelMiddle({b,f,reg,obs,kind,parts},height) {
+  if (!/^(school|civic|office|midrise|tower|hotel|pad|retail|strip|bigbox|warehouse)$/.test(kind) || !obs?.good || obs.flat && f.seen?.deck || parts || b.part || b.parts?.length) return height;
+  const ys=roofSamples(obs,(u,v)=>inside(u,v,reg.local)).map(q=>q[2]).sort((a,b)=>a-b),at=k=>ys[Math.floor((ys.length-1)*k)],mid=at(.5)+.75;
+  if (ys.length<14 || height<at(.75)+1.75 || at(.75)-at(.25)>4 || b.height>obs.ridge*.85 && b.height<obs.ridge*1.15 && obs.ridge>at(.5)*3) return height;
+  const p={b,f,reg,obs,kind,lift:.1,massing:{storeys:f.levels || 1},finish:{},district:{pitch:.4}},floor=obs.ground+.1;
+  return (/^(office|midrise|tower|hotel)$/.test(kind)?blockPitch:measuredPitch)(p,floor)?height:mid;
+}
 const lowerTo=(r,height)=>{r.mapHeight=r.f.height;r.f.height=height;};
 /** Halls, schools, club houses and offices keep the height the map gives them, and one roof where they are small. */
 const publicHall=r=>Boolean(r.campus) || /^(school|civic)$/.test(r.kind) || /^(office|midrise|tower)$/.test(r.kind) && !/^(residential|hotel)$/.test(towerUse(r));
@@ -785,6 +797,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const slab=isSlab(tile.region) && kind!=='rowhouse',shore=RESIDENTIAL.has(kind) && shoreOf(f,tile.vectors.water),dated=sinceSurvey(r,tile,datedOf(f,builtOf(f,tile.housing,ctx,shore))),built=kind==='rowhouse' && !f.year?rowYear(dated,f.fix,f.levels || (obs?.good && obs.eave>8.2?3:2)):dated,era=eraOf(f,built);
   const tallMeasured=obs?.good?obs.eave:null,need=obs?.flat?Math.max(1,Math.round((obs.eave-.4)/3.2))*2.8:(f.form?f.form==='two':tallMeasured>5)?5.2:2.6,raise=(slab?0:raisedBasement(obs,f)) || raisedFloor(kind,built?.year ?? (era==='old'?1925:1975),biomeGroup(tile.region.biome),f.fix,need,tallMeasured),lift=floorLift(slab)+raise;
   if (/^(mainstreet|canopy)$/.test(kind) && obs?.good && !(obs.flat && f.seen?.deck)) f.seen={...f.seen,mid:middle(obs,reg.local)};
+  if (obs?.good) f.height=levelMiddle({...r,f,obs,kind},f.height);
   const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
   const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring),b.box):null;
