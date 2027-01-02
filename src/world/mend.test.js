@@ -57,6 +57,15 @@ test('a game that has planned on the town keeps it as it stands: held, nothing i
   const on=(...marks)=>new Mender(world(marks.map((d,i)=>tile(2*i,0,d)))).hopeful;
   assert.equal(on(['photographs: stand-in','photo dates'],['photographs: stand-in']),false,'on the pictures of the next service nothing is missing');
   assert.equal(on(['photographs: stand-in'],['photographs: stand-in','1 m survey']),true);assert.equal(on(['photographs: no infrared']),true);
+  assert.equal(on(['photographs: stand-in 4']),false);assert.equal(on(['photographs: mosaic 1, stand-in 3']),true);
+});
+test('a street made without its facts or from the blurred mosaic is another street: it is made again while others are still coming',()=>{
+  for (const [what,at] of [['road facts',1],['photographs: mosaic 1, stand-in 3',1],['photographs: none 2',1],['photographs: stand-in 4',0],['crop labels',0]]) {
+    const w=world([tile(0,0,[what])]),m=new Mender(w,{unseenBy:()=>true});
+    for (let i=0;i<3;i++) w.pending.set(`5,${i}`,{});
+    m.update(0);m.update(10000);
+    assert.equal(w.sent.length,at,what);
+  }
 });
 test('one so far off or so well hidden that nobody can tell is put in while the camera stands still, one in plain view is not',()=>{
   const w=world([tile(0,0,['photographs: no infrared']),tile(4,0,['photographs: no infrared'])]),m=new Mender(w,{unseenBy:()=>false});
