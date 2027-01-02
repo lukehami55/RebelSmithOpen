@@ -33,7 +33,7 @@ const setup=createSetup({ball:{name:'Save the City'},title:'Save the City',headi
 const flyover=createFlyover({onPlay:()=>play(),onBack:()=>toSetup()});
 const hud=createHud({onPause:pause,onResume:resume,onRetry:retry,onSetup:()=>toSetup(),onReplay:replay,onExitReplay:endReplay});
 let state='setup',hourFor,building,stage,arena,source,fight,pins,found,way,pin,name='';
-let visit=0,last=0,survey=null,start=null,placedAt=0,rehearsal=null,frames=0,hintAt=0,threw=false,since=0,menu=true,boardedAt=0,minutes=5;
+let visit=0,last=0,survey=null,start=null,placedAt=0,rehearsal=null,settled=false,frames=0,since=0,menu=true,boardedAt=0,minutes=5,waited=null;
 if (!link.hosted || clicking(params)) createHand({canvas,ready:()=>state==='playing',onShot:receive});
 
 async function plan({start:place,from,signal}) {
@@ -57,7 +57,7 @@ function tierHere() {
   }
   return tier;
 }
-/** A cut far away: the grass about the new eye is read over the next frames, unseen for a sixth of a second, and not all in one. */
+/** Carried off in one leap (behind the loading screen): the grass about the new eye is read over the next frames, unseen for a sixth of a second, and not all in one. */
 let seenAt=null,owed=0;
 function cutting() {
   if (!stage) return false;
@@ -75,7 +75,7 @@ async function build() {
   arena=createArena(made.world);
   source=createMapSource(made.world);
   fight=await createFight({stage:made,arena,detail:tierOf(settings.quality).detail,quality:settings.quality,base,sound,calm:reduced(),room:Number(params.get('room') ?? ROOM),
-    hooks:{round:told,hit:struck,missed,cut:hud.cut,shaken() {hud.say('Hold on!',1.6,'hot');},begin() {hud.begin();become('playing');since=0;hintAt=0;}}});
+    hooks:{round:told,hit:struck,missed,begin() {hud.begin();become('playing');since=0;}}});
   hourFor=light.hourFor;
   stage=made;
 }
@@ -88,20 +88,19 @@ function syncTracker() {
 function become(next) {state=next;syncTracker();}
 
 // --- what it says -------------------------------------------------------------------
-const WAYS={chest:['Hit the glowing chest!','Fire stopped!'],kneeL:['Hit the glowing knee!','It stumbles!'],kneeR:['Hit the glowing knee!','It stumbles!'],back:['Hit the glowing back!','Direct hit!'],throat:['It charges! Hit the throat!','Stopped it!'],rock:['It grabs the town! Get ready','Blown apart!']};
+// Only what has happened, never what to do: that is seen (the glow and its ring, what comes flying, the lamps by the door).
+const DONE={chest:'Fire stopped',kneeL:'It stumbles',kneeR:'It stumbles',back:'Direct hit',throat:'Charge stopped',rock:'Blown apart'};
 const opened={id:null,seconds:1};
 function told(type,e) {
-  if (type==='open') {opened.id=e.id;opened.seconds=e.seconds;hud.say(WAYS[e.id][0],e.seconds,'hot');}
-  else if (type==='shut') {if (opened.id===e.id) {opened.id=null;hud.hush(WAYS[e.id][0],'Shoot it down!');}}
-  else if (type==='stage' && e.name==='hurl' && e.stage==='air') hud.say('Shoot it down!',e.seconds,'hot');
-  else if (type==='temper') hud.say(e.n===1?'Now it is angry!':'Last stand!',3.2);
-  else if (type==='reel') hud.say('Choose where it falls',6,'good high');
-  else if (type==='lane') {const {under:n,good,kept}=fight.lane;if (n!==undefined) hud.say(kept?'Not on your building! Wait…':!good?`${n===1?'A building':n+' buildings'} there! Wait…`:n?'Least damage here! Throw now':'Clear ground! Throw now',0,good?'good high':'hot high');}
+  if (type==='open') {opened.id=e.id;opened.seconds=e.seconds;}
+  else if (type==='shut') {if (opened.id===e.id) opened.id=null;}
+  else if (type==='temper') hud.say(e.n===1?'It is angry':'Last stand',3.2);
+  else if (type==='reel') hud.say(''); // where it falls is seen in the town itself (lane.js)
   else if (type==='topple' || type==='ruin') {opened.id=null;hud.say('');become('ending');hud.hide();}
   else if (type==='over') finish(e.result==='won');
 }
-function struck(out) {hud.struck(out.great);if (out.kind==='open') hud.say(WAYS[out.weak][1],1.8,'good');}
-function missed() {if (!opened.id && fight.round.state==='walk') hud.say('Wide!',1.3);}
+function struck(out) {hud.struck(out.great);if (out.kind==='open') hud.say(DONE[out.weak],2.4);}
+function missed() {if (!opened.id && fight.round.state==='walk') hud.say('Wide',1.6);}
 
 // --- a round ---------------------------------------------------------------------------
 async function open(chosen,route) {
@@ -124,7 +123,7 @@ async function open(chosen,route) {
     source.open(stage.origin);
     way=createWay(route.path.map(([a,b])=>toWorld(a,b,stage.origin)));minutes=minutesFor(way.length);
     const here=([a,b])=>toWorld(a,b,stage.origin),[x,z]=route.building?here(route.building.at):toWorld(lat,lon,stage.origin);
-    pin={x,z,rings:route.building?.rings.map(r=>r.map(here)) ?? null};survey=start=rehearsal=null;frames=0;threw=false;menu=true;
+    pin={x,z,rings:route.building?.rings.map(r=>r.map(here)) ?? null};survey=start=rehearsal=waited=null;frames=0;menu=true;
     uneased();become('loading');
   } catch (error) {
     building=null;
@@ -150,15 +149,16 @@ function play() {
   menu=false;fight.board(minutes);boardedAt=performance.now();
   become('boarding');
 }
-/** A throw, a click or a key on the way there: at once at the end of it. The throw is not one of the round's. */
+/** A throw, a click or a key on the way there: the rest of it as fast as it can be flown. The throw is not one of the round's. */
 function skip() {
   // The second half of a double click on PLAY, or a ball still rolling, is not meant for it.
   if (state!=='boarding' || performance.now()-boardedAt<900) return;
-  fight.skip();become('starting');
+  fight.skip();
 }
 function retry() {
   if (state!=='paused' && state!=='finished') return;
-  arriving.cut();hud.hide();hud.cover();sound.quiet();
+  arriving.cut();hud.hide();sound.quiet();
+  fight.leave('round');
   frames=0;uneased();become('restarting');
 }
 function finish(won) {
@@ -169,12 +169,12 @@ function finish(won) {
 }
 function replay() {
   if (state!=='finished') return;
-  hud.hide();hud.cover();sound.quiet();
-  fight.startReplay();
+  hud.hide();sound.quiet();
+  fight.leave('replay');
   frames=0;become('seeking');
 }
 function endReplay() {
-  if (state!=='replay' && state!=='seeking') return;
+  if (state!=='replay') return;
   fight.over();
   become('finished');hud.hide();hud.endReplay();
 }
@@ -196,8 +196,8 @@ function resume() {
 function receive(data) {
   const shot=readShot(data);
   if (shot && state==='boarding' && !document.hidden) {skip();return;}
-  if (!shot || state!=='playing' || document.hidden || !fight.launch(shot)) return;
-  if (!threw) {threw=true;hud.say('');}
+  if (!shot || state!=='playing' || document.hidden) return;
+  fight.launch(shot);
 }
 
 for (const type of ['pointerdown','keydown']) addEventListener(type,sound.unlock,{capture:true});
@@ -206,7 +206,8 @@ addEventListener('keydown',event=>{
   if (state==='boarding' && ['Escape','Enter','Space'].includes(event.code)) {event.preventDefault();skip();return;}
   if (event.code!=='Escape') return;
   if (state==='paused') resume();
-  else if (state==='replay' || state==='seeking') endReplay();
+  else if (state==='replay') endReplay();
+  else if (state==='seeking') return;
   else if (['building','loading','restarting','choose'].includes(state)) toSetup();
   else pause();
 });
@@ -216,25 +217,33 @@ canvas.addEventListener('pointerdown',()=>{if (state==='boarding') skip();});
 canvas.addEventListener('webglcontextlost',()=>toSetup('The graphics card was reset. Reload to play again.'));
 
 // --- frames -------------------------------------------------------------------------------
-const HOME={x:0,z:0},STILL={x:0,z:0};
+const HOME={x:0,z:0},STILL={x:0,z:0},WAIT=20000;
 function loading(now,dt) {
   stage.update(HOME,dt,true);
   arena.prepare(0,0,6);
-  const p=stage.loading(now,HOME);
+  const p=stage.loading(now,HOME,true);
   if (p.dead) {toSetup(p.note);return;}
   let fraction=.9*p.fraction,{note}=p;
-  if (!start && p.ready && !stage.world.fresh && !arena.view.solids.pending) {
+  const {mend}=stage.world;
+  // What did not come in time (a river, a survey) is asked for once more while nobody looks.
+  if (!survey && p.ready && mend.hopeful && now-(waited ??= now)<WAIT) note='Asking for the last of the map';
+  else if (!start && p.ready && !stage.world.fresh && !arena.view.solids.pending) {
+    // From here on the town stays the one that was planned on: the stands, the houses on its road and Try Again hold on to its tiles.
+    mend.held=true;
     survey ??= fight.prepare(way,pin);
     for (const end=performance.now()+9;!survey.done && performance.now()<end;) if (survey.next().done) survey={done:true};
     note='Finding your stand';fraction=.95;
     if (survey.done) {
-      if (!rehearsal) {fight.begin(minutes,true);fight.look();rehearsal=fight.rehearse();hud.warm(true);}
+      if (!rehearsal) {fight.begin(minutes,true);fight.look();rehearsal=fight.rehearse();hud.warm(true);settled=false;}
+      // With one of everything the round can show in it, the town is drawn once: what the card meets for the first time in play stops the picture.
+      if (!settled) settled=stage.settle(now);
       // Then once from every stand, behind the same screen: what is first seen on the ride there is already on the card.
-      if (++frames>8+fight.stands) {rehearsal();rehearsal=null;fight.choose();start={...fight.first,back:26,up:15};placedAt=now;}
+      else if (++frames>8+fight.stands) {rehearsal();rehearsal=null;fight.choose();start={...fight.first,back:26,up:15};placedAt=now;}
     }
   }
   arriving.progress({fraction:start?1:Math.min(.97,fraction),note});
   arriving.draw(now,dt,{world:stage.world,horizon:stage.horizon,source,start,settling:Boolean(start)});
+  if (rehearsal && !settled) return;
   if (rehearsal && frames>8) fight.glance(frames-9);
   if (rehearsal) {fight.destruct.update(dt);fight.effects.update(dt,stage.camera);stage.world.castersDirty=true;} // their shadows' programs too
   if (!rehearsal && !start) return;
@@ -242,24 +251,37 @@ function loading(now,dt) {
   if (!start || !arriving.ready && now-placedAt<7000) return;
   hud.warm(false);arriving.leave();begin();
 }
-/** The town given back behind the cover, and a few frames of it drawn before it is shown again. */
-function restarting(dt) {
-  if (!frames) {fight.restore();stage.world.plants?.resetFelled?.();fight.begin();fight.look();} // the trees stand again: no stumps
+/** Try Again, in the same shot: the helicopter pulls up until there is nothing but sky in the picture, and only then is the town given back
+ *  beneath it. Once that stands, it flies back to where the round began. */
+function restarting() {
+  if (!frames) {
+    if (!fight.cleared) return;
+    frames=1;
+    fight.restore();stage.world.plants?.resetFelled?.();fight.anew(); // the trees stand again: no stumps
+    return;
+  }
   fight.destruct.update(0);
-  arena.prepare(0,0,6);
-  stage.update(HOME,dt,true,STILL);stage.draw(dt);
-  if (++frames<4 || arena.view.solids.pending && frames<60) return;
-  hud.reveal();begin();
+  if (++frames<5 || arena.view.solids.pending && frames<240) return;
+  fight.home();become('starting');
 }
-function marks(now) {
-  hud.show(numbers(),now);
-  const {id}=opened,w=id && fight.round.spots[id]>0?id==='rock'?fight.hurled.spot:fight.creature.weak().find(q=>q.id===id):null,fall=fight.round.state==='reel'?fight.lane.strike:null;
-  const at=w?onScreen(w):null,to=fall?onScreen(fall):null;
+/** Watch the fall: the same way up, and down to where it is seen best. */
+function seeking() {
+  if (!frames) {
+    if (!fight.cleared) return;
+    frames=1;fight.startReplay();
+    return;
+  }
+  const ready=fight.readyReplay();
+  if (++frames<5 || !ready && frames<240) return;
+  fight.rollReplay();hud.replay();become('replay');
+}
+function marks(dt) {
+  hud.show(numbers(),dt);
+  const {id}=opened,w=id && fight.round.spots[id]>0?id==='rock'?fight.hurled.spot:fight.creature.weak().find(q=>q.id===id):null;
+  const at=w?onScreen(w):null;
   // What flies at the player fills the ring more and more: it opens out with it.
   const near=at && id==='rock'?6.6*stage.camera.projectionMatrix.elements[5]*innerHeight/2/stage.camera.position.distanceTo(w)/(.057*Math.min(innerWidth,innerHeight)):1;
   hud.ring(at && {id,...at,size:Math.max(1,Math.min(5,near))*(id==='rock'?1:fight.round.aim)},w?fight.round.spots[id]/opened.seconds:1);
-  // Off the picture's edge it is held to it, so that there is always one.
-  hud.sign(to && {x:Math.max(innerWidth*.09,Math.min(innerWidth*.91,to.x)),y:Math.max(innerHeight*.36,Math.min(innerHeight*.94,to.y))},!fight.lane.good);
 }
 function onScreen(w) {
   const e=stage.camera.matrixWorldInverse.elements,p=stage.camera.projectionMatrix.elements;
@@ -275,16 +297,12 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
   last0=last;last=now;
-  if (!stage || document.hidden || !['loading','choose','boarding','starting','playing','ending','seeking','replay','restarting'].includes(state)) return;
+  if (!stage || document.hidden || !['loading','choose','boarding','starting','playing','ending','finished','seeking','replay','restarting'].includes(state)) return;
   stage.tick(now);
   if (state==='loading') {loading(now,dt);return;}
-  if (state==='restarting') {restarting(dt);return;}
   let moved=dt;
-  if (state==='seeking') {
-    const ready=fight.readyReplay();
-    if (++frames<4 || !ready && frames<150) return;
-    hud.reveal();hud.replay();become('replay');
-  }
+  if (state==='restarting') restarting();
+  else if (state==='seeking') seeking();
   if (state==='replay') {
     const shot=fight.replay(Math.min(dt,.05));
     moved=shot.dt;hud.scrub(shot.progress);
@@ -293,11 +311,10 @@ function frame(now) {
   if (state==='playing') ease(now-last0,dt);
   if (state==='playing') {
     since+=dt;
-    if (!threw && since>1 && !opened.id && now>hintAt) {hintAt=now+6000;hud.say(link.hosted?'Throw at the monster':'Hold and release to throw',5);}
-    marks(now);
+    marks(dt);
   }
   sound.update(dt,stage.camera,mix());
-  arena.prepare(0,0);
+  arena.prepare(0,0,state==='restarting'?5:0);
   stage.update(HOME,dt,false,STILL);
   stage.draw(moved);
 }

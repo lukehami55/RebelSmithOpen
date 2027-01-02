@@ -99,21 +99,23 @@ export function createTour({building:b,spot,need,step=.25}) {
 const takes=(metres,most,hard)=>Math.max(1.43*Math.abs(metres)/most,Math.sqrt(7.15*Math.abs(metres)/hard));
 /**
  * Over the roofs from one height to another along line(k) -> [x,z], k 0…1, metres long: up, across and down, each begun as early as what
- * stands there lets it. clear(x,z): the least height there; seconds: at the least; most, hard: no faster and no harder than this.
- * Returns {list}, samples a step apart, u from 0 to 1.
+ * stands there lets it. clear(x,z): the least height there; close(x,z): the same within `near` metres of either end, where none is asked for
+ * in the first and last third of that but the end's own height (no roof's edge is cut on the way up to a place over it); seconds: at the least; most, hard: no faster and no harder than this.
+ * Returns {list,whole,top}: samples a step apart, u from 0 to 1; how long it takes; how high it goes.
  */
-function over({line,metres,y0,y1,clear,seconds,most,hard,step,above=0,near=5}) {
-  const N=90,[x0,z0]=line(0),[x1,z1]=line(1),least=(x,z)=>Math.hypot(x-x0,z-z0)<near || Math.hypot(x-x1,z-z1)<near?-Infinity:clear(x,z);
-  let top=Math.max(y0,y1)+above;for (let i=0;i<=N;i++) top=Math.max(top,least(...line(i/N)));
+export function over({line,metres,y0,y1,clear,close=null,seconds,most,hard,step,above=0,near=5}) {
+  const N=clamp(Math.round(metres/4),40,220),[x0,z0]=line(0),[x1,z1]=line(1),least=(x,z)=>{const a=Math.hypot(x-x0,z-z0),b=Math.hypot(x-x1,z-z1),d=Math.min(a,b);return d>=near?clear(x,z):!close?-Infinity:d>near*.45?close(x,z):Math.min(close(x,z),a<b?y0:y1);};
+  // Asked once along the way, and then only looked up: a flight is tried in many ways.
+  const floor=Array.from({length:N+1},(_,i)=>least(...line(i/N))),under=k=>{const u=clamp(k,0,1)*N,i=Math.floor(u);return Math.max(floor[i],floor[Math.min(N,i+1)]);};
+  let top=Math.max(y0,y1)+above;for (const y of floor) top=Math.max(top,y);
   const up=Math.max(.1,takes(top-y0,most,hard)),along=Math.max(.1,takes(metres,most,hard)),down=Math.max(.1,takes(top-y1,most,hard));
-  const place=(t,go,fall)=>{const k=cruise((t-go)/along),[x,z]=line(k);return {x,z,k,y:y0+(top-y0)*cruise(t/up)-(top-y1)*cruise((t-fall)/down)};};
-  const free=(go,fall,from,to)=>{for (let i=0;i<=N;i++) {const p=place(lerp(from,to,i/N),go,fall);if (p.y<least(p.x,p.z)) return false;}return true;},steps=Array.from({length:13},(_,i)=>i/12);
+  const high=(t,fall)=>y0+(top-y0)*cruise(t/up)-(top-y1)*cruise((t-fall)/down),place=(t,go,fall)=>{const k=cruise((t-go)/along),[x,z]=line(k);return {x,z,k,y:high(t,fall)};};
+  const free=(go,fall,from,to)=>{for (let i=0;i<=N;i++) {const t=lerp(from,to,i/N);if (high(t,fall)<under(cruise((t-go)/along))) return false;}return true;},steps=Array.from({length:13},(_,i)=>i/12);
   // Straight up first and straight down last only as long as they must be.
   const go=up*(steps.find(k=>free(up*k,Infinity,0,up*k+along)) ?? 1),end=go+along,first=Math.max(0,end-down),fall=lerp(first,end,steps.find(k=>free(go,lerp(first,end,k),0,Math.max(end,lerp(first,end,k)+down))) ?? 1);
-  const whole=Math.max(up,end,fall+down),slower=Math.max(1,seconds/whole),n=Math.round(whole*slower/step);
-  return {list:Array.from({length:n+1},(_,i)=>({...place(i/n*whole,go,fall),u:i/n}))};
+  const whole=Math.max(up,end,fall+down),slower=Math.max(1,seconds/whole),n=Math.max(2,Math.round(whole*slower/step));
+  return {list:Array.from({length:n+1},(_,i)=>({...place(i/n*whole,go,fall),u:i/n})),whole:whole*slower,top};
 }
-
 /**
  * From wherever the eye is down to where it stands before the helicopter: over the roofs first, then down into the open. from {x,y,z,yaw,pitch},
  * to {x,y,z} the eyes of someone standing there, face {x,y,z} what they look at.

@@ -35,7 +35,7 @@ export const windowOf=interval=>clamp(interval*1.25+1.5,5,12);
 export function createRound({length,minutes=USUAL,first=TEMPER[0].acts,fit=()=>true,emit=()=>{},random=Math.random}) {
   const whole=minutesOf(minutes)*60,even=length/whole,rests=clamp((even/EVEN)**1.5,.7,2.4),restOf=n=>TEMPER[n].rest*rests;
   const r={state:'reveal',hp:100,temper:0,s:0,speed:0,clock:0,interval:7,act:null,spots:{chest:0,throat:0,kneeL:0,kneeR:0,back:0,rock:0},broken:new Set(),taught:new Set(),
-    lane:0,laneClock:0,held:0,throws:0,hits:0,opens:0,chances:0,best:0,result:null};
+    lane:0,laneClock:0,held:0,asked:null,throws:0,hits:0,opens:0,chances:0,best:0,result:null};
   let since=0,rest=0,last='',order=0,stun=0,sidestep=1,blind=0,decided=null,walks=clamp(.5*rests**.4,.4,.75),ease=0; // walks: the share of its time it gets on in; ease -1…1: how much the player is helped
   const set=state=>{r.state=state;};
   let shown=null;
@@ -135,6 +135,12 @@ export function createRound({length,minutes=USUAL,first=TEMPER[0].acts,fit=()=>t
   }
   function reel(dt) {
     r.reeling+=dt;
+    // A throw waits for the way it may fall: it staggers round to that one, and to no other before it.
+    if (r.asked?.index===r.lane) r.asked=null;
+    if (r.asked) {
+      if ((r.asked.left-=dt)<=0) {r.laneClock=0;r.lane=r.asked.index;r.asked=null;emit('lane',{index:r.lane});}
+      return;
+    }
     if (r.held) return;
     r.laneClock+=dt;
     const still=clamp(1.2+.7*r.interval,3,6.5);
@@ -156,15 +162,20 @@ export function createRound({length,minutes=USUAL,first=TEMPER[0].acts,fit=()=>t
     start() {set('walk');rest=2.2;},
     update,
     /** lanes: how many ways it may fall, best first is not asked: the game numbers them. */
-    sway(lanes,from=0) {r.lanes=lanes;r.lane=from;r.laneClock=0;},
-    /** A shell leaves the hand: the way it would fall waits for it. */
-    thrown() {
+    sway(lanes,from=0) {r.lanes=lanes;r.lane=from;r.laneClock=0;r.asked=null;},
+    /** Something was thrown while it must not fall that way: in so many seconds it sways the way of this index, where it may. */
+    ask(index,seconds=0) {if (r.state==='reel') r.asked??={index,left:seconds};},
+    /** A shell leaves the hand: the way it would fall waits for it. waits: it does not leave yet (hold() when it does). */
+    thrown(waits=false) {
       r.throws++;
       if (r.throws>1) r.interval=lerp(r.interval,clamp(since,.5,11),.45);
       since=0;
-      if (r.state==='reel') r.held++; // each shell in the air holds it: one that misses does not free the way for one still flying
+      if (!waits) this.hold(); // each shell in the air holds it: one that misses does not free the way for one still flying
     },
+    hold() {if (r.state==='reel') r.held++;},
     missed() {r.held=Math.max(0,r.held-1);},
+    /** It went wide while the player was thrown about and could not aim: that one does not count. */
+    excuse() {r.throws=Math.max(r.hits,r.throws-1);},
     /** part: of its body; weak: the spot struck, when it was one. Returns {damage,kind:'body'|'open'|'broken'|'shrug'|'last',...}. */
     hit({part,weak=null,power=1}) {
       if (r.state==='reel') {

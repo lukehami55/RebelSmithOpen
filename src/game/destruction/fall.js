@@ -2,7 +2,7 @@
 // posts; a leg of a tower, and the tower over when the rest cannot hold it.
 import {belongings,boxSolid,findTriangles,inRing,lift,ringGap,partTriangles} from '../../world/destruction.js';
 import {buildMound} from './walls.js';
-import {panelsIn} from './panels.js';
+import {panelsIn,skinIn} from './panels.js';
 import {bulkOf,CORE as BACKS} from './stuff.js';
 import {fallingBays,fallingHouse,fallingTower,leaves} from './sections.js';
 import {at,blocks,floorUnder,gridOf,index as cellAt,solidsOf,standing} from './cells.js';
@@ -283,10 +283,13 @@ export function createFall(ctx) {
       const g=gap(px,pz),d=g<=0?.42+.58*clamp(-g/inner,0,1):.42*clamp(1-g/outer,0,1);
       return d*pile*.62*(.72+.5*noise(px,pz));
     };
-    const skin=2*(b.box[3]-b.box[0]+b.box[5]-b.box[2])*b.height+b.area*1.2,most=Math.round((b.height>13?400:wood?300:380)*Math.min(1.3,detail)*fine),cell=clamp(Math.sqrt(skin/most),.9,3.4);
+    // As much of it as there is to be cut: a wall is several skins deep, and of a tower over broad lower storeys the walls of both count.
+    const walls=byMaterial(pieces),real=b.height>13?yield* skinIn(walls):null,skin=2*(b.box[3]-b.box[0]+b.box[5]-b.box[2])*b.height+b.area*1.2,most=Math.round((b.height>13?400:wood?300:380)*Math.min(1.3,detail)*fine),limit=16000,
+      // Of a very tall one the panels are larger: there are only so many, and what is left over when they are used up would be gone at once.
+      cell=Math.max(clamp(Math.sqrt(skin/most),.9,3.4),Math.sqrt(skin*3.4/limit),real?Math.min(9,Math.sqrt(real.area*3/Math.max(limit*.5,limit-real.faces))):0);
     // What stood inside the ground (a wall cut into a slope) stays there, out of sight: it does not lie down in the hill to show through it.
     const sunk=c=>c.tris.every(([,t])=>t.every(v=>v[1]<ground(v[0],v[2])-.3));
-    const clusters=[...yield* panelsIn(byMaterial(pieces),{cell,seed:Math.round(salt*10),limit:16000}),...yield* panelsIn(byMaterial(rooms),{cell:Math.max(1.3,cell),seed:5,limit:3000})].filter(c=>!sunk(c));
+    const clusters=[...yield* panelsIn(walls,{cell,seed:Math.round(salt*10),limit}),...yield* panelsIn(byMaterial(rooms),{cell:Math.max(1.3,cell),seed:5,limit:3000})].filter(c=>!sunk(c));
     // It lets go in sections (sections.js): each piece goes the way of its wall, its floor, its side of the roof until that strikes.
     const tall=b.height>13,hitY=clamp(y,b.base+1,b.roof),beside=others(b),calm=weapon==='car' || weapon==='fire',nearness=c=>calm?0:clamp(1-Math.hypot(c.c[0]-x,c.c[1]-y,c.c[2]-z)/(span*.45+4),0,1),lean=push?.lean?{dx:push.dx,dz:push.dz,by:push.lean}:null;
     const extra=Math.round(clamp(b.area*Math.min(3,b.floors)*(wood?1.2:1.8)*Math.min(1,left+.2),60,tall?700:wood?460:620)*Math.min(1.25,detail)*fine);
@@ -314,7 +317,9 @@ export function createFall(ctx) {
           const ax=px-push.x,az=pz-push.z,along=ax*push.dx+az*push.dz,off=-ax*push.dz+az*push.dx,when=Math.max(0,along)/push.speed;
           if (Math.abs(off)<push.r+1 && py<push.y+push.h+1.5) {
             const go=Math.min(9,push.speed*.28)*(.5+.8*k()),side=(off<0?-1:1)*Math.max(.4,push.r-Math.abs(off)+.6)*(.5+.6*k());
-            tx+=push.dx*go-push.dz*side;tz+=push.dz*go+push.dx*side;start=Math.max(0,when-.1);lift=1.5+3*k();
+            tx+=push.dx*go-push.dz*side;tz+=push.dz*go+push.dx*side;lift=1.5+3*k();
+            // One that leans comes down on what is under it whether the giant has walked there or not.
+            start=lean && tall?Math.min(start,Math.max(0,when-.1)):Math.max(0,when-.1);
           } else if (!push.lean) start=Math.min(start,when+.1+.25*k());
           if (push.lean && tall) {const over=push.lean*Math.max(0,py-b.base)*(.35+.45*h01)*(.8+.4*k());tx+=push.dx*over;tz+=push.dz*over;}
         }
@@ -338,7 +343,14 @@ export function createFall(ctx) {
     if (dust===undefined) ctx.cloud(b.x,b.base,b.z,b.ring,b.material,last+2.2+(tall?2.5:0),b.roof,clamp(Math.sqrt(span*b.height)/16,1,3));
     else ctx.cloud(b.x,b.base,b.z,b.ring,b.material,(last+2.2+(tall?2.5:0))*(.4+.6*dust),b.base+(b.roof-b.base)*dust,clamp(Math.sqrt(span*b.height)/16,1,3)*(.35+.65*dust));
     effects.masonry(x,y,z,0,.4,0,Math.min(5,span*.3),b.material,null,Math.round(16*detail));
-    timers.push({t:0,f:t=>{if (t<(tall?.5:.22)) return false;ctx.after(around,b.x,b.z,reach+3,{dx:0,dz:0,speed:1.5,weapon:'fall'});return true;}});
+    // What stands on a tall one that goes over or sinks rides down on the part it stands on: by itself it would fall slower, and hang in the sky when
+    // the tower has gone. The part's own path, begun from rest a few frames later: nothing of it jumps.
+    const carry=tall && sections.length?{sections:sections.map(s=>({...s})),go(parts,c,k,over) {
+      if (c.c[1]<hitY) return null;
+      c.sec=nearestOf(parts,c.c);
+      return c.sec<0?null:ride(parts[c.sec],c,k,over,lay,wood);
+    }}:null;
+    timers.push({t:0,f:t=>{if (t<(carry?.03:tall?.5:.22)) return false;ctx.after(around,b.x,b.z,reach+3,{dx:0,dz:0,speed:1.5,weapon:'fall',carry});return true;}});
     if (weapon!=='car' && weapon!=='limb') for (let k=0;k<Math.min(3,1+Math.round(span/12));k++) {
       const a=R()*6.283,d=span*.28*R(),fx=b.x+Math.cos(a)*d,fz=b.z+Math.sin(a)*d;
       timers.push({t:0,f:t=>{if (t<last+.5+k*.6) return false;ctx.rubbleFire(fx,(ground(fx,fz))+heap.depth(fx,fz)*.8,fz,wood);return true;}});

@@ -98,7 +98,8 @@ export function fallingTower(clusters,b,hit,span,random,{lean=null,rate=5.4}={})
   }
   const ox=hit.x-b.x,oz=hit.z-b.z,l=Math.hypot(ox,oz) || 1,dx=lean?lean.dx:ox/l,dz=lean?lean.dz:oz/l;
   for (const list of at.values()) {
-    const m=middle(list),far=Math.hypot(m[0]-hit.x,m[2]-hit.z),i=out.push(section([m[0],hit.y,m[2]],[dz,0,-dx],{k:.5,free:3,th0:.01,w:lean?.05+.22*lean.by:.012+.03*random(),acc:[0,-rate,0],start:parts>1?Math.min(.5,far/span*.4):.02}))-1;
+    // One that leans turns about its rear edge: about its middle the rear foot of it would swing up, and hang there while the rest came down.
+    const m=middle(list),far=Math.hypot(m[0]-hit.x,m[2]-hit.z),rear=lean?list.reduce((d,c)=>Math.min(d,(c.c[0]-m[0])*dx+(c.c[2]-m[2])*dz),0):0,i=out.push(section([m[0]+dx*rear,hit.y,m[2]+dz*rear],[dz,0,-dx],{k:.5,free:3,th0:.01,w:lean?.05+.22*lean.by:.012+.03*random(),acc:[0,-rate,0],start:parts>1?Math.min(.5,far/span*.4):.02}))-1;
     for (const c of list) c.sec=i;
   }
   return out;

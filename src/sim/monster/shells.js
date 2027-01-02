@@ -19,12 +19,12 @@ export function createShells({scene,camera,effects,hooks}) {
   const R=Math.random;
 
   /** target: throw.js targetOf; follow(target) -> {x,y,z} where that part of the monster is now. */
-  function fire({last=false,speed,power,target,follow,side=0}) {
+  function fire({last=false,free=false,speed,power,target,follow,side=0}) {
     const e=camera.matrixWorld.elements,slot=pool.find(s=>!live.some(o=>o.slot===s)) ?? live.shift()?.slot;
     right.set(e[0],e[1],e[2]);up.set(e[4],e[5],e[6]);ahead.set(-e[8],-e[9],-e[10]);
     const a=camera.position.clone().addScaledVector(right,side*2.6).addScaledVector(up,-3.4).addScaledVector(ahead,5.5);
     const l=Math.hypot(target.x-a.x,target.y-a.y,target.z-a.z),T=flightOf(speed,l);
-    const shell={slot,last,x:a.x,y:a.y,z:a.z,vx:0,vy:0,vz:0,t:0,T,power,speed,target,follow,local:target.part!==null?follow:null,spin:0,clock:0};
+    const shell={slot,last,free,x:a.x,y:a.y,z:a.z,vx:0,vy:0,vz:0,t:0,T,power,speed,target,follow,local:target.part!==null?follow:null,spin:0,clock:0};
     slot.g.visible=true;
     live.push(shell);
     // The blow of it leaving: a flash and its smoke, low in the picture and gone before they hide anything.
