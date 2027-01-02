@@ -16,6 +16,12 @@ export const DEM_BLOCK=512,DEM_PAD=32,DEM_STEP=2;
 export const SHEET=1024;
 const SIDE=(DEM_BLOCK+2*DEM_PAD)/DEM_STEP+1,WIDE=(SHEET+2*DEM_PAD)/DEM_STEP+1,PER=SHEET/DEM_BLOCK,STORE='rebelsmith-ground-5',KEEP=260,HASTY='rebelsmith-ground-hasty-1';
 
+/**
+ * The source of ground read from the mosaic because the files of its 1 m surveys did not answer. It names them: what is read of those files
+ * beside the ground (walls, data/survey-fine.js) is then asked for as ever, and a tile that goes without says so.
+ */
+export const STOOD_IN='3DEP mosaic for the 1 m surveys';
+
 /** Weight of a block at a point: 1 inside, ramping through the overlap so neighbours sum to 1. */
 export function blockWeight(d,size=DEM_BLOCK,pad=DEM_PAD) {
   const a=(d+pad)/(2*pad),b=(size+pad-d)/(2*pad);
@@ -166,7 +172,7 @@ export class ElevationBlocks {
           if (!read.filled) throw new Error(read.errors[0] ?? '3DEP mosaic did not answer');
           return out;
         });
-        source='3DEP mosaic';
+        source=brief?STOOD_IN:'3DEP mosaic';
       }
     } catch (error) {
       signal.throwIfAborted();
@@ -195,8 +201,9 @@ export class ElevationBlocks {
   under(places,origin,signal,allow=false) {
     const keys=new Map(),span=v=>Math.floor(v/DEM_BLOCK);
     for (const [x,z] of places) for (let bz=span(z-DEM_PAD);bz<=span(z+DEM_PAD);bz++) for (let bx=span(x-DEM_PAD);bx<=span(x+DEM_PAD);bx++) keys.set(`${bx},${bz}`,[bx,bz]);
-    const all=[];
-    return {all,done:Promise.all([...keys.values()].map(([bx,bz])=>this.block(bx,bz,origin,signal,allow).then(b=>{all.push(b);},()=>{})))};
+    const all=[],ground={all,lost:false};
+    ground.done=Promise.all([...keys.values()].map(([bx,bz])=>this.block(bx,bz,origin,signal,allow).then(b=>{all.push(b);},()=>{ground.lost=true;})));
+    return ground;
   }
 
   /** {heights, source, errors, missing} on the shared lattice over a window. */

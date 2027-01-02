@@ -390,6 +390,27 @@ test('a photograph given up at speed settles nothing: the mosaic stands in once,
   assert.equal((await source.block(40,0,origin,signal)).survey,'GeoPlatformNAIP');
 });
 
+test('a photograph is given up for the tile about to be reached, wherever the block lies, and not for one made again',async t=>{
+  const {setTraveller}=await import('./hurry.js'),clock=performance.now.bind(performance);
+  t.after(()=>setTraveller({x:0,z:0,vx:0,vz:0}));
+  t.mock.method(performance,'now',()=>clock()*20);
+  const x=44*512;
+  setTraveller({x:x-100,z:128,vx:14,vz:0});
+  await setVisit('town');
+  answer=who=>({status:200,ms:who==='map'?0:2500});
+  const source=await worker(),next=[x,0,x+256,256],beyond=[x+1024,0,x+1280,256];
+  const [near,far,again]=await Promise.all([
+    source.block(46,0,origin,signal,{box:next}), // a block far off, read for the next tile
+    source.block(44,0,origin,signal,{box:beyond}), // the block ahead, read for a tile far off
+    source.block(44,3,origin,signal,{box:next,again:true}),
+  ]);
+  assert.ok(near.late);
+  assert.equal(near.source,'basemap');
+  assert.ok(!far.late);
+  assert.equal(far.source,'naip');
+  assert.ok(!again.late,'it stands already');
+});
+
 test('a service that stands in for the first is waited for less long, unless a tile is made again on it',async()=>{
   const {patienceWith,PREFERRED}=await import('./imagery.js');
   assert.ok(patienceWith({name:PREFERRED},false)>30000,'slow is not down');

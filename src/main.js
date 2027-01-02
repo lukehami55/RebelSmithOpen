@@ -43,7 +43,7 @@ import {loadSettings,saveSetting,SETTINGS,TIERS} from './settings.js';
 import {crewParam,radiusParam} from './core/query.js';
 import {createEarly} from './world/early.js';
 import {MapWatch,mapless} from './world/map-outage.js';
-import {cameraAt,entryTiles,guessStart,lookOf,STANDIN} from './world/entry.js';
+import {besideStart,cameraAt,entryTiles,guessStart,lookOf,STANDIN,waitedFor} from './world/entry.js';
 import {UNSEEN} from './world/sight.js';
 
 const base=import.meta.env.BASE_URL,params=new URLSearchParams(location.search),qa=params.has('qa');
@@ -392,7 +392,7 @@ function open(next,mode='drive') {
   state='loading';
   if (mode==='fly') world.look=null;
   if (match) game.prepareZombies();
-  warmed=null;arriveAt=null;aheadAt=0;entry=null;guessed=null;shortened=false;anyway=false;first.reset();toLink=0;streets.reset();glide.stop();
+  warmed=null;arriveAt=null;aheadAt=0;entry=null;guessed=null;shortened=false;must=null;besideFrom=0;anyway=false;first.reset();toLink=0;streets.reset();glide.stop();
   startedAt=performance.now();
   game.setPaused(true);
   shell.loading(next,{night:sky.night,fov:settings.fov,flow:true,cold:!madeBefore()});
@@ -493,10 +493,15 @@ const slow=()=>{const s=(performance.now()-startedAt)/1000;return shortened || s
 /** The tiles the player waits for, seen from p: on a slow evening those close by, before the start is certain as after; and those that will tell it. */
 const waitFor=(keys,p)=>{
   shortened=slow();
-  world.awaited=new Set([...(shortened?closeBy(keys,p):keys),...(arriveAt?[]:world.about(home.x,home.z))]);
+  must=new Set([...(shortened?closeBy(keys,p):keys),...(arriveAt?[]:world.about(home.x,home.z))]);
+  // What lies close by but out of the first view is made in the same go, last in line: the car may be there in a quarter of a minute.
+  world.beside=besideStart(world.needed(home.x,home.z),p,must,NEAR_BY);
+  world.awaited=new Set([...must,...world.beside]);
 };
-const shorten=p=>{if (!shortened && slow() && world.awaited) waitFor(world.awaited,p);};
-let shortened=false;
+const shorten=p=>{if (!shortened && slow() && world.awaited) waitFor(must,p);};
+// must: the tiles play does not begin without. BESIDE: ms that those beside the start are waited for once all else stands.
+let shortened=false,must=null,besideFrom=0;
+const BESIDE=2000;
 const closeBy=(keys,{x,z})=>new Set([...keys].filter(k=>gapTo(x,z,...k.split(',').map(Number))<NEAR_BY));
 function enter() {
   if (match || WHOLE || arrivalMode==='fly') return null;
@@ -506,7 +511,7 @@ function enter() {
   }
   if (entry) {
     shorten(arriveAt);
-    if (world.awaited) entry.tiles=world.awaited;
+    if (world.awaited) entry.tiles=must;
     return entry;
   }
   if (!guessed?.sure) {
@@ -523,9 +528,9 @@ function enter() {
     return null;
   }
   // Once the wait has been cut short it does not grow again: a tile more that the true start shows comes in as late ones do.
-  const known=shortened && guessed.same?world.awaited:null;
+  const known=shortened && guessed.same?must:null;
   waitFor(known?new Set([...tiles].filter(k=>known.has(k))):tiles,arriveAt);
-  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles:world.awaited};
+  return entry={patches:horizon.shown(home.x,home.z,world.look),tiles:must};
 }
 /** The world is whole: draw it out of sight until it runs evenly, then let it show. */
 function play() {
@@ -792,8 +797,10 @@ function updateLoading(now) {
     models:{text:modelsReady?'Ready':'Loading',done:modelsReady,busy:!modelsReady},
     waiting,anyway:short && world.tiles.size>need.size*.6,
     note:waiting?'Waiting for the host’s starting point…':short?'The street map is not answering. Still trying.':stuck>need.size*.6?'The survey services are not answering for this place. Try again shortly or choose another.':''});
+  const fails=k=>world.failed.get(k)?.count ?? 0,beside=waitedFor(need,known && world.beside || [],k=>world.tiles.has(k) || fails(k)>(need.has(k)?3:0),besideFrom,now,BESIDE);
+  besideFrom=beside.since;
   if (!stands) {warm(now);return;}
-  if (finish(now) && (!match?.room || match.room.host || match.room.spawn)) {warmed=null;play();}
+  if (finish(now) && (beside.over || enough) && (!match?.room || match.room.host || match.room.spawn)) {warmed=null;play();}
 }
 
 // --- frame -------------------------------------------------------------------

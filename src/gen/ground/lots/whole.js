@@ -1,7 +1,7 @@
 // Lots, each whole. A mapped lot is every piece of its outline the map tiles cut it into, joined by id: the same shape in
 // every tile that touches it. Paving the map does not outline is grouped into pieces of its own, and a piece that runs on
 // from a mapped lot is laid on that lot's grid.
-import {extent,overlaps} from '../../../data/geography.js';
+import {extent,insidePolygon,overlaps} from '../../../data/geography.js';
 import {evidenceOf} from '../../../world/feature-evidence.js';
 import {fixedOf} from '../../../core/fixed.js';
 import * as clip from '../clip.js';
@@ -44,6 +44,15 @@ export function mappedLots(tile) {
   // The more particular first: a small lot drawn inside a larger one is its own.
   return out.sort((a,b)=>a.area-b.area || (a.key<b.key?-1:1));
 }
+
+/**
+ * The mapped lots about a box: {key, inLot(x,z)}. A reading that a worker keeps for the next tile is made against these and filed under
+ * their key: each tile's own list (mappedLots) ends with its window, and what was read first against one of them stood for all.
+ */
+export const lotsAbout=({parkingFar,parking=[]},[w,n,e,s],reach)=>{
+  const box=[w-reach,n-reach,e+reach,s+reach],list=(parkingFar ?? parking).filter(p=>p.outer && overlaps(p.box,box));
+  return {key:list.map(p=>`${p.id ?? ''}@${p.box.map(Math.round)}`).sort().join(';'),inLot:(x,z)=>list.some(p=>x>=p.box[0] && x<=p.box[2] && z>=p.box[1] && z<=p.box[3] && insidePolygon(x,z,p))};
+};
 
 /**
  * Paving the map does not call a lot: pieces of `region` (clip region of all lot paving) outside the mapped lots.

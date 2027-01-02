@@ -122,6 +122,7 @@ export class World {
     this.look=null; // someone is about to arrive, and this is their first view (entry.js lookOf): what it shows is made first
     this.patching=false; // some of the far country the first view shows is still to come (horizon.js)
     this.awaited=null; // the tiles the player waits for before they are let in: nothing goes before these
+    this.beside=null; // of these the ones that come last: near the start, out of its first view
     this.moved=null; // awaited tiles handed from a worker with many to one with few
     this.leaving=[]; // [{key, worker, at}]: the workers they were taken from, who hold on to their requests for a moment
     this.late=new Set(); // tiles that were not standing when the player came in, or came near: they are put in unnoticed (reveal.js)
@@ -188,7 +189,7 @@ export class World {
     this.stages.reset();
     this.mend.reset();
     this.anchors=[];
-    this.summoned=this.look=this.awaited=null;this.patching=false;
+    this.summoned=this.look=this.awaited=this.beside=null;this.patching=false;
     this.late.clear();
     this.scouted.clear();
     this.scouting=0;
@@ -292,11 +293,11 @@ export class World {
     for (const k of this.awaited) if (!this.tiles.has(k) && this.pending.get(k)?.stage!=='done' && !((this.failed.get(k)?.count ?? 0)>1)) return true;
     return false;
   }
-  /** Deadlines (arrival.js) that put the awaited tiles before all others, nearest first. */
+  /** Deadlines (arrival.js) that put the awaited tiles before all others, nearest first; those beside the start after the rest of them. */
   first(x,z) {
     if (this.firstOf!==this.awaited) {
       this.firstOf=this.awaited;
-      this.firsts=new Map([...this.awaited].map(key=>[key,gapTo(x,z,...key.split(',').map(Number))/20-UNSHOWN]));
+      this.firsts=new Map([...this.awaited].map(key=>{const gap=gapTo(x,z,...key.split(',').map(Number));return [key,this.beside?.has(key)?gap/1000-1:gap/20-UNSHOWN];}));
       this.told=null;
     }
     return this.firsts;
@@ -347,7 +348,7 @@ export class World {
     // Only what the player waits for is under way now: spread evenly, before its sources are here.
     if (!held) this.moved=null;
     else if ([...only].every(k=>this.tiles.has(k) || this.pending.has(k))) {
-      const next=overfull([...this.pending.values()].filter(p=>only.has(p.key)),this.workers.length,this.moved ??= new Set());
+      const next=overfull([...this.pending.values()].filter(p=>only.has(p.key) && !this.beside?.has(p.key)),this.workers.length,this.moved ??= new Set());
       if (next) {this.moved.add(next.race?`race ${next.job.key}`:next.job.key);this.handOn(next.job,next.worker,now,next.race);}
     }
     if (this.leaving?.length) this.leaving=this.leaving.filter(l=>l.race || now-l.at<OVERLAP || void this.workers[l.worker].postMessage({type:'cancel',key:l.key}));
@@ -501,12 +502,12 @@ export class World {
   /** Where the player is and is going, for everyone that orders work by it. */
   tell(player) {
     const t=this.told,now=performance.now();
-    player.owed=this.owed;player.busy=this.pending.size>0;
-    const same=t && Boolean(t.owed)===player.owed && Boolean(t.busy)===player.busy && (t.look ?? null)===(player.look ?? null) && Boolean(t.waited)===Boolean(player.waited);
+    player.owed=this.owed;player.busy=this.pending.size>0;player.quick=Boolean(this.quick);
+    const same=t && Boolean(t.owed)===player.owed && Boolean(t.quick)===player.quick && Boolean(t.busy)===player.busy && (t.look ?? null)===(player.look ?? null) && Boolean(t.waited)===Boolean(player.waited);
     if (same && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (same && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,busy:player.busy,road:player.road ?? null,deadlines:player.deadlines}});
+    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,quick:player.quick,busy:player.busy,road:player.road ?? null,deadlines:player.deadlines}});
   }
 
   receive(data,slot=null) {
