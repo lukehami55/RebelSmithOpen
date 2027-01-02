@@ -5,7 +5,7 @@ import {etaOf} from '../world/arrival.js';
 import {geoBounds} from './geography.js';
 import {surveyKey} from './frame.js';
 import {sharedRead} from './requests.js';
-import {hurried} from './hurry.js';
+import {arriving,hurried} from './hurry.js';
 import {netFetch,RANK,tileGeo} from './net.js';
 import {UNKNOWN,agreedMosaic,agreedPair,agreedPhoto,currentVisit,heldPair,locked} from './imagery-store.js';
 import {Keep} from './keep.js';
@@ -83,9 +83,33 @@ async function turn(signal,bounds,work) {
   }
 }
 
+// What is known of each service at this place: when it last answered (at), how often in a row it has failed (lost), and until when it is
+// left alone (rest). Photographs are decoration: with every one of their services refusing, or saying nothing at all, the blocks of a
+// route each waited them out one after the other, two minutes, and the loading was given up (2 January 2027). So one that has failed
+// STRIKES requests in a row, each asked again already by net-worker.js, or brought a waiting player nothing (whileWaited), is not asked for
+// every further block: what stands in for it is taken at once, and it is asked again after REST_AFTER, and for tiles made again.
+const STRIKES=6,REST_AFTER=60000,ALIVE=20000;
+let known=new Map(),knownOf='';
+function healthOf(server) {
+  if (knownOf!==currentVisit()) {known=new Map();knownOf=currentVisit();}
+  if (!known.has(server.name)) known.set(server.name,{at:-Infinity,lost:0,rest:-Infinity});
+  return known.get(server.name);
+}
+const resting=server=>performance.now()<healthOf(server).rest,alive=server=>performance.now()-healthOf(server).at<ALIVE;
+const leave=(server,ms=REST_AFTER)=>{const h=healthOf(server);h.rest=performance.now()+ms;h.lost=0;};
+// An answer that is no photograph (none here, a band left out, refused to this browser) is an answer. An error of the service or the line is not.
+function heard(server,answered,ms) {
+  const h=healthOf(server);
+  if (answered) Object.assign(h,{at:performance.now(),lost:0,rest:-Infinity});
+  else if (++h.lost>=STRIKES) leave(server,ms);
+}
+const broken=status=>status>=500 || status===429 || status===408;
+
 // One photograph from one server. A refusal is asked of it again (net-worker.js) before the next server is.
 async function ask(server,query,signal,limit,again) {
-  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:again?false:server===SERVERS[0]?REST:true});
+  const response=await netFetch(`${server.url}?${query}${server.rule}`,{signal,limit,geo:query.get('bbox').split(',').map(Number),rank:RANK.photo,elsewhere:again?false:server===SERVERS[0]?REST:true})
+    .catch(error=>{if (!signal.aborted) heard(server,false);throw error;});
+  heard(server,!broken(response.status));
   if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) throw new Error(`NAIP HTTP ${response.status}`);
   const blob=await response.blob();
   const bitmap=await createImageBitmap(blob);
@@ -129,6 +153,7 @@ async function inOrder(list,rgbQuery,cirQuery,signal,again) {
   let last=new Error('NAIP service went down'),partial=null,sure=true;
   for (const server of list) {
     signal.throwIfAborted();
+    if (!again && resting(server)) {sure=false;continue;}
     const controller=new AbortController(),until=AbortSignal.any([signal,controller.signal]),limit=patienceWith(server,again);
     // Without colour the infrared is no use: its wait is cut short.
     const rgb=ask(server,rgbQuery,until,limit,again).catch(error=>{controller.abort();throw error;}),cir=ask(server,cirQuery,until,limit,again);
@@ -141,6 +166,51 @@ async function inOrder(list,rgbQuery,cirQuery,signal,again) {
   }
   if (partial) return partial;
   throw Object.assign(last,{none:sure});
+}
+// Someone waits behind the loading screen: the services are asked in the same order, and the first that has both is taken, but one that
+// says nothing for SILENT ms is not waited out before the next is asked beside it. After ENOUGH ms the best there is then is taken: the
+// first in the order, or colour alone, or nothing, and the block is made of the mosaic. One that has answered lately is only slow, not
+// down: it has until SLOW_ENOUGH, and nobody else is asked meanwhile. What only stands in is made again out of sight (world/mend.js).
+const SILENT=6000,ENOUGH=15000,SLOW_ENOUGH=30000,LOOK=500;
+async function whileWaited(rgbQuery,cirQuery,signal) {
+  const began=performance.now(); // (its turn has come: waiting in line behind other blocks is no silence of the service)
+  const list=SERVERS.filter(server=>!resting(server)),asked=[],over=new AbortController(),until=AbortSignal.any([signal,over.signal]);
+  let wake=()=>{};
+  const begin=server=>{
+    const t={server,at:performance.now(),colour:null,pair:null,error:null,done:false},own=new AbortController(),both=AbortSignal.any([until,own.signal]),limit=patienceWith(server,false);
+    asked.push(t);
+    // Without colour the infrared is no use: its wait is cut short.
+    const rgb=ask(server,rgbQuery,both,limit,false).then(blob=>t.colour=blob).catch(error=>{own.abort();throw error;}),cir=ask(server,cirQuery,both,limit,false);
+    Promise.allSettled([rgb,cir]).then(([a,b])=>{
+      if (a.value && b.value) t.pair={rgb:a.value,cir:b.value};
+      t.error=a.reason ?? b.reason;t.done=true;wake();
+    });
+  };
+  // Have all that come before this one (or all there are) answered, and have no picture here?
+  const sure=server=>SERVERS.slice(0,server?SERVERS.indexOf(server):undefined).every(s=>asked.find(t=>t.server===s)?.error?.none);
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const now=performance.now(),open=asked.findIndex(t=>!t.done),good=asked.findIndex(t=>t.pair),last=asked.at(-1),next=list[asked.length];
+      if (good>=0 && (open<0 || good<open)) return {...asked[good].pair,sure:sure(asked[good].server)};
+      if (next && (!last || last.done || now-last.at>SILENT && !alive(last.server))) {begin(next);continue;}
+      if (open<0) break;
+      if (now-began>(asked.some(t=>!t.done && alive(t.server))?SLOW_ENOUGH:ENOUGH)) break;
+      await new Promise(done=>{const timer=setTimeout(done,LOOK);wake=()=>{clearTimeout(timer);done();};});
+    }
+    const good=asked.findIndex(t=>t.pair),some=asked.find(t=>t.colour);
+    if (good>=0) return {...asked[good].pair,sure:sure(asked[good].server)};
+    if (some) return {rgb:some.colour,cir:null,lost:some.error,sure:false};
+    throw Object.assign(new Error(asked.at(-1)?.error?.message ?? 'no photo service answers'),{none:sure()});
+  } finally {
+    over.abort();
+    // Not one answer for this block, nor for any other at this place: the next ones do not wait for it again. One that has answered here
+    // before is not left alone for a single block: what it owes counts as failed (the refusals count already). Nor is one asked only just now.
+    if (!signal.aborted) for (const t of asked) if (!t.colour && (t.done || performance.now()-t.at>2000)) {
+      if (healthOf(t.server).at===-Infinity) leave(t.server);
+      else if (!t.done) {heard(t.server,false);heard(t.server,false);}
+    }
+  }
 }
 // How long one request may take, ms. A service that takes twenty seconds on a busy evening is not down, and what it has begun is not thrown
 // away: asked anew it takes as long again. (One that does not answer at all is known by net-queue.js Health.)
@@ -161,7 +231,7 @@ async function request(bounds,origin,size,signal,held=null) {
     const {rgb,cir}=blockQueries(geoBounds(bounds,origin),size);
     // For a tile made again only the services that should have come before the one held: they have all the time they need.
     const list=held?.cir?SERVERS.slice(0,Math.max(1,SERVERS.findIndex(s=>s.name===held.rgb.from))):SERVERS;
-    return await turn(until.signal,bounds,()=>inOrder(list,rgb,cir,until.signal,Boolean(held)));
+    return await turn(until.signal,bounds,()=>arriving() && !held?whileWaited(rgb,cir,until.signal):inOrder(list,rgb,cir,until.signal,Boolean(held)));
   }
   catch (error) {
     if (until.late) throw Object.assign(new Error('photograph too late'),{late:true});
@@ -239,12 +309,18 @@ function lift(canvas,ctx,size) {
   return data;
 }
 
+// The mosaic's health is kept as the photographs' is. While somebody waits, one that answers nothing is not asked twice for the same square,
+// nor for every further block: the ground is made without, and again once it is back. One that has answered lately is asked as ever.
+const MOSAIC={name:'mosaic'},MOSAIC_REST=20000;
 const tileCache=new Keep('mosaic pictures',{count:32,of:b=>b.width*b.height*4}),tilePending=new Map();
 async function mapTile(z,x,y,signal) {
   const key=`${z}/${y}/${x}`;
   if (tileCache.has(key)) return tileCache.get(key);
   return sharedRead(tilePending,key,signal,async shared=>{
-    const response=await netFetch(`${TILES}/${key}`,{signal:shared,limit:12000,geo:tileGeo(z,x,y),rank:z<15?RANK.far:RANK.near,keep:true});
+    if (arriving() && resting(MOSAIC)) throw new Error('the mosaic does not answer');
+    const response=await netFetch(`${TILES}/${key}`,{signal:shared,limit:12000,geo:tileGeo(z,x,y),rank:z<15?RANK.far:RANK.near,keep:true})
+      .catch(error=>{if (!shared.aborted) heard(MOSAIC,false,MOSAIC_REST);throw error;});
+    heard(MOSAIC,!broken(response.status),MOSAIC_REST);
     if (!response.ok) throw Object.assign(new Error(`Basemap HTTP ${response.status}`),{none:response.status===404});
     const bitmap=await createImageBitmap(await response.blob());
     tileCache.set(key,bitmap);
@@ -261,7 +337,7 @@ export async function basemap(bounds,origin,size,zoom,signal) {
   ctx.imageSmoothingQuality='high';
   const jobs=[];
   for (let y=Math.floor(y0);y<=Math.floor(y1);y++) for (let x=Math.floor(x0);x<=Math.floor(x1);x++)
-    jobs.push(mapTile(zoom,((x%n)+n)%n,y,signal).catch(()=>{signal.throwIfAborted();return mapTile(zoom,((x%n)+n)%n,y,signal);}).then(bitmap=>({bitmap,x,y})));
+    jobs.push(mapTile(zoom,((x%n)+n)%n,y,signal).catch(error=>{signal.throwIfAborted();if (arriving() && !alive(MOSAIC)) throw error;return mapTile(zoom,((x%n)+n)%n,y,signal);}).then(bitmap=>({bitmap,x,y})));
   // All of it or none: a window with a hole would be read as ground.
   const parts=await Promise.all(jobs);
   // In one order, whichever arrived first: two workers must hold the same pixels.
