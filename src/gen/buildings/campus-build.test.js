@@ -120,9 +120,9 @@ test('the end of a roof is a hip where the heights there fall away, and as it wa
 });
 test('towers over the sloped roof of an old hall stand where the survey met them, and trees over it make none',()=>{
   const roof=solid({rect:[0,0,60,16],eave:10,slope:.6,axis:'u',type:'gable',hip:[false,false],walls:true,over:[.5,.5,.5,.5]}),ring=[[0,0],[60,0],[60,16],[0,16]],frame={local:(x,z)=>[x,z],world:(u,v)=>[u,v]};
-  const seen=(over,{age='old',tree=.02,ridge=15,greek=false}={})=>{
+  const seen=(over,{age='old',tree=.02,greek=false}={})=>{
     const y=[];for (let j=0;j<8;j++) for (let i=0;i<30;i++) {const x=1+i*2,z=1+j*2;y.push(100+(over(x,z) || heightAt(roof,x,z)));}
-    return towersOver({obs:{good:true,tree,ground:100,ridge,cells:{x0:0,z0:0,step:2,cols:30,rows:8,y}},reg:{frame,ring},b:{outer:ring},campus:{age,greek}},{solids:[roof],eave:10},100);
+    return towersOver({obs:{good:true,tree,ground:100,cells:{x0:0,z0:0,step:2,cols:30,rows:8,y}},reg:{frame,ring},b:{outer:ring},campus:{age,greek}},[roof],100);
   };
   assert.equal(seen(()=>0).length,0);
   // One at each end of the front, of different heights: neither stands far over all the rest.
@@ -139,5 +139,6 @@ test('towers over the sloped roof of an old hall stand where the survey met them
   assert.equal(seen((x,z)=>x>20 && x<44 && z>4 && z<12?24:0).length,0,'a floor set back');
   assert.equal(seen((x,z)=>x>26 && x<34 && z>4 && z<12?17:0).length,0);
   assert.equal(seen((x,z)=>x===31 && z===7?26:0).length,0);
-  for (const o of [{age:'new'},{tree:.4},{greek:true},{ridge:40}]) assert.equal(seen((x,z)=>x>26 && x<34 && z>4 && z<12?30:0,o).length,0);
+  assert.equal(seen((x,z)=>x>26 && x<34 && z<5?16.5:0).length,0,'a stair head, no higher than the ridge behind it');
+  for (const o of [{age:'new'},{tree:.4},{greek:true}]) assert.equal(seen((x,z)=>x>26 && x<34 && z>4 && z<12?30:0,o).length,0);
 });

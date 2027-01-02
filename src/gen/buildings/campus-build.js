@@ -23,7 +23,7 @@ function layPitched(p,tile) {
   const g=gradeAlong(tile,p.reg.ring),edges=ringEdges(p.reg.ring,p),floor=hallFloor(p,tile,edges,g),pitch=measuredPitch(p,floor);
   if (!pitch) return null;
   pitch.solids=weighedEnds(p,pitch.solids,floor);
-  const towers=p.campus.tower?[p.campus.tower]:towersOver(p,pitch,floor),dormers=attic(p,pitch,towers);
+  const towers=p.campus.tower?[p.campus.tower]:towersOver(p,pitch.solids,floor),dormers=attic(p,pitch,towers);
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
   // Roofs of one hall can start at different heights: a wall goes up to the eave over it, not to the lowest of them.
@@ -135,10 +135,10 @@ function attic(p,pitch,towers) {
 
 /**
  * The towers the survey met over the sloped roofs of an old hall, where not one of them stands far over all the rest (towerOver finds that one): what rises steeply out of
- * the roof drawn there by more than a floor, no wider than a tower is and no lower than the hall, with heights that agree as those of trees do not.
+ * the roof drawn there by more than a floor, no wider than a tower is, with heights that agree as those of trees do not.
  * -> [{x, z, w, d, top, flat, out: [whether it stands at the wall on +v, +u, -v, -u]}], the largest first.
  */
-export function towersOver(p,{solids,eave},floor) {
+export function towersOver(p,solids,floor) {
   const {obs,reg,b}=p,c=obs?.good && !(obs.tree>.25) && p.campus.age==='old' && !p.campus.greek && obs.cells,out=[];
   if (!c) return out;
   const area=c.step*c.step,roofs=solids.filter(s=>s.walls && !s.decor),at=new Map(),far=new Set();
@@ -149,6 +149,8 @@ export function towersOver(p,{solids,eave},floor) {
     at.set(n,[u,v,y]);
     if (y>4+Math.max(0,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v)))) far.add(n);
   }
+  // The roof without them, but for its last strays: a tower stands clear of all of it, a stair head or a lift house does not.
+  const rest=[...at].filter(([n])=>!far.has(n)).map(([,q])=>q[2]).sort((a,b)=>a-b),ridge=rest[Math.floor(rest.length*.97)] ?? Infinity;
   const around=n=>[-1,0,1].flatMap(j=>[-1,0,1].map(i=>n+j*c.cols+i)).filter(q=>q!==n && Math.abs(q%c.cols-n%c.cols)<2);
   for (const n of far) {
     const lump=[n];
@@ -161,7 +163,7 @@ export function towersOver(p,{solids,eave},floor) {
     const [u0,u1,v0,v1]=[0,1].flatMap(k=>[Math.min(...q.map(o=>o[k]))-c.step*.4,Math.max(...q.map(o=>o[k]))+c.step*.4]),w=u1-u0,d=v1-v0;
     if (Math.min(w,d)<3 || Math.max(w,d)>15 || Math.max(w,d)>Math.min(w,d)*1.9 || q.length*area<w*d*.5) continue;
     const top=ys[Math.min(2,ys.length-1)];
-    if (ys[ys.length>>1]-roof<3.5 || top<eave+3 || top+floor-obs.ground<obs.ridge*.8) continue;
+    if (ys[ys.length>>1]-roof<3.5 || top<ridge+3) continue;
     // A tower near a wall stands in it.
     const m=[(u0+u1)/2,(v0+v1)/2],half=[w/2,d/2],o=[false,false,false,false];
     for (const [side,k,s] of [[0,1,1],[1,0,1],[2,1,-1],[3,0,-1]]) for (let t=half[k]*.5;t<half[k]+1.7;t+=.1) {
