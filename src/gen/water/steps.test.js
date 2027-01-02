@@ -209,7 +209,7 @@ test('a line that rock breaks is joined, and runs on while the water beside it s
 test('water that comes down steeply past the end of a fall is white, but not on the tile\'s edge nor where it is level',()=>{
   const position=new Float32Array([0,8,10, 1,0,10, 1,0,12, 20,0,10, 20,0,20, 30,0,10]),motion=new Float32Array(24);
   whiten(position,motion,[0,1,2,3,4,5],0,6,[0,0,50,50]);
-  assert.deepEqual([0,1,2,3,4,5].map(i=>motion[i*4+2]),[0,5,5,0,0,0]);
+  assert.deepEqual([0,1,2,3,4,5].map(i=>motion[i*4+2]>3),[false,true,true,false,false,false]);
 });
 
 test('the spray cone below a high fall is not water: the pool lies level at its foot, and the upper river stays up',()=>{

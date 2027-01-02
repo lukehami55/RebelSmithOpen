@@ -152,7 +152,7 @@ export function whiten(position,motion,index,from,to,[w,n,e,s]) {
     if (tall<.8) continue;
     const X=q=>position[q]-position[a],Y=q=>h(q)-h(a),Z=q=>position[q+2]-position[a+2],flat=Math.abs(X(b)*Z(c)-Z(b)*X(c));
     if (flat>1.4*Math.hypot(Y(b)*Z(c)-Z(b)*Y(c),X(b)*Y(c)-Y(b)*X(c))) continue;
-    for (const q of [a,b,c]) if (position[q]>w && position[q]<e && position[q+2]>n && position[q+2]<s) motion[q/3*4+2]=Math.max(5,motion[q/3*4+2]);
+    for (const q of [a,b,c]) if (position[q]>w && position[q]<e && position[q+2]>n && position[q+2]<s) motion[q/3*4+2]=Math.max(3.2,motion[q/3*4+2]);
   }
 }
 
