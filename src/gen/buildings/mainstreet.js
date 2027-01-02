@@ -498,9 +498,11 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
   if (ww<.5) return;
   const N=sink.near('bldgTrim',FADE.trim);
   const {h,head}=upperWindow(f,fh,{broad,gallery});
+  // On old fronts the first sill is at most 1.7 m over the shop (19 of 20 of 87).
+  const lift=Math.min(1.7,(fh-h)*.45);
   const frame=adobe?f.trim:mix(f.trim,[.3,.28,.25],luminance(f.trim)<.2?0:.15),sill={kind:'sill',colour:adobe?scale(f.colour,1.05):f.trim};
   for (let j=0;j<n;j++) for (let i=0;i<k;i++) {
-    const s=s0+.45+step*(i+.5),y=from+j*fh+(fh-h)*.45;
+    const s=s0+.45+step*(i+.5),y=from+j*fh+lift;
     if (h<.7) continue;
     if (contacts?.some(([a,b])=>s+ww/2>a && s-ww/2<b)) continue;
     if (grade && grade(s)>y-.3) continue;
@@ -524,14 +526,16 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
   }
   if (lived?.escape && n>1 && k>2 && !broad && !contacts?.length) {
     const at=Math.min(k-2,seed%(k-1)),s=s0+.45+step*(at+1);
-    fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+(fh-h)*.45,foot:from-1.4,seed});
+    fireEscape(sink,e.F,{s,width:Math.min(3.6,step*2-.1),floors:n,sill:j=>from+j*fh+lift,foot:from-1.4,seed});
   }
   belt();
   // High storeys leave much wall, and old masons laid a course in it: between two rows of windows, and over the highest one under the cornice.
   if (side || adobe || fh<=TALL) return;
   const course=(y,d)=>box(sink.buf('bldgTrim','all',false),e.F,s0+.05,s1-.05,y,y+.14,0,d,f.trim,STONE,'bd');
   for (let j=1;j<n;j++) course(from+j*fh-.07,.06);
-  if (/bracket|pier|stonefront/.test(f.look) && top-y1+(fh-h)*.55>2) course(top-1.62,.07);
+  // One old wall in twenty has more than 3.5 m from its top windows to its edge: such a wall gets a course whatever its look.
+  const over=top-y1+fh-h-lift;
+  if (/bracket|pier|stonefront/.test(f.look) && over>2 || over>3.5) course(top-1.62,.07);
 }
 
 /** What ends the wall against the sky. */
