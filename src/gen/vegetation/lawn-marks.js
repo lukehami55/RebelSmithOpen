@@ -6,6 +6,8 @@ import {rectFrame} from '../recreation/geometry.js';
 import {LOT,TURNS,lotCode} from '../../core/lawn-code.js';
 import {fixedOf} from '../../core/fixed.js';
 import {slow} from '../ground/verge.js';
+import {createGrid,fillPolygon} from '../ground/raster.js';
+import {sitesOf} from '../../data/sites.js';
 
 export function markLawns(tile,canopy,evergreens=[]) {
   const {size,data,bounds:[w,n,e]}=tile.cover,plane=size*size*4,cell=(e-w)/size;
@@ -44,12 +46,16 @@ export function markLawns(tile,canopy,evergreens=[]) {
 const SHARE=[24,34,14,16,12],REACH=32;
 /**
  * Whose lawn each metre of open ground is: the nearest house's, found alike from both sides of a tile's edge, written where the shore
- * channel says "no water near" (layer 2 alpha). Large buildings are kept by one firm: fed or ordinary. Then the lie of the land:
+ * channel says "no water near" (layer 2 alpha). Large buildings are kept by one firm: fed or ordinary. A park or a graveyard is one lawn: no house
+ * beside it and no hut in it has a piece of it; a school's, a college's or a hospital's houses are all kept alike. Then the lie of the land:
  * a hollow holds water and stays green, a crown or a steep bank to the sun dries out first (layer 2 red, the condition).
  */
 export function markLots(tile) {
   const {size,data,bounds:[w,n,e]}=tile.cover,plane=size*size*4,cell=(e-w)/size,near=new Float32Array(size*size).fill(REACH);
   if (data.length<plane*3) return;
+  const own=createGrid([w,n,e,n+size*cell],cell,Uint8Array),common=(list,v)=>{for (const p of list) if (p.outer && p.box[0]<e && p.box[2]>w && p.box[1]<n+size*cell && p.box[3]>n) fillPolygon(own,[p.outer,...(p.holes ?? [])],v);};
+  common((tile.vectors?.zones ?? []).filter(p=>/^(education|medical)$/.test(p.subtype)),2);
+  common([...(tile.vectors?.land ?? []).filter(p=>p.kind==='park'),...sitesOf(tile,'cemetery')],1);
   for (const b of tile.vectors?.nearBuildings ?? []) {
     if (!b.outer || (b.area ?? 100)<45) continue;
     const f=rectFrame(b.outer),large=(b.area ?? 0)>650,cx=Math.round(f.x*2),cz=Math.round(f.z*2);
@@ -60,10 +66,10 @@ export function markLots(tile) {
     const [x0,z0,x1,z1]=b.box;
     for (let r=Math.max(0,Math.floor((z0-REACH-n)/cell));r<=Math.min(size-1,Math.floor((z1+REACH-n)/cell));r++) for (let k=Math.max(0,Math.floor((x0-REACH-w)/cell));k<=Math.min(size-1,Math.floor((x1+REACH-w)/cell));k++) {
       const i=r*size+k,o=plane*2+i*4;
-      if (data[o+2]<128) continue;
+      if (data[o+2]<128 || own.data[i]===1) continue;
       const x=w+(k+.5)*cell-f.x,z=n+(r+.5)*cell-f.z,d=Math.hypot(Math.max(0,Math.abs(x*f.ux+z*f.uz)-f.hu),Math.max(0,Math.abs(z*f.ux-x*f.uz)-f.hv));
       if (d>=near[i] || data[o+3]<LOT) continue;
-      near[i]=d;data[o+3]=code;
+      near[i]=d;data[o+3]=own.data[i]?lotCode(1,0):code;
     }
   }
   const h=tile.rawHeight;

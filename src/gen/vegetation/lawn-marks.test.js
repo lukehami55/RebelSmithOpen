@@ -19,6 +19,15 @@ test('each house keeps the ground nearest it, alike from both tiles, and open co
   assert.equal(at(a,20,20,3),255);
 });
 
+test('a park and a graveyard are one lawn, and a school keeps all of its own alike',()=>{
+  const area=(x,z,w,h)=>({outer:[[x,z],[x+w,z],[x+w,z+h],[x,z+h]],box:[x,z,x+w,z+h]}),t=tile(0,[house(50,50),house(50,150),house(150,50),house(180,50),house(150,150)]);
+  Object.assign(t.vectors,{land:[{...area(40,40,60,60),kind:'park'}],sites:[{...area(68,140,40,40),kind:'cemetery'}],zones:[{...area(140,40,70,60),subtype:'education'}]});
+  markLots(t);
+  assert.equal(at(t,47,54,3),255);assert.equal(at(t,75,54,3),255); // by the hut in the park
+  assert.ok(at(t,47,154,3)<255);assert.equal(at(t,72,154,3),255);  // the house's side and the graves'
+  assert.equal(at(t,146,54,3),at(t,200,54,3));assert.equal(at(t,146,54,3),LOT+TURNS);
+});
+
 test('damp ground by a shore keeps its distance to the water',()=>{
   const t=tile(0,[house(100,100)]);
   for (let i=0;i<SIZE*SIZE;i++) t.cover.data[plane*2+i*4+3]=180;
