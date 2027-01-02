@@ -14,7 +14,7 @@ import {kindOf,massing,FAMILY} from './classify.js';
 import {createContext,lotSides} from './context.js';
 import {blocksOf,mallPlan} from './mall.js';
 import {roofWings} from './roof-wings.js';
-import {biomeGroup,districtStyle,roofSample,MODELS,ROOF} from './style.js';
+import {biomeGroup,deckTone,districtStyle,roofSample,MODELS,ROOF} from './style.js';
 import {finishOf} from './finishes.js';
 import {giveType,porchSeen,raisedFloor,rowTypeLook,rowYear,townLook,wear} from './types.js';
 import {flatLook} from './flats.js';
@@ -44,11 +44,12 @@ import {planServiceCourts} from './service-courts.js';
 import {joinStreet,keepUpperFloors,readFaces,settleFaces,typicalHeights} from './blockface.js';
 import {roundOf} from './parts-read.js';
 import {apronOf} from './frontwalk.js';
-import {blocksSeen,levelOf,massParts,nearer,STOREY,oneMass} from './masses.js';
+import {blocksNearer,blocksSeen,levelOf,massParts,nearer,slopesNearer,STOREY,oneMass} from './masses.js';
 import {towerUse} from './finishes.js';
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
-import {hallRoof,notArched,roofLevels} from './massroof.js';
+import {deckHall,hallRoof,notArched,roofLevels} from './massroof.js';
+import {deckSeen} from './deckroof.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -296,19 +297,26 @@ export function planBuildings(tile) {
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
   // Only what this tile draws is cut into masses.
-  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) r.parts=massParts(r.b,r.reg,r.obs,inside,0,Boolean(r.campus));
+  for (const r of records) if (!r.parts && MASSED.has(r.kind) && r.f.area>(r.campus?420:700) && !r.campus?.vault && owned.has(key(r.b)) && (r.obs?.flat || r.obs && !r.obs.good)) {
+    const m=massParts(r.b,r.reg,r.obs,inside,0,Boolean(r.campus));
+    // Slopes round a level middle are no blocks, unless blocks are as near to what was met.
+    if (m && !(deckHall(r) && slopesNearer(m,r.obs,r.reg.frame,hallRoof(r).at,inside))) r.parts=m;
+  }
   for (const r of records) if (!r.parts && owned.has(key(r.b)) && (r.campus?.age || MASSED.has(r.kind) && r.f.area>700 && r.obs?.good && r.obs.cells && !r.obs.flat)) {
     const hall=Boolean(r.campus?.age);
-    let roof=!(hall && r.campus.vault && r.obs.flat) && hallRoof(r);
+    let roof=!(hall && r.campus.vault && r.obs.flat && !deckHall(r)) && hallRoof(r);
     // An arch is a gable or a hip where that is clearly nearer to what was met.
     if (hall && r.campus.vault && roof) {if (roof.at && notArched(r,r.campus.vault,roof)) r.campus.vault=null;else roof=null;}
     const vault=hall && r.campus.vault;
-    if (roof && !roof.loose) continue;
+    if (roof && !roof.loose && !roof.poor) continue;
     // Blocks at several heights can read as one sloped roof. None of them is a tower at a wall: among slopes that is a tree over the edge.
     const m=!vault && r.obs?.good && !r.obs.flat && !(r.obs.tree>.25) && r.f.area>420 && massParts(r.b,r.reg,r.obs,inside,0);
-    if (m && blocksSeen(m,r.obs,r.reg.frame,roof?roof.at:()=>r.f.height-.55,inside)) {r.parts=m;continue;}
-    if (roof || !hall) continue;
+    if (m && (roof && !roof.loose?blocksNearer:blocksSeen)(m,r.obs,r.reg.frame,roof?roof.at:()=>r.f.height-.55,inside)) {r.parts=m;continue;}
+    // Where not even one lid is farther from the heights than the slopes, it is the better roof, if it gets the height they show.
+    const lid=roof && hall && roof.lid && levelOf(r.obs,r.reg.frame,r.b);
+    if (roof && !(lid?.share>=.75) || !hall) continue;
     levelHall(r,tile);
+    if (roof && Math.abs(r.f.height-.55-lid.y)>1.1) continue;
     r.parts=oneMass(r.b,r.reg,r.obs,Math.max(3,r.obs?.good?r.f.height:r.campus.h),r.campus.vault);
   }
   wharves(records,tile.vectors);
@@ -806,7 +814,9 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   const tallMeasured=obs?.good?obs.eave:null,need=obs?.flat?Math.max(1,Math.round((obs.eave-.4)/3.2))*2.8:(f.form?f.form==='two':tallMeasured>5)?5.2:2.6,raise=(slab?0:raisedBasement(obs,f)) || raisedFloor(kind,built?.year ?? (era==='old'?1925:1975),biomeGroup(tile.region.biome),f.fix,need,tallMeasured),lift=floorLift(slab)+raise;
   const mass=massing(kind,f,rng((f.seed^0x3d17)>>>0),lift,e=>storeysFor(e,isSlab(tile.region))),district=districtStyle(...f.fix,tile.region,era,sizeClass(f.area),built);
   const mine=owned.has(key(b));
-  const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring),b.box):null;
+  // Of a deck roof the slopes have the colour of the roof, and the level middle its own.
+  const deck=mine && !r.parts && deckHall(r) && deckSeen(r),sloping=deck && ((x,z)=>{const d=edgeDistance(x,z,reg.ring);return d>.7 && d<Math.max(2.2,deck.wide*.6);});
+  const seen=mine?roofSample(tile,reg.ring,(x,z)=>roofInterior(x,z,reg.ring) && (!deck || sloping(x,z)),b.box):null;
   const p={id:b.id,b,kind,family:FAMILY[kind] ?? 'retail',f,reg,front:side,score,lots,massing:mass,district,model:district.models[modelIndex(r,records)],
     random,seen,obs,era,built,owned:mine,seed:f.seed&255,lift,skewed:Boolean(skew),center:centroid(reg.ring)};
   if (raise) p.raise=raise;
@@ -842,7 +852,8 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
   // A station's shop stands by its pumps; a counter with a drive-through is no long box.
   const shell=!brand || (brand.fuel?f.area<700 || records.some(o=>o.kind==='canopy' && Math.hypot(o.f.x-f.x,o.f.z-f.z)<75):!brand.drive || f.len<(brand.maxLength ?? 38));
   p.brand=shell && brand && SHOPS.has(kind) && b.area>=brand.fit?.[0] && b.area<=brand.fit?.[1] || brand?.fuel && kind==='canopy' || brand?.hotel && kind==='hotel'?brand.id:'';
-  if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box,/^(culvers|mcdonalds|pizzahut|burgerking|wendys|tacobell)$/.test(p.brand));
+  if (mine && (SHOPS.has(kind) || kind==='canopy' || b.area>260 && !RESIDENTIAL.has(kind) || seen && vivid(seen))) p.tint=roofTint(tile,reg.ring,b.box,/^(culvers|mcdonalds|pizzahut|burgerking|wendys|tacobell)$/.test(p.brand),sloping || null);
+  if (deck) p.deckTone=deckTone(roofSample(tile,reg.ring,(x,z)=>inside(x,z,reg.ring) && edgeDistance(x,z,reg.ring)>deck.wide+.6,b.box));
   if (seen && (RESIDENTIAL.has(kind) && kind!=='apartment' || kind==='garage' || kind==='shed')) p.tone=homeTone(tile,b.box,seen,tile.region.lat);
   p.flat=kind==='house' && (obs?.good?obs.flat && (district.group==='desert' || district.group==='california' || b.area>150 || f.dense):random()<district.flat || /adobe/.test(b.facadeMaterial));
   const form=!obs?.good && mappedForm(b);

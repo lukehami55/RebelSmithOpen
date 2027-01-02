@@ -109,8 +109,9 @@ function lessBlue(tone) {
  * -> {share, colour (linear, of the strongly coloured part), clear} or null without imagery.
  * clear: enough of the roof was seen to say that a colour is absent. sure: a cool colour that can only be paint. Dark slate and
  * light grey shingles look blue in many pictures: blue paint is both strong and as bright as the pavement near by.
+ * on: the places that count, where not all of the roof does.
  */
-export function roofTint(tile,ring,box,checkRim=false) {
+export function roofTint(tile,ring,box,checkRim=false,on=null) {
   tile=tile.about?.(box) ?? tile;
   const im=tile.imagery;
   if (!im) return null;
@@ -122,7 +123,7 @@ export function roofTint(tile,ring,box,checkRim=false) {
   const step=Math.max(.8,Math.sqrt((box[2]-box[0])*(box[3]-box[1])/420)),c=[0,0,0],strong=new Map();
   let seen=0,all=0,edge=0,redEdge=0,redCore=0;
   for (let z=box[1]+step/2;z<box[3];z+=step) for (let x=box[0]+step/2;x<box[2];x+=step) {
-    if (!inside(x,z,ring)) continue;
+    if (!inside(x,z,ring) || on && !on(x,z)) continue;
     all++;
     if (pixels) {
       if (!pixels.at(x,z) || pixels.v>leaf) continue;

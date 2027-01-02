@@ -384,3 +384,16 @@ export function blocksSeen(parts,obs,frame,now,isInside) {
   const {was,is,held}=metBy(parts,obs,obs.cells,frame,now,isInside);
   return held>.75?is<was*.9:held>.6 && was-is>.5 && is<was*.6;
 }
+/** Whether the slopes `now` are clearly nearer to what was met than level blocks. */
+export function slopesNearer(parts,obs,frame,now,isInside) {
+  const {was,is}=metBy(parts,obs,obs.cells,frame,now,isInside);
+  return was<is*.85;
+}
+/**
+ * The same where the slopes fit the outline but lie far from what was met. Far nearer is not enough there: blocks of many heights come near to any roof, and on aerial
+ * photographs five of six such halls had tiled slopes. They have to hold three quarters of it.
+ */
+export function blocksNearer(parts,obs,frame,now,isInside) {
+  const {was,is,held}=metBy(parts,obs,obs.cells,frame,now,isInside);
+  return held>.75 && is<was*.6;
+}
