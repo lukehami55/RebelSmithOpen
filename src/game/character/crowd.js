@@ -146,9 +146,12 @@ export function createCrowd(scene,assets,{extra=[],gear=[]}={}) {
     addRow(s,b,ra,(1-k)*(1-t));if (k) addRow(s,b,rb,k*(1-t));if (t) addRow(s,b,p.transition[0],t);
     return gearMatrix.multiply(rel).premultiply(m);
   }
-  function wear(mesh,s,b,rel,p) {
+  function wear(mesh,s,b,rel,p,own=null) {
     if (mesh.count>=mesh.instanceMatrix.count) return;
-    mesh.setMatrixAt(mesh.count,hung(s,b,rel,p));
+    const at=hung(s,b,rel,p);
+    if (own?.sway) at.multiply(own.sway);
+    own?.at?.copy(at);
+    mesh.setMatrixAt(mesh.count,at);
     if (mesh.geometry.attributes.color) color.setScalar(1);else color.fromArray(p.hair ?? [1,1,1]).multiplyScalar(.13);
     mesh.setColorAt(mesh.count++,color);
   }
@@ -362,7 +365,8 @@ export function createCrowd(scene,assets,{extra=[],gear=[]}={}) {
     get ready() {return ready;},
     /**
      * people: [{type,x,y,z,yaw,scale,anim:[rowA,rowB,mix,0],dress,gaze:[yaw,pitch,eyes],arms:[left,right],carry:[[thing,side,tint]],vanish?,
-     *  tilt?:[pitch,roll] of the whole body about where it stands, wears?:[gear]}]
+     *  tilt?:[pitch,roll] of the whole body about where it stands, wears?:[gear], own?:{gear:{sway: how it swings where it hangs, at: gets where it is}},
+     *  loose?:{i: gear he has put down, matrix: where}}]
      * (vanish is death dissolve only, independent of clip blending). Without a dress: plain clothes in the shirt and hair colours given.
      */
     draw(people,camera) {
@@ -385,7 +389,8 @@ export function createCrowd(scene,assets,{extra=[],gear=[]}={}) {
           const h=s.grips[thing+side],arm=p.arms?.[side==='L'?0:1] ?? -1;
           if (arm>=0 && arm-Math.floor(arm)>.5) carry(h.mesh,s,h.rel,p,h.mesh===shopping?BAGS[p.id%BAGS.length]:h.mesh===handbag?LEATHERS[p.id%LEATHERS.length]:WHITE);
         }
-        if (p.wears && d<150) for (const i of p.wears) wear(worn[i].mesh,s,worn[i].bone,worn[i].bone===4?s.hat:s.pack,p);
+        if (p.wears && d<150) for (const i of p.wears) wear(worn[i].mesh,s,worn[i].bone,worn[i].bone===4?s.hat:s.pack,p,p.own?.[i]);
+        if (p.loose && d<150) {const {mesh}=worn[p.loose.i];if (mesh.count<mesh.instanceMatrix.count) {mesh.setMatrixAt(mesh.count,p.loose.matrix);mesh.setColorAt(mesh.count++,color.setScalar(1));}}
         if (d<62 && p.brute && !(p.vanish>.5)) {
           wear(mantle,s,2,s.pack,p);
           wear(hood,s,4,s.hat,p);

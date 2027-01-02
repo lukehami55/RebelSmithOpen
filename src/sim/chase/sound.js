@@ -1,7 +1,9 @@
 // The pickup uses the game's engine, road and wind mix. Two independent sirens
-// stay with their cars when the camera turns or one passes the other.
+// stay with their cars when the camera turns or one passes the other. Feet, alarm,
+// door, start and motorcycles are recordings (recordings.js), each at its place.
 import {createAudio} from '../../game/audio.js';
-import {clamp,damp} from '../../game/core/math.js';
+import {clamp,damp,lerp,smoothstep} from '../../game/core/math.js';
+import {createRecordings} from './recordings.js';
 import {createSoundtrack} from './soundtrack.js';
 import {oneShot} from '../../game/audio/synth.js';
 
@@ -31,7 +33,45 @@ function siren(bus,second) {
 }
 
 export function createSound({enabled=true}={}) {
-  const audio=createAudio({enabled}),voices=[];
+  const audio=createAudio({enabled}),voices=[],records=createRecordings();
+  // The two nearest motorcycles, each with its engine and siren; those that slide; the riders who have been heard to roll.
+  const riding=[{},{}],sliding=new Map(),rolled=new WeakSet();
+  let starting=null,share=1;
+  const isBike=c=>c.variant==='motorcycle';
+  /** The simulated engine comes in under the last of the recorded start. */
+  function motorShare(k) {if (Math.abs(k-share)>.01 || k!==share && (k===0 || k===1)) {share=k;audio.setShares({engine:k,around:1});}}
+  function hush(time) {
+    records.silence(time);sliding.clear();starting=null;motorShare(1);
+    for (const slot of riding) slot.car=slot.motor=slot.siren=null;
+  }
+  function motorcycles(dt,game,ear) {
+    const far=c=>Math.hypot(c.x-ear.x,c.z-ear.z),all=game.cars.filter(c=>isBike(c) && !c.wreck && !c.rider).sort((a,b)=>far(a)-far(b)),near=all.slice(0,2);
+    for (const slot of riding) if (slot.car && !near.includes(slot.car)) {records.stop(slot.motor,.18);records.stop(slot.siren,.3);slot.car=slot.motor=slot.siren=null;}
+    for (const c of near) if (!riding.some(s=>s.car===c)) {
+      const slot=riding.find(s=>!s.car),k=riding.indexOf(slot);
+      slot.car=c;slot.pace=c.speed;
+      slot.motor=records.start(audio.bus,'tourer',c,{gain:0,loop:true,ease:.2});
+      slot.siren=records.start(audio.bus,'yelp',c,{gain:0,loop:true,ease:.2,rate:k?1.045:.985});
+    }
+    for (const slot of riding) if (slot.car) {
+      const less=near.length>1?.7:1;
+      slot.pace=damp(slot.pace,slot.car.speed,3.5,dt);
+      if (slot.motor) {slot.motor.gain=.32*less;slot.motor.rate=clamp(.72+.021*slot.pace,.74,1.4);}
+      if (slot.siren) slot.siren.gain=.21*less;
+    }
+    // What goes down: the machine scrapes as long as it slides, the rider rolls a moment later.
+    for (const c of game.cars) if (isBike(c) && c.wreck) {
+      const moves=c.grounded && !c.settled && c.speed>.3;
+      let voice=sliding.get(c);
+      if (moves && !voice) {voice=records.start(audio.bus,'skate',c,{gain:0,loop:true,ease:.04});if (voice) sliding.set(c,voice);}
+      if (voice) {
+        if (moves) {const k=clamp(c.speed/20,0,1);voice.gain=.36*k;voice.rate=lerp(.72,1.14,k);}
+        else {records.stop(voice,.08);sliding.delete(c);}
+      }
+      if (c.rider?.act==='spill' && c.rider.t>.2 && !rolled.has(c.rider)) {rolled.add(c.rider);records.start(audio.bus,'roll',c.rider,{gain:.41,rate:.95+Math.random()*.1});}
+    }
+    for (const [c,voice] of sliding) if (!game.cars.includes(c)) {records.stop(voice,.08);sliding.delete(c);}
+  }
   let time=0,lastTruck=null,lastSpeed=0,gear=0,throttle=0,score,paused=false;
   function unlock() {
     if (!enabled) return;
@@ -61,34 +101,47 @@ export function createSound({enabled=true}={}) {
       quickStart:true,voice:'eight',carDistance:1,effort:0,town:.35,green:0});
 
     for (const v of voices) if (v.car && (v.car.wreck || !cars.includes(v.car))) v.car=null;
-    for (const c of cars) if (c.kind==='police' && !c.wreck && !voices.some(v=>v.car===c)) {
+    for (const c of cars) if (c.kind==='police' && !isBike(c) && !c.wreck && !voices.some(v=>v.car===c)) {
       const free=voices.find(v=>!v.car);
       if (free) free.car=c;
     }
     for (const v of voices) v.update(listener,truck);
+    records.decode(audio.bus.context);records.update(listener,dt);
+    if (starting) {
+      starting.t+=dt;
+      motorShare(smoothstep(starting.length-1.5,starting.length-.3,starting.t));
+      if (starting.t>=starting.length) starting=null;
+    }
+    motorcycles(dt,game,listener);
     if (!before) score.update(dt,game,listener);
   }
-  function event(type,{x,y,z,speed=10,kind,k,car}={}) {
+  function event(type,{x,y,z,speed=10,kind,k,car,surface,who,at:body}={}) {
     const at=(sound,gain=1,rate=1)=>audio.play(sound,{x,y,z,gain,rate});
+    // The recording, or what stood for it where the file is missing.
+    const real=(name,gain,rate=1,where={x,y,z})=>!paused && audio.running && Boolean(records.start(audio.bus,name,where,{gain,rate}));
     switch (type) {
       case 'throw': audio.play('rustle',{gain:.65,rate:1.45});break;
       case 'deploy': at('bolt',1.2,.8);at('hard',.7);break;
       case 'spike': at('body',1.3,1.4);at('hiss',1.65,.75);break;
       case 'ram': at('crash',1.05,.85);at('thump',.85);break;
-      case 'scrape': at('hard',.55,.68);at('body',.38,1.4);break;
+      case 'scrape': if (car && isBike(car) && car.wreck && real('fall',.62,.95+Math.random()*.1,car.rider ?? {x,y,z})) break;
+        at('hard',.55,.68);at('body',.38,1.4);break;
       case 'buffet': at('thump',Math.min(.82,speed*.12),.75);break;
       case 'collision': at('crash',1.35,.72);at('glass',1.1,1.18);at('thump',1.2,.68);break;
       case 'roll': at('body',.85,.84);at('thump',.65);break;
-      case 'spill': at('body',.9,1.25);at('hard',.9,.7);at('thump',.5,1.1);break;
+      case 'step': real(/^(road|bridge|curb|parking)/.test(surface)?'road':/^(ground|grass|dirt|gravel|sand|farm|snow)/.test(surface ?? 'ground')?'grass':'pave',who==='robber'?.42:.27,.94+Math.random()*.13);break;
+      case 'spill': if (!real('spill',.66,.96+Math.random()*.08)) at('body',.9,1.25);at('hard',.9,.7);at('thump',.5,1.1);break;
       case 'strike': at('crash',1.35,.76);at('thump',1.45,.74);break;
       case 'landing': at('body',1.12,.72);at('thump',1.05,.85);break;
-      case 'door_open': at('door_open',1.1);break;
-      case 'door': at('door',1);break;
-      case 'ignition': at('ignition',1);break;
-      case 'alarm': at('alarm',.8);break;
+      case 'door_open': if (!real('door_open',.51)) at('door_open',1.1);break;
+      case 'door': if (!real('door',.64)) at('door',1);break;
+      case 'ignition':
+        if (real('ignition',.5,1,body ?? {x,y,z})) {starting={t:0,length:records.seconds('ignition')};motorShare(0);} else at('ignition',1);
+        break;
+      case 'alarm': if (!real('alarm',.34)) at('alarm',.8);break;
       case 'horn': at('honk',.72,.94+speed*.008);break;
       case 'crash':
-        if (car?.variant==='motorcycle') {at('hard',.9,.8);at('body',.6,1.2);break;}
+        if (car?.variant==='motorcycle') {if (real('crash',lerp(.3,.66,clamp((speed-3)/6,0,1)),.95+Math.random()*.1)) break;at('hard',.9,.8);at('body',.6,1.2);break;}
         if (car) {at('crash',1.4,.82);at('glass',.85);break;}
         at(/fence|wood|tree/.test(kind)?'wood':/wall/.test(kind)?'wall':/pole/.test(kind)?'pole':'crash',clamp(speed/16,.12,.7));
         break;
@@ -119,7 +172,7 @@ export function createSound({enabled=true}={}) {
     cue?.disconnect();
     cue=null;
     paused=value;
-    if (value) score?.pause();
+    if (value) {score?.pause();hush(.05);}
     audio.setPaused(value);
   }
   function titleCue(result) {
@@ -154,5 +207,12 @@ export function createSound({enabled=true}={}) {
       note(.58,660,660,.05,1.26);
     }
   }
-  return {unlock,update,event,setPaused,finish:titleCue,replay:()=>titleCue('replay'),replayBlast};
+  return {
+    /** Fetched while the place loads; made ready as soon as the page may be heard. `ready` waits for nothing that will not come. */
+    load() {if (enabled) records.load().catch(()=>{});},
+    prepare() {if (audio.bus) records.decode(audio.bus.context);},
+    get ready() {return !enabled || !audio.bus || records.settled;},
+    /** What sounds now (tools/look). */
+    get live() {return [...records.live].map(({name,file,level,pitch,pan,d,n,loop})=>({name,file,level,pitch,pan,d,n,loop}));},get share() {return share;},
+    unlock,update,event,setPaused,finish:titleCue,replay:()=>titleCue('replay'),replayBlast};
 }

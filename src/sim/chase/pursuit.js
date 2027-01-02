@@ -1,6 +1,7 @@
 // s is distance along the connected road. Positive side is the driver's right
 // (screen left from the tailgate). Only a wreck leaves the road entirely.
 import {createKerbside} from './kerbside.js';
+import {createDecks} from './deck.js';
 import {approach,clamp,damp,dampAngle,lerp,smoothstep,wrap} from '../../game/core/math.js';
 import {prepareTumble,trip,tumble} from './tumble.js';
 import {bodyOf,contact} from './contact.js';
@@ -29,7 +30,17 @@ const civilians=['sedann','cuvm','hatch','sedan','minivan','cuvs','coupe','cuvl'
  * seen(x,z): could the player see something appear there? Units join the chase out of sight, or from far off.
  */
 export function createPursuit({route,lead=0,opening=false,kerb=null,ground=()=>0,obstacle=()=>null,parked=()=>null,near=null,seen=()=>false,emit=()=>{},random=Math.random}) {
-  const cars=[],strips=[],clear=near && createKerbside(route,near);
+  const cars=[],strips=[],clear=near && createKerbside(route,near),decks=createDecks(route,ground);
+  /** The sides a road leaves, as wide as it is on the map and as a bridge was built. */
+  function within(side,bound,s,ahead) {
+    const room=decks.room(s,ahead);
+    return room?clamp(side,Math.max(-bound,room[0]),Math.min(bound,room[1])):clamp(side,-bound,bound);
+  }
+  /** The height under a car. On a bridge that is its deck, never what lies or flows beneath, however the car came there. */
+  function carried(x,z,y,s) {
+    const deck=decks.height(s),h=ground(x,z,deck ?? y);
+    return deck!==null && (!(Math.abs(h-deck)<1) || decks.ramp(s))?deck:h;
+  }
   const stats={throws:0,hits:0,civilians:0,streak:0};
   // A sprint goes straight into the chase. Longer escapes have breathing
   // room between waves. All routes get a push over the final 15 percent.
@@ -42,8 +53,10 @@ export function createPursuit({route,lead=0,opening=false,kerb=null,ground=()=>0
   const pending=[],blasts=[];
 
   function vehicle(kind,s,speed,side) {
-    const p=route.at(s),{x,z}=position(p,side);
-    return {kind,s,speed,cruise:speed,side,x,z,y:ground(x,z),yaw:heading(p),vx:speed*p.dx,vz:speed*p.dz,
+    const p=route.at(s);
+    side=within(side,Infinity,s,0);
+    const {x,z}=position(p,side);
+    return {kind,s,speed,cruise:speed,side,x,z,y:carried(x,z,undefined,s),yaw:heading(p),vx:speed*p.dx,vz:speed*p.dz,
       age:0,roll:0,pitch:0,steer:0,slip:0,kick:0,lateral:0,cooldown:0,recovery:0,wreck:false,crashed:false,wreckTime:0};
   }
   // A rolling start at the pin. The first cruiser enters from the same pin
@@ -121,19 +134,22 @@ export function createPursuit({route,lead=0,opening=false,kerb=null,ground=()=>0
     const wide=bike?.5:0,p=route.at(car.s),bound=edge(p)+wide,ahead=edge(route.at(car.s+car.speed*.6))+wide;
     side=clamp(side,-ahead,ahead);
     if (clear && car.kind!=='civilian') side=clear(s,side,Math.max(7,car.speed*1.5),(car.spec ?? SPECS[bodyOf(car)]).width/2+(bike?.6:.45));
+    side=within(side,Infinity,car.s,car.speed*1.1);
     // Damp the lateral velocity as well as the offset. The driver's
     // steering eases in and out, while a ram still delivers an impulse.
-    const change=bike?5.6:car.attacking?5.2:3.8;
+    // Once it is over all of them slow down, and none slides across the road without rolling along it.
+    const change=Math.min(bike?5.6:car.attacking?5.2:3.8,result?car.speed*.32:Infinity);
     car.lateral=damp(car.lateral,clamp((side-car.side)*(bike?3.2:4),-change,change),bike?6.5:10,dt);
-    car.side=clamp(car.side+(car.lateral+car.kick)*dt,-bound,bound);
+    car.side=within(car.side+(car.lateral+car.kick)*dt,bound,car.s,0);
     car.kick=damp(car.kick,0,4,dt);
     car.slip=damp(car.slip,0,car.recovery>.8?1.2:3.8,dt);
     const pos=position(p,car.side);
-    car.x=pos.x;car.z=pos.z;car.y=ground(pos.x,pos.z,y);
+    car.x=pos.x;car.z=pos.z;car.y=carried(pos.x,pos.z,y,car.s);
     car.vx=(car.x-x)/dt;car.vz=(car.z-z)/dt;
     const road=heading(p),steering=Math.atan2(-car.lateral,Math.max(6,car.speed));
     const targetYaw=road+clamp(steering,-.23,.23)+car.slip;
-    car.yaw=dampAngle(yaw,targetYaw,9,dt);
+    // Two and a half tons do not come round faster than this, however hard the last knock was: from now on they are looked at.
+    car.yaw=result && car===truck?yaw+clamp(wrap(dampAngle(yaw,targetYaw,9,dt)-yaw),-2.2*dt,2.2*dt):dampAngle(yaw,targetYaw,9,dt);
     const turn=wrap(car.yaw-yaw)/dt;
     car.steer=damp(car.steer,clamp(turn*.22,-.48,.48),10,dt);
     // A car heels out of a bend. A motorcycle leans into it, as far as the speed asks for.
@@ -145,12 +161,12 @@ export function createPursuit({route,lead=0,opening=false,kerb=null,ground=()=>0
     } else car.roll=damp(car.roll,clamp(turn*.065,-.11,.11),6,dt);
     // Read the grade across the wheelbase instead of amplifying tiny
     // height differences between consecutive frames.
-    const front=ground(car.x+1.4*p.dx,car.z+1.4*p.dz,car.y);
-    const rear=ground(car.x-1.4*p.dx,car.z-1.4*p.dz,car.y);
+    const front=carried(car.x+1.4*p.dx,car.z+1.4*p.dz,car.y,car.s+1.4);
+    const rear=carried(car.x-1.4*p.dx,car.z-1.4*p.dz,car.y,car.s-1.4);
     car.pitch=damp(car.pitch,clamp((rear-front)/2.8,-.3,.3),6,dt);
   }
 
-  function civilian(car,dt) {
+  function civilian(car,dt,most=Infinity) {
     const p=route.at(car.s),gap=car.s-truck.s;
     const nearWreck=cars.find(c=>c.wreck && Math.abs(c.y-car.y)<2 && Math.abs(car.x-c.x)<16 && Math.abs(car.z-c.z)<16);
     car.yielding=gap<32 && gap>-53 || Boolean(nearWreck);
@@ -173,7 +189,7 @@ export function createPursuit({route,lead=0,opening=false,kerb=null,ground=()=>0
         speed=Math.min(speed,Math.sqrt(Math.max(0,room)*8));stop=Math.min(stop,Math.max(car.s,rider.s-3.6));
       }
     }
-    drive(car,Math.min(speed,pace(car.s)),side,dt,stop);
+    drive(car,Math.min(speed,pace(car.s),most),side,dt,stop);
   }
 
   function police() {
@@ -439,9 +455,9 @@ export function createPursuit({route,lead=0,opening=false,kerb=null,ground=()=>0
     const p=route.at(car.s),along=nx*p.dx+nz*p.dz,across=nz*p.dx-nx*p.dz;
     if (car!==truck) car.s=clamp(car.s+depth*along,0,route.length);
     const q=route.at(car.s),bound=edge(q)+(car.variant==='motorcycle'?.5:0);
-    car.side=clamp(car.side+depth*across,-bound,bound);
+    car.side=within(car.side+depth*across,bound,car.s,0);
     const pos=position(q,car.side);
-    car.x=pos.x;car.z=pos.z;car.y=ground(car.x,car.z,car.y);
+    car.x=pos.x;car.z=pos.z;car.y=carried(car.x,car.z,car.y,car.s);
     car.speed=clamp(car.speed+impulse*along,0,42);
     car.kick=clamp(car.kick+impulse*across,-8,8);
     car.vx+=impulse*nx;car.vz+=impulse*nz;
@@ -628,6 +644,15 @@ export function createPursuit({route,lead=0,opening=false,kerb=null,ground=()=>0
   // After it: the picture has not ended yet, so neither has the road. Away, the truck drives on and the units give up; caught, it rolls
   // to a stop and they draw up about it. Nothing is counted any more.
   let over=0;
+  /** How fast it may still go to stop behind whatever is before it, or where the road ends: the traffic queues up, and nobody drives into the truck. */
+  function queue(car) {
+    let end=route.length-1;
+    for (const other of [truck,...cars]) {
+      if (other===car || other.wreck || other.s<=car.s) continue;
+      if (other===truck || Math.abs(other.side-car.side)<2.3) end=Math.min(end,other.s-6.8);
+    }
+    return Math.sqrt(Math.max(0,end-car.s)*9);
+  }
   function close(dt) {
     over+=dt;time+=dt;invulnerable=Infinity;
     for (const pulse of blasts) shock(pulse);
@@ -635,12 +660,12 @@ export function createPursuit({route,lead=0,opening=false,kerb=null,ground=()=>0
     const won=result==='won',rest=Math.max(0,route.length-1-truck.s);
     for (const c of cars) {
       if (c.wreck) coast(c,dt);
-      else if (c.kind==='civilian') civilian(c,dt);
+      else if (c.kind==='civilian') civilian(c,dt,queue(c));
     }
-    drive(truck,won?Math.min(pace(truck.s),Math.sqrt(rest*13)):0,won?lane(route.at(truck.s)):truck.side*.7,dt,won?route.length-1:Infinity);
+    drive(truck,won?Math.min(pace(truck.s),Math.sqrt(rest*13),queue(truck)*1.2):0,won?pass(truck,lane(route.at(truck.s))):truck.side*.7,dt,won?route.length-1:Infinity);
     police().forEach((car,i)=>{
       const side=(i%2?-1:1)*(car.flank>0?1:-1)*lane(route.at(car.s)),room=truck.s-6.4-4.5*i-car.s;
-      if (won) drive(car,Math.max(0,car.speed-(.35+.5*Math.min(1,over))),side,dt);
+      if (won) drive(car,Math.min(Math.max(0,car.speed-(.35+.5*Math.min(1,over))),queue(car)),side,dt);
       else drive(car,Math.min(pace(car.s),Math.sqrt(Math.max(0,room)*11)+truck.speed*.5),side,dt);
     });
     collisions();

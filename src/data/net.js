@@ -15,6 +15,7 @@ export function attachNet(line) {
     if (!job) return;
     if (data.sent) {job.sent?.();return;}
     waiting.delete(data.id);
+    if (data.ago!==undefined) {job.resolve(data.ago);return;}
     if (data.error) job.reject(data.error==='TimeoutError'?new DOMException('The service did not answer in time','TimeoutError'):new TypeError(data.error));
     else job.resolve(new Response(data.status===204 || data.status===304?null:data.body,{status:data.status,headers:data.headers}));
   };
@@ -52,6 +53,16 @@ export function netFetch(url,{signal=null,headers=null,geo=null,rank=0,limit=150
     signal?.addEventListener('abort',abort,{once:true});
     port.postMessage({id,url:String(url),range,geo,rank,limit,keep,cache,whole,elsewhere});
   });
+}
+
+/**
+ * How long ago, ms, the service of `url` last began to answer anybody (Infinity: never), as the network worker knows it. Whatever had come for this worker before is
+ * handed over first: a worker that was busy hears its answers late, and must not take that for a service's silence.
+ */
+export function netSpoke(url) {
+  if (!port) return Promise.resolve(Infinity);
+  const id=++next;
+  return new Promise((resolve,reject)=>{waiting.set(id,{resolve,reject});port.postMessage({id,spoke:String(url)});}).catch(()=>Infinity);
 }
 
 /** Ground at `geo` is wanted for the sake of ground at `forGeo`: a street is read at its middle, which may lie far from its tile. */

@@ -9,6 +9,9 @@ const cards=list=>list.map(n=>({id:n,name:String(n),picture:picture(n)}));
 export function coursePicker() {
   const choice=createChoice({label:'Holes',options:cards(COUNTS),chosen:9,onPick(n) {wished=n;if (course) choose(course.holes.slice(0,n));}});
   let map,say,place,change=()=>{},catalog=[],pending=null,busy=false,course=null,selected=[],wished=9;
+  // Asked for at once and not after the map: who types quickly finds the courses, not only places of the same name.
+  const list=fetch(import.meta.env.BASE_URL+'disc-courses.json').then(async r=>{if (!r.ok) throw new Error(`Course list ${r.status}`);catalog=await r.json();});
+  const listed=Promise.race([list.catch(()=>{}),new Promise(done=>setTimeout(done,2500))]);
   function choose(round) {
     selected=round;
     map.layout(round,h=>choose([h]));
@@ -45,12 +48,12 @@ export function coursePicker() {
     async init(ui) {
       ({map,say,place,change}=ui);
       try {
-        const r=await fetch(import.meta.env.BASE_URL+'disc-courses.json');
-        if (!r.ok) throw new Error(`Course list ${r.status}`);
-        catalog=await r.json();
+        await list;
         map.courses(catalog,pick);
       } catch (error) {console.warn(error);if (!pending) say('Course list unavailable. Click open land to generate a layout.',true);}
     },
+    /** The course list is there, or will not be soon. */
+    listed,
     search(text) {
       const terms=text.toLowerCase().split(/\s+/);
       return catalog.filter(c=>terms.every(t=>(c.name+' '+c.region).toLowerCase().includes(t))).slice(0,8)

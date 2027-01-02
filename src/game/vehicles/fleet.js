@@ -1031,7 +1031,9 @@ export function createFleet(scene,{scale=1,cull=()=>false}={}) { // cull(): is t
       if (car.door>.005) {
         const o=parts(car.type),h=o.hinge;
         o.body.push(car.matrix,car);
-        M4.fromArray(car.matrix).multiply(W.makeRotationY(-car.door).setPosition(h[0],h[1],h[2]));
+        // (In the car's own axes, so that its paint, dust and pressings stay where they are when it moves.)
+        W.makeRotationY(-car.door);const e=W.elements;
+        M4.fromArray(car.matrix).multiply(W.setPosition(h[0]-e[0]*h[0]-e[8]*h[2],0,h[2]-e[2]*h[0]-e[10]*h[2]));
         o.door.push(M4.elements,car);
       } else t.near.push(car.matrix,car);
       pushWheels(car);

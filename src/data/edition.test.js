@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MapSource,RELEASE,UnknownSource} from './sources.js';
+import {readFileSync} from 'node:fs';
+import {isGone,MapSource,overtureUrl,RELEASE,UnknownSource} from './sources.js';
 
-/** A map source on servers that answer as said: read(base,version) gives an HTTP status (200: it answers), catalogue() a name or throws. */
+/** A map source on a server that answers as said: status(version,n), n its how many-eth question, gives an HTTP status (200: it answers), catalogue() a name or throws. */
 function source(status,catalogue) {
   const s=new MapSource(()=>{}),asked=[];
   s.readTheme=async (theme,bbox,c,url,version)=>{
     asked.push(version);
-    const code=status(url.startsWith('https://tiles.')?0:1,version);
+    assert.equal(url,overtureUrl(version,theme));
+    const code=status(version,asked.length);
     if (code!==200) throw new Error(`${theme}: HTTP ${code}`);
     return {tiles:[{address:[14,0,0]}],errors:[],missing:[],version,zoom:14};
   };
@@ -39,8 +41,8 @@ test('the edition is the one the game names, and nobody is asked for it',async t
   assert.equal(await s.release(),RELEASE);
   assert.deepEqual([asked,count()],[[RELEASE],0]);
 });
-test('a server that is busy, or one mirror that lacks it, is no reason for another edition',async t=>{
-  for (const status of [()=>503,()=>429,base=>base?404:503]) {
+test('a server that is busy, or that refuses once, is no reason for another edition',async t=>{
+  for (const status of [()=>503,()=>429,(_,n)=>n===2?404:503]) {
     const {s,asked,count,done}=source(status,()=>NEXT);
     t.after(done);
     await assert.rejects(quick(t,()=>s.theme('transportation',[0,0,1,1],context())),UnknownSource);
@@ -48,8 +50,8 @@ test('a server that is busy, or one mirror that lacks it, is no reason for anoth
     assert.deepEqual([[...new Set(asked)],count()],[[RELEASE],0]);
   }
 });
-test('withdrawn from both mirrors it gives way to the one the catalogue names, for every theme after',async t=>{
-  const {s,asked,count,done}=source((_,version)=>version===RELEASE?404:200,()=>NEXT);
+test('withdrawn it gives way to the one the catalogue names, for every theme after',async t=>{
+  const {s,asked,count,done}=source(version=>version===RELEASE?404:200,()=>NEXT);
   t.after(done);
   assert.equal((await quick(t,()=>s.theme('transportation',[0,0,1,1],context()))).version,NEXT);
   t.mock.timers.reset();
@@ -66,4 +68,22 @@ test('withdrawn, and the catalogue silent: unknown, and it is not asked by every
   await assert.rejects(quick(t,()=>s.theme('buildings',[0,0,1,1],context())),UnknownSource);
   assert.ok(first>0);
   assert.equal(count(),first);
+});
+test('every reader has the address from the one place that names it: the world, the start map, the places',async t=>{
+  const S3='https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles/';
+  assert.equal(overtureUrl(RELEASE,'buildings'),`${S3}${RELEASE}/buildings.pmtiles`);
+  const read=f=>readFileSync(new URL(f,import.meta.url),'utf8');
+  for (const f of ['../ui/map.js','../ui/place-worker.js']) assert.ok(!/overturemaps\.org|amazonaws/.test(read(f)) && /overtureUrl\(release,/.test(read(f)),f);
+  assert.ok(!/['"`]https:\/\/tiles\.overturemaps/.test(read('./sources.js')));
+  // A whole read of a theme, down to the requests: nobody else is asked.
+  const hosts=[],real=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=real;});
+  globalThis.fetch=async url=>{hosts.push(new URL(url).host);return new Response('',{status:503});};
+  await assert.rejects(quick(t,()=>new MapSource(()=>{}).theme('buildings',[-88.2,41.7,-88.19,41.71],context())),UnknownSource);
+  assert.ok(hosts.length);
+  assert.deepEqual([...new Set(hosts)],[new URL(S3).host]);
+});
+test('only a server that says there is no such file counts as one that lacks it',()=>{
+  for (const m of ['HTTP 404','transportation: HTTP 410','Bad response code: 403']) assert.ok(isGone(new Error(m)),m);
+  for (const m of ['HTTP 503','14/4103/5410: HTTP 500','The service did not answer in time']) assert.ok(!isGone(new Error(m)),m);
 });

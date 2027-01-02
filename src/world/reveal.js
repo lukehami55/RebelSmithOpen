@@ -45,6 +45,12 @@ export class Reveal {
   unnoticed(tile,gap,now=performance.now()) {
     const w=this.world;
     if (!w.late?.has(tile.key) || !w.view || gap>w.radius) return true;
+    return this.slight(tile,now) ?? w.mend.hidden(tile);
+  }
+  /** Does it take so little of the picture, or lie so far behind hills and houses, that another may stand in its place and nobody can tell? null: it is not
+   *  in the picture at all, though its shadow may be. Looked at now and then: false between. */
+  slight(tile,now=performance.now()) {
+    const w=this.world;
     if (now<(tile.askAt ?? 0)) return false;
     tile.askAt=now+ASK;
     if (!tile.lies) {
@@ -57,7 +63,7 @@ export class Reveal {
     }
     w.view.updateMatrixWorld();
     const size=sizeInPicture(w.view,tile.bounds,...tile.lies);
-    return size>0?size<=NOTICE || this.behind(tile,now):w.mend.hidden(tile);
+    return size>0?size<=NOTICE || this.behind(tile,now):null;
   }
   /** Does it lie behind hills or houses? Trees are given room to look over them. */
   behind(tile,now) {

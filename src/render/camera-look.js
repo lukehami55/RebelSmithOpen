@@ -123,9 +123,10 @@ void main(){
   want=mix(want,1.+(want-1.)*.35,smoothstep(1.4,1.6,exposure)); // night has to stay night
   // Small changes are let be, and none goes faster than half a stop a second: driving through the shade of trees must not make the
   // picture breathe, nor a fireball put the street out.
-  float was=texture2D(before,vec2(.5)).r,off=gone<1.5?log2(want/was):0.;
+  // (A store nothing has been drawn into holds nought, and nought times anything is black for good.)
+  float was=texture2D(before,vec2(.5)).r;bool known=gone<1.5 && was>.01;float off=known?log2(want/was):0.;
   off*=smoothstep(.05,.3,abs(off))*(1.-exp(-gone/${METER.seconds.toFixed(2)}));
-  gl_FragColor=vec4(gone<1.5?was*exp2(clamp(off,-${METER.rate}*gone,${METER.rate}*gone)):want,0.,0.,1.);
+  gl_FragColor=vec4(known?was*exp2(clamp(off,-${METER.rate}*gone,${METER.rate}*gone)):want,0.,0.,1.);
 }`});
   }
   render(renderer,input) {

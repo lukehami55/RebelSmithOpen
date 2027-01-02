@@ -19,6 +19,12 @@ test('a flight that is dear is not taken where another will do',()=>{
   assert.deepEqual(chooseStands(places,4).map(p=>p.place),[0,1]);
   assert.deepEqual(chooseStands(places,4,(a,b)=>b===places[1]?14:0).map(p=>p.place),[0,2]);
 });
+test('where every flight on is dear, the least dear is taken, and each is asked about at the moment it would be flown',()=>{
+  const from=place(0,0,[0,0,0,X,X,X]),on=Array.from({length:50},(_,k)=>place(60+k,0,[X,X,X,0,0,0])),asked=[];
+  const plan=chooseStands([from,...on],6,(a,b,i)=>{asked.push(i);return b===on[7]?40:300+b.x;});
+  assert.equal(plan.length,2);assert.equal(plan[1].place,8);
+  assert.ok(asked.every(i=>i===3));
+});
 test('where nothing shows a stretch it says so',()=>{
   assert.deepEqual(chooseStands([place(0,0,[0,X])],2),[]);assert.deepEqual(chooseStands([],3),[]);
 });

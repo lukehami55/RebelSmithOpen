@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {createBoarding,createCrossing} from './boarding.js';
 import {SITS,createTour,turnTo} from './flight.js';
+import {WATCH} from './helicopter.js';
 
 /** A town of towers on a grid of streets 20 m wide, with one great flat roof in the middle of it; or low houses far apart. */
 const downtown=(x,z)=>{if (Math.abs(x)<32 && Math.abs(z)<26) return 34;const i=Math.floor((x+45)/90),j=Math.floor((z+45)/90),h=((i*73856093 ^ j*19349663)>>>0)%100,u=x+45-i*90,v=z+45-j*90;return (i || j) && u>10 && u<80 && v>10 && v<80?10+h*.9:0;};
@@ -39,7 +40,21 @@ for (const [name,top,building,spot,stand,roof] of places) test(`${name}: a place
   assert.ok(done);assert.ok(seconds<42,`${seconds.toFixed(1)} s`);
   assert.ok(camera.position.distanceTo(new THREE.Vector3(stand.x,stand.y,stand.z))<.05);
   assert.ok(worst.v<80,`speed ${worst.v}`);assert.ok(worst.a<75,`jerk ${worst.a} ${worst.when} ${JSON.stringify(boarding.facts)}`);assert.ok(worst.turn<2.1,`turn ${worst.turn}`);assert.ok(worst.fov<30,`zoom ${worst.fov}`);
-  assert.equal(boarding.heli.shown,false);
+  // The player stays in it: it is about them to the end.
+  assert.equal(boarding.heli.shown,true);
+});
+for (const [when,after] of [['still in the air',.4],['before it',6.5],['aboard',12],['in flight',17]]) test(`in a hurry, ${when}: the same way faster, in one line, never in a house`,()=>{
+  const [,top,building,spot,stand]=places[0],{camera,boarding}=setting(top);whole(boarding.prepare({building,spot,stand}));boarding.rest();
+  const dt=1/60,goal=boarding.flight.at(boarding.flight.seconds),settle=()=>{boarding.heli.place(goal);boarding.heli.at(WATCH,camera.position);camera.up.set(0,1,0);camera.lookAt(spot.x,29,spot.z);camera.fov=44;};
+  for (let k=0;k<60*4;k++) boarding.update(dt,{});
+  boarding.start();
+  let last=null,v=null,hard=0,seconds=0,done=false,was=null;
+  const step=()=>{const p=camera.position.clone(),d=camera.getWorldDirection(new THREE.Vector3());if (last) {const n=p.clone().sub(last.p).divideScalar(dt);if (v) hard=Math.max(hard,n.distanceTo(v)/dt);v=n;assert.ok(d.angleTo(last.d)<.09,`the look jumps ${d.angleTo(last.d)} ${boarding.phase}`);}last={p,d};assert.ok(p.y>top(p.x,p.z)+.9,`${boarding.phase} ${p.y} over ${top(p.x,p.z)}`);
+    const o=boarding.heli.object.position;if (was) assert.ok(o.distanceTo(was)<9,`the machine jumps ${o.distanceTo(was)}`);was=o.clone();};
+  for (let s=0;s<after;s+=dt) {boarding.update(dt,{settle});step();}
+  boarding.hurry(v);
+  for (;!done && seconds<30;seconds+=dt) {done=boarding.update(dt,{settle});step();}
+  assert.ok(done && seconds<9.5,`${seconds.toFixed(1)} s`);assert.ok(hard<900,`pull ${hard}`);
 });
 test('crossing: it walks up, ducks in under the frame of the door, and ends seated looking out of it',()=>{
   const c=createCrossing(),a=c.at(0),b=c.at(c.seconds);

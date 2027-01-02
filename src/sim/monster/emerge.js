@@ -106,17 +106,23 @@ export function createEmerge({scene,effects,view,ground,surface,quality=1}) {
     const g=ground(x,z),w=view.waterAt(x,z);
     at={x,z,y:g?.y ?? 0,water:w?.y ?? null};wet=Boolean(w && w.y>at.y+1.5);
     if (wet) return;
-    const level=(px,pz)=>{const h=ground(px,pz)?.y ?? at.y;return Math.abs(h-at.y)<6?h:at.y;};
-    for (let o=0;o<count;o++) {const px=x+(uv[o*2]-.5)*WIDE,pz=z+(uv[o*2+1]-.5)*WIDE;position[o*3]=px;position[o*3+1]=level(px,pz)+.07;position[o*3+2]=pz;}
+    // On a quay it ends at the water: no crack, no plate and no heap of it lies on that.
+    const sea=(px,pz)=>{const h=ground(px,pz)?.y ?? at.y,w=view.waterAt(px,pz);return Boolean(w && w.y>h+.15);};
+    const level=(px,pz)=>{const h=ground(px,pz)?.y ?? at.y;return Math.abs(h-at.y)<6 || sea(px,pz)?h:at.y;};
+    for (let i=0;i<=SPOKES;i++) for (let j=0,over=false;j<=RINGS;j++) {
+      const o=j*(SPOKES+1)+i,px=x+(uv[o*2]-.5)*WIDE,pz=z+(uv[o*2+1]-.5)*WIDE;
+      if (over||=j>0 && sea(px,pz)) {position.copyWithin(o*3,(o-SPOKES-1)*3,(o-SPOKES)*3);continue;} // no further than the ring before
+      position[o*3]=px;position[o*3+1]=level(px,pz)+.07;position[o*3+2]=pz;
+    }
     geometry.attributes.position.needsUpdate=true;
     const random=rng(Math.abs(Math.round(x*7+z*13))+5),e=(a,b)=>a+random()*(b-a),hard=/road|asphalt|concrete|pav|walk|lot|bridge/.test(`${view.groundAt(x,z)?.surface ?? ''}${view.groundAt(x,z)?.finish ?? ''}`);
     slabs=Array.from({length:SLABS},(_,i)=>{
       const a=i/SLABS*6.283*7+e(-.2,.2),d=(4+(i/SLABS)**.8*15+e(-1,1))*rim/RIM,px=x+Math.cos(a)*d,pz=z+Math.sin(a)*d,size=e(1.7,4.6)*(d>12?.8:1),t=e(.75,1.15)*(random()<.5?1:1.9),c=hard?[.075*t,.074*t,.076*t]:[.12*t,.09*t,.062*t];
       return {x:px,z:pz,y:level(px,pz),a,d,size,turn:e(0,6.28),tilt:e(.35,1.15),rise:e(.2,1.5),out:e(0,2.4),late:d/19*RIM/rim,c,wild:e(-.3,.3)};
-    });
+    }).filter(p=>!sea(p.x,p.z) && !sea(p.x+Math.cos(p.a)*(p.out+p.size*.5),p.z+Math.sin(p.a)*(p.out+p.size*.5)));
     plates.forEach((mesh,k)=>{slabs.filter((_,i)=>i%2===k).forEach((p,n)=>mesh.setColorAt(n,new THREE.Color(...p.c)));mesh.instanceColor.needsUpdate=true;});
     const ring=Array.from({length:24},(_,i)=>[x+Math.cos(i/24*6.283)*(rim+BROAD_*1.6),z+Math.sin(i/24*6.283)*(rim+BROAD_*1.6)]),lumps=Array.from({length:7},()=>[e(1,6)|0,e(0,6.28),e(.1,.3)]);
-    const depth=(px,pz)=>{const d=Math.hypot(px-x,pz-z),a=Math.atan2(pz-z,px-x);let n=1;for (const [f,p,h] of lumps) n+=h*Math.sin(a*f+p);return HIGH*Math.max(.25,n)*Math.exp(-(((d-rim*(1+.05*Math.sin(a*3)))/BROAD_)**2))+(d<rim?.22:0);};
+    const depth=(px,pz)=>{if (sea(px,pz)) return 0;const d=Math.hypot(px-x,pz-z),a=Math.atan2(pz-z,px-x);let n=1;for (const [f,p,h] of lumps) n+=h*Math.sin(a*f+p);return HIGH*Math.max(.25,n)*Math.exp(-(((d-rim*(1+.05*Math.sin(a*3)))/BROAD_)**2))+(d<rim?.22:0);};
     ({mesh:mound}=buildMound({ring,base:at.y,depth,ground:level,top:HIGH,material:'concrete',seed:9,id:'crater',dark:.8},surface));
     mound.name='crater';mound.visible=false;scene.add(mound);
     settle(0,true);

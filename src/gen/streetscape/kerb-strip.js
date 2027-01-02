@@ -7,7 +7,8 @@ const HOMES=new Set(['house','townhouse','apartment','rowhouse','tripledecker','
 const SHOPS=30,BUSINESS=25,YARD=12;
 // A strip is no greener than a third of the way from this picture's pavement to its turf, and not green in itself: where a picture shows little
 // pavement its grey is half grass. Over 24 m, so that neither a crown nor a parked car decides, and no piece shorter than 6 m.
-const GREEN=.35,LIVES=.1,SPAN=.16,WINDOW=6,LEAST=3;
+// Between two paved pieces up to 12 m without a shop behind them are paved as well, unless the picture is green there.
+const GREEN=.35,LIVES=.1,SPAN=.16,WINDOW=6,LEAST=3,GAP=6;
 
 function distance(x,z,ring) {
   let best=Infinity;
@@ -44,7 +45,7 @@ export function byBusiness(x,z,list) {
 /** stations: [{a:[x,z] at the kerb, b:[x,z] at the walk, dense: paved already, asked}] along one strip -> for each, whether it is paved. */
 export function pavedStations(imagery,stations) {
   const paved=stations.map(s=>s.dense);
-  if (!stations.some(s=>s.asked)) return paved;
+  if (!stations.some(s=>s.asked) && !(paved.includes(true) && paved.includes(false))) return paved;
   const tone=groundToneOf(imagery),f={},seen=stations.map(({a,b})=>{
     const raw=[],index=[];
     for (const t of [.3,.5,.7]) {
@@ -65,6 +66,12 @@ export function pavedStations(imagery,stations) {
     while (j<paved.length && paved[j]===paved[i]) j++;
     // Turf between two paved pieces too short to be a bed, or a paved piece too short to be one.
     if (paved[i]===way && j-i<LEAST && stations.slice(i,j).every(s=>s.asked) && (way || i>0 && j<paved.length)) paved.fill(!way,i,j);
+    i=j;
+  }
+  for (let i=0;i<paved.length;) {
+    let j=i;
+    while (j<paved.length && paved[j]===paved[i]) j++;
+    if (!paved[i] && i>0 && j<paved.length && j-i<=GAP) {const raw=seen.slice(i,j).flatMap(s=>s.raw);if (raw.length && middle(raw)<=LIVES) paved.fill(true,i,j);}
     i=j;
   }
   return paved;

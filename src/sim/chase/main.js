@@ -21,6 +21,9 @@ import {chooseScene,placeOf} from './scene.js';
 import {createOpening,planLook} from './opening.js';
 import {createEnding} from './ending.js';
 import {rayOf,readThrow} from './throws.js';
+import {townAmong,townIn} from './where.js';
+import {placesAbout} from '../../ui/place-local.js';
+import {stateName} from '../../ui/places.js';
 
 document.title='Getaway | RebelSmith Simulator';
 const params=new URLSearchParams(location.search),settings=loadSettings(params);
@@ -29,7 +32,9 @@ const link=createLink(receive),arriving=createArrival({onCancel:toSetup});
 document.body.append(arriving.root);
 const setup=createSetup({ball:{name:'Getaway'},title:'Getaway',heading:'Select a route',plan,onPlay:open});
 const hud=createHud({hosted:link.hosted,onPause:pause,onResume:resume,onRetry:retry,onSetup:toSetup,onReplay:replay,onExitReplay:endReplay});
-let state='setup',building,stage,arena,source,visuals,impacts,game,pins,route;
+/** Too little to see: the truck is drawn with its cabin and the driver's window down. */
+const AJAR=.006;
+let state='setup',unveiled=0,building,stage,arena,source,visuals,impacts,game,pins,route;
 let visit=0,last=0,start=null,placedAt=0,pose=null,glide=0,elapsed=0,thrown=false,waiting=0;
 let highlight,playback,transitionAt=0,slow=0,slowDuration=.65,slowCooldown=0;
 let ending=null,calm=1,corridor;
@@ -39,6 +44,7 @@ async function plan({start,target,signal}) {
   // Fetch the renderer and effects while the street worker finds the route.
   // Creating the GPU scene still waits for the player to confirm the pins.
   loadScene().catch(()=>{});
+  nameOf(start);
   const route=await planRoute({start,target,signal,net:stage?.world.net});
   const origin=computeWorldOrigin(start.lat,start.lon),path=[],n=Math.ceil(route.run/6);
   for (let i=0;i<=n;i++) {
@@ -50,6 +56,15 @@ async function plan({start,target,signal}) {
   const duration=seconds<60?seconds+' sec':Math.floor(seconds/60)+' min'+(seconds%60?' '+seconds%60+' sec':'');
   const pressure=seconds<25?'Sprint':seconds<70?'Pursuit':'Endurance';
   return {route,path,summary:`${distanceText(route.run)} by road · About ${duration} · ${pressure}`};
+}
+
+/** The town a start lies in, "Telluride, Colorado", or '' if nobody knows. Asked for with the route, so that it is there when the loading starts. */
+let town={at:'',name:Promise.resolve('')};
+function nameOf({lat,lon,name}) {
+  const at=`${lat},${lon}`,known=townIn(name),say=t=>t?`${t.town}, ${stateName(t.state)}`:'';
+  if (known) return Promise.resolve(say(known));
+  if (town.at!==at) town={at,name:placesAbout({lat,lon}).then(list=>say(townAmong(list)),()=>'')};
+  return town.name;
 }
 
 function loadScene() {
@@ -69,7 +84,8 @@ async function build() {
   impacts=createImpacts({stage:made,arena,detail:tierOf(settings.quality).detail,visuals,sound,hud,onExplosion});
   // No house number, no name and no emblem of a real shop: nobody's own door is robbed.
   for (const [name,m] of Object.entries(made.world.materials)) if (/^bldg(Sign|Emblem)/.test(name) && m?.isMaterial) m.visible=false;
-  cast=createCast({scene:made.scene,assets:createAssets(made.renderer,{base:`${import.meta.env.BASE_URL}assets/game/`}),view:arena.view});
+  sound.load();
+  cast=createCast({scene:made.scene,emit:(name,e)=>sound.event(name,e),assets:createAssets(made.renderer,{base:`${import.meta.env.BASE_URL}assets/game/`}),view:arena.view});
   stage=made;
 }
 
@@ -215,6 +231,8 @@ function aftermath(dt) {
   if (over && calm===0) ending=null;
   game.aftermath(dt);
   ending?.step(dt);
+  // The window is down and he sits at the wheel: the truck is seen from outside now.
+  cast.seat(truck);visuals.door(truck,AJAR);
   visuals.update(dt,game,null,1,false);
   cast.update(dt,game,stage.camera);
   impacts.update(dt,game);
@@ -232,9 +250,11 @@ async function open(chosen,path) {
   pins=chosen;route=path;
   become('building');
   game=start=pose=opening=ending=ready=scene=null;glide=elapsed=waiting=0;thrown=false;
+  const {lat,lon}=chosen.start,name=nameOf(chosen.start);
+  const place={lat,lon,name:await Promise.race([name,new Promise(done=>setTimeout(done,250,''))]) || 'The start'};
+  if (id!==visit) return;
   hud.hide();setup.show(false);
-  const {lat,lon,name}=chosen.start;
-  const place={lat,lon,name:name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`};
+  name.then(late=>{if (late && id===visit && arriving.on) arriving.rename(late);});
   arriving.begin(place,{fov:stage?.camera.fov ?? settings.fov});
   try {
     await (building ??= build());
@@ -327,6 +347,7 @@ function loading(now,dt) {
   stage.update({x:0,z:0},dt,true);
   arena.prepare(home.x,home.z,5);
   const road=corridor.progress(stage.world,now);
+  sound.prepare();
   let fraction=1,note='';
   if (!game) {
     const p=stage.loading(now,home,true);
@@ -334,7 +355,7 @@ function loading(now,dt) {
     if (road.dead) {toSetup('Part of the route could not load. Try again or choose another route.');return;}
     fraction=Math.min(.9,.4*p.fraction+.5*road.done/road.total);
     note=road.ready?p.note:`Preparing route · ${road.done} of ${road.total} sections`;
-    if (p.ready && road.ready && !stage.world.fresh && !arena.view.solids.pending && cast.ready()) {
+    if (p.ready && road.ready && !stage.world.fresh && !arena.view.solids.pending && cast.ready() && sound.ready) {
       setScene();beginRun(true);
       // Before anything moves, all that the chase can show is drawn once behind the loading screen.
       ready=Object.assign(rehearse({stage,visuals,impacts,cast,ground}),{frames:0,at:now});
@@ -347,7 +368,7 @@ function loading(now,dt) {
       stage.draw(dt);
       if (++ready.frames>=6) {
         ready.end();ready=null;
-        ({first:start}=opening);placedAt=now;even=0;
+        ({first:start}=opening);placedAt=now;even=unveiled=0;
       }
     } else fraction=.94;
   }
@@ -360,7 +381,14 @@ function loading(now,dt) {
   }
   arriving.progress({fraction:start?1:Math.min(.97,fraction),note});
   arriving.draw(now,dt,{world:stage.world,horizon:stage.horizon,source,start,settling:Boolean(start)});
-  if (!start || (!arriving.ready || even<20) && now-placedAt<9000) return;
+  if (!start) return;
+  // Down at the first view, the model gives way to the world itself, still behind the words. It stands there until it runs evenly.
+  if (!unveiled) {
+    if (!arriving.ready && now-placedAt<7000) return;
+    arriving.unveil();unveiled=now;even=0;
+    return;
+  }
+  if ((even<20 || now-unveiled<500) && now-placedAt<10000) return;
   arriving.leave();become('opening');
 }
 
@@ -409,7 +437,7 @@ function frame(now) {
       }
     }
     game.update(dt);
-    if (state==='opening') {visuals.update(dt,game,null,1,false);visuals.door(truck,opening.door);}
+    if (state==='opening') {visuals.update(dt,game,null,1,false);visuals.door(truck,Math.max(AJAR,opening.door));}
     else {
       visuals.update(dt,game,pose,glide);
       opening?.linger(dt,glide>.8);
@@ -424,7 +452,7 @@ function frame(now) {
   if (state==='playing' || waiting>.35) {
     hud.show(game,game.run,!thrown && elapsed<8,waiting>.35);
     if (game.result) {
-      ending=createEnding({camera:stage.camera,game,route,fov:settings.fov,leaves:arena.env.leaves,
+      ending=createEnding({camera:stage.camera,game,route,fov:settings.fov,leaves:arena.env.leaves,ground,see:between,
         ceiling:(x,y,z)=>arena.view.raycast(x,y,z,0,1,0,6,{ground:false})?.t ?? Infinity});
       hud.hide();become('aftermath');
     }
@@ -434,4 +462,4 @@ function frame(now) {
   stage.draw(dt);
 }
 requestAnimationFrame(frame);
-if (params.has('qa')) window.chase={setup,link,get stage(){return stage;},get game(){return game;},get state(){return state;},get route(){return route;},get scene(){return scene;},get opening(){return opening;},get cast(){return cast;},get clip(){return highlight?.clip;}};
+if (params.has('qa')) window.chase={setup,link,sound,get stage(){return stage;},get arena(){return arena;},get game(){return game;},get state(){return state;},get route(){return route;},get scene(){return scene;},get opening(){return opening;},get cast(){return cast;},get clip(){return highlight?.clip;}};

@@ -112,6 +112,16 @@ export function createArrival({onCancel,onRetry,onAnyway}) {
       if (model.there || reduced()) meter.end();
       return meter.full;
     },
+    /** The place goes by another name now that one is known. */
+    rename(name) {const [a,...rest]=name.split(', ');set(title,a);set(lead,rest.join(', '));},
+    /** The model's camera stands where the world's does: the world itself takes its place behind the words, which stay until leave(). Then only
+     *  they go, off the picture, and nothing dissolves. */
+    unveil() {
+      if (root.classList.contains('bare')) return;
+      root.classList.add('bare');
+      if (horizon) horizon.onPatch=null;
+      model.end();
+    },
     /** Clears like mist; the world stands behind. */
     leave(done) {
       root.classList.add('out');

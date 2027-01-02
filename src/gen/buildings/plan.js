@@ -59,6 +59,7 @@ import {approach,bayCentre,driveFront,shopDoor,singleLane,lobbyDoor,apartmentDoo
 import {ringEdges} from './flat.js';
 import {churchEnd,naveEnd} from './sanctuary.js';
 import {mainstreetDoor} from './mainstreet.js';
+import {freeBlock} from './mainstreet-style.js';
 import {goesRound} from './corner-shop.js';
 import {shopSide} from './street-wall.js';
 import {readPublicWalls} from './public-wall.js';
@@ -957,6 +958,7 @@ function planOne(r,tile,ctx,records,owned,rowDoors,notes=[]) {
     else if (kind==='strip' || kind==='retail') rowDoors.push(p);
     else if (kind==='mainstreet') {
       readPublicWalls(p,r.face,paths);
+      freeBlock(p);
       if (!p.auditorium) p.door=mainstreetDoor(p,paths);
     }
     else if (kind==='apartment') p.door=apartmentDoor(p,paths) ?? p.door;
