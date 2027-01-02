@@ -107,8 +107,8 @@ export function classify(f) {
     return 'house';
   }
   // Walls of two floors are no shed's, however small the footprint: a home of the campus, a stair tower, a wing of the hall beside it.
-  // A long narrow one is a link between halls, and its height does not say whether it is a wall or a bridge: left as it was.
-  const link=area/len<4.6 && len*len>area*3,low=area<110 && (link || !(f.seen?.good && f.seen.eave>4.6));
+  // A long narrow one, or one that fills the gap between two halls, is a link, and its height does not say whether it is a wall or a bridge: left as it was.
+  const link=area/len<4.6 && len*len>area*3 || near.halls>1,low=area<110 && (link || !(f.seen?.good && f.seen.eave>4.6));
   if (zone.industrial) return low?'shed':area<320 && lot.parking>.1?'retail':'warehouse';
   if (zone.education) return low?'shed':'school';
   if (zone.commercial || zone.retail || lot.parking>.08 || lot.aisles) {
@@ -135,6 +135,8 @@ function retail(f,ratio) {
 const hashy=f=>((f.seed ?? 0)%997)/997;
 
 const HOUSE_DEFAULT={florida:3.9,desert:3.8,california:4.3,hawaii:4,texas:4.4,southeast:4.6,south:4.8};
+/** From this floor area on, one floor of a main street may be a hall up to 14 m high; of 218 shops seen well the others with one row of windows end at 7.1 m. */
+const HALL=1200;
 /** Plausible storeys and height. typical: {scale} corrects neighbourhoods whose mapped heights are unusable. */
 export function massing(kind,f,random,lift=.2,storeysOf=null) {
   const {area,levels,region,seen}=f,mapped=f.height;
@@ -177,13 +179,17 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
   }
   if (kind==='parking') return {storeys:levels || (f.height>3?Math.max(1,Math.round(f.height/3.2)):area>2500?4:2),mapped};
   if (kind==='mainstreet') {
-    if (f.cornice) return {...f.cornice,mapped};
-    const tall=f.height || (f.typical?Math.min(12,f.typical*(.85+random()*.25)):0),s=levels || (!mapped && f.adjacentLevels) || (tall?Math.max(1,Math.min(5,Math.round((tall-.6)/3.9))):f.region.arid || f.region.warm?1+Math.floor(random()*1.4):1+Math.floor(random()*1.9));
-    // One level deck over most of the footprint is how high it is: a tall hall on one floor, or more floors than the map counts.
-    if (seen?.good && seen.flat && seen.deck) {
-      const h=seen.deck,n=s===1 && h<14 || h<s*6.2+1.5?s:Math.min(12,Math.round((h-.6)/3.9));
+    // How high a shop is that was clearly seen: its level deck, or the middle of a roof without one deck over most of it (plan.js), half a metre over it.
+    const clear=seen?.good && (seen.flat && seen.deck || seen.mid);
+    if (f.cornice && !clear) return {...f.cornice,mapped};
+    const tall=f.height || (f.typical?Math.min(12,f.typical*(.85+random()*.25)):0),s=f.cornice?.storeys || levels || (!mapped && f.adjacentLevels) || (tall?Math.max(1,Math.min(5,Math.round((tall-.6)/3.9))):f.region.arid || f.region.warm?1+Math.floor(random()*1.4):1+Math.floor(random()*1.9));
+    // One level deck over most of the footprint is how high it is: a hall on one tall floor, or more floors than the map counts.
+    if (clear) {
+      const h=clear,most=s===1 && h<14 && area>HALL || h<s*6.2+1.5?s:Math.min(12,Math.round((h-.6)/3.9));
+      // Floors guessed from a height on the map far over the deck, or counted for a house that is no longer there or never was: the deck tells.
+      const n=h>most*(levels?2.5:3)?most:Math.max(1,Math.round((h-.6)/3.9));
       // Rows of windows: what the map counted where that holds, else the count on photographs, which goes by h and up to 22 m.
-      if (h>n*3) return {storeys:n,floors:levels && n===levels || h>22?n:Math.min(n,floorsIn(h,floorHeight(kind))),mapped,height:h+.45,seen:true}; // the wall stands .95 over the roof, and h is .5 over it
+      if (h>n*(levels?2.5:3)) return {storeys:n,floors:levels && n===levels || h>22?n:Math.min(n,floorsIn(h,floorHeight(kind))),mapped,height:h+.45,seen:true}; // the wall stands .95 over the roof, and h is .5 over it
     }
     // Older attached shops can have a high sales floor plus a parapet.
     // Keep their measured cornice instead of shortening an entire block
@@ -202,7 +208,7 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
   let h=seen?.good && mapped>2.4?mapped:levels?Math.max(base,levels*3.9+.8):mapped;
   const top={strip:8.5,retail:10.5,bigbox:13,pad:7.2,warehouse:16,barn:11,school:15,civic:22,church:20,canopy:7.5}[kind] ?? 12;
   const low={strip:4.4,retail:4.4,bigbox:6.8,pad:4.2,warehouse:4.6,barn:4.2,school:4.2,civic:4.2,church:5,canopy:4.6}[kind] ?? 3;
-  if (seen && h>2.4) return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round((seen.flat || seen.eave<h*.55?h:seen.eave)/4.4)):1,mapped,height:Math.max(2.8,Math.min(40,h)),seen:true};
+  if (seen && h>2.4) return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round((seen.flat || seen.level || seen.eave<h*.55?h:seen.eave)/4.4)):1,mapped,height:Math.max(2.8,Math.min(40,h)),seen:true};
   if (!h || h>top*1.6) h=base;
   return {storeys:kind==='school' || kind==='civic'?Math.max(1,Math.round(h/4.4)):1,mapped,height:Math.max(low,Math.min(top,h))};
 }
