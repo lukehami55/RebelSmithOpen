@@ -11,7 +11,6 @@ import {env} from '../../render/environment.js';
 import {WAVE_GLSL} from './wave.js';
 import {rinkMaterial} from './rink-material.js';
 import {seasonal} from '../../render/season-shade.js';
-import {lampGain} from '../../core/albedo.js';
 
 const NOISE=/* glsl */`
 float rHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -269,7 +268,7 @@ export function surfaceMaterial() {
   return inject(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),'surface',{
     vertexPars:'varying vec3 vTone,vAt;varying vec2 vKind;',
     vertex:'vTone=color*color;vKind=uv;vAt=(modelMatrix*vec4(position,1.)).xyz;',
-    pars:lampGain('abs(vKind.x-20.)<.5')+'varying vec3 vTone,vAt;varying vec2 vKind;',
+    pars:'varying vec3 vTone,vAt;varying vec2 vKind;',
     color:/* glsl */`
       {
         vec2 w=vAt.xz;

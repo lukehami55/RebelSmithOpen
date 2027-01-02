@@ -11,15 +11,13 @@ export const measured=part=>!roadLook(`old${part}`);
  */
 export const ASPHALT=[.065,.095];
 /**
- * Under lamps asphalt is seen along the ground, and what it throws that way is far more than it scatters by day: the lighting tables
- * (FHWA-HRT-14-051, after IES RP-8) count .067 to .075 cd/m2 for each lux on it, as a matt surface of .21 to .235 would give, and .10 on concrete,
- * which is what ours has anyway. So lamps and headlights find asphalt this much lighter than the day does. From above it is less; it is left
- * at that, for a road under lamps was as light before.
+ * Seen along the ground under lamps asphalt throws back far more than it scatters by day (the lighting tables, FHWA-HRT-14-051 after IES RP-8,
+ * count as much as a matt surface of .21 to .235 would give). How much more is set by what was there: the light of lamps and headlights finds
+ * the road as it was before its day tone was mended, neither brighter nor darker, from the newest to the palest. One gain for all roads (2.1)
+ * made the dark ones 1.75 times as bright as before, and a car's pool on an unlit street a hard white patch. Whoever lays asphalt says in
+ * tarLit how much paler it was; what lies on it that is pale itself (snow, slabs, paint) keeps its own, up to LIT_TOP, the palest road of before.
  */
-export const LIT=2.1,LIT_TOP=.365;
-/** The line of GLSL that tells render/chunks.js so, up to .365, which is also the palest road of before: snow, gravel, slabs and paint keep their own. when: for which pixels. */
-export const lampGain=(when='')=>{
-  if (!measured('road') || !measured('night')) return '';
-  const gain=`clamp(${LIT_TOP}/max(1e-4,max(LAMP_DIFFUSE.r,LAMP_DIFFUSE.g)),1.,${LIT})`;
-  return `#define LAMP_GAIN ${when?`(${when}?${gain}:1.)`:gain}\n`;
-};
+export const LIT_TOP=.365;
+export const lampGain=()=>measured('road') && measured('night')?`float tarLit=1.;\n#define LAMP_GAIN min(tarLit,max(1.,${LIT_TOP}/max(1e-4,max(LAMP_DIFFUSE.r,LAMP_DIFFUSE.g))))\n`:'';
+/** GLSL: a surface that gives back `now` by day is under lamps what gave back `was`. */
+export const lit=(was,now)=>measured('road') && measured('night')?`tarLit=(${was})/(${now});`:'';

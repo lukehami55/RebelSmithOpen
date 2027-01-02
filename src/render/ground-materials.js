@@ -16,7 +16,7 @@ import {incident,incidentPars,incidentRoad} from './incident.js';
 import {LOCAL_SKY,localUniforms} from './local-sky.js';
 import {createLaneSheet} from './lane-sheet.js';
 import {lookKey,relook} from './surface-look.js';
-import {ASPHALT as AGED,lampGain,measured} from '../core/albedo.js';
+import {ASPHALT as AGED,lampGain,lit,measured} from '../core/albedo.js';
 import {TURF_TONE,look,tone} from '../core/look.js';
 import {BREADTH,STANDS,STONES} from './stones.js';
 import {LAWNS,SPAN} from './textures.js';
@@ -25,7 +25,7 @@ import {LAID_PARS,LAID_VERT,WORN,wornBody} from './laid.js';
 
 const ROAD=measured('road');
 /** Asphalt of a level, as gen/roads/pavement.js asphaltTone has it. */
-const TAR=level=>ROAD?`(${AGED[0]}+${AGED[1]}*${level})`:`(.045+.32*pow(${level},1.3))`;
+const TAR=level=>ROAD?`(${AGED[0]}+${AGED[1]}*${level})`:`(.045+.32*pow(${level},1.3))`,LOT_WAS='mix(.1,.195,smoothstep(.1,.9,age))';
 
 // Linear reflectances. parched..lush for turf; one value for the rest. The greens are far calmer than turf held in the hand: beside
 // photographs of 20 real streets ours stood out at 1.6 times their colour, straw as much as green (December 2026).
@@ -497,7 +497,7 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
     // Held against 170 street-level photographs an aerial tells old from new only a little: most streets are the middle grey of
     // worn asphalt whatever it reads, and paving younger than the picture reads as pale as what it replaced. So the age is made of more
     // than the aerial (gen/roads/pavement.js), and the scale is that of measured asphalt and of roads in photographs (core/albedo.js).
-    float tone=${TAR('age')};
+    float tone=${TAR('age')};${lit('.045+.32*pow(age,1.3)','tone')}
     // A paver lays an even mat: what varies in it runs with the lanes (lane-sheet.js), and no damp cloud lies across them.
     flatColor=uneven(vec3(.967,.992,.968-.06*age)*tone,n,max(length(gDx),length(gDy)),.05);
     // The great roads are resurfaced more often: in 46 street photos, exposed by their paint, the middle one gives back 13 % of the light
@@ -562,7 +562,7 @@ ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec
     vec4 C=coverAt(w,2.);
     float age=C.g,drift=gFbm(w*.045+5.);
     seasonEdge=(128.-C.b*255.)/32.;
-    float tone=${ROAD?TAR('age'):'mix(.1,.195,smoothstep(.1,.9,age))'}*mix(.9,1.1,drift);
+    float tone=${ROAD?TAR('age'):LOT_WAS}*mix(.9,1.1,drift);${lit(LOT_WAS,TAR('age'))}
     flatColor=mix(vec3(1.,1.,.985),vec3(1.,.992,.945),smoothstep(.15,.8,age))*tone;
     if (f<1.) {
       ${ASPHALT}
@@ -1096,7 +1096,7 @@ export function createGroundMaterials(textures) {
         diffuseColor.a*=1.-smoothstep(420.,640.,r);
         // Filled cracks and patches darken what is under them; they are not paint.
         float top=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
-        diffuseColor.a*=mix(1.,mix(.7,.3,smoothstep(.06,.078,top)),1.-smoothstep(.1,.15,top));${ROAD?'\n        diffuseColor.rgb*=mix(.75,1.,smoothstep(.1,.15,top)); // as much darker than the road as before':''}
+        diffuseColor.a*=mix(1.,mix(.7,.3,smoothstep(.06,.078,top)),1.-smoothstep(.1,.15,top));${ROAD?'\n        float less=mix(.75,1.,smoothstep(.1,.15,top));diffuseColor.rgb*=less;'+lit('1.','less')+' // as much darker than the road as before':''}
         // Yellow paint in the street is golden, not lemon: nine photographs of double lines have a hue of 40 degrees where ours had 50.
         diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.r*vec3(.96,.605,.18),smoothstep(.4,.2,diffuseColor.b/max(top,1e-3))*smoothstep(.45,.6,diffuseColor.g/max(top,1e-3))*step(diffuseColor.g,diffuseColor.r));
         diffuseColor.rgb*=.78;
