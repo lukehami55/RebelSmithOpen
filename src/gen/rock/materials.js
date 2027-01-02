@@ -72,27 +72,28 @@ const BODY=/* glsl */`
   rockF=N;
   vec3 P=rockIn(vRock),px=rockIn(rx),py=rockIn(ry);
   float layer=floor(vMark.a*5.+.02),drilled=step(.2,fract(vMark.a*5.+.02)),size=layer<.5?8.:layer<1.5?2.9:layer<2.5?4.3:layer<3.5?5.:7.,range=length(vViewPosition),wide=smoothstep(18.,70.,range);
-  vec3 f=abs(rockIn(N));f*=f;f*=f;f/=f.x+f.y+f.z;
+  vec3 f=abs(rockIn(N));f*=f;f*=f;f/=f.x+f.y+f.z;f=max(f-.1,0.);f/=f.x+f.y+f.z; // (a side that weighs next to nothing is not read)
   float plain=layer>.5 && layer<1.5?.2+.8*smoothstep(.34,.6,rNoise(vec2(P.x*.21+P.z*.17,P.y*.34)+5.)):0.;
   float light=0.;vec3 bend=vec3(0.);
-  if (f.x>.04) {vec3 t=rockLay(P.zy,px.zy,py.zy,size,layer,wide,plain);light+=f.x*t.x;bend+=f.x*vec3(0.,t.z,t.y);}
-  if (f.z>.04) {vec3 t=rockLay(P.xy,px.xy,py.xy,size,layer,wide,plain);light+=f.z*t.x;bend+=f.z*vec3(t.y,t.z,0.);}
-  if (f.y>.04) {vec3 t=rockLay(P.xz,px.xz,py.xz,size,layer,wide,plain);light+=f.y*t.x;bend+=f.y*vec3(t.y,0.,t.z);}
-  light/=max(.3,step(.04,f.x)*f.x+step(.04,f.y)*f.y+step(.04,f.z)*f.z);
+  if (f.x>0.) {vec3 t=rockLay(P.zy,px.zy,py.zy,size,layer,wide,plain);light+=f.x*t.x;bend+=f.x*vec3(0.,t.z,t.y);}
+  if (f.z>0.) {vec3 t=rockLay(P.xy,px.xy,py.xy,size,layer,wide,plain);light+=f.z*t.x;bend+=f.z*vec3(t.y,t.z,0.);}
+  if (f.y>0.) {vec3 t=rockLay(P.xz,px.xz,py.xz,size,layer,wide,plain);light+=f.y*t.x;bend+=f.y*vec3(t.y,0.,t.z);}
   rockN=normalize(N+rockOut(bend)*1.15);
   bool east=abs(N.x)>abs(N.z);
   float along=east?vRock.z:vRock.x,steep=1.-smoothstep(.35,.75,N.y);
   // Iron in the rock and what water leaves on it: broad, and drawn out down the face.
-  float stain=rNoise(vec2(along*.23,vRock.y*.31)+3.),old=vMark.b,run=rNoise(vec2(along*1.3,vRock.y*.11)+17.)*steep;
+  float stain=rNoise(vec2(along*.23,vRock.y*.31)+3.),old=vMark.b,run=steep>0.?rNoise(vec2(along*1.3,vRock.y*.11)+17.)*steep:0.;
   vec3 c=diffuseColor.rgb*mix(1.,min(light,2.4),.85);
   // (Grey rock has little iron in it to rust.)
   float iron=mix(.3,1.,smoothstep(.04,.2,1.-diffuseColor.b/max(1e-3,diffuseColor.r)));
   c*=mix(mix(vec3(1.02),vec3(1.05,1.02,.98),iron),vec3(1.02,.9,.76),smoothstep(.45,.85,stain)*.32*iron);
   c*=1.-.3*smoothstep(.55,.95,run);
   // Where water comes down again and again it leaves a dark curtain, and here and there a pale one of lime or salt.
+  if (steep>0.) {
   float seep=smoothstep(.5,.8,rNoise(vec2(along*.17,vRock.y*.035)+71.)),drip=smoothstep(.42,.8,rNoise(vec2(along*.85,vRock.y*.05)+43.))*seep*steep*smoothstep(.2,.5,old);
   c*=1.-.5*drip;
   c=mix(c,c*1.25+vec3(.045,.042,.036),smoothstep(.66,.9,rNoise(vec2(along*.7,vRock.y*.06)+127.))*(1.-seep)*steep*.6);
+  }
   // What broke off of late left the rock's own pale inside; what has stood for ages is dark with weather and lichen.
   c*=mix(1.34,mix(1.06,.8,smoothstep(.45,1.,old)),smoothstep(.1,.4,old));
   // A cut for a big road was split off along a row of drill holes: half of each is left in the face, here and there.
@@ -105,9 +106,11 @@ const BODY=/* glsl */`
   }
   c*=vMark.g;
   // Soil, moss and litter keep on what lies level and in the open.
+  if (vMark.r>0.) { // (none of it on rock under water that falls)
   float lie=N.y+(rNoise(vRock.xz*1.9)-.5)*.35-(light-1.)*.12;
   float grown=vMark.r*smoothstep(.72,.95,lie);
   c=mix(c,mix(vec3(.105,.098,.052),vec3(.075,.1,.038),rNoise(vRock.xz*.7+9.))*mix(.75,1.25,rNoise(vRock.xz*6.)),grown);
+  }
   diffuseColor.rgb=clamp(c,0.,1.);
   float whole=dot(rockN,rockN);rockN=whole>1e-6 && whole<1e6?rockN*inversesqrt(whole):vec3(0.,1.,0.);
 }`;
