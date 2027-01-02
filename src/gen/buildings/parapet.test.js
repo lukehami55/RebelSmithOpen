@@ -8,7 +8,7 @@ const E={F:(s,y,o)=>[s,y,o]};
 const front=o=>({look:'plain',code:WALL.brick,colour:[.4,.2,.15],trim:[.8,.78,.7],rise:0,crest:false,paneled:false,...o});
 const draw=(f,o)=>{
   const sink=new Sink(),done=parapet(sink,E,0,o.w ?? 8,f,{y0:4.4,top:7.6,seed:1,bays:[[0,o.w ?? 8]],...o}),P=[];
-  for (const b of sink.buffers.values()) for (let i=0;i<b.n;i++) P.push([b.p[i*3],b.p[i*3+1],b.p[i*3+2]]);
+  for (const b of sink.buffers.values()) for (let i=0;i<b.count;i++) P.push([b.p[i*3],b.p[i*3+1],b.p[i*3+2]]);
   return {done,P};
 };
 
@@ -38,6 +38,10 @@ test('they stay on their wall, between the sign and the crown, and off a wall to
   for (let seed=0;seed<50;seed++) assert.equal(draw(front({}),{seed,top:5.1}).P.length,0);
   // Clear of the small panel some crowns have at 1.15 m under the edge.
   for (let seed=0;seed<80;seed++) for (const look of ['plain','pier','stonefront']) {const {done,P}=draw(front({look,paneled:true}),{seed});if (!done.caps) for (const q of P) assert.ok(q[1]<7.6-1.15,`${look} ${seed} ${q[1]}`);}
+  // The blocks of a corbel row hang from a band that runs over all of them.
+  let rows=0;
+  for (let seed=0;seed<200;seed++) {const {done,P}=draw(front({}),{seed});if (!done.corbel) continue;rows++;const low=Math.max(...P.filter(q=>Math.abs(q[2]-.11)<1e-4).map(q=>q[1])),on=P.filter(q=>Math.abs(q[2]-.13)<1e-4 && Math.abs(q[1]-low)<1e-4).map(q=>q[0]);assert.ok(Math.min(...on)<.5 && Math.max(...on)>7.5,`${seed} ${on}`);}
+  assert.ok(rows>10);
   // No high brick wall is left bare, of plaster half are.
   const bare=(code,look)=>{let n=0;for (let seed=0;seed<400;seed++) n+=!Object.values(draw(front({code,look}),{seed,top:7.8}).done).some(Boolean);return n/400;};
   assert.equal(bare(WALL.brick,'pier'),0);assert.ok(Math.abs(bare(WALL.stucco,'stucco')-.5)<.1);

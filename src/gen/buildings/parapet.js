@@ -44,6 +44,8 @@ export function parapet(sink,e,s0,s1,f,{y0,top,seed,bays,clear=()=>true}) {
   if (has.corbel && f.look!=='bracket' && room>=.45) {
     const n=Math.round((b-a)/.46),dy=/pier|stonefront/.test(f.look)?0:.02;
     for (let i=0;i<=n;i++) {const s=a+(b-a)*i/n;box(N,e.F,s-.08,s+.08,hi-.2+dy,hi+.02+dy,0,.11,tone,FINE,'bu');}
+    // The blocks carry a band: alone they would hang in the middle of the wall.
+    box(T,e.F,a-.08,b+.08,hi+.02+dy,hi+.12+dy,0,.13,tone,STONE,'b');
     done.corbel=n+1;
   }
   const ph=Math.min(1.25,room-(done.corbel?.45:.2)),py=y+.06+(room-(done.corbel?.35:0)-ph)*.45;

@@ -521,7 +521,7 @@ function upper(sink,e,s0,s1,f,{floor,top,storeys,rows=storeys,seed,from,grade,si
         const a=k/2,b=a+.5;
         polygon(N,[at(a,0),at(b,0),at(b,.15),at(a,.15)],hood,null,[FINISH.paint,FADE.trim]);
       }
-      box(N,e.F,s-.105,s+.105,y+h+.13,y+h+.39,0,.12,hood,[FINISH.paint,FADE.trim],'b');
+      box(N,e.F,s-.105,s+.105,y+h+.17,y+h+.39,0,.1,hood,[FINISH.paint,FADE.trim],'bd');
     }
   }
   if (lived?.escape && n>1 && k>2 && !broad && !contacts?.length) {
