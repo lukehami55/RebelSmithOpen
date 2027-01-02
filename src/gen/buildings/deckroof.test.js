@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deckSeen,decked,emitDeck} from './deckroof.js';
+import {deckSeen,deckShown,decked,emitDeck} from './deckroof.js';
 import {deckHall,hallRoof,measuredPitch,notArched,pitchRefused} from './massroof.js';
 import {heightAt,solid,within} from './roof.js';
 import {frame} from './poly.js';
@@ -62,4 +62,14 @@ test('a narrow strip of the level middle is covered too',()=>{
   for (let u=-16;u<17;u+=.1) for (let v=-18;v<18;v+=.1) level+=.01*Number(roofs.some(s=>within(s,u,v) && heightAt(s,u,v)>15.2499));
   assert.ok(Math.abs(area-level)<4,`${area} of ${level}`);
   assert.ok(Math.min(...at.map(q=>q[0]))<-7,'as far as the strip goes');
+});
+
+test('the photograph has to show the level middle as well',()=>{
+  const p=hall(slopes),tile=at=>({imagery:at && {color:(x,z,out=[])=>{const v=at(Math.min(20-Math.abs(x),10-Math.abs(z)));out[0]=out[1]=out[2]=v;return out;}}});
+  p.b.box=p.reg.box;
+  assert.equal(deckShown(p,tile(d=>d<4?60:200)),true);
+  assert.equal(deckShown(p,tile(d=>d<4?180:90)),true,'a dark one');
+  assert.equal(deckShown(p,tile(()=>120)),false,'one colour all over');
+  assert.equal(deckShown(p,tile(null)),false,'no photograph');
+  assert.equal(deckHall(p),true);assert.equal(deckHall({...p,obs:{...p.obs,noDeck:true}}),false);
 });

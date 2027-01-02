@@ -1,10 +1,10 @@
 // A deck roof: tiled or slated slopes of one width all round an outline, and a level deck in the middle behind a low rim.
 import {solid,heightAt,within} from './roof.js';
-import {inside,nearestOnLine} from './poly.js';
+import {edgeDistance,inside,nearestOnLine} from './poly.js';
 import {fromRing,offset,polygonRegion,subtract,toPolygons,union} from '../ground/clip.js';
 import {cap,ringEdges,rooftopUnits} from './flat.js';
 import {box} from './mesh.js';
-import {FINISH,ROOF,scale} from './style.js';
+import {FINISH,ROOF,luminance,roofSample,scale} from './style.js';
 import {rng} from '../../core/rng.js';
 
 const middle=ys=>ys.sort((a,b)=>a-b)[ys.length>>1],mean=(l,f)=>l.reduce((t,q)=>t+Math.min(6,Math.abs(f(q))),0)/l.length;
@@ -66,6 +66,14 @@ export function deckSeen(p) {
   },out=find();
   known.set(c,out);
   return out;
+}
+
+/** Whether the photograph bears out the deck roof the heights show: its middle clearly lighter or darker than the slopes. Without a photograph, or under trees, it does not. */
+export function deckShown(p,tile) {
+  const seen=deckSeen(p),{ring}=p.reg;
+  if (!seen) return false;
+  const tone=at=>roofSample(tile,ring,(x,z)=>inside(x,z,ring) && at(edgeDistance(x,z,ring)),p.b.box),a=tone(d=>d>seen.wide+.6),b=tone(d=>d>.7 && d<seen.wide*.8);
+  return Boolean(a && b) && Math.abs(Math.log(luminance(a)/luminance(b)))>.2;
 }
 
 /**

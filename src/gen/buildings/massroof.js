@@ -162,7 +162,7 @@ export function pitchRefused(p) {
 const decks=new WeakMap();
 export function deckHall(p) {
   const {obs}=p;
-  if (!p.campus?.age || !deckSeen(p)) return false;
+  if (!p.campus?.age || obs?.noDeck || !deckSeen(p)) return false;
   if (!decks.has(obs.cells)) {
     decks.set(obs.cells,false);
     const floor=obs.ground+.1,o={over:.5,least:2.9},deck=deckRoof(p,floor,o),seen=cellsOver(p,floor,2.9),far=({solids,eave})=>{

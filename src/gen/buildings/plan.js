@@ -51,7 +51,7 @@ import {towerUse} from './finishes.js';
 import {stepShop} from './shop-steps.js';
 import {NAMED} from '../../data/lidar/cells.js';
 import {blockPitch,deckHall,hallRoof,measuredPitch,notArched,roofLevels} from './massroof.js';
-import {deckSeen} from './deckroof.js';
+import {deckSeen,deckShown} from './deckroof.js';
 import {longFront,markStorage,mobileStyle,overWater} from './special.js';
 import {measureForm,formOf,settleForms,usualForm,roofNote,likeRoof} from './forms.js';
 import {planSkyways} from './skyways.js';
@@ -299,6 +299,7 @@ export function planBuildings(tile) {
   }
   markStorage(records,tile.vectors.places ?? []);
   for (const r of records) if (!r.b.part && !r.parts && r.f.area>60 && overWater(r.b,tile.vectors.water)>.6 && !overWater(r.b,(tile.vectors.decks ?? []).filter(d=>d.outer && d.kind==='pier').map(d=>({...d,holes:d.holes ?? []})))) {r.kind='canopy';r.slips=true;}
+  for (const r of records) if (r.campus?.age && r.obs?.cells && owned.has(key(r.b)) && deckSeen(r) && !deckShown(r,tile)) r.obs={...r.obs,noDeck:true};
   // A dome, a shell or a round hall is one piece of its own (capparts.js); the rest of the building is read from the survey without it.
   for (const r of records) if (!r.parts && MASSED.has(r.kind) && !r.b.part && !r.campus?.vault && r.f.area>150 && owned.has(key(r.b)) && r.obs?.cells) r.cap=capOf(r.obs,r.b.outer,r.b.holes ?? []);
   // A dome the map draws gets its top from the survey where that met one.
