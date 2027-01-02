@@ -8,12 +8,14 @@ import bpy  # before the others: it brings its own libraries
 import bmesh
 import numpy as np
 from numba import njit
+if os.environ.get('CREATURE'):  # another creature: its own rig, hide, parts, charts and paint go before the giant's
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.environ['CREATURE']))
 import rig
 import sdf
 import sculpt
+import charts
 import parts
 import paint
-from hide import smooth
 
 OUT = sys.argv[1]
 SIZE = int(sys.argv[2]) if len(sys.argv) > 2 else 1024
@@ -36,17 +38,6 @@ def decimate(v, f, count, q):
     return m.vertex_matrix(), m.face_matrix().astype(int)
 
 
-def importance(v):
-    """Where the eye goes: the head, then hands and feet."""
-    q = np.ones(len(v)) * .25
-    h = rig.unhead(v)
-    q += 3.2 * smooth(8, 11, h[:, 2]) * smooth(43, 46, h[:, 1])
-    q += .5 * smooth(13.5, 15.5, np.abs(v[:, 0])) * smooth(23, 21, v[:, 1])
-    q += .12 * smooth(8, 5, v[:, 1]) * (np.abs(v[:, 0]) > 4) * (v[:, 2] > -6)
-    q -= .13 * smooth(-18, -40, v[:, 2])
-    return q
-
-
 # ----------------------------------------------------------------------------------------------------------- skin weights
 def weights(H, P, N, v, f):
     """Flesh by nearness, smoothed over the mesh; a rock plate moves as one, with the bones under its middle."""
@@ -60,8 +51,7 @@ def weights(H, P, N, v, f):
     A.data[:] = 1
     A = diags(1 / np.maximum(1, np.asarray(A.sum(1)).ravel())) @ A
     # lips must not pull on one another, fingers and toes keep to themselves
-    h = rig.unhead(P)
-    tight = (smooth(11, 13, h[:, 2]) * smooth(44, 46, h[:, 1]) + (np.abs(P[:, 0]) > 14) * (P[:, 1] < 22) * (P[:, 1] > 8) + (P[:, 1] < 3.2) * (P[:, 2] > 2)).clip(0, 1)
+    tight = charts.tight(P)
     k = .6 * (1 - .93 * tight)[:, None]
     for _ in range(26):
         W = W * (1 - k) + (A @ W) * k
@@ -85,44 +75,6 @@ def four(W):
 
 
 # ---------------------------------------------------------------------------------------------------------------- charts
-def label(v, f, P):
-    """Which chart a face belongs to: limbs are cut into two halves, the head down its middle, the mouth apart."""
-    c = P[f].mean(1)
-    x, y, z = np.abs(c[:, 0]), c[:, 1], c[:, 2]
-    hy, hz = rig.unhead(c)[:, 1:].T
-    fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
-    fn /= np.linalg.norm(fn, axis=1)[:, None] + 1e-12
-    right = (c[:, 0] < 0).astype(int)
-    L = 1 + (z < -1.2 + .12 * (y - 30)).astype(int)
-    d = sdf.nearest_bones(sdf.ALL, c, len(rig.BONES), .4, np.arange(len(rig.BONES)))
-    top = np.array([b[0] for b in rig.BONES])[d.argmax(1)]
-
-    def put(which, base, half):
-        L[which] = base + half.astype(int)[which]
-
-    def named(*n):
-        return np.isin(top, n)
-
-    put(named('neck1', 'neck2', 'craw'), 4, z < 5 + (y - 43.6) * 1.1)
-    put(named('head', 'jaw', 'neck2') & (hz > 9.6), 10, right)
-    put(named('armL', 'bicepsL') | (named('clavL') & (x > 10.1)), 20, 2 * right + (z < 2.6))
-    put(named('foreL'), 24, 2 * right + ((z - 3.9) * .5 - (x - 16.1 - (32.5 - y) * .16) < 0))
-    finger = np.zeros(len(f), bool)
-    for n, *_ in rig.FINGERS:
-        finger |= named(*(f'{n}{k}L' for k in 'abc'))
-    put(finger | named('handL'), 30, 2 * right + (fn[:, 0] * np.sign(c[:, 0]) > -.05))
-    put(named('thighL', 'quadL'), 40, 2 * right + (z < .2 - (y - 18) * .25))
-    put(named('shinL'), 44, 2 * right + (z < 1.3 - (8 - y) * .3))
-    put(named('footL', 't1L', 't2L', 't3L', 't4L'), 50, 2 * right + (fn[:, 1] < -.55))
-    put(np.char.startswith(top, 'tail') & (z < -7.5), 60, right + 2 * np.digitize(z, [-18, -33]))
-    gape = rig.mouth()[0][0]
-    near = np.nonzero((hz > 11) & (hy > 43))[0]
-    inside = np.zeros(len(f), bool)
-    inside[near] = [sdf.prim(gape, x[i], y[i], z[i]) < .12 for i in near]
-    L[inside] = 12 + (fn[:, 1] > 0)[inside]
-    return L
-
-
 def tidy(L, f, n):
     """Crumbs of one chart inside another go to their neighbours, ragged borders are combed."""
     from scipy.sparse import coo_matrix
@@ -159,8 +111,9 @@ def tidy(L, f, n):
     return L, comp
 
 
-def unwrap(v, f, L):
-    """Blender lays the charts flat with little stretch; returns uv per corner."""
+def unwrap(v, f, L, comp):
+    """Blender lays the charts flat with little stretch; returns uv per corner. A chart its solver cannot hold goes to many times its size and
+    presses all others to nothing: it is laid out the plain way, and the others again without it."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     me = bpy.data.meshes.new('m')
     me.from_pydata(v.tolist(), [], f.tolist())
@@ -177,13 +130,37 @@ def unwrap(v, f, L):
     bm.to_mesh(me)
     bm.free()
     me.uv_layers.new(name='uv')
-    bpy.ops.object.mode_set(mode='EDIT')
-    bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.unwrap(method='MINIMUM_STRETCH', fill_holes=True, iterations=300, margin=0)
-    bpy.ops.object.mode_set(mode='OBJECT')
-    uv = np.empty(len(me.loops) * 2, 'f4')
-    me.uv_layers[0].data.foreach_get('uv', uv)
-    return uv.reshape(-1, 3, 2).astype(float)
+    area3 = np.bincount(comp, np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1) / 2)
+
+    def lay(held, **how):
+        me.polygons.foreach_set('hide', ~held)
+        bpy.ops.object.mode_set(mode='EDIT')
+        bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.unwrap(margin=0, fill_holes=True, **how)
+        bpy.ops.object.mode_set(mode='OBJECT')
+        uv = np.empty(len(me.loops) * 2, 'f4')
+        me.uv_layers[0].data.foreach_get('uv', uv)
+        uv = uv.reshape(-1, 3, 2).astype(float)
+        a, b = uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]
+        return uv, np.bincount(comp, np.abs(cross2(a, b)) / 2) / area3
+
+    every = np.ones(len(f), bool)
+    plain, share = lay(every, method='ANGLE_BASED')
+    uv, bad = plain.copy(), ~(share > np.median(share) * 1e-3)
+    if bad.any():
+        say('cannot be laid flat:', [(int(L[comp == i][0]), v[f[comp == i]].mean((0, 1)).round(1).tolist()) for i in np.nonzero(bad)[0]])
+    for turn in range(6):
+        held = ~bad[comp]
+        q, share = lay(held, method='MINIMUM_STRETCH', iterations=300 if SIZE > 2048 else 30)
+        ok = np.isfinite(share) & (share > 0) & ~bad
+        worst = ~bad & ~(np.isfinite(share) & (share > np.median(share[ok]) * .02) & (share < np.median(share[ok]) * 50) & (share < share[ok].min() * 1e4))
+        if not worst.any():
+            uv[held] = q[held]
+            break
+        big = np.nonzero(~bad & (share > share[ok].max() * .02))[0] if worst.sum() > 4 else np.nonzero(worst)[0]
+        say('laid the plain way:', [(int(L[comp == i][0]), v[f[comp == i]].mean((0, 1)).round(1).tolist()) for i in big])
+        bad[big] = True
+    return uv
 
 
 def pack(uv, chart):
@@ -283,6 +260,10 @@ def image(a, path):
     Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(path)
 
 
+def cross2(a, b):
+    return a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
+
+
 def edges(P, uv):
     return P[:, 1] - P[:, 0], P[:, 2] - P[:, 0], uv[:, 1] - uv[:, 0], uv[:, 2] - uv[:, 0]
 
@@ -301,7 +282,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     H, hv, hf, _ = sculpt.build(VOXEL)
     say('sculpt', len(hf))
-    v, f = decimate(hv, hf, BODY, importance(hv))
+    v, f = decimate(hv, hf, BODY, charts.importance(hv))
     q, n = sculpt.flesh(v, 4)
     # back on to the true surface after the thinning
     h = H.big(q, n)
@@ -309,12 +290,16 @@ def main():
     say('thinned', len(v), len(f))
     W = weights(H, q, n, v, f)
     vn = parts.normals(v, f)
-    L, comp = tidy(label(v, f, q), f, len(v))
-    buv = unwrap(v, f, L)
+    L, comp = tidy(charts.label(v, f, q), f, len(v))
+    np.savez(OUT + '/cut.npz', v=v, f=f, L=L, comp=comp)
+    buv = unwrap(v, f, L, comp)
     # metres: each chart to its true area
     area3 = np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1) / 2
     d1, d2 = buv[:, 1] - buv[:, 0], buv[:, 2] - buv[:, 0]
     area2 = np.abs(d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]) / 2
+    flat = np.bincount(comp, area2) < 1e-6 * np.bincount(comp, area3)
+    for i in np.nonzero(flat)[0]:
+        say('did not unfold: chart', L[comp == i][0], 'about', q[f[comp == i]].mean((0, 1)).round(1), (comp == i).sum(), 'triangles')
     k = np.sqrt(np.bincount(comp, area3) / (np.bincount(comp, area2) + 1e-12))
     buv *= k[comp][:, None, None]
     say('unwrapped', comp.max() + 1, 'charts, stretch', np.percentile((area2 * k[comp] ** 2 + 1e-9) / (area3 + 1e-9), [2, 10, 50, 90, 98]).round(2), 'area', round(area3.sum()))
@@ -326,22 +311,18 @@ def main():
     say('least texels a metre, as a share', np.percentile(thin, [1, 2, 5, 10, 25]).round(2))
 
     P = parts.everything()
-    c = q[f].mean(1)
-    h = rig.unhead(c)
-    dens = .9 + .9 * smooth(8.5, 10.5, h[:, 2]) * smooth(43, 45, h[:, 1]) + .5 * smooth(30, 36, c[:, 1]) * smooth(-6, 0, c[:, 2]) + .25 * ((np.abs(c[:, 0]) > 14) & (c[:, 1] < 22) & (c[:, 1] > 8))
-    dens -= .2 * smooth(-12, -26, c[:, 2]) + .4 * (c[:, 1] < .5)
+    dens = charts.density(q[f].mean(1))
     dens = (np.bincount(comp, dens * area3) / np.bincount(comp, area3))[comp]
     nf = len(f)
     # every triangle's corners, body first, then each part
     C = dict(p=[v[f]], n=[vn[f]], uv=[buv], w=[W[f]], kind=[np.zeros(nf, int)], seed=[np.zeros(nf, int)], chart=[comp], dense=[dens], part=[np.full(nf, -1)], twin=[np.full(nf, -1)])
-    kinds = {1: .45, 2: 1.2, 3: 1.1, 4: 1.0, 5: 2.4, 6: .9, 7: 1.3, 8: 1.6, 9: .45}
     for i, p in enumerate(P):
         pf, m = p['f'], len(p['f'])
         w = np.zeros((len(p['v']), len(rig.BONES)), np.float32)
         for b, s in p['w'].items():
             w[:, rig.INDEX[b]] = s
         w /= w.sum(1)[:, None]
-        for key, a in dict(p=p['v'][pf], n=p['n'][pf], uv=p['uv'][pf], w=w[pf], kind=np.full(m, p['kind']), seed=np.full(m, p['seed']), chart=np.full(m, comp.max() + 1 + i), dense=np.full(m, kinds[p['kind']]), part=np.full(m, i), twin=np.full(m, p.get('twin', -1))).items():
+        for key, a in dict(p=p['v'][pf], n=p['n'][pf], uv=p['uv'][pf], w=w[pf], kind=np.full(m, p['kind']), seed=np.full(m, p['seed']), chart=np.full(m, comp.max() + 1 + i), dense=np.full(m, charts.KINDS[p['kind']]), part=np.full(m, i), twin=np.full(m, p.get('twin', -1))).items():
             C[key].append(a)
     C = {k: np.concatenate(a) for k, a in C.items()}
     CP, CN, CUV, KIND = C['p'], C['n'], C['uv'], C['kind']
@@ -352,7 +333,7 @@ def main():
         if 'twin' in p:
             uv[C['part'] == i] = uv[C['part'] == p['twin']][:, ::-1]
     flat = np.where(own[:, None, None], uv, 0)
-    say('packed, fill', round(float((np.abs(np.cross(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0])) / 2).sum()), 3), 'triangles', len(uv))
+    say('packed, fill', round(float((np.abs(cross2(flat[:, 1] - flat[:, 0], flat[:, 2] - flat[:, 0])) / 2).sum()), 3), 'triangles', len(uv))
 
     def texels(size):
         tri, bary = raster(flat, size)
@@ -362,7 +343,7 @@ def main():
     S2 = min(SIZE, 2048)
     held, y, x, t, b = texels(S2)
     n = np.einsum('ij,ijk->ik', b, CN[t])
-    solid = CP[KIND != 9].reshape(-1, 3)
+    solid = CP[(KIND != 9) & (KIND != 10)].reshape(-1, 3)
     AO = np.ones((S2, S2, 1), np.float32)
     AO[y, x, 0] = occlusion(np.einsum('ij,ijk->ik', b, CP[t]), n / np.linalg.norm(n, axis=1)[:, None], solid, np.arange(len(solid)).reshape(-1, 3))
     AO = spread(AO, held, 6)
@@ -410,7 +391,7 @@ def main():
             o.write(np.ascontiguousarray(a).tobytes())
     bones = [dict(name=n, parent=p, at=[round(float(x), 4) for x in a]) for n, p, a in rig.BONES]
     # metres of the creature across the whole picture, where its density is one
-    metres = float(np.sqrt((area3.sum()) / (np.abs(np.cross(uv[:nf, 1] - uv[:nf, 0], uv[:nf, 2] - uv[:nf, 0])).sum() / 2)))
+    metres = float(np.sqrt((area3.sum()) / (np.abs(cross2(uv[:nf, 1] - uv[:nf, 0], uv[:nf, 2] - uv[:nf, 0])).sum() / 2)))
     json.dump(dict(vertices=len(first), triangles=len(F), size=SIZE, metres=metres, bones=bones), open(OUT + '/mesh.json', 'w'))
     say('done', len(first), 'vertices', len(F), 'triangles')
 

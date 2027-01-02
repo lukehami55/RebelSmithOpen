@@ -6,7 +6,7 @@ import {createChoice} from '../cards.js';
 import {reduced} from '../../ui/dom.js';
 
 /** The monsters there are. picture: public/assets/monster/<picture>.webp, rendered by tools/look/monster-cards.mjs. */
-export const MONSTERS=[{id:'titan',name:'Titan',picture:'titan'}];
+export const MONSTERS=[{id:'titan',name:'Titan',picture:'titan'},{id:'talon',name:'Talon',picture:'talon'}];
 const KEPT='rebelsmith.monster';
 
 /** {node, monster}: the cards, and the one chosen, which is kept for the next time. */

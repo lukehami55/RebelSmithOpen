@@ -32,7 +32,7 @@ export const windowOf=interval=>clamp(interval*1.25+1.5,5,12);
  * fit(name): whether the player can see the way in that goes with an act from where they are; for a lunge which knee, 1 or -1. It does
  * something else otherwise, or walks on a little until it can be seen.
  */
-export function createRound({length,minutes=USUAL,first=TEMPER[0].acts,fit=()=>true,emit=()=>{},random=Math.random}) {
+export function createRound({length,minutes=USUAL,first=TEMPER[0].acts,fit=()=>true,emit=()=>{},random=Math.random,patience=0}) {
   const whole=minutesOf(minutes)*60,even=length/whole,rests=clamp((even/EVEN)**1.5,.7,2.4),restOf=n=>TEMPER[n].rest*rests;
   const r={state:'reveal',hp:100,temper:0,s:0,speed:0,clock:0,interval:7,act:null,spots:{chest:0,throat:0,kneeL:0,kneeR:0,back:0,rock:0},broken:new Set(),taught:new Set(),
     lane:0,laneClock:0,held:0,asked:null,throws:0,hits:0,opens:0,chances:0,best:0,result:null};
@@ -65,6 +65,8 @@ export function createRound({length,minutes=USUAL,first=TEMPER[0].acts,fit=()=>t
     shown??=[...first];
     // The first time round it shows its ways in, one by one; after that, in the first part, whichever it did not just do.
     const all=r.temper?TEMPER[r.temper].acts:shown;
+    // patience: so often it looks again for what it wants to begin with, half a second later, before it begins with something else.
+    if (!r.temper && !order && patience>0 && !fit(all[0])) {patience--;rest=.5;return;}
     // At the last it does what shows most of it, seen or not.
     const fits=name=>blind>4?name!=='lunge':(r.fits=fit(name));
     if (order<all.length || r.temper) {

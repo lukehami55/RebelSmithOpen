@@ -5,7 +5,7 @@ import {createScore} from './score.js';
 import {VOICES,voice} from './voice.js';
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const GAIN={roar:1,call:.85,pain:.8,grunt:.6,inhale:.75,fire:.7,step:.95,fall:1.25,gun:.5,hit:.8,crack:.7,slow:.4};
+const GAIN={roar:1,call:.85,pain:.8,grunt:.6,inhale:.75,fire:.7,step:.95,fall:1.25,gun:.5,hit:.8,crack:.7,slow:.4,shriek:.95,beat:.5,gale:.85};
 
 /** A town's warning siren: two horns that climb and sink together, far off. */
 function siren(bus) {

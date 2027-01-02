@@ -201,6 +201,13 @@ test('the first way in is the one the place has something for',()=>{
   while (!round.act) round.update(.05);
   assert.equal(round.act.name,'swipe');
 });
+test('with patience it waits a little for what it wants to begin with, and not for ever',()=>{
+  const began=(when,patience)=>{let name='',at=0;const r=createRound({length:700,patience,fit:n=>n!=='hurl' || r.clock>when,emit(type,e) {if (type==='act' && !name) {name=e.name;at=r.clock;}}});r.start();for (let t=0;t<20 && !name;t+=1/30) r.update(1/30);return [name,at];};
+  assert.notEqual(began(4,0)[0],'hurl');
+  assert.equal(began(4,8)[0],'hurl');
+  const [name,at]=began(99,8);
+  assert.ok(name!=='hurl' && at<8,`${name} after ${at.toFixed(1)} s`);
+});
 test('a piece thrown leaves its claw, and strikes home only when nobody stops it',()=>{
   for (const stop of [false,true]) {
     const log=[],round=createRound({length:700,emit:(type,e)=>log.push({type,...e})});

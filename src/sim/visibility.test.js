@@ -122,10 +122,9 @@ test('the ball remains findable inside a crown, through rest and on the next sho
     const markers=()=>scene.children.filter(c=>c.visible && c.children.some(m=>m.material?.depthTest===false));
     assert.equal(markers().length,1);
     s.y=p.radius;s.mode='rest';
-    view.landed({...s,z:-3});view.update(.05,s,[0,1,0],camera,false);
-    assert.equal(markers().length,3);
-    assert.ok(markers().some(c=>c.position.z===-3));
-    view.landed(null);follow.aim(s,.3,p.radius,true);
+    view.update(.05,s,[0,1,0],camera,false);
+    assert.equal(markers().length,2,'the two on the ball; nothing where it came down');
+    follow.aim(s,.3,p.radius,true);
     for (let i=0;i<90;i++) follow.update(1/60,s,p.radius);
     view.update(.05,s,[0,1,0],camera,true);
     framed(camera,s);assert.equal(markers().length,2);

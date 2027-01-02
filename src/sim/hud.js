@@ -65,9 +65,9 @@ export function createHud({ball,onAim,onMenu,onResume,onRestart,onSetup,charge=n
     },
     won(n,from) {
       kicker.textContent='Target hit';heading.textContent=plural(n);line.textContent=`From ${distanceText(from)}.`;
-      resume.hidden=true;again.firstChild.textContent='Play again';card.hidden=false;again.focus();
+      resume.hidden=true;again.firstChild.textContent='Play again';card.hidden=false;tag.hidden=true;again.focus();
     },
-    closed() {card.hidden=true;disc?.close();},
+    closed() {card.hidden=true;tag.hidden=false;disc?.close();},
     speed:mps=>`${Math.round(mps*MPH)} mph`,
     length,
   };

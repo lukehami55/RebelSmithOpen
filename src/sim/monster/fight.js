@@ -5,7 +5,6 @@ import {createEffects} from '../../game/fx/effects.js';
 import {createDestruction} from '../../game/destruction/index.js';
 import {createWrecks} from '../sandbox/wrecks.js';
 import {rehearse} from '../sandbox/rehearse.js';
-import {createCreature} from './creature/index.js';
 import {createBeacon} from './beacon.js';
 import {createBoarding} from './boarding.js';
 import {createBirds} from './birds.js';
@@ -13,12 +12,14 @@ import {STONE,createBlows} from './blows.js';
 import {createCanopy} from './canopy.js';
 import {createCars} from './cars.js';
 import {RISING,UNDER,createEmerge,risen} from './emerge.js';
-import {GATE,createGiant} from './giant.js';
+import {GATE} from './giant.js';
 import {TITAN,laid} from './figure.js';
+import {createFoe} from './foes.js';
 import {footing} from './footing.js';
 import {createHurled} from './hurled.js';
 import {createLane} from './lane.js';
 import {OFF,overIt,roomTo} from './lying.js';
+import {ENOUGH,TALL,costOf,lostFor,momentsOf} from './sightline.js';
 import {createOutline} from './outline.js';
 import {createPrints} from './prints.js';
 import {createHeapMaterial,createLitter} from './ruins.js';
@@ -37,6 +38,10 @@ import {lays} from '../../render/moving.js';
 
 /** Seconds the dust of its fall goes on rising. */
 const CLOUD=1.8;
+/** Seconds the picture looks ahead of a fall that leaps: what stand.js takes to follow. */
+const LEAD=.5;
+/** Metres its horns stand over what is struck of its head. */
+const HORNS=3.5;
 /** Seconds it sways before a throw decides. */
 const SEEN=1.4;
 /** Seconds a throw made under the red lamp waits at least until it staggers round to where it may fall, and between two that waited. */
@@ -47,10 +52,18 @@ const ASIDE=19;
 const FILLS=[.6,.66,.74];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,k)=>a+(b-a)*k,smooth=k=>k*k*(3-2*k);
 
-/** Back to the first stand, and out to where the fall is seen again: as fast as is still a flight and not a leap, m/s and m/s². */
+/** Back to the first stand, and out to where the fall is seen again: as fast as is still a flight and not a leap, m/s and m/sÂ². */
 const RETURN={most:150,hard:72};
+/** On the way to the replay: where the beaten one goes back in the picture the way is short, and little of it may be lost from sight. */
+const NEARER={free:50,each:.0024};
+/** What a wall beside the place a fall is seen again from, or a bridge over it, counts against what shows from there. */
+const WALL=1.4;
+/** How much it counts, of what a fall is seen again from, that it shows as it lies and not only as it goes over. */
+const LYING=.45;
 /** hooks: round(type,e) as round.js emits, hit(out,{x,y,z}), missed(). The picture is one shot: nothing here cuts it. */
-export async function createFight({stage,arena,detail,quality,base,sound,calm,room=2,hooks}) {
+export async function createFight({stage,arena,detail,quality,base,sound:sounds,calm,room=2,monster='titan',hooks}) {
+  // Its cries are the voice of the one that is out.
+  const sound={...sounds,say(kind,options={}) {const cry=foe?.cries[kind];sounds.say(cry?cry[0]:kind,cry?{...options,rate:(options.rate ?? 1)*cry[1]}:options);}};
   const {scene,renderer,camera,fleet,world}=stage,{view}=arena,ground=footing(view),effects=createEffects(scene,view,{detail,room}),fuel=[];
   const heard=(type,e)=>{
     if (type==='fuel') fuel.push({...e,t:.14});
@@ -69,14 +82,32 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   const wrecking=createWrecking({world,view,destruct,effects,cars,prints,eye,quality:quality==='low'?.5:1,hooks:{
     felled(e) {litter.add(e,(x,z)=>ringGap(e.ring,x,z)<1);if (state!=='replay') hooks.felled?.(e);stand.shock(clamp(e.height/90,.06,.4));},
   }});
-  const creature=await createCreature({scene,base,quality,renderer});
-  const giant=createGiant({creature,view,ground,wrecking,destruct,effects,eye,hooks:{
+  /** The one that is out: its body, the one that moves it, and what is its own (foes.js). */
+  let creature=null,giant=null,blows=null,foe=null,out_=null;
+  const doings={
     step(e,far) {sound.say('step',{at:e,gain:e.force});stand.jolt(.8*e.force,far);if (Math.random()<.35) {const t=nearTree(e);if (t) birds.rise(t.x,t.y,t.z,5,Math.atan2(t.x-e.x,t.z-e.z),5);}},
     strike(e) {sound.say('hit',{at:e,gain:.35,rate:.9});},
+    plunge(e) {sound.event('splash',{...e,speed:9});sound.say('hit',{at:e,gain:.3,rate:.7});},
     breath(k,m) {if (k>0 && !burning) {burning=true;sound.say('fire',{at:m,gain:1.1});}if (k===0) burning=false;},
     land:e=>landed(e),
-  }});
-  const blows=createBlows({effects,creature,quality:quality==='low'?.5:1}),hurled=createHurled({scene,effects});
+    /** A wing comes down; a gust of them reaches the helicopter; all that they have, for three seconds. */
+    beat(e,far) {if (far<190 && state!=='choose') sound.say('beat',{at:e,gain:e.force*clamp(1.25-far/190,.15,1),rate:.9});},
+    gust(k) {stand.knock({k,side:Math.random()<.5?-1:1,gust:true,from:giant.at});stand.shock(.25+.4*k);sound.say('slow',{gain:.5+.8*k,rate:.7});},
+    gale() {sound.say('gale',{at:giant.at,gain:1.1});sound.say('roar',{at:creature.mouth,gain:.9});},
+  };
+  /** Another monster, or the first: only one of them is on the card at a time. */
+  async function use(id) {
+    if (out_===id) return;
+    const made=await createFoe(id,{scene,base,quality,renderer,arena,view,ground,wrecking,destruct,effects,eye,goal:()=>stand.goal,hooks:doings});
+    creature?.dispose();
+    ({creature,giant,foe}=made);out_=id;
+    blows=createBlows({effects,creature,quality:quality==='low'?.5:1});
+    lane.shape(giant.airy?'flyer':'giant');
+  }
+  /** Where it stands or will stand when it falls: one that flies has yet to come down to it. */
+  const foot=()=>giant.foot ?? giant.at,falling=()=>({...giant.at,...foot()});
+  const hurled=createHurled({scene,effects});
+  await use(monster);
   const shells=createShells({scene,camera,effects,hooks:{land:arrive}});
   let way=null,pin=null,round=null,state='idle',clock=0,slow=1,slowLeft=0,burning=false,town=null,fallMark=null,lanes=[],laying=null,under=[],ended=0,landmark=null,hardest=0,stray=0,beat=0,cloud=null,closing=null,films=[],shade=0,shadeAt=0,fell=0,minutes;
   const ray=new THREE.Raycaster(),q2=new THREE.Vector2(),past=new THREE.PerspectiveCamera(),poses=Array.from({length:120},()=>({t:-9,fov:45,p:new THREE.Vector3(),q:new THREE.Quaternion()}));
@@ -189,17 +220,23 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     creature.hurt=1-round.hp/100;
     creature.hit({part,x,y,z,dx,dy,dz,strength:out.great?5:2+.9*shell.power});
     const big=out.great || out.kind==='last',off=Math.hypot(x-eye().x,y-eye().y,z-eye().z);
-    blows.burst({x,y,z,dx,dy,dz},out.kind==='last'?1.4:big?1:out.kind==='broken'?.35:.05+.12*shell.power,off);
+    blows.burst({x,y,z,dx,dy,dz},out.kind==='last'?1.4:big?1:out.kind==='broken'?.35:.05+.12*shell.power,off,struck());
     sound.event('explosion',{x,y,z});
-    for (let k=0;k<(big?22:9);k++) effects.debris.piece('chunk',{x:x-dx,y,z:z-dz,vx:-dx*9*Math.random()+(Math.random()-.5)*14,vy:2+Math.random()*11,vz:-dz*9*Math.random()+(Math.random()-.5)*14,size:[.3+Math.random()*.6,.25+Math.random()*.3,.3+Math.random()*.5],color:STONE(),life:20,trail:Math.random()<.2?1:0},Math.random);
+    if (out.kind!=='last') for (let k=0;k<(big?22:9);k++) effects.debris.piece('chunk',{x:x-dx,y,z:z-dz,vx:-dx*9*Math.random()+(Math.random()-.5)*14,vy:2+Math.random()*11,vz:-dz*9*Math.random()+(Math.random()-.5)*14,size:[.3+Math.random()*.6,.25+Math.random()*.3,.3+Math.random()*.5],color:STONE(),life:20,trail:Math.random()<.2?1:0},Math.random);
     sound.say('hit',{at:{x,y,z},gain:big?1.2:.8});
     sound.say(big?'pain':'grunt',{at:{x,y,z},gain:big?1.1:.8,delay:.12});
-    if (big) {effects.glow.flash(x,y,z,Math.min(40,off*.24),.22,[1,.6,.25],Math.min(2,off*.014));stand.shock(.8);linger(.3,.75);stand.jolt(1.4);} else {stand.shock(.42);stand.jolt(.6);linger(.5,.2);}
+    if (big) {effects.glow.flash(x,y,z,Math.min(40,off*.24)*(out.kind==='last'?.55:1),.22,[1,.6,.25],Math.min(2,off*.014));stand.shock(.8);linger(.3,.75);stand.jolt(1.4);} else {stand.shock(.42);stand.jolt(.6);linger(.5,.2);}
     // Nothing it is doing: then it is thrown back by it, in mid-stride.
     if (out.kind==='body' || out.kind==='broken') creature.act('recoil',{side:lever(x,z)});
     hooks.hit(out,{x,y,z});
   }
 
+  /** What the fire of a blow has to know of the one that is struck (blows.js): how big it is, and where its head is, and will be as it leaps. */
+  function struck() {
+    const face=[];for (const v of creature.volumes()) if (v.part==='head') {const f={x:(v.ax+v.bx)/2,y:(v.ay+v.by)/2,z:(v.az+v.bz)/2,r:v.r+(giant.airy?3.4:1)};face.push(f);if (giant.airy) face.push({...f,y:f.y+5},{...f,y:f.y+10});}
+    const c=creature.volumes().find(v=>v.part==='chest');
+    return {of:Math.max(.62,Math.min(1,fig().tall/58)),eye:eye(),face,chest:c && {x:(c.ax+c.bx)/2,y:(c.ay+c.by)/2,z:(c.az+c.bz)/2,r:c.r}};
+  }
   /** Which side of it a blow came down on: 'L' or 'R', its own. */
   const lever=(x,z)=>(x-giant.at.x)*Math.cos(giant.at.yaw)-(z-giant.at.z)*Math.sin(giant.at.yaw)>0?'R':'L';
   /** The piece it threw is struck in the air: it goes up, and what is left of it goes back where it came from. */
@@ -214,7 +251,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     effects.glow.flash(x,y,z,Math.min(46,off*.3),.45,[1,.7,.36],Math.min(3,off*.03));stand.shock(.5+.5*flown);stand.jolt(2);linger(.28,.8);
     creature.hurt=1-round.hp/100;
     // Its splinters go home.
-    late.push({t:.4,f() {if (state!=='play') return;const a=creature.volumes().find(v=>v.part==='chest') ?? h,p={x:(a.ax+a.bx)/2,y:(a.ay+a.by)/2,z:(a.az+a.bz)/2},e=eye(),l=Math.hypot(p.x-e.x,p.z-e.z) || 1,ux=(p.x-e.x)/l,uz=(p.z-e.z)/l;p.x-=ux*a.r;p.z-=uz*a.r;creature.hit({part:'chest',...p,dx:ux,dy:0,dz:uz,strength:3});blows.burst({...p,dx:ux,dy:0,dz:uz},.4);}});
+    late.push({t:.4,f() {if (state!=='play') return;const a=creature.volumes().find(v=>v.part==='chest') ?? h,p={x:(a.ax+a.bx)/2,y:(a.ay+a.by)/2,z:(a.az+a.bz)/2},e=eye(),l=Math.hypot(p.x-e.x,p.z-e.z) || 1,ux=(p.x-e.x)/l,uz=(p.z-e.z)/l;p.x-=ux*a.r;p.z-=uz*a.r;creature.hit({part:'chest',...p,dx:ux,dy:0,dz:uz,strength:3});blows.burst({...p,dx:ux,dy:0,dz:uz},.4,150,struck());}});
     hooks.hit(out,{x,y,z});
   }
   /** Where the piece goes by: under the tail, which is to the left of the picture, or before the nose; how close, and with that how hard. */
@@ -267,45 +304,60 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   }
   function startReel() {
     giant.reel();
-    wrecking.damp(giant.at.x,giant.at.z,75);
+    wrecking.damp(foot().x,foot().z,75);
     sound.say('pain',{at:giant.at,gain:1,rate:.7});
-    lanes=lanesOf(giant.falls()).map(l=>({...l}));
+    const began=performance.now();
+    lanes=lanesOf(giant.falls(giant.airy?inSight(stand.goal):undefined)).map(l=>({...l}));lanes.took=performance.now()-began;
     // It sways first toward the worst of them, so that waiting is a choice too.
     round.sway(lanes.length,Math.min(1,lanes.length-1));giant.lean(lanes[round.lane].yaw);hurled.take();
     // What is counted is what will go: the same measure as when it falls.
     for (const l of lanes) {const b=beneath(l);l.under=b.length;l.struck=b;l.kept=b.some(e=>e.kept);l.cost=b.reduce((t,e)=>t+worthOf(e),0);}
-    laying=lane.lay(giant.at,judge(lanes));
+    laying=lane.lay(foot(),judge(lanes));
     // It is close now, and from low down: it could reach the player.
-    const g=giant.at,e=eye(),b=Math.atan2(e.x-g.x,e.z-g.z);
-    closing=scout(g.x,g.z,b,[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6],...lanes.flatMap(l=>[[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35],[g.x+Math.sin(l.yaw)*40,g.y+7,g.z+Math.cos(l.yaw)*40,.5]])],[88,100,78,116],[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95,1.3,-1.3],stay:-.08,low:28,steep:.015,toll:tollFrom(e,46,.0035),
+    const g=foot(),e=eye(),b=Math.atan2(e.x-g.x,e.z-g.z);
+    // And from there every one of its falls is to be seen, to where it lies, whatever of the houses stands after all.
+    const falls=giant.airy?lanes.map(l=>momentsFor(falling(),l.yaw,l.struck)):[],hides=(x,y,z)=>{const each=falls.map(f=>costOf(lost(x,y,z,f)));return .5*Math.max(...each)+.5*each.reduce((t,v)=>t+v,0)/each.length;};
+    closing=scout(g.x,g.z,b,[...(giant.airy?fig().shows.map(([h,,w])=>[g.x,g.y+h,g.z,w*3]):[[g.x,g.y+52,g.z,1.2],[g.x,g.y+38,g.z,1],[g.x,g.y+20,g.z,.6]]),...lanes.flatMap(l=>[[g.x+Math.sin(l.yaw)*34,g.y+24,g.z+Math.cos(l.yaw)*34,.35],[g.x+Math.sin(l.yaw)*40,g.y+7,g.z+Math.cos(l.yaw)*40,.5]])],[88,100,78,116],giant.airy?[13,20,28,38,50,66,84]:[13,20,28,38,50],{turns:[0,.3,-.3,.6,-.6,.95,-.95,1.3,-1.3],stay:-.08,low:giant.airy?40:28,steep:giant.airy?.007:.015,toll:tollFrom(e,46,.0035),beside:giant.airy?(x,y,z)=>.7*WALL*hemmed(x,y,z,g)+hides(x,y,z):null,
       free:(x,z)=>lanes.every(l=>{const dx=x-g.x,dz=z-g.z,s=Math.sin(l.yaw),c=Math.cos(l.yaw);return Math.abs(dx*c-dz*s)>22 || dx*s+dz*c<0;})});
     films=[];
   }
+  /** How much of it would show from there (as far as that is known before the houses are gone) once it lies, by the way it falls: 0..1. */
+  const inSight=({x,y,z})=>{const at=falling();canopy.forget();const known=new Map();return yaw=>{
+    if (known.has(yaw)) return known.get(yaw);
+    // All of it is asked about only where its end is seen: this is done in one picture.
+    const struck=beneath({yaw});let seen=whole(shows(x,y,z,fig().lies(at,yaw).map(p=>[p.x,p.y,p.z,p.weight]),struck));
+    if (seen>=.35) seen=Math.max(0,seen-costOf(lost(x,y,z,momentsFor(at,yaw,struck,null,{rough:true}))));
+    known.set(yaw,seen);return seen;};};
   /** Something stands between: a low place from which it shows now and for the next stretch of its road. */
   function better() {
-    const points=[];
-    for (const [d,w] of [[0,1],[22,.8],[44,.6]]) {const p=giant.along(giant.s+d),y=ground(p.x,p.z)?.y ?? giant.at.y;points.push([p.x,y+50,p.z,w],[p.x,y+36,p.z,w],[p.x,y+17,p.z,w*.6]);}
-    const m=giant.along(giant.s+30);
+    const points=[],over=s=>{const p=giant.along(s),a=fig().aside(s);return {...p,x:p.x-p.dz*a,z:p.z+p.dx*a,y:ground(p.x,p.z)?.y ?? 0};}; // beside its road, if it flies there
+    if (giant.airy) for (const [d,w] of [[0,1],[22,.8],[44,.6]]) {const p=over(giant.s+d),y=p.y+fig().above(giant.s+d);points.push([p.x,y+22,p.z,w],[p.x,y+15,p.z,w],[p.x+p.dz*26,y+18,p.z-p.dx*26,w*.5],[p.x-p.dz*26,y+18,p.z+p.dx*26,w*.5]);}
+    else for (const [d,w] of [[0,1],[22,.8],[44,.6]]) {const p=giant.along(giant.s+d),y=ground(p.x,p.z)?.y ?? giant.at.y;points.push([p.x,y+50,p.z,w],[p.x,y+36,p.z,w],[p.x,y+17,p.z,w*.6]);}
+    // And as it is now: at a tower beside its road it is still there for a while, and only then comes back. Where it sits, or does not show, that counts most.
+    if (giant.airy) {const {x,y,z}=giant.at,h=fig().tall,k=giant.mode==='perch'?5:stand.hidden>.45?3:1;points.push([x,y+h*.66,z,1.3*k],[x,y+h*.35,z,.5*k]);}
+    const m=over(giant.s+30);
     return scout(m.x,m.z,Math.atan2(m.dx,m.dz),points,[90,106,124,74],[12,19,27,36,48],{turns:[.14,-.14,.36,-.36,.62,-.62,.95,-.95,1.3,-1.3],free:()=>true,stay:stand.tight?0:.1,way:(x,y,z)=>.6*stand.blind({x,y,z},giant.at)+.25*stand.crowd(x,y,z,giant.at)});
   }
   /** Can the way in that goes with an act be seen from where the player is, or will be in a moment? For a lunge: which knee. */
   function fit(name) {
     const e=stand.goal,clear=(x,y,z)=>{const dx=x-e.x,dy=y-e.y,dz=z-e.z,l=Math.hypot(dx,dy,dz);return !view.raycast(e.x,e.y,e.z,dx/l,dy/l,dz/l,l-9) && canopy.shows(e.x,e.y,e.z,x,y,z,6)>(name==='lunge'?.5:.4);};
+    if (giant.fit) return giant.fit(name,clear);
     const spot=(id,on=0)=>{const w=creature.weak().find(w=>w.id===id),a=giant.along(giant.s+on),b=giant.along(giant.s);return clear(w.x+a.x-b.x,w.y,w.z+a.z-b.z);};
     if (name!=='lunge') return spot('chest') && (name!=='charge' || spot('chest',26));
     const seen=id=>spot(id) && spot(id,14);
     const l=seen('kneeL'),r=seen('kneeR');
     return l && r?true:l?1:r?-1:false;
   }
-  const beneath=l=>l?wrecking.about(giant.at.x+Math.sin(l.yaw)*33,giant.at.z+Math.cos(l.yaw)*33,40).filter(e=>underBody(e,l.yaw)):[];
+  const beneath=l=>l?wrecking.about(foot().x+Math.sin(l.yaw)*33,foot().z+Math.cos(l.yaw)*33,40).filter(e=>underBody(e,l.yaw)):[];
   function underBody(e,yaw) {
     const s=Math.sin(yaw),c=Math.cos(yaw);
-    for (let d=8;d<=64;d+=5) {const x=giant.at.x+s*d,z=giant.at.z+c*d;if (Math.hypot(e.x-x,e.z-z)<e.r+9 && gapTo(e.ring,x,z)<9.5) return true;}
+    for (let d=8;d<=64;d+=5) {const x=foot().x+s*d,z=foot().z+c*d;if (Math.hypot(e.x-x,e.z-z)<e.r+9 && gapTo(e.ring,x,z)<9.5) return true;}
     return underHead(e,yaw);
   }
   /** Its neck and head as they will lie, which are off the straight way when it falls to one side of where it faced. */
+  const headed=(yaw,d)=>giant.airy?[foot().x+Math.sin(yaw)*(d+17),0,foot().z+Math.cos(yaw)*(d+17)]:laid(giant.at,yaw,d,0);
   function underHead(e,yaw) {
-    for (let d=27;d<=49;d+=5.5) {const [x,,z]=laid(giant.at,yaw,d,0);if (Math.hypot(e.x-x,e.z-z)<e.r+9 && gapTo(e.ring,x,z)<9.5) return true;}
+    for (let d=27;d<=49;d+=5.5) {const [x,,z]=headed(yaw,d);if (Math.hypot(e.x-x,e.z-z)<e.r+9 && gapTo(e.ring,x,z)<9.5) return true;}
     return false;
   }
   function gapTo(ring,x,z) {
@@ -314,12 +366,13 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     return inside?0:best;
   }
   function topple(l) {
-    state='fall';ended=0;closing=null;fell=l.fell;crushed=Boolean(l.kept);
+    state='fall';ended=0;closing=null;horns.off=null;horns.v=0;fell=l.fell;crushed=Boolean(l.kept);
     if (crushed) wrecking.safe=false;
-    fallMark={town:destruct.mark(),cars:cars.crushed,lane:l,at:{...giant.at},stand:stand.at};
+    fallMark={town:destruct.mark(),cars:cars.crushed,lane:l,at:falling(),stand:stand.at,gone:new Set(wrecking.town.filter(e=>wrecking.gone(e))),spans:wrecking.spans.length};
+    if (giant.airy) fallMark.down=new Set(view.colliders(fallMark.at.x,fallMark.at.z,190).filter(c=>c.gone));
     lane.hide();
     // All that lies under it as it falls from here, what its head comes down on first: that is what the picture is of.
-    const [hx,,hz]=laid(giant.at,l.yaw,40,0);
+    const [hx,,hz]=headed(l.yaw,40);
     headAt={x:hx,z:hz}; // until it lies, where its head will (see roll())
     for (const e of beneath(l)) if (!under.includes(e)) under.push(e);
     under.sort((a,b)=>ringGap(a.ring,hx,hz)-ringGap(b.ring,hx,hz));
@@ -330,15 +383,16 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     sound.say('roar',{at:giant.at,gain:1.1,rate:.72});
     linger(.5,1.6);
     // Seen from where it was struck, unless something stands between, or it comes down on that very place.
-    const p=camera.position,on=clamp((p.x-giant.at.x)*Math.sin(l.yaw)+(p.z-giant.at.z)*Math.cos(l.yaw),0,66);
-    const below=Math.hypot(p.x-giant.at.x-Math.sin(l.yaw)*on,p.z-giant.at.z-Math.cos(l.yaw)*on)<46,now=below?0:whole(shows(p.x,p.y,p.z,body(giant.at,l.yaw),l.struck));
+    const p=camera.position,from=fallMark.at,on=clamp((p.x-from.x)*Math.sin(l.yaw)+(p.z-from.z)*Math.cos(l.yaw),0,66);
+    const below=Math.hypot(p.x-from.x-Math.sin(l.yaw)*on,p.z-from.z-Math.cos(l.yaw)*on)<46,now=below?0:whole(shows(p.x,p.y,p.z,body(from,l.yaw),l.struck))-hidden(p.x,p.y,p.z,from,l);
     // Where the fall is seen best of all, for watching it again: looked for later, a little at a time.
-    fallMark.film={search:filmOf(giant.at,l),best:null};
-    fallMark.strip={x:giant.at.x,z:giant.at.z,y:giant.at.y,s:Math.sin(l.yaw),c:Math.cos(l.yaw),length:fig().length,half:fig().half,top:fig().room.top};
+    fallMark.film={search:filmOf(from,l),best:null};
+    fallMark.strip=stripOf(from,l);
     // Better seen from a little further round: it is flown there while the monster goes over (films: what was found while it swayed).
     const near=films[lanes.indexOf(l)];
-    search={now,best:near?.best ?? null,search:near && !near.best?near.search:near?null:nearFilm(giant.at,l,p)};
+    search={now,best:near?.best ?? near?.first ?? null,search:near && !near.best && !near.first?near.search:near?null:nearFilm(from,l,p)};
   }
+  const stripOf=(at,l)=>({x:at.x,z:at.z,y:at.y,s:Math.sin(l.yaw),c:Math.cos(l.yaw),length:fig().length,half:fig().half,top:fig().room.top});
   /** It is down: everything under it goes at once, the street jumps, and the dust of it rolls out. */
   function landed({x,z,yaw,length=62,width=18}) {
     const s=Math.sin(yaw),c=Math.cos(yaw),y=ground(x,z)?.y ?? giant.at.y,h=creature.volumes().find(v=>v.part==='head');
@@ -365,7 +419,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     const R=Math.random;
     for (let k=0;k<46;k++) {const a=R()*6.283,q=R(),v=(1-q)*5;effects.smoke({x:x+Math.cos(a)*1.6,y:y+.3,z:z+Math.sin(a)*1.6,vx:Math.cos(a)*v,vy:8+q*27,vz:Math.sin(a)*v,size:1.4+R()*1.6,sizeEnd:4+R()*4,r:.74,g:.79,b:.82,alpha:.34,life:1.7+q*1.6,drag:.4,lift:-12,spin:R()-.5,wind:.2,fadeIn:.03});}
   }
-  /** Dust driven out from under it along the ground, (ux,uz) the way. k 1…0: how hard. */
+  /** Dust driven out from under it along the ground, (ux,uz) the way. k 1â€¦0: how hard. */
   function roll(x,y,z,ux,uz,width,k) {
     // Toward the picture it stays low and goes soon, so that it does not stand between the eye and the body; and so does all of it
     // about the head, which is what the picture is of.
@@ -386,12 +440,18 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   // What its head comes down into goes as it is struck, however much else is falling, and all of it at once: struck at the roof a
   // tower comes down from there, its lowest floors last, seconds after (fall.js), and the head would lie at the foot of what stands.
   // Its dust stays low and goes soon, for the head lies in it.
-  const press=(e,yaw)=>{const head=underHead(e,yaw);return {dx:Math.sin(yaw),dz:Math.cos(yaw),x:giant.at.x,z:giant.at.z,y:e.base+(head?3:e.height),r:10,h:40,speed:34,lean:.3,by:'fall',urgent:head,dust:head?.1:undefined};};
+  const press=(e,yaw)=>{const head=underHead(e,yaw);return {dx:Math.sin(yaw),dz:Math.cos(yaw),x:foot().x,z:foot().z,y:e.base+(head?3:e.height),r:10,h:40,speed:34,lean:.3,by:'fall',urgent:head,dust:head?.1:undefined};};
 
   /** From where the ruin is seen, looked for while the monster still has some way to go to it. */
   function ruinFrom({x,y,z},from) {
+    const {mark,a,tall,by}=ruinOf(),yaw=Math.atan2(a.x-x,a.z-z),up=Math.min(tall,66);
+    // One that flies ends up on it, or before its wall: near that, whatever way it has come.
+    if (giant.airy) {
+      const q=giant.post(wrecking.landmark(),pin),y=q.sits?q.y:q.y-14,c=Math.cos(yaw)*14,s=Math.sin(yaw)*14;
+      return scout(q.x,q.z,yaw,[[q.x,y+24,q.z,1.4],[q.x,y+13,q.z,1],[q.x+c,y+17,q.z-s,.6],[q.x-c,y+17,q.z+s,.6],[a.x,by+tall*.75,a.z,.4]],[98,116,84,134],[24,36,50,66,90],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2,2.8,-2.8],doomed:[],low:50,steep:.006,toll:tollFrom(from,120,.0014)});
+    }
     // Of a tower that is what stands beside the monster, not its top; and its own walls do not hide it.
-    const {mark,a,tall,by}=ruinOf(),yaw=Math.atan2(a.x-x,a.z-z),up=Math.min(tall,66),own=wrecking.kept.map(e=>({ring:e.ring,height:e.height,own:true}));
+    const own=wrecking.kept.map(e=>({ring:e.ring,height:e.height,own:true}));
     return scout((x+a.x)/2,(z+a.z)/2,yaw,[[x,y+50,z,1],[x,y+28,z,1],[x,y+10,z,.5],[a.x,by+up*.9,a.z,1],[a.x,by+up*.45,a.z,.9]],[112,134,96,160],[10,18,28,42,60,84],{doomed:own,way:(px,py,pz)=>.35*stand.crowd(px,py,pz,{x:(x+a.x)/2,z:(z+a.z)/2}),toll:tollFrom(from,60,.0028)});
   }
   const ruinOf=()=>{const mark=wrecking.landmark(),a=mark ?? {x:pin.x,z:pin.z};return {mark,a,tall:mark?mark.height:8,by:mark?mark.base:ground(a.x,a.z)?.y ?? 0};};
@@ -410,12 +470,13 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     const inside=k=>{const [px,pz]=ring[Math.floor(k*ring.length)%ring.length],q=.25+.5*Math.random();return {x:x+(px-x)*q,y:(view.groundAt(x,z)?.y ?? base)+3.5,z:z+(pz-z)*q};};
     smoulder={ring,x,z,t:0,clock:0,much:Math.round(clamp(Math.sqrt(height*Math.max(...ring.map(([a,b])=>Math.hypot(a-x,b-z))))/28,1,3)),vents:[.05,.3,.55,.8].map(inside)};
   }
-  let waited=0,turned=0;
+  let waited=0,turned=0,worries=0;
   function startRuin() {
-    state='ruin';ended=waited=turned=0;landmark=wrecking.landmark();wrecking.safe=false;
+    state='ruin';ended=waited=turned=worries=0;landmark=wrecking.landmark();wrecking.safe=false;
     giant.leave();lane.hide();
     const a=landmark ?? {x:pin.x,z:pin.z};
-    giant.face(Math.atan2(a.x-giant.at.x,a.z-giant.at.z));
+    if (giant.ruin) giant.ruin(landmark,pin);
+    else giant.face(Math.atan2(a.x-giant.at.x,a.z-giant.at.z));
     if (landmark) {const dx=landmark.x-giant.at.x,dz=landmark.z-giant.at.z,l=Math.hypot(dx,dz) || 1;wrecking.prepare(landmark,{dx:dx/l,dz:dz/l,y:landmark.base+Math.min(landmark.height*.6,32),r:9,h:14,speed:12,by:'end',urgent:true});if (landmark.fall) destruct.hurry(destruct.build.buildingOf(landmark.c));}
     giant.tell('roar');sound.say('roar',{at:creature.mouth,gain:1.1,rate:1});
     search=afar?{now:-1,best:afar.best,search:afar.best?null:afar.search}:{now:-1,best:null,search:ruinFrom(giant.at,eye())};
@@ -424,6 +485,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     // It waits with its blow until the helicopter has nearly come round to where it is seen from, and until what it strikes can fall.
     const was=ended,comes=search || stand.riding && stand.left>2.2;
     filming();waited+=dt;if (landmark?.fall?.ready===false) destruct.work(5);if (ended>1.9 || !comes && (!landmark?.fall || landmark.fall.ready || waited>11)) ended+=dt;
+    if (giant.airy && !comes && !ended && (worries+=dt)>2.6) {worries=0;giant.tell('swipe',{side:'R'});}
     // On the way there the picture stays on the monster, and only then takes in what it is after.
     if (!search && !(stand.riding && stand.left>1.5)) turned=Math.min(1,turned+dt/2.4);
     const once=t=>was<t && ended>=t;
@@ -456,35 +518,84 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
       const falls=d=>doomed.find(e=>ringGap(e.ring,x+dx*d,z+dz*d)<1.5);
       t+=h.t;
       const e=falls(t);
-      if (!e) return 0;
+      // One that stands before the picture and not about the place itself goes last of all: it hides the fall of a small one until that is over.
+      if (!e || giant.airy && t<L-26) return 0;
       left*=e.own?1:e.height<13?.8:e.height<26?.4:.1;
       while (t<L && falls(t)) t+=2.5;
       if (t>=L) return left;
     }
     return 0;
   }
-  /** How much of what matters shows from a place, 0..1. points: [x,y,z,weight]. */
+  /** The place to see a fall again from is looked for when the houses under it are gone; but they stand again when it begins. Does one of them stand
+   *  in this way, L metres long? */
+  function stood(x,y,z,dx,dy,dz,L,doomed) {
+    for (const e of doomed) {
+      if (!wrecking.gone(e)) continue; // of one that stands the picture itself tells
+      const m=clamp((e.x-x)*dx+(e.z-z)*dz,0,L);if (Math.hypot(e.x-x-dx*m,e.z-z-dz*m)>e.r+4) continue;
+      for (let t=0;t<=L;t+=2.5) if (y+dy*t<e.base+e.height && ringGap(e.ring,x+dx*t,z+dz*t)<1) return true;
+    }
+    return false;
+  }
+  /** How much of what matters shows from a place, 0..1. points: [x,y,z,weight,near,up]; up: it is there before what it falls on goes. */
   function* shows(x,y,z,points,doomed=under) {
     let seen=0,all=0;
     // A point may say how near to it a thing may stand and still not hide it (its own breadth): else 11 m, for what is foretold.
-    for (const [tx,ty,tz,w,near=11] of points) {
+    for (const [tx,ty,tz,w,near=11,up] of points) {
       const dx=tx-x,dy=ty-y,dz=tz-z,L=Math.hypot(dx,dy,dz);
-      const way=open(x,y,z,dx/L,dy/L,dz/L,L-near,doomed);
+      const way=giant.airy && stood(x,y,z,dx/L,dy/L,dz/L,L-(up?near:26),doomed)?0:open(x,y,z,dx/L,dy/L,dz/L,L-near,up?[]:doomed);
       if (way) seen+=w*way*canopy.shows(x,y,z,tx,ty,tz);
       all+=w;
       yield;
     }
     return seen/all;
   }
+  /** Is the way to a part of it free, as things stand? `gone`: houses that are down by then, and hide nothing any more. */
+  function clearTo(x,y,z,[tx,ty,tz,,near],gone=[]) {
+    const dx=tx-x,dy=ty-y,dz=tz-z,L=Math.hypot(dx,dy,dz),u=dx/L,v=dy/L,w=dz/L;
+    for (let t=0,n=0;n<4;n++) {
+      const h=view.raycast(x+u*t,y+v*t,z+w*t,u,v,w,L-near-t);
+      if (!h) return true;
+      t+=h.t;
+      const e=gone.find(e=>ringGap(e.ring,x+u*t,z+w*t)<1.5);
+      if (!e) return false;
+      while (t<L && ringGap(e.ring,x+u*t,z+w*t)<1.5) t+=2.5;
+      if (t>=L-near) return true;
+    }
+    return false;
+  }
+  /** A fall along yaw, moment by moment (sightline.js). What it comes down into cannot stand before it: from where the roof is seen, it is seen as that goes. */
+  const momentsFor=(at,yaw,struck=[],lies=null,how={})=>momentsOf(giant.course(at,yaw),yaw,lies ?? fig().lies(at,yaw).map(p=>{const in_=struck.filter(e=>ringGap(e.ring,p.x,p.z)<2);return {...p,y:Math.max(p.y,...in_.map(e=>e.base+e.height+2)),under:Math.max(0,...in_.map(e=>e.height))};}),how);
+  /** For how long on end it would be out of sight from there, seconds: as if every house stood that stands now. */
+  const lost=(x,y,z,moments)=>{const free=new Map();return lostFor(moments,(p,down)=>{if (down===1 && p[5]>TALL) return false;if (!free.has(p)) free.set(p,clearTo(x,y,z,p));return free.get(p);});};
+  /** And what that takes from a place to see that fall from. */
+  const hidden=(x,y,z,at,l)=>giant.airy?costOf(lost(x,y,z,l.moments ??= momentsFor(at,l.yaw,l.struck))):0;
+  /** The same of the fall that was, seen again: the town stands once more as it begins, and what came down comes down again. */
+  function again(x,y,z) {
+    const {at,lane:l}=fallMark,fell=fallMark.fell ?? wrecking.town.filter(e=>wrecking.gone(e) && !fallMark.gone.has(e)),low=fell.filter(e=>e.height<26);
+    const moments=fallMark.moments?.lies===fallMark.lies?fallMark.moments.list:(fallMark.moments={lies:fallMark.lies,list:momentsFor(at,l.yaw,[],fallMark.lies?.map(([x,y,z,weight])=>({x,y,z,weight})) ?? null,{stands:1.2})}).list;
+    return lostFor(moments,(p,down)=>{
+      if (!clearTo(x,y,z,p,down>1?fell:down?low:[])) return false;
+      if (down>1) return true;
+      const dx=p[0]-x,dy=p[1]-y,dz=p[2]-z,L=Math.hypot(dx,dy,dz);return !stood(x,y,z,dx/L,dy/L,dz/L,L-p[4],down?fell.filter(e=>e.height>=26):fell);
+    });
+  }
+  const AGAIN=[.35,1.3];
+  /** How much of it shows from there as it lies, with what came down gone. */
+  const lyingFrom=(x,y,z)=>{const fell=fallMark.fell ?? [];let seen=0,all=0;for (const p of fallMark.lies) {all+=p[3];if (clearTo(x,y,z,p,fell)) seen+=p[3]*canopy.shows(x,y,z,p[0],p[1],p[2]);}return seen/all;};
+  /** Is a wall that stands so near that the helicopter sways into it there? The view from such a place is open, and then the picture is of the inside. */
+  function atWall(x,y,z,near=6) {
+    return view.colliders(x,z,near).some(c=>!c.gone && /^(building|tank|roof|wall)$/.test(c.kind ?? 'building') && y<c.y1+3 && y>c.y0-3 && (c.ring?ringGap(c.ring,x,z):Math.hypot(x-c.x,z-c.z)-c.r)<near);
+  }
   /** Looks for a place about (cx,cz) the points show from, low rather than high and from the side rather than along yaw.
    *  free(x,z): out of the way of something; stay: what the place it has now is worth besides what shows from it; low, steep: how high
    *  it may be before that counts against it, and how much a metre does; toll(x,y,z): what the way there costs. */
-  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0,toll=null,doomed=under,apart=null,low=30,steep=.011,hide=null,judge=null,way=null}={}) {
+  function* scout(cx,cz,yaw,points,backs,highs,{turns=[1.15,-1.15,.75,-.75,1.6,-1.6,2.2,-2.2],free=null,stay=0,toll=null,doomed=under,apart=null,low=30,steep=.011,hide=null,judge=null,way=null,beside=null}={}) {
     // judge(x,y,z): a sum of its own for what shows from a place, in place of the points' (still the middle of the search).
+    // beside(x,y,z): what stands right beside a place and takes up the picture. It counts where the eye is now as well.
     let best=null;
     const tall=high=>high*.0026+Math.max(0,high-low)*steep;
     canopy.forget();
-    if (stay) {const {x,y,z}=eye();best={x,y,z,score:(yield* shows(x,y,z,points,doomed))+stay-tall(y-(view.groundAt(x,z)?.y ?? y))};}
+    if (stay) {const {x,y,z}=eye();best={x,y,z,score:(yield* (judge?judge(x,y,z):shows(x,y,z,points,doomed)))+stay-tall(y-(view.groundAt(x,z)?.y ?? y))-(beside?beside(x,y,z):0)};}
     for (const back of backs) for (const turn of turns) {
       const a=yaw+turn,x=cx+Math.sin(a)*back,z=cz+Math.cos(a)*back,g=view.groundAt(x,z);
       if (!g || apart && !apart(x,z)) continue;
@@ -496,7 +607,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
         const score=(yield* (judge?judge(x,y,z):shows(x,y,z,points,doomed)))*(hide?1-hide({x,y,z}):1)-tall(high)-(free?Math.abs(turn)*.1+(free(x,z)?0:.16):0)-Math.abs(back-backs[0])*.0013-(toll?toll(x,y,z):0);
         if (best && score<=best.score) continue;
         // way(x,y,z): what is lost on the way there. Asked only of a place that is the best so far.
-        const all=score-(way?way(x,y,z):0);
+        const all=score-(way?way(x,y,z):0)-(beside?beside(x,y,z):0)-(giant.airy && atWall(x,y,z)?.6:0);
         if (!best || all>best.score) best={x,y,z,score:all};
       }
     }
@@ -506,27 +617,91 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   const tollFrom=({x:x0,y:y0,z:z0},free,each)=>(x,y,z)=>Math.max(0,Math.hypot(x-x0,y-y0,z-z0)-free)*each;
   /** What matters of it as it goes over and lies, by its own figure. */
   const body=(at,yaw)=>fig().falls(at,yaw),head=(at,yaw)=>fig().lies(at,yaw).filter(p=>p.face).map(({x,y,z,weight})=>[x,y,z,weight]);
+  /** The middle of a fall: what is not to be lost from sight on the way to where it is filmed from. */
+  const midst=(at,yaw)=>giant.airy?{x:at.x+Math.sin(yaw)*24,y:at.y,z:at.z+Math.cos(yaw)*24}:null;
+  /** Is a way there worth flying, with so much of it to be seen from here? Not one that climbs over towers, from where the picture is of the cabin's
+   *  floor and a roof, nor one that loses it for long; unless there is next to nothing to lose. */
+  const fair=shown=>giant.airy?({lift,unseen,seconds})=>shown<.3 || lift<28 && unseen<2.4*seconds:null;
   /** A place near by from which a fall is seen better than from where it is. */
-  const nearFilm=(at,l,from)=>{
-    const s=Math.sin(l.yaw),c=Math.cos(l.yaw),L=fig().length,apart=(x,z)=>{const on=clamp((x-at.x)*s+(z-at.z)*c,0,L);return Math.hypot(x-at.x-s*on,z-at.z-c*on)>50;},b=Math.atan2(from.x-at.x,from.z-at.z);
-    return scout(at.x+s*20,at.z+c*20,b,body(at,l.yaw),[92,108,78],[12,20,30,44],{turns:[0,.35,-.35,.7,-.7,1.1,-1.1],doomed:l.struck,apart,low:32,toll:tollFrom(from,24,.0052),
-      // The fall is over before a way round a corner is: a place that loses sight of it meanwhile is worth little, however well it shows from there.
-      way:(x,y,z)=>.7*stand.blind({x,y,z},at)});
+  const nearFilm=(at,l,from,wide=false,not=[])=>{
+    const s=Math.sin(l.yaw),c=Math.cos(l.yaw),L=fig().length,apart=(x,z)=>{if (not.some(q=>Math.hypot(x-q.x,z-q.z)<30)) return false;const on=clamp((x-at.x)*s+(z-at.z)*c,0,L);return Math.hypot(x-at.x-s*on,z-at.z-c*on)>50;},b=Math.atan2(from.x-at.x,from.z-at.z);
+    const beside=giant.airy?(x,y,z)=>hidden(x,y,z,at,l):null,m=midst(at,l.yaw),way=!giant.airy?(x,y,z)=>.7*stand.blind({x,y,z},at):m && ((x,y,z)=>.25*stand.blind({x,y,z},m,from)+.2*stand.crowd(x,y,z,m));
+    // (The fall is over before a way round a corner is: a place that loses sight of it meanwhile is worth little, however well it shows from there.)
+    // Between high walls it shows from none of those: from higher, then, and from further round.
+    if (wide) return scout(at.x+s*24,at.z+c*24,b,body(at,l.yaw),[84,104,66,126],[28,46,64,84],{turns:[0,.5,-.5,1,-1,1.5,-1.5,2.1,-2.1,2.8],doomed:l.struck,apart,low:60,steep:.006,toll:tollFrom(from,60,.0022),way,beside});
+    return scout(at.x+s*20,at.z+c*20,b,body(at,l.yaw),[92,108,78],[12,20,30,44],{turns:[0,.35,-.35,.7,-.7,1.1,-1.1],doomed:l.struck,apart,low:32,toll:tollFrom(from,24,.0052),way,beside});
   };
+  /** How much of the sides of a picture from there to m is a wall or a tree right beside the eye, or a bridge over it, 0..1. Down the middle of a street hardly any. */
+  function hemmed(x,y,z,m) {
+    const a=Math.atan2(m.x-x,m.z-z);let n=0;
+    for (const turn of [-.62,-.36,.36,.62]) for (const dip of [-.05,.14,.36]) {
+      const u=Math.sin(a+turn)*Math.cos(dip),v=Math.sin(dip),w=Math.cos(a+turn)*Math.cos(dip),h=view.raycast(x,y,z,u,v,w,44),leaves=d=>canopy.shows(x,y,z,x+u*d,y+v*d,z+w*d,0)<.5;
+      n+=Math.max(h?1-h.t/44:0,leaves(14)?.8:leaves(28)?.5:leaves(44)?.2:0);
+    }
+    return n/12;
+  }
+  /** What has come down since it was beaten is air now, and walls again when the town is given back: does any of that stand within near metres of here
+   *  then? A house, or the part of a tower that was torn off. */
+  function returns(x,y,z,near,but=null) {
+    for (const c of view.colliders(x,z,near)) if (c.gone && /^(building|tank|roof|wall)$/.test(c.kind ?? 'building') && !fallMark.down.has(c) && !but?.some(e=>e.id===c.id) && y<c.y1+near && y>c.y0-near && (c.ring?ringGap(c.ring,x,z):Math.hypot(x-c.x,z-c.z)-c.r)<near) return true;
+    return false;
+  }
+  /** Is the helicopter in such a place, or has one on its way yet? */
+  function among() {
+    const e=eye(),q=stand.riding?stand.goal:e,n=Math.ceil(Math.hypot(q.x-e.x,q.y-e.y,q.z-e.z)/4);
+    for (let k=0;k<=n;k++) {const u=n?k/n:0;if (returns(e.x+(q.x-e.x)*u,e.y+(q.y-e.y)*u,e.z+(q.z-e.z)*u,4)) return true;}
+    return false;
+  }
+  /** What that takes from a place a fall is to be seen again from: all, if it is in there; much, if it stands before the picture. */
+  function walled(x,y,z,m) {
+    if (returns(x,y,z,9)) return 2;
+    const L=Math.hypot(m.x-x,m.z-z);
+    for (let d=9;d<L-26;d+=5) if (returns(x+(m.x-x)*d/L,y+(m.y+12-y)*d/L,z+(m.z-z)*d/L,1,fallMark.lane.struck)) return .5; // (what it falls on is counted in shows)
+    return 0;
+  }
   /** Looks for where a fall is seen best: from any side of it, near and low first, never where it comes down. */
-  const filmOf=(at,l)=>{
+  const filmOf=(at,l,ruins=true)=>{
     const s=Math.sin(l.yaw),c=Math.cos(l.yaw),apart=(x,z)=>{const on=clamp((x-at.x)*s+(z-at.z)*c,0,66);return Math.hypot(x-at.x-s*on,z-at.z-c*on)>52;};
     // The replay looks where the chest goes (see replay()): that line must be open too, or a near house fills the middle of the picture.
     const aim=[0,.35,.7,1].map(k=>[at.x+s*30*k,at.y+30-21*k,at.z+c*30*k,.8]);
-    return scout(at.x+s*24,at.z+c*24,l.yaw,[...body(at,l.yaw),...aim],[88,106,74,124],[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2,0,2.7,-2.7],doomed:l.struck,apart,low:45});
+    // Not from right beside a wall that takes up a side of the picture, nor from where it is reached only over the towers; from where the player
+    // is already, if nothing is much better.
+    const m=midst(at,l.yaw),far=m?{stay:-.12,toll:(x,y,z)=>tollFrom(camera.position,NEARER.free,NEARER.each)(x,y,z),way:(x,y,z)=>.2*stand.blind({x,y,z},m)+.2*stand.crowd(x,y,z,m),beside:(x,y,z)=>WALL*hemmed(x,y,z,m)+walled(x,y,z,m)+costOf(again(x,y,z),...AGAIN)}:{};
+    const pts=[...body(at,l.yaw),...aim,...(m?[[at.x,at.y+25,at.z,1.1,undefined,true],[at.x,at.y+9,at.z,.8,undefined,true]]:[])];
+    // And it lies in the picture for half of it: what really stands then is known while the town is in ruins.
+    if (m && ruins) far.judge=function* (x,y,z) {const over=yield* shows(x,y,z,pts,l.struck);return fallMark.lies && over>.2?(1-LYING)*over+LYING*(yield* shows(x,y,z,fallMark.lies,[])):over;};
+    else if (m) far.judge=function* (x,y,z) {const over=yield* shows(x,y,z,pts,l.struck);return fallMark.lies && over>.2?(1-LYING)*over+LYING*lyingFrom(x,y,z):over;};
+    return scout(at.x+s*24,at.z+c*24,l.yaw,pts,[88,106,74,124],giant.airy?[9,19,28,42,60,84]:[7,12,19,28,42,60],{turns:[1.15,-1.15,.75,-.75,1.6,-1.6,.42,-.42,2.2,-2.2,0,2.7,-2.7],doomed:l.struck,apart,low:giant.airy?60:45,steep:giant.airy?.006:.011,...far});
   };
   /** The search goes on while the scene does, and the picture flies to what it finds: {now: how much shows from here, best, search}. */
-  let search=null,settle=null,afar=null;
+  let search=null,settle=null,afar=null,spare=null;
   function filming() {
     if (!search) return;
     if (!search.best && search.search) {const r=some(search.search);if (!r.done) return;search.best=r.value;}
     const {best,now}=search;search=null;
-    if (best && best.score>now+.06) stand.go(best,{pace:PACES.quick,seconds:2.8,strip:fallMark?.strip,m:giant.at});
+    if (fallMark) fallMark.flew={now:+now.toFixed(2),best:best && +best.score.toFixed(2)};
+    if (best && best.score>now+.06) stand.go(best,{pace:PACES.quick,seconds:2.8,strip:fallMark?.strip,...fallMark && giant.airy?{sight:midst(fallMark.at,fallMark.lane.yaw),only:fair(now),refused:w=>{fallMark.flew.refused=[w.lift,w.unseen,w.seconds].map(v=>+v.toFixed(1));}}:{m:giant.at}});
+  }
+  /** What it falls among is taken to give way, and now and then it stands. So while what flew goes over, a place is looked for from which it would
+   *  show as it lies even then. Would it not from here, that is where the helicopter goes at once: if all does give way, nothing is lost by it. */
+  function sparing() {
+    if (!giant.airy || search || stand.choosing || !fallMark || giant.landing || spare?.done) return;
+    const {at,lane:l}=fallMark,m=midst(at,l.yaw);
+    if (!spare) {
+      const e=stand.goal,p={x:e.x,y:e.y,z:e.z},s=Math.sin(l.yaw),c=Math.cos(l.yaw),L=fig().length,pts=fig().lies(at,l.yaw).map(q=>[q.x,q.y,q.z,q.weight,8]),shown=whole(shows(p.x,p.y,p.z,pts,[]));
+      spare={shown,done:shown>=.5,best:null,flown:false};
+      if (spare.done) return;
+      // A house it comes down into cannot stand before it: from where its roof is seen, it is seen as that goes.
+      const over=pts.map(([x,y,z,...q])=>[x,Math.max(y,...under.filter(e=>ringGap(e.ring,x,z)<2).map(e=>e.base+e.height+2)),z,...q]);
+      spare.search=scout(at.x+s*44,at.z+c*44,l.yaw,over,[58,76,46,96],[20,32,44,62,84],{turns:[1.57,-1.57,1.2,-1.2,1.95,-1.95,.8,-.8],doomed:[],low:34,steep:.005,toll:tollFrom(p,40,.0016),way:(x,y,z)=>.5*stand.blind({x,y,z},{...m,y:m.y+22}),
+        apart:(x,z)=>{const on=clamp((x-at.x)*s+(z-at.z)*c,0,L);return Math.hypot(x-at.x-s*on,z-at.z-c*on)>46;}});
+    }
+    const r=some(spare.search,3);
+    if (!r.done) return;
+    spare.done=true;spare.best=r.value;spare.took=ended;
+    // (Not away over the roofs, nor round a corner from which the fall itself is not seen.)
+    // Meanwhile it is still in the air: it is that, and not where it will lie, that is to be seen on the way.
+    if (spare.shown<.35 && spare.best.score>spare.shown+.25) stand.go(spare.best,{pace:PACES.quick,seconds:2.4,strip:fallMark.strip,sight:{...m,y:m.y+22},only:({lift,unseen,seconds})=>{spare.way=[lift,unseen,seconds].map(v=>+v.toFixed(1));return spare.flown=lift<28 && unseen<.5*seconds;}});
   }
   /** As a foot to stand on for what is looked at as if it stood (stand.js): then the look is at its back as it lies. */
   const lowFoot=()=>giant.at.y+10-fig().tall*.66;
@@ -539,23 +714,31 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
       // counts 0.6 and the head 0.4, so a place with no head in it is never chosen over one with.
       const parts=creature.volumes(),bodyR=parts.filter(v=>v.part!=='head').reduce((s,v)=>s+v.r,0),heads=parts.filter(v=>v.part==='head').length*3,pts=[];
       for (const v of parts) for (const k of v.part==='head'?[0,.5,1]:[.5]) pts.push([v.ax+(v.bx-v.ax)*k,v.ay+(v.by-v.ay)*k,v.az+(v.bz-v.az)*k,v.part==='head'?.4/heads:.6*v.r/bodyR,v.r+1.5,v.part==='head']);
+      fallMark.lies=pts.map(q=>q.slice(0,5));
       const p=camera.position,face_=pts.filter(q=>q[5]),rest=pts.filter(q=>!q[5]),close=roomTo(parts,p)<OFF*.6,body=close?0:whole(shows(p.x,p.y,p.z,rest,[])),face=close?0:heads?whole(shows(p.x,p.y,p.z,face_,[])):1;
       settle={body,face,done:body>=.55 && face>=.5};
       if (settle.done) return;
       // And none that is in it or close upon it: everything shows from in there, and the picture is of the inside of its plates.
       const off=q=>roomTo(parts,q)>=OFF,seen=q=>{if (!off(q)) return {...q,face:0,score:0};const b=whole(shows(q.x,q.y,q.z,rest,[])),f=heads?whole(shows(q.x,q.y,q.z,face_,[])):1;return {...q,face:f,score:.6*b+.4*f};};
       let cx=0,cz=0,w=0;for (const [x,,z,k] of pts) {cx+=x*k;cz+=z*k;w+=k;}cx/=w;cz/=w;
-      const yaw=fallMark.lane.yaw,s=Math.sin(yaw),c=Math.cos(yaw),from=giant.at,L=fig().length;
+      const yaw=fallMark.lane.yaw,s=Math.sin(yaw),c=Math.cos(yaw),from=giant.airy?fallMark.at:giant.at,L=fig().length;
       Object.assign(settle,{seen,cx,cz});
-      settle.search=scout(cx,cz,yaw,pts,[58,76,46],[10,20,32,44],{turns:[1.57,-1.57,1.2,-1.2,1.95,-1.95,.8,-.8],doomed:[],low:34,steep:.005,toll:tollFrom(p,40,.0016),hide:q=>off(q)?0:1,
+      if (spare?.best && !spare.flown && better_(settle.seen(spare.best))) return; // known already, and only now wanted
+      settle.search=scout(cx,cz,yaw,pts,giant.airy?[58,76,46,96]:[58,76,46],giant.airy?[10,20,32,44,62,84]:[10,20,32,44],{turns:[1.57,-1.57,1.2,-1.2,1.95,-1.95,.8,-.8],doomed:[],low:34,steep:.005,toll:tollFrom(p,40,.0016),hide:q=>off(q)?0:1,way:giant.airy?(x,y,z)=>.5*stand.blind({x,y,z},{...midst(from,yaw),y:lowFoot()}):null,
         apart:(x,z)=>{const on=clamp((x-from.x)*s+(z-from.z)*c,0,L);return Math.hypot(x-from.x-s*on,z-from.z-c*on)>22;}});
     }
     const r=some(settle.search,5);
     if (!r.done) return;
     // What the place found shows, as it really lies: one that shows the head where this does not is worth the way for that alone.
-    const q=settle.seen(r.value),{body,face}=settle;
-    settle.done=true;settle.took=ended;settle.best=q;
-    if (q.face>=.5 && face<.5 && q.score>=.36*body+.2 || q.score>.6*body+.4*face+.1) {search=null;stand.go(q,{pace:PACES.quick,seconds:2.4,past:overIt(creature.volumes()),m:{x:settle.cx,y:lowFoot(),z:settle.cz}});settle.flown=true;}
+    better_(settle.seen(r.value));
+    settle.done=true;
+  }
+  /** Flies to a place from which more of it shows as it lies, if that is worth the way. */
+  function better_(q) {
+    const {body,face}=settle;
+    settle.took=ended;settle.best=q;
+    if (q.face>=.5 && face<.5 && q.score>=.36*body+.2 || q.score>.6*body+.4*face+.1 && (!giant.airy || q.score>.35)) {search=null;stand.go(q,{pace:PACES.quick,seconds:2.4,past:overIt(creature.volumes()),...giant.airy?{sight:{...midst(fallMark.at,fallMark.lane.yaw),y:lowFoot()},only:fair(body)}:{m:{x:settle.cx,y:lowFoot(),z:settle.cz}}});settle.done=settle.flown=true;}
+    return settle.done;
   }
 
   // --- the beginning ----------------------------------------------------------------
@@ -566,13 +749,14 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   /** The houses that stand on what is thrown up go with it. go: now. */
   function undermine(go=false) {
     const p=emerge.at;
-    if (!p || emerge.wet) return;
+    if (!p || emerge.wet || giant.airy) return;
     if (!pit.length) for (const e of wrecking.about(p.x,p.z,emerge.rim+1.5)) if (!e.kept) {const dx=e.x-p.x,dz=e.z-p.z,l=Math.hypot(dx,dz) || 1;const fall=wrecking.prepare(e,{dx:dx/l,dz:dz/l,speed:9,by:'foot',urgent:true});if (fall) pit.push(fall);if (pit.length>3) break;}
     if (go) for (const f of pit) f.release();
   }
   /** While the player chooses: the ground lies cracked and trembles, now and then birds go up from it. */
   function waiting(dt) {
     boarding.update(dt,{day:day(),sun:stage.sky.light.direction});
+    if (giant.airy) {giant.wait(dt);outline.update(dt,smooth(1-clamp(boarding.near*1.6,0,1)));return;}
     emerge.show({cracks:.4+.03*Math.sin(clock*.9),lift:.035+.02*Math.max(0,Math.sin(clock*1.35))**3,heat:.3,day:day()},dt);
     emerge.stir(.12,dt);
     outline.update(dt,smooth(1-clamp(boarding.near*1.6,0,1)));
@@ -582,6 +766,13 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   function coming(dt) {
     const was=out;
     out+=dt;
+    if (giant.airy) { // out of the sky, not out of the ground
+      if (!was) {sound.say('call',{at:giant.at,gain:1.1});stand.jolt(.4);const p=emerge.at;birds.rise(p.x,p.y+20,p.z,34,giant.along(0).yaw,40);}
+      giant.come(out,dt);
+      if (was<giant.ends-.35 && out>=giant.ends-.35) sound.say('roar',{at:creature.mouth,gain:1.25});
+      if (was<giant.ends+.3 && out>=giant.ends+.3) stand.shock(.4);
+      return out>giant.ends+(boarding.hurried?1.3:ROARS);
+    }
     const once=t=>was<t && out>=t,p=emerge.at,up=giant.deep?clamp((out-.6)/7.4,0,1):risen(out),end=giant.deep?8:RISING;
     if (once(.05)) {sound.say('call',{at:p,gain:1});stand.jolt(1.2);birds.rise(p.x,p.y+16,p.z,34,giant.along(0).yaw,38);}
     if (once(.45)) {undermine(true);sound.say('step',{at:p,gain:1.3});stand.shock(.35);}
@@ -604,12 +795,14 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     if (!boarded && boarding.left<6) undermine();
     if (!boarded) {boarded=boarding.update(dt,{day:day(),sun:stage.sky.light.direction,settle:q=>stand.frame(q,mark_(),{seek:false})});if (boarded) heli.casts(false);}
     else stand.frame(dt,mark_(),{seek:false});
+    if (giant.airy && !(out>0)) giant.wait(dt);
     if (boarding.left>0 && !boarded && !boarding.hurried) {
+      if (giant.airy) return false;
       emerge.show({cracks:.42,lift:.045,heat:.3,day:day()},dt);emerge.stir(.12+.2*clamp(1-boarding.left/6,0,1),dt);
       return false;
     }
     // In a hurry it comes as much faster as it must to stand there when the player does.
-    const end=giant.deep?8:RISING;
+    const end=giant.airy?giant.ends:giant.deep?8:RISING;
     if (boarding.hurried && !boarded) {const want=clamp((end+.4-out)/Math.max(.6,boarding.rest_),1,2.8);haste+=(want-haste)*Math.min(1,dt*3);} else haste+=(1-haste)*Math.min(1,dt*1.5);
     return coming(dt*haste) && boarded;
   }
@@ -618,7 +811,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     boarding.skip();outline.update(0,0);
     giant.begin(way,round);
     out=99;boarded=true;
-    emerge.show({cracks:1,lift:1,heat:.3,day:day()},0);
+    if (!giant.airy) emerge.show({cracks:1,lift:1,heat:.3,day:day()},0);
     if (!still) undermine(true);
     if (stay) stand.onto(giant.at);
     else {stand.reset();stand.hold(giant.at);}
@@ -641,22 +834,39 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     for (const end=performance.now()+3;laying && performance.now()<end;) if (laying.next().done) {laying=null;lane.show(round.lane);hooks.round('lane',{index:round.lane});}
     if (state==='choose') {waiting(dt);world1(dt);return dt;}
     if (state==='board' && board(dt) || state==='ready' && !held && (!stand.riding || stand.left<1.1) && stand.gazing<.03 && (ended+=dt)>.4) {state='play';ended=0;giant.leave();round.start();hooks.begin();}
-    if (state==='ready') {stand.frame(dt,giant.at,{seek:false});emerge.show({cracks:1,lift:1,heat:.3,day:day()},dt);}
+    if (state==='ready') {stand.frame(dt,giant.at,{seek:false});if (!giant.airy) emerge.show({cracks:1,lift:1,heat:.3,day:day()},dt);}
     else if (state==='play') {
-      round.update(dt,round.act && !/^(charge|lunge)$/.test(round.act.name)?1:wrecking.advance(giant.s,Math.max(4,round.speed),giant.at));
+      round.update(dt,giant.airy || round.act && !/^(charge|lunge)$/.test(round.act.name)?1:wrecking.advance(giant.s,Math.max(4,round.speed),giant.at));
       for (let i=late.length-1;i>=0;i--) if ((late[i].t-=dt)<=0) late.splice(i,1)[0].f();
       // It strikes as it goes out of the picture, for it is as long as a house and its fore end is there first.
       if (hurled.flying && hurled.left<.42) strikeHome();
       if (closing) {const r=some(closing);if (r.done) {closing=null;if (round.state==='reel') {
         const from=r.value;stand.go(from,{pace:PACES.quick,seconds:3.4,m:giant.at});
         // And from where near there each of its falls would be seen best, looked for while there is still time.
-        films=lanes.map(l=>({search:nearFilm(giant.at,l,from),best:null}));
+        films=lanes.map(l=>({search:nearFilm(falling(),l,from),best:null,lane:l,from,not:[]}));
       } else {
         // Another place only when it is one (what it is worth to stay is counted already), and no search again right after.
         const p=stand.position,q=r.value;
         seekIn=2.2;if (q.score>.34 && Math.hypot(q.x-p.x,q.y-camera.position.y,q.z-p.z)>7) stand.shift(q,giant.at);
       }}}
-      else if (films.length) {const f=films.find(f=>!f.best);if (f) {const r=some(f.search,1.5);if (r.done) f.best=r.value;}}
+      else if (films.length) {const f=films.find(f=>!f.best);if (f) {
+        const r=some(f.trial ?? f.search,giant.airy?3:1.5);
+        if (r.done && f.trial) {
+          // A place it would not be flown to is none: another, and for want of any it stays where it is.
+          const {score}=f.found;f.trial=null;
+          if (fair(f.now)(r.value)) f.best=f.found;
+          else {f.not.push(f.found);f.first=null;if (f.not.length<4) f.search=nearFilm(falling(),f.lane,f.from,f.not.length>1,f.not);else f.best={...f.from,score:0};}
+          f.tried=[...f.tried ?? [],[score,r.value.lift,r.value.unseen,r.value.seconds].map(v=>+v.toFixed(2))];
+        } else if (r.done && giant.airy && !f.first && !f.not.length && r.value.score<.45) {f.first=r.value;f.search=nearFilm(falling(),f.lane,f.from,true);}
+        else if (r.done) {
+          const q=f.first && f.first.score>=r.value.score?f.first:r.value;
+          if (!giant.airy) f.best=q;
+          else {
+            const at=falling(),e=f.from;f.now ??= whole(shows(e.x,e.y,e.z,body(at,f.lane.yaw),f.lane.struck))-hidden(e.x,e.y,e.z,at,f.lane);
+            if (q.score<=f.now+.06) f.best=q;else {f.found=q;f.trial=stand.trial(e,q,{pace:PACES.quick,seconds:2.8,strip:stripOf(at,f.lane),sight:midst(at,f.lane.yaw)});}
+          }
+        }
+      }}
       // Hidden now: at once. Seen to be hidden soon: before it is, but never while the player aims at something that is open.
       else if ((seekIn-=dt)<0 && round.state==='walk' && !giant.close && (stand.hidden>.45 || stand.tight || stand.soon>.45 && (!round.act || round.act.name==='roar'))) closing=better();
       if (!afar && (giant.s>way.length-70 || round.left<16) && round.state==='walk') {const e=giant.along(way.length);afar={search:ruinFrom({x:e.x,y:ground(e.x,e.z)?.y ?? giant.at.y,z:e.z},stand.goal),best:null};}
@@ -664,7 +874,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
       lets(dt);
       if (round.held && wrecking.waiting<3) next(lanes[round.lane]);
     } else if (state==='fall') {
-      ended+=dt;filming();settling();if (settle?.done) seekFilm(2);
+      ended+=dt;filming();sparing();settling();if (settle?.done) seekFilm(2);
       next(fallMark.lane);
       destruct.work(5);
       if (ended>.8) crush();
@@ -678,9 +888,13 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     if (state!=='board' || out>0) {giant.update(dt);lighten(dt);}
     hurled.update(dt);
     shells.update(dt,state==='play'?all():[]);
-    if (state==='play') {const l=round.state==='reel' && lane.shown?lanes[round.lane]:null;stand.update(dt,giant.at,giant.s,round.state==='reel'?{height:fig().middle+.02,fill:.55,aside:l && [Math.sin(l.yaw)*ASIDE,Math.cos(l.yaw)*ASIDE]}:{urge:shoved,fill:FILLS[round.temper],close:giant.close});shoved=false;}
+    const reeling=round.state==='reel',l=reeling && lane.shown?lanes[round.lane]:null,aside=l && [Math.sin(l.yaw)*ASIDE,Math.cos(l.yaw)*ASIDE];
+    if (state==='play') {stand.update(dt,giant.airy?giant.lead(LEAD*.9):giant.at,giant.s,reeling?giant.airy?{height:fig().middle+.05,fill:.6,aside}:{height:fig().middle+.02,fill:.55,aside}:{urge:shoved,fill:FILLS[round.temper],close:giant.close,bound:giant.bound,aims:Boolean(giant.airy) && (giant.diving || round.act?.stage==='open' && creature.weak().some(w=>w.state==='open'))});shoved=false;}
+    else if (state==='fall' && giant.airy) shoot(dt,giant.lead(LEAD),{height:.5,fill:.62+.12*smooth(clamp(ended/3,0,1)),above:crown(dt)});
     else if (state==='fall') {const l=fallMark.lane,k=smooth(clamp(ended/3,0,1));shoot(dt,{x:giant.at.x+Math.sin(l.yaw)*28*k,y:giant.at.y,z:giant.at.z+Math.cos(l.yaw)*28*k},{height:.5-.3*k,fill:.62+.2*k});}
+    else if (state==='ruin' && giant.airy) {const k=smooth(clamp((ended-2.4)/1.8,0,1));shoot(dt,{x:giant.at.x*.75+pin.x*.25,y:giant.lead(LEAD).y-6-14*k,z:giant.at.z*.75+pin.z*.25},{height:.5,fill:.5-.19*k});} // it, and then what is left under it too
     else if (state==='ruin') {const k=smooth(turned)*.5;shoot(dt,{x:lerp(giant.at.x,pin.x,k),y:giant.at.y,z:lerp(giant.at.z,pin.z,k)},{height:.5-.16*k,fill:.6-.32*k});}
+    else if (state==='away' && wound) shoot(dt,giant.lead(LEAD),{height:.5,fill:filled(),above:crown(dt)});
     else if (state==='over' || state==='away') stand.frame(dt,seen.m,seen.how);
     aboard_(real,dt);
     const open=state==='play' && round.act?.stage!=='fire' && round.act?(hurled.spot?{nx:0,ny:0,nz:0,...hurled.spot,r:3}:creature.weak().find(w=>w.state==='open')):null;
@@ -688,6 +902,18 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     // Out of sight of the town, while it looks into the sky, the smoke goes over sooner.
     world1(dt,state==='away' && stand.gazing>.4 && !stand.level?2.4:1);
     return dt;
+  }
+  /** As it goes back the picture is again as wide as when it fell. */
+  const filled=()=>.62+.12*smooth(clamp((giant.winding ?? 0)/3,0,1));
+  /** The top of its horns, LEAD seconds on: the picture keeps some air over that (stand.js). What of it goes up and down besides its middle is taken to go on as it does. */
+  const horns={off:null,v:0},SOONER=[.25,.5];
+  function crown(dt) {
+    const h=creature.volumes().find(v=>v.part==='head'),p=giant.lead(LEAD),top=Math.max(h.ay,h.by)+h.r+HORNS,off=top-giant.at.y;
+    if (horns.off!==null && dt>0) horns.v+=(clamp((off-horns.off)/dt,-30,30)-horns.v)*Math.min(1,dt*8);
+    horns.off=off;
+    // Going back it leaves the ground with a push that its middle's way does not tell of.
+    // And up it goes faster than the picture follows: that sets out for where it will be a moment later still.
+    const y=Math.max(p.y,...SOONER.map(t=>giant.lead(LEAD+t).y))+off+horns.v*LEAD;return {now:top-HORNS,x:(h.ax+h.bx)/2+p.x-giant.at.x,y:giant.winding!=null?Math.max(top,y):y,z:(h.az+h.bz)/2+p.z-giant.at.z};
   }
   /** The picture of what goes on now, kept for when nothing goes on any more. */
   const seen={m:{x:0,y:0,z:0},how:{seek:false}};
@@ -707,7 +933,13 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   // --- back, without a cut ----------------------------------------------------------------
   let held=false,sky=false,then_=null,still_=0,skyFor=0;
   /** The best place to see the fall from again: a little of the search each frame. */
-  function seekFilm(ms) {const f=fallMark?.film;if (f && !f.best) {const r=some(f.search,ms);if (r.done) f.best=r.value;}}
+  function seekFilm(ms) {const f=fallMark?.film;if (f && !f.best) {
+    const r=some(f.search,ms);if (!r.done) return;
+    f.best=r.value;
+    // Seen best of all from where it has just been seen: from there again.
+    const over=q=>whole(shows(q.x,q.y,q.z,body(fallMark.at,fallMark.lane.yaw),fallMark.lane.struck)),lying=q=>fallMark.lies?whole(shows(q.x,q.y,q.z,fallMark.lies,[])):0;
+    if (giant.airy && giant.landing) {const {x,y,z}=eye(),m=midst(fallMark.at,fallMark.lane.yaw),score=(fallMark.lies?(1-LYING)*over({x,y,z})+LYING*lying({x,y,z}):over({x,y,z}))-.06-WALL*hemmed(x,y,z,m)-.2*stand.crowd(x,y,z,m)-walled(x,y,z,m)-costOf(again(x,y,z),...AGAIN);if (score>f.best.score) f.best={x,y,z,score};f.best.over=over(f.best);f.best.lying=lying(f.best);f.best.lost=again(f.best.x,f.best.y,f.best.z);}
+  }}
   /** What must not be in the picture when the town is given back: the monster as it is and as it will be, every house that is gone and where
    *  its shadow will fall, the road it has trodden, and what was struck by a throw that went wide. */
   let remains=null;
@@ -729,11 +961,90 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   }
   /** It rises a little and the look goes aside, to where the town stands as it stood: out of the picture the rest of it is given back. */
   function awaying(dt) {
+    if (wound) {winding(dt);return;}
     if (then_==='replay') seekFilm(8);
     sky=stand.up(remains ??= standing()) && (then_!=='replay' || Boolean(fallMark.film.best));
     skyFor=stand.gazing>.98?skyFor+dt:0;
     // Smoke that hangs there is let go over first, if that is soon.
     if (sky && skyFor<2.5) {const d=camera.getWorldDirection(B),e=camera.position;if (effects.particles.through(camera,e.x+d.x*160,e.y+d.y*160,e.z+d.z*160,1)<.9) sky=false;}
+  }
+  /** One that leapt and fell goes back the way it came, in the picture, while the helicopter flies the short way to where that is seen again: so the
+   *  look never leaves it. What its fall broke is given back under the dust that wells up where it lay, once nothing of that can be seen. */
+  let wound=null;
+  function winding(dt) {
+    const w=wound,f=fallMark.film;w.t+=dt;seekFilm(8);
+    if (f.best && !w.flown) {
+      w.flown=true;
+      const e=eye(),here={x:e.x,y:e.y,z:e.z},l=fallMark.lane,m=midst(fallMark.at,l.yaw);
+      if (Math.hypot(e.x-f.best.x,e.y-f.best.y,e.z-f.best.z)>2) {
+        // A way there on which it is lost from sight is not worth it, if it can be seen from here as well.
+        const fits=whole(shows(e.x,e.y,e.z,body(fallMark.at,l.yaw),l.struck))-WALL*hemmed(e.x,e.y,e.z,m)-walled(e.x,e.y,e.z,m)-costOf(again(e.x,e.y,e.z),...AGAIN)>.55;
+        stand.go(f.best,{pace:RETURN,seconds:2.6,strip:fallMark.strip,sight:m,only:fits?({lift,unseen,seconds})=>lift<24 && unseen<1.2*seconds:null,refused:()=>{f.best={...here,score:f.best.score,over:f.best.over,lost:again(here.x,here.y,here.z)};}});
+      }
+    }
+    if (sky) return;
+    if (w.t>.15) giant.rewind();
+    const at=giant.winding ?? (w.t>.15?0:Infinity);
+    // Not while the helicopter is where a wall will stand again, or has one on its way.
+    if (!w.dust && at<giant.struck+.9 && (w.t>10 || f.best && !among())) {w.dust=veil();w.since=0;}
+    if (!w.dust) return;
+    w.since+=dt;
+    if (w.since<.35 || at>giant.struck-.7) return;
+    w.seen=w.dust.reduce((n,q)=>Math.max(n,bareOf(q)),0);
+    // A little shows yet: more of it, a few times; and at last it is so all the same.
+    if (w.seen>.14 && w.since<2.6) {if (w.since>w.more) {w.more=w.since+.35;for (const q of w.dust) if (bareOf(q)>.14) cloak(q,1);}return;}
+    if (w.seen>.14) fallMark.bare=+w.seen.toFixed(2);
+    sky=Boolean(f.best);
+  }
+  /** What is to be hidden as the town is given back: every house its fall has brought down, the bridges it broke, and the way it ploughed. */
+  function veil() {
+    const list=[],{at,lane:l,gone,spans}=fallMark,s=Math.sin(l.yaw),c=Math.cos(l.yaw);
+    for (const e of wrecking.town) if (wrecking.gone(e) && !gone.has(e)) list.push({x:e.x,z:e.z,r:e.r+2,y:e.base,h:e.height+2,ring:e.ring});
+    for (const q of wrecking.spans.slice(spans)) {const w=view.waterAt(q.x,q.z),y=Math.max(w?.y ?? -Infinity,view.groundAt(q.x,q.z)?.y ?? at.y);if (!list.some(o=>!o.ring && Math.hypot(o.x-q.x,o.z-q.z)<q.r*.8)) list.push({x:q.x,z:q.z,r:q.r+4,y,h:Math.max(8,at.y+5-y)});}
+    for (const d of [20,36,52]) {const x=at.x+s*d,z=at.z+c*d,g=view.groundAt(x,z)?.y ?? at.y,w=view.waterAt(x,z);if (!(w && w.y>g+1)) list.push({x,z,r:12,y:g,h:5,low:true});}
+    for (const q of list) cloak(q,q.low?.4:1);
+    fallMark.veil=list.filter(q=>!q.low).map(q=>[q.ring?'house':'bridge',Math.round(q.r),Math.round(q.h)].join(' '));
+    return list;
+  }
+  /** One puff of it: up from lower down to where it is to hang, P metres wide. */
+  function puff(x,y,z,top,P,k) {
+    const R=Math.random,up=.35+.3*R(),q=.86+.22*R();
+    effects.smoke({x,y:y+top*up,z,vx:(R()-.5)*3,vy:top*(1-up)*3.4,vz:(R()-.5)*3,size:P*.5,sizeEnd:P*(1.15+.35*R()),ease:5,r:.45*q,g:.415*q,b:.36*q,r2:.58*q,g2:.55*q,b2:.5*q,alpha:.96*k,life:2.2+R()*1.2,delay:R()*.26,drag:3.4,lift:.1,spin:(R()-.5)*.4,wind:.15,fadeIn:.13});
+  }
+  /** Before the walls of a house that is to stand there again, those that are seen from here, and over its roof if that is: close to them, so that what is
+   *  in the street before it stays before the dust. */
+  function shroud({ring,x,z,y,h},k) {
+    const e=eye(),R=Math.random,walls=[];let long=0;
+    ring.forEach(([ax,az],i)=>{
+      const [bx,bz]=ring[(i+1)%ring.length],l=Math.hypot(bx-ax,bz-az);if (l<.5) return;
+      let nx=(bz-az)/l,nz=-(bx-ax)/l;if (ringGap(ring,(ax+bx)/2+nx,(az+bz)/2+nz)<.5) {nx=-nx;nz=-nz;} // out of it
+      if ((e.x-(ax+bx)/2)*nx+(e.z-(az+bz)/2)*nz>0) {walls.push({ax,az,ux:(bx-ax)/l,uz:(bz-az)/l,nx,nz,l});long+=l;}
+    });
+    const P=clamp(Math.max(long*.16,h*.17,Math.sqrt(long*h/75)),6,17),step=P*.47;
+    for (const off of [.3,.05]) {let from=0;for (const w of walls) {let a=from;for (;a<=w.l;a+=step) for (let b=P*.2;b<=h+P*.25;b+=step*(.85+.3*R())) {
+      const u=a+(R()-.5)*step*.6;puff(w.ax+w.ux*u+w.nx*P*off,y,w.az+w.uz*u+w.nz*P*off,b,P,k);
+    }from=a-w.l;}}
+    if (e.y>y+h-2) {const r=Math.max(...ring.map(([px,pz])=>Math.hypot(px-x,pz-z)));for (let a=-r;a<=r;a+=step) for (let b=-r;b<=r;b+=step) if (ringGap(ring,x+a,z+b)<1) puff(x+a,y,z+b,h+P*.1,P,k);}
+  }
+  /** Dust that wells up out of a place and stands before all of it, as the picture sees it, for about two seconds. */
+  function cloak(q,k) {
+    if (q.ring) {shroud(q,k);return;}
+    const {x,z,r,y,h}=q,R=Math.random,e=eye(),l=Math.hypot(e.x-x,e.z-z) || 1,nx=(e.x-x)/l,nz=(e.z-z)/l,P=clamp(Math.max(r*.62,h*.32),8,26),step=P*.46,wide=r+P*.25;
+    for (const before of [1.02,.55,.1]) for (let a=-wide-P*.7;a<=wide+P*.7;a+=step) for (let b=P*.15,past=Math.max(0,Math.abs(a)-wide)/(P*.7),most=(h+P*.3)*(1-.75*past*past);b<=most;b+=step*(.8+.4*R())) {
+      if (R()<past*.55) continue; // its edge is ragged, and lower
+      const u=a+(R()-.5)*step,out=r*before;puff(x+nx*out-nz*u,y,z+nz*out+nx*u,b+(R()-.5)*step,P,k);
+    }
+  }
+  /** How much is seen yet of a place that is to change, 0..1: of its worst point that is in the picture and has nothing before it that stands. */
+  function bareOf({x,z,r,y,h,ring,low}) {
+    if (low) return 0; // the ground it lay on: what changes there is flat
+    const e=eye();let most=0;
+    for (const [px,pz] of [[x,z],...(ring?ring.filter((_,i)=>i%Math.ceil(ring.length/6)===0):[[x+r*.6,z],[x-r*.6,z],[x,z+r*.6],[x,z-r*.6]])]) for (const k of [.25,.6,.95]) {
+      const p={x:px,y:y+h*k,z:pz};if (!stand.sees([p])) continue;
+      const dx=px-e.x,dy=p.y-e.y,dz=pz-e.z,d=Math.hypot(dx,dy,dz),hit=view.raycast(e.x,e.y,e.z,dx/d,dy/d,dz/d,d-2);
+      if (!hit) most=Math.max(most,effects.particles.through(camera,px,p.y,pz,.5));
+    }
+    return most;
   }
   /** In a street the sun does not reach its face is still read: a light of its own, as much as the shade asks for. */
   function lighten(dt) {
@@ -772,52 +1083,82 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
   let film=null,headAt=null;
   const B=new THREE.Vector3();
   function startReplay() {
-    destruct.back(fallMark.town);cars.back(fallMark.cars);effects.clear();fuel.length=0;wrecking.restore();litter.keep(wrecking.gone);
+    if (giant.airy) fallMark.fell ??= wrecking.town.filter(e=>wrecking.gone(e) && !fallMark.gone.has(e));
+    destruct.back(fallMark.town);cars.back(fallMark.cars);if (!wound) effects.clear();fuel.length=0;wrecking.restore();litter.keep(wrecking.gone);
     const {at,lane:l}=fallMark;
-    creature.reset();creature.hurt=1;
+    if (wound) {
+      fallMark.spans=0; // from here on those are counted anew
+      wrecking.safe=!l.kept;under=beneath(l);
+      film={t:-1.2,from:fallMark.film.best,started:false,lane:l,wound:true};
+      return;
+    }
+    creature.reset();
+    if (giant.back) giant.back(at);else {creature.place(at.x,at.z,at.yaw);Object.assign(giant.at,at);}
+    creature.hurt=1;
     for (const id of round.broken) creature.setWeak(id,'broken');
-    creature.place(at.x,at.z,at.yaw);Object.assign(giant.at,at);
     wrecking.safe=!l.kept;under=beneath(l);
     film={t:-1.2,from:fallMark.film.best,started:false,lane:l};
     Object.assign(seen.m,{x:at.x,y:at.y,z:at.z});seen.how={height:30/58,fill:.62,seek:false};stand.onto(giant.at);
   }
+  /** Where it is seen from was chosen while much of the town lay in ruins, and all of that stands again: is there a house in that very place
+   *  now, or before it? Then another is looked for, as things stand. */
+  function stillGood() {
+    const {at,lane:l}=fallMark,q=film.from;
+    if (!film.checked) {film.checked=true;if ((arena.topAt(q.x,q.z)?.y ?? -Infinity)>q.y-3 || whole(shows(q.x,q.y,q.z,body(at,l.yaw),l.struck))<Math.min(q.score,q.over ?? 1)-.08 || giant.airy && again(q.x,q.y,q.z)>Math.max(ENOUGH+.1,(q.lost ?? 0)+.3)) film.search=filmOf(at,l,false);}
+    if (film.search) {const r=some(film.search,8);if (!r.done) return false;film.search=null;const v=r.value;if (giant.airy) v.lost=again(v.x,v.y,v.z);
+      // (Not for one that loses more of it than the first.)
+      if (!giant.airy || v.lost<=Math.max(ENOUGH,again(q.x,q.y,q.z))) film.from=fallMark.film.best=v;}
+    return true;
+  }
   /** While the look is still in the sky: until what will fall is ready. */
-  function readyReplay() {next(film.lane);destruct.work(6);return under.every(e=>e.fall?.ready || wrecking.gone(e));}
+  function readyReplay() {next(film.lane);destruct.work(6);return stillGood() && under.every(e=>e.fall?.ready || wrecking.gone(e));}
   /** And down to where it is seen best. */
-  function rollReplay() {state='replay';stand.go(film.from,{pace:RETURN,seconds:2.6,m:giant.at});stand.down(1.6);}
+  function rollReplay() {
+    state='replay';
+    if (film.wound) {
+      // It is on its way there or is there already; only if another place was found since is it flown on.
+      const to=stand.riding?stand.goal:eye(),q=film.from;wound=null;
+      if (Math.hypot(to.x-q.x,to.y-q.y,to.z-q.z)>4) stand.go(q,{pace:RETURN,seconds:2.2,strip:fallMark.strip,sight:midst(fallMark.at,film.lane.yaw)});
+      return;
+    }
+    stand.go(film.from,{pace:RETURN,seconds:2.6,m:giant.at});stand.down(1.6);
+  }
   function replay(real) {
-    const dt=real*.62;
+    // What goes back is no slower than it was; only its fall is.
+    film.pace=film.wound?film.started?Math.max(.62,(film.pace ?? 1)-real*.8):1:.62;
+    const dt=real*film.pace;
     clock+=dt;
-    // It begins when the helicopter is all but there.
-    if (film.t>-1.2 || stand.left<.9 && !(stand.riding && !stand.left)) film.t+=dt;
+    // It begins when the helicopter is all but there, and it stands again.
+    if (film.t>-1.2 || giant.winding!=null && film.wound?film.t>-1.2:stand.left<.9 && !(stand.riding && !stand.left)) film.t+=dt;
     if (!film.started && film.t>-.5) {film.started=true;giant.topple(film.lane.yaw);sound.say('roar',{at:giant.at,gain:1,rate:.6});}
     const {at,lane:l}=fallMark,k=smooth(clamp(film.t/3.4,0,1)),s=Math.sin(l.yaw),c=Math.cos(l.yaw);
     giant.update(dt);lighten(dt);
     if (film.t>.3) crush();
-    shoot(film.started?dt:real,{x:at.x+s*30*k,y:at.y,z:at.z+c*30*k},{height:(30-21*k)/58,fill:.62+.12*k});
+    if (giant.airy) shoot(film.started?dt:real,giant.lead(LEAD),{height:.5,fill:giant.winding!=null?filled():.62+.12*k,above:crown(dt)});
+    else shoot(film.started?dt:real,{x:at.x+s*30*k,y:at.y,z:at.z+c*30*k},{height:(30-21*k)/58,fill:.62+.12*k});
     aboard_(real,dt);world1(dt);
     return {dt,progress:clamp((film.t+1.2)/8.4,0,1),done:film.t>7.2};
   }
 
   function clean() {
     shells.clear();hurled.clear();blows.reset();litter.keep(wrecking.gone);beacon.clear();lane.clear();birds.clear();prints.clear();effects.clear();
-    fuel.length=late.length=waits.length=0;slow=1;slowLeft=0;closing=null;films=[];shoved=crushed=false;pit=[];out=calls=0;boarded=false;fell=seekIn=0;under=[];laying=cloud=search=settle=headAt=afar=going=then_=smoulder=null;scars.length=0;reached=0;fallMark=null;film=null;held=sky=false;haste=1;shownDown=still_=skyFor=0;heli.warn(false);ended=0;hardest=stray=0;
+    fuel.length=late.length=waits.length=0;slow=1;slowLeft=0;closing=null;films=[];shoved=crushed=false;pit=[];out=calls=0;boarded=false;fell=seekIn=0;under=[];laying=cloud=search=settle=spare=headAt=afar=going=then_=smoulder=wound=null;scars.length=0;reached=0;fallMark=null;film=null;held=sky=false;haste=1;shownDown=still_=skyFor=0;heli.warn(false);ended=0;hardest=stray=0;
   }
   /** A round of its own, and the giant where it begins. */
   function arm(under,stay=false) {
     const first=[];
-    round=createRound({length:way.length,minutes,first,fit,emit:told});
+    round=createRound({length:way.length,minutes,first,fit,emit:told,patience:giant.airy?8:0});
     giant.begin(way,round,{under});first.push(...giant.opener);
     for (const id of ['chest','throat','kneeL','kneeR','back']) creature.setWeak(id,'armoured');
-    creature.hurt=0;creature.object.visible=!under;
+    creature.hurt=0;creature.object.visible=!under || Boolean(giant.airy);
     stand.reset({stay});
     if (under) stand.hold(giant.at);
   }
   const GLANCES=7;
   return {
-    destruct,effects,stand,giant,creature,wrecking,cars,shells,lane,birds,hurled,litter,emerge,boarding,
+    destruct,effects,stand,get giant() {return giant;},get creature() {return creature;},get foe() {return foe;},use,wrecking,cars,shells,lane,birds,hurled,litter,emerge,boarding,
     get round() {return round;},/** For the look tool: how the fall is seen, and whether it was flown on to see it better. */get rescue() {return fallMark && {settle:settle && {body:settle.body,face:settle.face,flown:settle.flown ?? false,best:settle.best?.score ?? null,took:settle.took ?? null},
-      under:fallMark && under.map(e=>{const {x:hx,z:hz}=fig().lies(fallMark.at,fallMark.lane.yaw)[0];return {id:e.id,h:Math.round(e.height),head:Math.round(ringGap(e.ring,hx,hz)),ready:e.fall?.ready ?? null,go:e.fall?.go ?? null,gone:wrecking.gone(e),wait:e.fall?Math.round(performance.now()-e.fall.at):null};}),falling:destruct.wreck.moving,waiting:wrecking.waiting};},get lanes() {return lanes;},get tossed() {return tossed();},/** Throws that wait for the green lamp. */get waits() {return waits.length;},get films() {return films;},get state() {return state;},get town() {return wrecking.town;},
+      flew:fallMark?.flew ?? null,spare:spare && {shown:spare.shown,best:spare.best?.score ?? null,flown:spare.flown,took:spare.took ?? null,way:spare.way ?? null},/** How much was seen yet of what was given back in the picture, if too much. */bare:fallMark?.bare ?? 0,/** What was. */veil:fallMark?.veil ?? [],/** What the place of the replay shows as it goes over, and as it lies. */film:fallMark?.film?.best && [fallMark.film.best.score,fallMark.film.best.over,fallMark.film.best.lying,fallMark.film.best.lost].map(v=>v===undefined?null:+v.toFixed(2)),under:fallMark && under.map(e=>{const {x:hx,z:hz}=fig().lies(fallMark.at,fallMark.lane.yaw)[0];return {id:e.id,h:Math.round(e.height),head:Math.round(ringGap(e.ring,hx,hz)),ready:e.fall?.ready ?? null,go:e.fall?.go ?? null,gone:wrecking.gone(e),wait:e.fall?Math.round(performance.now()-e.fall.at):null};}),falling:destruct.wreck.moving,waiting:wrecking.waiting};},get lanes() {return lanes;},get tossed() {return tossed();},/** Throws that wait for the green lamp. */get waits() {return waits.length;},get films() {return films;},get state() {return state;},get town() {return wrecking.town;},
     /** A new place: nothing of the last one is kept. */
     reset() {clean();emerge.clear();boarding.clear();roofs.clear();outline.set([]);outline.update(0,0);cars.restore();state='idle';town=null;round=null;creature.reset();creature.object.visible=false;},
     /** The long look at the town before the first round, in slices: where to stand, what is on the road. */
@@ -825,6 +1166,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
       way=chosen;pin=landmarkAt;
       wrecking.survey(way,pin,{gate:GATE});
       yield;
+      if (giant.survey) yield* giant.survey(way);
       yield* stand.survey(way);
       // The bays of every house it may touch, worked out now: made the first time a limb strikes one, they cost a big house tens of ms.
       for (const e of wrecking.town) {const b=destruct.build.buildingOf(e.c);if (b) {destruct.build.cellsOf(b);yield;}}
@@ -857,7 +1199,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     choose() {
       clean();arm(true);effects.particles.wash=null;
       state='choose';boarding.rest();
-      emerge.show({cracks:.4,lift:.035,heat:.3,day:day()},0);
+      if (!giant.airy) emerge.show({cracks:.4,lift:.035,heat:.3,day:day()},0);
     },
     /** PLAY. chosen: the minutes it takes to get there (round.js TIMES). */
     board(chosen=minutes) {if (state==='choose') {minutes=chosen;arm(true);boarding.start();state='board';}},
@@ -867,7 +1209,7 @@ export async function createFight({stage,arena,detail,quality,base,sound,calm,ro
     begin(chosen=minutes,still=false) {minutes=chosen;clean();arm(false);standing(still);state='ready';},
     /** Try Again and Watch the fall, in the same shot: it pulls up into the sky (leave), there the town is given back (cleared: nothing of it
      *  is in the picture), and once that stands it flies down to where it goes on. */
-    leave(to) {if (to==='replay' && !fallMark) return;then_=to;sky=false;skyFor=0;held=true;remains=null;if (state==='play' || state==='ready') Object.assign(seen.m,giant.at),seen.how={seek:false};state='away';waits.length=0;lane.hide();hurled.clear();shells.clear();heli.warn(false);},
+    leave(to) {if (to==='replay' && !fallMark) return;then_=to;sky=false;skyFor=0;held=true;remains=null;wound=to==='replay' && giant.airy?{t:0,more:.6,dust:null,flown:false}:null;if (wound) film=null;if (state==='play' || state==='ready') Object.assign(seen.m,giant.at),seen.how={seek:false};state='away';waits.length=0;lane.hide();hurled.clear();shells.clear();heli.warn(false);},
     get cleared() {return state==='away' && sky;},
     /** The same round from its beginning, while the look is in the sky. */
     anew() {clean();arm(false,true);standing(false,true);boarded=true;held=true;state='ready';},

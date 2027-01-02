@@ -1,5 +1,5 @@
 // The creature alone on a plain, under the game's own sky, sun, shadows and film curve. Not shipped: opened by `vite` and by shoot.mjs.
-//   /tools/creature/viewer.html?hour=15&slope=.1   drag to turn, wheel to come near, keys 1-9 for what it does
+//   /tools/creature/viewer.html?hour=15&slope=.1&kind=flyer   drag to turn, wheel to come near, keys 1-9 for what it does
 import * as THREE from 'three';
 import {TIERS} from '../../src/settings.js';
 import {createView} from '../../src/render/view.js';
@@ -7,6 +7,7 @@ import {createSky} from '../../src/render/sky.js';
 import {createSun} from '../../src/render/sun.js';
 import {setSeason,SUMMER} from '../../src/render/season.js';
 import {createCreature} from '../../src/sim/monster/creature/index.js';
+import {FLYER} from '../../src/sim/monster/flyer/kind.js';
 
 const q=new URLSearchParams(location.search),hour=+(q.get('hour') ?? 15),slope=+(q.get('slope') ?? 0),rough=+(q.get('rough') ?? 0),canvas=document.getElementById('scene');
 const quality=q.get('quality') ?? 'high',view=createView(canvas,{fov:50,quality},TIERS[quality]),{renderer,scene,camera}=view;
@@ -23,7 +24,7 @@ const tile=document.createElement('canvas');tile.width=tile.height=256;
 const map=new THREE.CanvasTexture(tile);map.colorSpace=THREE.SRGBColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;map.repeat.set(160,160);map.anisotropy=8;
 const ground=new THREE.Mesh(plane,new THREE.MeshStandardMaterial({map,roughness:.95}));
 ground.receiveShadow=true;scene.add(ground);
-const creature=await createCreature({scene,base:'/',quality,renderer:q.has('probe')?null:renderer});
+const creature=await createCreature({scene,base:'/',quality,kind:{flyer:FLYER}[q.get('kind')],renderer:q.has('probe')?null:renderer});
 creature.place(0,0,0);
 const steps=[],strikes=[],lands=[];
 creature.onStep=e=>steps.push({...e,t:time});creature.onStrike=e=>strikes.push({...e,t:time});creature.onLand=e=>lands.push({...e,t:time});
@@ -32,12 +33,12 @@ const want={x:0,z:0,yaw:0,ground:height,look:null},forward=new THREE.Vector3(),f
 const api=window.viewer={creature,want,view,scene,camera,renderer,sky,sun,steps,strikes,lands,height,light,THREE,
   get time() {return time;},
   /** Runs the clock in frames of 1/60 s; each(t) may steer. */
-  run(seconds,speed=0,spin=0,h=1/60) {for (let t=0;t<seconds-1e-6;t+=h) {want.yaw+=spin*h;want.x+=Math.sin(want.yaw)*speed*h;want.z+=Math.cos(want.yaw)*speed*h;creature.update(h,want);time+=h;}},
+  run(seconds,speed=0,spin=0,h=1/60,each=null) {for (let t=0;t<seconds-1e-6;t+=h) {each?.(want,h,time);want.yaw+=spin*h;want.x+=Math.sin(want.yaw)*speed*h;want.z+=Math.cos(want.yaw)*speed*h;creature.update(h,want);time+=h;}},
   bone(name) {creature.object.updateWorldMatrix(true,true);return creature.object.getObjectByName(name).getWorldPosition(new THREE.Vector3());},
   look(eye,to,fov=40) {camera.position.set(...eye);camera.lookAt(...to);camera.fov=fov;camera.updateProjectionMatrix();camera.updateMatrixWorld();},
   draw() {
     camera.getWorldDirection(forward);forward.y=0;forward.normalize();
-    focus.set(creature.at.x,creature.at.y+25,creature.at.z);
+    focus.set(creature.at.x,creature.at.y+25,creature.at.z);if (api.near) focus.copy(api.near);
     sun.update(focus,forward.set(0,0,0),true,false);
     sky.dome.position.copy(camera.position);
     view.render();

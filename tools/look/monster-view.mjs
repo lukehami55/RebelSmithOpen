@@ -1,7 +1,9 @@
 // How well the giant of Save the City is seen: whole rounds, stepped as fast as they go and never drawn, at one place.
-// node tools/look/monster-view.mjs --at 44.9772,-93.2654 [--name x] [--player usual|none|weak] [--from lat,lon] [--minutes n] [--seed 1] [--dist dir --nobuild] [--seconds 300]
+// node tools/look/monster-view.mjs --at 44.9772,-93.2654 [--name x] [--player usual|none|weak] [--from lat,lon] [--minutes n] [--seed 1] [--dist dir --nobuild] [--seconds 300] [--monster talon]
+// --rounds n: that many rounds after one another over the same town, a line each: what it does in one is partly chance.
 // Every quarter second of play: the share of its body (by size) that is in the picture with nothing before it, and whether its head is;
 // and "in": the share of it that is inside something that stands, more than a metre deep (deep: the worst moment; long: seconds on end over 3 %).
+// "up": how steeply the picture looks up, in degrees (half of the time, a tenth of it, the most); sky: the share of the time with nothing but sky about it.
 import {arg,flag,launch} from './lib.mjs';
 import {measure} from './view-measure.mjs';
 
@@ -12,6 +14,7 @@ page.on('crash',()=>{console.error(name,'the page has crashed (out of memory?)')
 const began=Date.now(),tell=text=>console.error(`${name} ${((Date.now()-began)/1000).toFixed(0)} s: ${text}`);
 page.on('console',m=>{if (m.text().startsWith('at ')) {heard=Date.now();if (/of play/.test(m.text()) && memory) memory.send('Runtime.getHeapUsage').then(u=>tell(`${m.text()}, ${Math.round(u.usedSize/1e6)} MB of script and ${Math.round((u.backingStorageSize ?? 0)/1e6)} MB of arrays`),()=>{});else tell(m.text());}else if (m.type()==='error') errors.push(m.text().slice(0,900));});
 try {
+  if (arg('monster','')) await page.addInitScript(id=>localStorage.setItem('rebelsmith.monster',JSON.stringify({monster:id})),arg('monster',''));
   await page.addInitScript(seed=>{
     // An error the page itself writes comes with where it came from, once each.
     const say=console.error,said=new Set();console.error=(...a)=>{const text=a.map(q=>q?.isBufferGeometry?`geometry ${q.name} ${q.type} ${Object.entries(q.attributes).map(([k,v])=>k+v.count).join(' ')} parent ${q.userData?.name ?? ''}`:String(q?.stack ?? q)).join(' ');if (said.has(text)) return;said.add(text);say(text+(new Error().stack ?? '').split('\n').slice(2,9).join(' < ').replace(/https?:\S+\/assets\//g,''));};
@@ -47,6 +50,16 @@ try {
     const every=Number(arg('watch',20))*1000,timer=setInterval(()=>{if (Date.now()-heard>every && stops<5) {stops++;heard=Date.now()-every+6000;dog.send('Debugger.pause').catch(()=>{});}},1500);timer.unref?.();
   }
   heard=Date.now();
+  const rounds=Number(arg('rounds',1));
+  for (let k=1;k<rounds;k++) {
+    console.log(JSON.stringify({name:`${name} ${k}`,...await page.evaluate(measure,{kind:arg('player','usual'),most:Number(arg('seconds',420))})}));
+    heard=Date.now();
+    // Try Again, as a player does it. The page's own loop goes on by itself meanwhile.
+    await page.waitForFunction(()=>window.monster.state==='finished',null,{timeout:60000,polling:200});
+    await page.evaluate(()=>[...document.querySelectorAll('button')].filter(b=>b.offsetParent && b.textContent.trim()==='Try again').at(-1).click());
+    await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:120000,polling:200});
+    tell(`round ${k+1}`);heard=Date.now();
+  }
   const out=await page.evaluate(measure,{kind:arg('player','usual'),most:Number(arg('seconds',420))});
   if (cdp) {const {profile}=await cdp.send('Profiler.stop'),{writeFile}=await import('node:fs/promises');await writeFile(arg('prof'),JSON.stringify(profile));}
   console.log(JSON.stringify({name,...out}));

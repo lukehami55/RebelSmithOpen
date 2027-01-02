@@ -1,30 +1,17 @@
-// The giant. The game says where it goes and what it does; here it is drawn, walks, strikes, bleeds embers and falls.
-// The model is made by tools/creature. Distances within are those of a creature 58 m tall; `height` scales all of it.
+// A monster. The game says where it goes and what it does; here it is drawn, walks, strikes, bleeds embers and falls.
+// The models are made by tools/creature. A kind (titan.js, ../flyer/kind.js) says what is its own: its file, its shape, its weak places, how it
+// moves. Distances within are the kind's; `height` scales all of it.
 import * as THREE from 'three';
 import {createAssets} from '../../../game/assets.js';
 import {prepare} from '../../../render/prepare.js';
 import {Rig,clamp,smooth} from './rig.js';
-import {createMotion} from './motion.js';
-import {DRY,SCARS,WEAK,createCreatureMaterial,tickMaterial} from './material.js';
+import {DRY,SCARS,createCreatureMaterial,tickMaterial} from './material.js';
+import {createSkinMaterial} from './skin.js';
+import {TITAN} from './titan.js';
 import {createGrain} from './grain.js';
 import {createRocks} from './rocks.js';
 
-export const REACH=27,STRIDE=13;
-const TALL=58,LIT=.62; // how hot a wound stays
-// What a shot can meet: name, bone and place at either end, radius.
-const BODY=[
-  ['head','head',0,49.3,14.3,'head',0,47.7,22.9,3.95],['neck','neck1',0,44.2,3.8,'head',0,48.1,12.7,5.9],['chest','chest',0,42.8,.6,'chest',0,36.6,1.8,9.9],
-  ['belly','spine2',0,34,-.2,'spine1',0,28,-.4,9.3],['hips','hips',4.2,23.2,-3,'hips',-4.2,23.2,-3,7.8],
-  ...[['L',1],['R',-1]].flatMap(([m,s])=>[['arm'+m,'arm'+m,s*11.4,40.6,3.5,'arm'+m,s*16.6,31.9,1.6,3.8],['arm'+m,'fore'+m,s*17.1,31,1.8,'hand'+m,s*20.8,18.6,7.8,3],
-    ['thigh'+m,'thigh'+m,s*7.1,21.6,-2.2,'thigh'+m,s*9.2,13.6,2,4.9],['shin'+m,'shin'+m,s*9.3,12.2,2.2,'foot'+m,s*9.3,2.4,0,3.5]]),
-  ...[[0,21.8,-8,6.3],[0,18.6,-13,5.4],[0,15,-17.8,4.6],[0,11.6,-22.6,3.9],[0,8.6,-27.6,3.2],[0,6.2,-32.8,2.6],[0,4.4,-38.2,2.1],[0,3.2,-43.6,1.6],[0,1.8,-53.6,1]].slice(0,-1).map((a,k,l)=>{
-    const b=[[0,18.6,-13],[0,15,-17.8],[0,11.6,-22.6],[0,8.6,-27.6],[0,6.2,-32.8],[0,4.4,-38.2],[0,3.2,-43.6],[0,1.8,-53.6]][k];
-    return ['tail'+k,'tail'+k,a[0],a[1],a[2],'tail'+k,...b,a[3]];
-  }),
-];
-const COVER={chest:['coverChestL','coverChestR'],throat:['coverThroatL','coverThroatR'],kneeL:['coverKneeL'],kneeR:['coverKneeR'],back:['coverBackL','coverBackR']};
-// How each plate swings aside when its place opens: degrees about up, across and ahead, and how far it lifts.
-const SWING={coverChestL:[0,46,0,0,.2,.9],coverThroatL:[14,40,0,0,0,.4],coverKneeL:[-64,0,0,0,.6,1.1],coverBackL:[0,-44,0,.2,.2,-.8]};
+const LIT=.62; // how hot a wound stays
 
 /** The pictures' format depends on the card; without the game's own renderer a moment's context answers. */
 function probe() {
@@ -33,15 +20,15 @@ function probe() {
   return {extensions:{has:name=>has.has(name)}};
 }
 
-export async function createCreature({scene,base='',quality='high',height=TALL,renderer=null}) {
-  const assets=createAssets(renderer ?? probe(),{base:base+'assets/game/'}),gltf=await assets.load('creature.glb');
+export async function createCreature({scene,base='',quality='high',kind=TITAN,height=kind.tall,renderer=null}) {
+  const assets=createAssets(renderer ?? probe(),{base:base+'assets/game/'}),gltf=await assets.load(kind.file);
   assets.dispose();
   if (!gltf) throw new Error('the creature did not load');
-  const object=new THREE.Group(),K=height/TALL;
+  const object=new THREE.Group(),K=height/kind.tall,{body:BODY,weak:WEAK,cover:COVER,swing:SWING}=kind;
   object.name='creature';object.visible=false;object.scale.setScalar(K);
   const levels=[0,1,2].map(k=>gltf.scene.getObjectByName('level'+k)),lump=gltf.scene.getObjectByName('rock'),source=levels[0].material;
   for (const t of [source.map,source.normalMap,source.roughnessMap]) if (t) t.anisotropy=quality==='low'?2:8;
-  const grain=createGrain(quality==='low'?2:8),material=createCreatureMaterial(source,{grain}),loose=createCreatureMaterial(source,{still:true,grain}),look=material.userData.uniforms;
+  const grain=createGrain(quality==='low'?2:8),material=createCreatureMaterial(source,{grain,kind}),loose=createCreatureMaterial(source,{still:true,grain,kind}),look=material.userData.uniforms;
   const skeleton=levels[0].skeleton,bones=skeleton.bones,root=bones.find(b=>b.name==='root');
   root.updateWorldMatrix(true,true);
   const p=new THREE.Vector3(),rig=new Rig(bones.map(b=>({name:b.name,parent:b.parent?.isBone?b.parent.name:null,at:b.getWorldPosition(p).toArray()})));
@@ -57,13 +44,22 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
   body.removeFromParent();body.position.set(0,0,0);
   body.boundingSphere=body.geometry.boundingSphere=sphere;
   object.add(body);
+  // Skin that daylight comes through is a sheet of its own, seen from both sides.
+  const skin=gltf.scene.getObjectByName('skin') ?? null,film=skin && createSkinMaterial(source,{grain,look});
+  if (skin) {
+    skin.material=film;skin.skeleton=skeleton;
+    Object.assign(skin,{castShadow:true,receiveShadow:true,name:'creature.skin'});
+    skin.removeFromParent();skin.position.set(0,0,0);
+    skin.boundingSphere=skin.geometry.boundingSphere=sphere;
+    object.add(skin);
+  }
   const rocks=createRocks(lump.geometry,loose);
   source.dispose();
   scene.add(object,rocks.mesh);
 
   const api={
-    object,height,reach:REACH*K,stride:STRIDE*K,/** [left,right] 0..1: how far it draws an arm in before its chest, for want of room. */tight:[0,0],at:{x:0,y:0,z:0,yaw:0},hurt:0,fill:0,sea:DRY,/** Metres it still stands under the ground it comes out of. */sink:0,mouth:{x:0,y:0,z:0,dx:0,dy:0,dz:1},
-    onStep:null,onStrike:null,onLand:null,
+    object,height,reach:kind.reach*K,stride:kind.stride*K,/** [left,right] 0..1: how far it draws an arm in before its chest, for want of room. */tight:[0,0],at:{x:0,y:0,z:0,yaw:0},hurt:0,fill:0,sea:DRY,/** Metres it still stands under the ground it comes out of. */sink:0,mouth:{x:0,y:0,z:0,dx:0,dy:0,dz:1},
+    onStep:null,onStrike:null,onLand:null,/** A wing comes down. */onBeat:null,
     place(x,z,yaw) {
       rocks.clear();
       motion.place(x/K,z/K,yaw,ground);
@@ -71,18 +67,18 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
       object.visible=true;
       after(1/60);
     },
-    update(dt,{x,z,yaw,ground:under,look:watched=null}) {
+    update(dt,{x,z,yaw,ground:under,look:watched=null,...more}) {
       if (under) floor=under;
       if (!(dt>0)) return;
       // long frames are walked through in short ones
       const n=Math.max(1,Math.ceil(Math.min(dt,.25)/.034)),h=Math.min(dt,.25)/n;
-      const want={x:x/K,z:z/K,yaw,look:watched && {x:watched.x/K,y:watched.y/K,z:watched.z/K}};
+      const want={...more,x:x/K,z:z/K,yaw,look:watched && {x:watched.x/K,y:watched.y/K,z:watched.z/K}};
       motion.hurt=clamp(api.hurt,0,1);motion.tight=api.tight;
       for (let i=1;i<=n;i++) {
         const t=i/n;
-        motion.update(h,n===1?want:{...want,x:last.x+(want.x-last.x)*t,z:last.z+(want.z-last.z)*t});
+        motion.update(h,n===1?want:{...want,x:last.x+(want.x-last.x)*t,z:last.z+(want.z-last.z)*t,...(want.y===undefined?null:{y:last.y+(want.y-last.y)*t})});
       }
-      last.x=want.x;last.z=want.z;
+      last.x=want.x;last.y=want.y;last.z=want.z;
       motion.origin.y-=api.sink/K; // worked out anew from the ground every time
       after(dt);
     },
@@ -95,6 +91,8 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
     stop() {motion.stop();},
     get action() {return motion.action;},
     get progress() {return motion.progress;},
+    /** What else its kind of motion tells (../flyer/motion.js). */
+    get motion() {return motion;},
     /** Only while fire leaves its mouth. */
     get firing() {return motion.stream>.4;},
     volumes() {
@@ -154,16 +152,17 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
     dispose() {
       scene.remove(object,rocks.mesh);
       for (const t of [material.map,material.normalMap,material.roughnessMap,material.aoMap]) t?.dispose();
-      material.dispose();loose.dispose();grain.dispose();
+      material.dispose();loose.dispose();film?.dispose();skin?.geometry.dispose();grain.dispose();
       body.geometry.dispose();lump.geometry.dispose();rocks.mesh.dispose();skeleton.dispose();
     },
   };
   const wounds=[];
   let floor=()=>0,scar=0,time=0,ember=.3,far=0;
   const last={x:0,z:0},ground=(x,z)=>{const y=floor(x*K,z*K);return (Number.isFinite(y)?y:api.at.y)/K;};
-  const motion=createMotion(rig,{
+  const motion=kind.motion(rig,{
     step:e=>api.onStep?.({side:e.side,x:e.x*K,y:e.y*K,z:e.z*K,force:e.force}),
     strike:e=>api.onStrike?.({...e,x:e.x*K,y:e.y*K,z:e.z*K,r:e.r*K}),
+    beat:e=>api.onBeat?.(e),
     land:e=>api.onLand?.({x:e.x*K,z:e.z*K,yaw:e.yaw,length:e.length*K,width:e.width*K}),
   });
   const capsules=BODY.map(b=>({part:b[0],ax:0,ay:0,az:0,bx:0,by:0,bz:0,r:b[9]*K}));
@@ -211,15 +210,15 @@ export async function createCreature({scene,base='',quality='high',height=TALL,r
     tickMaterial(look,time,ember,stream<0?-stream*.8:stream*1.2);
     tickMaterial(loose.userData.uniforms,time,.5,0);
     rocks.update(dt,(x,z)=>ground(x/K,z/K)*K);
-    rig.carry(p,'head',0,46,23.4);
+    rig.carry(p,'head',...kind.mouth.at);
     Object.assign(api.mouth,{x:(p.x+o.x)*K,y:(p.y+o.y)*K,z:(p.z+o.z)*K});
-    rig.way(p,'head',0,-.16,1).normalize();
+    rig.way(p,'head',...kind.mouth.way).normalize();
     Object.assign(api.mouth,{dx:p.x,dy:p.y,dz:p.z});
     // the bones
     object.position.copy(o).multiplyScalar(K);
     bones.forEach((b,i)=>{b.position.copy(rig.offset[i]).add(rig.shift[i]);b.quaternion.copy(rig.local[i]);b.scale.copy(rig.scale[i]);});
-    sphere.center.copy(rig.p[rig.index.spine1]).add(rig.p[rig.index.tail3]).multiplyScalar(.5);
-    sphere.radius=50;
+    sphere.center.copy(rig.p[rig.index[kind.about[0]]]).add(rig.p[rig.index[kind.about[1]]]).multiplyScalar(.5);
+    sphere.radius=kind.about[2];
     level();
   }
   /** Coarser triangles only where the difference is under half a pixel, or lost in a shadow map's texels. */

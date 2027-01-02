@@ -1,11 +1,12 @@
 // node tools/creature/pack.mjs <build.py's out folder> [colour quality] [normal quality] [surface quality] [colour's size]
-// Thins the mesh for distance, compresses geometry (meshopt) and pictures (Basis, KTX2) and writes public/assets/game/creature.glb.
+// Thins the mesh for distance, compresses geometry (meshopt) and pictures (Basis, KTX2) and writes public/assets/game/creature.glb,
+// or with CREATURE=flyer, as for build.py, flyer.glb.
 // The encoders are not the repository's: they stand in CREATURE_ENV/ktx (npm i meshoptimizer ktx2-encoder@0.5.1, in ktx/old; later versions refuse 4096 x 4096).
 import {readFile,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
-const [dir,cq='190',nq='225',sq='150',cs='3072']=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? fileURLToPath(new URL('.venv',import.meta.url));
+const NAME=process.env.CREATURE || 'creature',[dir,cq='190',nq='225',sq='150',cs='3072']=process.argv.slice(2),ENV=process.env.CREATURE_ENV ?? fileURLToPath(new URL('.venv',import.meta.url));
 const use=name=>import(pathToFileURL(`${ENV}/ktx/old/node_modules/${name}`).href);
 const {MeshoptEncoder,MeshoptSimplifier}=await use('meshoptimizer/index.js'),{encodeToKTX2}=await use('ktx2-encoder/dist/node/index.js');
 await MeshoptEncoder.ready;await MeshoptSimplifier.ready;
@@ -53,9 +54,10 @@ function attributes(order) {
 }
 const indices=a=>accessor({bufferView:packed(bytesOf(Uint32Array.from(a)),a.length,4,'TRIANGLES'),componentType:5125,count:a.length,type:'SCALAR'});
 
-// One set of vertices; a level of detail is another list of triangles over them. What breaks off is a mesh of its own.
-const body=[],rock=[];
-for (let t=0;t<m;t++) (K[I[t*3]]===9?rock:body).push(I[t*3],I[t*3+1],I[t*3+2]);
+// One set of vertices; a level of detail is another list of triangles over them. What breaks off is a mesh of its own,
+// and so is skin that light comes through (kind 10).
+const body=[],rock=[],thin=[];
+for (let t=0;t<m;t++) (K[I[t*3]]===9?rock:K[I[t*3]]===10?thin:body).push(I[t*3],I[t*3+1],I[t*3+2]);
 const feel=new Float32Array(n*5);
 for (let i=0;i<n;i++) feel.set([N[i*3],N[i*3+1],N[i*3+2],UV[i*2]*4,UV[i*2+1]*4],i*5);
 const full=Uint32Array.from(body),levels=[full];
@@ -104,6 +106,7 @@ const mesh=(name,attributes,list,skin)=>{
   gltf.scenes[0].nodes.push(gltf.nodes.push({name,mesh:gltf.meshes.length-1,...(skin?{skin:0}:{})})-1);
 };
 main.lists.forEach((l,k)=>mesh('level'+k,shared,l,true));
+if (thin.length) {const s=compact([thin]);mesh('skin',attributes(s.order),s.lists[0],true);}
 const lump=compact([rock]),{POSITION,NORMAL,TEXCOORD_0}=attributes(lump.order);
 mesh('rock',{POSITION,NORMAL,TEXCOORD_0},lump.lists[0],false);
 
@@ -113,6 +116,6 @@ let json=Buffer.from(JSON.stringify(gltf));
 json=Buffer.concat([json,Buffer.alloc((4-json.length%4)%4,0x20)]);
 const word=(...v)=>{const b=Buffer.alloc(v.length*4);v.forEach((x,i)=>b.writeUInt32LE(x,i*4));return b;};
 const file=Buffer.concat([word(0x46546C67,2,28+json.length+bin.length,json.length,0x4E4F534A),json,word(bin.length,0x004E4942),bin]);
-await writeFile(new URL('../../public/assets/game/creature.glb',import.meta.url),file);
-console.log('creature.glb',(file.length/1e6).toFixed(2),'MB,',main.order.length,'vertices,',full.length/3,'triangles');
+await writeFile(new URL('../../public/assets/game/'+NAME+'.glb',import.meta.url),file);
+console.log(NAME+'.glb',(file.length/1e6).toFixed(2),'MB,',main.order.length,'vertices,',full.length/3,'triangles');
 process.exit(0);
