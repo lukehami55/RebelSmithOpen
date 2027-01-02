@@ -12,7 +12,8 @@ const middle=ys=>ys.sort((a,b)=>a-b)[ys.length>>1],mean=(l,f)=>l.reduce((t,q)=>t
 const known=new WeakMap();
 /**
  * The deck roof the surveyed heights of a building show: {wide, slope, rise, top: of the level middle, over the sea}, or null. By how far each cell lies in
- * from the walls: level in the middle, falling on every side, and nearer to one slope than to a level roof or to a penthouse, which steps.
+ * from the walls: level in the middle, falling on every side, and nearer to one slope than to a level roof or to a penthouse, which steps. well: how far the
+ * middle lies sunk behind the slopes' upper edge (top is that edge), where it does.
  */
 export function deckSeen(p) {
   const {obs,b,reg}=p,c=obs?.good && obs.cells;
@@ -64,9 +65,46 @@ export function deckSeen(p) {
       if (own.length>3 && middle(own)<Math.min(.6,best.rise*.25)) return null;
     }
     return best;
-  },out=find();
+  },out=find() ?? sunk(p);
   known.set(c,out);
   return out;
+}
+
+/**
+ * Slopes up to an edge and a level middle sunk behind it, as halls hide their machines. Read on each side by itself, from the wall inwards: the roof rises to
+ * its edge, then drops to the level all sides share. Three sides have to say so; of a parapet none does, as nothing rises to it.
+ */
+function sunk({obs,b,reg}) {
+  const c=obs.cells,rings=[b.outer,...(b.holes ?? [])].map(r=>[...r,r[0]]),bin=Math.max(1.5,c.step),cells=[],sides=[[],[],[],[]];
+  for (let n=0;n<c.y.length;n++) {
+    const x=c.x0+(n%c.cols+.5)*c.step,z=c.z0+(Math.floor(n/c.cols)+.5)*c.step,y=c.y[n];
+    if (!(y-obs.ground>2) || !inside(x,z,b.outer) || rings.some((r,i)=>i && inside(x,z,r))) continue;
+    const to=rings.map(r=>nearestOnLine(x,z,r)).sort((p,q)=>p.d-q.d)[0],[u,v]=reg.frame.localDir(to.x-x,to.z-z),side=Math.abs(u)>Math.abs(v)?u>0?0:2:v>0?1:3;
+    cells.push({d:to.d,y,side});(sides[side][Math.floor(to.d/bin)]??=[]).push(y);
+  }
+  const deep=cells.filter(q=>q.d>bin*2);
+  if (cells.length<80 || deep.length<30) return null;
+  const inner=cells.slice().sort((p,q)=>q.d-p.d).slice(0,Math.ceil(cells.length*.3)),low=middle(inner.map(q=>q.y)),found=[];
+  if (inner.filter(q=>Math.abs(q.y-low)<.7).length<inner.length*.7) return null;
+  for (const [side,rows] of sides.entries()) {
+    const most=Math.max(0,...Array.from(rows,q=>q?.length ?? 0)),ys=[];
+    for (const q of rows) {if (!q || q.length<Math.max(3,most*.15)) break;ys.push(middle(q));}
+    // As far in as it rises.
+    let k=0;
+    while (k+1<ys.length && ys[k+1]>ys[k]+.25) k++;
+    const after=ys.slice(k+1,k+3);
+    if (k && ys[k]-low>.7 && ys[k]-ys[0]>1 && after.length && Math.min(...after)<ys[k]-.7 && Math.abs(Math.min(...after)-low)<.8) found.push({side,k,top:ys[k],slope:(ys[k]-ys[0])/(k*bin)});
+  }
+  if (found.length<3 || found.filter(q=>q.k>1).length<2) return null;
+  const of=f=>middle(found.map(f)),slope=of(q=>q.slope),at=of(q=>q.k),told=cells.filter(q=>q.d>.8 && found.some(f=>f.side===q.side)),flat=mean(told,q=>q.y-low);
+  let best=null;
+  for (const more of [.2,.4,.6,.8,1]) {
+    const wide=(at+more)*bin,foot=cells.filter(q=>q.d<wide && q.d>.8);
+    if (foot.length<20 || cells.filter(q=>q.d>wide+.5 && Math.abs(q.y-low)<.9).length<cells.length*.15) continue;
+    const top=middle(foot.map(q=>q.y+(wide-q.d)*slope)),miss=mean(told,q=>q.y-(q.d<wide?top-(wide-q.d)*slope:low));
+    if (top-low>.7 && miss<flat*.8 && (!best || miss<best.miss)) best={miss,wide,slope,rise:slope*wide,top,well:top-low};
+  }
+  return best && slope>.2 && slope<1.8 && best.rise<9?best:null;
 }
 
 const laid=new WeakMap();
@@ -86,7 +124,8 @@ export function deckLaid(p,tile) {
   }
   // Within half a metre of the edge between them nothing is read.
   const reader=zoneReader(im,at),widths=[.6,.8,1,1.2,1.4].map(f=>seen.wide*f),need=[0,0,0,0,Math.max(8,at.length*.1)];
-  const deck=bestShift(reader,widths.map(w=>[q=>Math.abs(q[2]-w)<.4?-1:q[2]>w?4:q[3],need])),hip=bestShift(reader,[[q=>q[3]]]);
+  // The higher the roof, the farther it leans.
+  const far=Math.max(6,Math.min(10,(seen.top-p.obs.ground)*.4)),deck=bestShift(reader,widths.map(w=>[q=>Math.abs(q[2]-w)<.4?-1:q[2]>w?4:q[3],need]),far),hip=bestShift(reader,[[q=>q[3]]],far);
   const out=deck && hip?{dx:deck.dx,dz:deck.dz,wide:widths[deck.way],sure:deck.off<hip.off*.8 && hip.off-deck.off>5}:null;
   laid.set(c,{im,out});
   return out;
@@ -109,7 +148,7 @@ export function deckShown(p,tile) {
  * The pieces of a roof as one deck roof: every piece falls where it is free and runs in under the next one where it is not, as far as the level middle, or to the far
  * side of a narrow one and falls with that. eave: over the floor.
  */
-export function decked(solids,{wide,slope,rise},eave) {
+export function decked(solids,{wide,slope,rise,well=0},eave) {
   const roofs=solids.filter(s=>s.walls && !s.decor),on=(s,a,b)=>roofs.some(o=>o!==s && within(o,a*s.cos-b*s.sin,a*s.sin+b*s.cos));
   return roofs.map(s=>{
     const r=s.rect,rect=r.slice(),falls=[0,1,2,3].map(side=>{
@@ -123,9 +162,12 @@ export function decked(solids,{wide,slope,rise},eave) {
       rect[up?k+2:k]+=(up?1:-1)*(through?far:a);
       return !through;
     });
-    return solid({...s,rect,inset:undefined,type:'deck',falls,wide,deck:rise,slope,eave,axis:rect[2]-rect[0]>=rect[3]-rect[1]?'u':'v',hip:undefined,hipped:false,rise:null,buried:undefined,joins:undefined});
+    return solid({...s,rect,inset:undefined,type:'deck',falls,wide,deck:rise,well,slope,eave,axis:rect[2]-rect[0]>=rect[3]-rect[1]?'u':'v',hip:undefined,hipped:false,rise:null,buried:undefined,joins:undefined});
   });
 }
+
+/** How high a roof of these lies at (u, v): a sunk middle lies lower than the slopes reach. */
+export const deckAt=(s,u,v)=>{const y=heightAt(s,u,v);return s.well && y>s.eave+s.deck-.02?y-s.well:y;};
 
 /** The level middle: a membrane as the photograph has it (p.deckTone), or a pale one, behind a low rim, with what stands on such roofs. */
 export function emitDeck(sink,p,floor,solids) {
@@ -142,18 +184,18 @@ export function emitDeck(sink,p,floor,solids) {
     on=on?union(on,q):q;
   }
   if (!on) return;
-  const y=decks[0].eave+decks[0].deck;
-  for (const s of solids) if (s.type!=='deck' && s.walls && !s.decor && heightAt(s,...mid(s))>y+.3) on=subtract(on,offset(polygonRegion([{outer:s.poly,holes:[]}]),.1,{round:false}));
+  const edge=decks[0].eave+decks[0].deck,well=decks[0].well ?? 0,y=edge-well;
+  for (const s of solids) if (s.type!=='deck' && s.walls && !s.decor && heightAt(s,...mid(s))>edge+.3) on=subtract(on,offset(polygonRegion([{outer:s.poly,holes:[]}]),.1,{round:false}));
   const f=p.reg.frame,world=r=>fromRing(r).map(q=>f.world(...q)),tone=p.deckTone ?? [.66,.65,.62],rim=scale(p.style.roof,.9);
   for (const q of toPolygons(on)) {
     const ring=world(q.outer),holes=q.holes.map(world);
-    levelTop(sink,p,ring,holes,floor+y,tone,rim,FINISH.metal);
+    levelTop(sink,p,ring,holes,floor+y,tone,rim,FINISH.metal,well);
     rooftopUnits(sink,p,ring,floor+y,rng((p.seed^0x2d3c)>>>0),{per:330,max:6,size:.8,holes});
   }
 }
-/** One level roof behind a low rim. */
-export function levelTop(sink,p,ring,holes,y,tone,rim,finish) {
+/** One level roof behind a low rim, or sunk by `well` behind the edge of slopes. */
+export function levelTop(sink,p,ring,holes,y,tone,rim,finish,well=0) {
   cap(sink.buf('bldgRoof'),ring,holes,y,tone,[ROOF.membrane*256+p.seed],true,p.reg.frame);
-  for (const r of [ring,...holes]) for (const e of ringEdges(r)) box(sink.buf('bldgTrim'),e.F,-.1,e.len+.1,y-.15,y+.32,-.14,.14,rim,[finish,0],'d');
+  for (const r of [ring,...holes]) for (const e of ringEdges(r)) box(sink.buf('bldgTrim'),e.F,-.1,e.len+.1,y-.15,y+well+(well?.12:.32),-.14,.14,rim,[finish,0],'d');
 }
 const mid=s=>{const a=(s.rect[0]+s.rect[2])/2,b=(s.rect[1]+s.rect[3])/2;return [a*s.cos-b*s.sin,a*s.sin+b*s.cos];};

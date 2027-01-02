@@ -29,6 +29,21 @@ test('a roof that falls on every side from a level middle is a deck roof, and on
   for (const [what,met] of Object.entries(other)) assert.equal(deckSeen(hall(met)),null,what);
 });
 
+test('a level middle sunk behind the edge of its slopes is a deck roof too, one behind a parapet is not',()=>{
+  const sunk=(d,u=0)=>d<5?10+d*.8:12,p=hall(sunk),q=deckSeen(p);
+  assert.ok(q && Math.abs(q.top-114)<.6 && Math.abs(q.well-2)<.6 && Math.abs(q.wide-5)<.9,JSON.stringify(q));
+  assert.equal(deckHall(p),true);
+  const at=hallRoof(p).at;
+  for (const [u,v,y] of [[0,0,12],[0,6.5,12.8],[17.5,0,12],[0,8.5,11.2]]) assert.ok(Math.abs(at(u,v)-y)<.8,`${u} ${v} ${at(u,v)}`);
+  // One side may be open: another building stands there, or the level runs out to the wall.
+  assert.ok(deckSeen(hall((d,u)=>u>14?12:sunk(d)))?.well>1);
+  const other={'a parapet':d=>d<2?14:12,'a parapet in the outline by two metres':d=>d<2?4:d<4?14:12,'two open sides':(d,u)=>Math.abs(u)>14?12:sunk(d),'a court roofed low':d=>d<5?14:10,'a terrace':d=>d<5?10:13};
+  for (const [what,met] of Object.entries(other)) assert.ok(!(deckSeen(hall(met))?.well),what);
+  const ys=[],buf=()=>({vertex(x,y){ys.push(y);this.count++;},tri(){},count:0}),sink={buf,near:buf,instance(){}};
+  emitDeck(sink,p,100,measuredPitch(p,100).solids);
+  assert.ok(Math.min(...ys)>111 && Math.max(...ys)<117,`${Math.min(...ys)} ${Math.max(...ys)}`);
+});
+
 test('a hall with a deck roof is pitched though most of it lies level, and only a hall is',()=>{
   const p=hall(slopes),roof=measuredPitch(p,100.1);
   assert.equal(deckHall(p),true);

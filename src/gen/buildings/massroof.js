@@ -5,7 +5,7 @@ import {solid,ridgeOf,mappedForm,mappedProfile,heightAt,sideNormal,within} from 
 import {roofSamples} from './read.js';
 import {fitRoofs} from './rooffit.js';
 import {closeEnds} from './roofends.js';
-import {deckSeen,decked,emitDeck} from './deckroof.js';
+import {deckAt,deckSeen,decked,emitDeck} from './deckroof.js';
 import {rng} from '../../core/rng.js';
 import {inside,area,clip} from './poly.js';
 import {wallFaces} from './faces.js';
@@ -167,11 +167,13 @@ export function deckHall(p) {
     decks.set(obs.cells,false);
     const floor=obs.ground+.1,o={over:.5,least:2.9},deck=deckRoof(p,floor,o),seen=cellsOver(p,floor,2.9),far=({solids,eave})=>{
       const roofs=solids.filter(s=>s.walls && !s.decor);
-      return off(seen,([u,v])=>Math.max(eave,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v))));
+      return off(seen,([u,v])=>Math.max(eave,...roofs.filter(s=>within(s,u,v)).map(s=>deckAt(s,u,v))));
     };
     if (deck) {
       const now=far(deck),mid=middle(seen.map(q=>q[2])),slopes=!obs.flat && obs.pitch>=9 && sloped(p,floor,o);
-      decks.set(obs.cells,now<off(seen,()=>mid)*.85 && !(slopes && far(slopes)<now*1.15));
+      // A level roof passes for a middle that lies sunk: what tells it is the slopes about it, side by side (deckSeen).
+      const {well}=deckSeen(p),near=now<off(seen,()=>mid)*(well?1.15:.85);
+      decks.set(obs.cells,near && !(slopes && far(slopes)<now*(well?1:1.15)));
     }
   }
   return decks.get(obs.cells);
@@ -202,7 +204,7 @@ export function hallRoof(p) {
   if (!p.obs?.good) return pitchRefused(p)?null:{loose:false};
   const pitch=measuredPitch(p,p.obs.ground+.1);
   if (!pitch) return null;
-  const roofs=pitch.solids.filter(s=>s.walls && !s.decor),at=(u,v)=>.1+Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v)));
+  const roofs=pitch.solids.filter(s=>s.walls && !s.decor),at=(u,v)=>.1+Math.max(pitch.eave,...roofs.filter(s=>within(s,u,v)).map(s=>deckAt(s,u,v)));
   // How far it lies from what the survey met, and how far one level roof at the middle height would: slopes that tell little of a hall of many parts.
   const seen=p.campus?.age && p.obs.cells?cellsOver(p,p.obs.ground):[],mid=seen.length>39 && middle(seen.map(q=>q[2])),far=mid?off(seen,([u,v])=>at(u,v)):0;
   return {loose:Boolean(pitch.solids.loose) || farUnder(p) && !deckHall(p),at,poor:far>1.2,lid:far>1.2 && off(seen,()=>mid)<far-.3};

@@ -851,7 +851,7 @@ function capped(r,tile) {
   const beside=[...bare.cells.y].filter((h,n)=>h-obs.ground>2 && !caps.some(c=>c.whole) && inside(bare.cells.x0+(n%bare.cells.cols+.5)*bare.cells.step,bare.cells.z0+(Math.floor(n/bare.cells.cols)+.5)*bare.cells.step,b.outer)).sort((a,b)=>a-b),about=cap.base ?? (obs.good && beside.length>9?beside[beside.length>>1]-obs.ground:r.f.height-.55);
   const flat=rest.parts && !(rest.parts.solids.length===1 && rest.parts.solids[0].shape==='flat')?rest.parts.solids:!pitched && !cap.whole && massParts(b,reg,rest.obs,inside,STOREY)?.solids || oneMass(b,reg,rest.obs,Math.max(3,about+.55)).solids;
   for (const [q,solids] of [[rest,flat],[plain,plain.parts?.solids]]) for (const own of twin?[caps,[cap]]:[caps]) {const set=own.reduce((l,c)=>l && setCap(l,c,b.outer,holes),solids),parts=set && massesOf(set,frame.angle,obs.ground);if (parts) ways.push({q:{...q,parts},miss:off(over(parts))});}
-  const best=ways.sort((a,b)=>a.miss-b.miss).find(w=>w.dome || !sloped || cap.whole);
+  const best=ways.sort((a,b)=>a.miss-b.miss).find(w=>w.dome || !sloped || cap.whole || !pitched && full && Math.PI*cap.r**2>b.area*.5);
   if (!best || best.miss>off(own(plain))) {delete r.cap;return keep(plain);}
   keep(best.q);
   if (best.dome) {r.obs=rest.obs;r.dome={...cap,twin,seat:seat || null};}
