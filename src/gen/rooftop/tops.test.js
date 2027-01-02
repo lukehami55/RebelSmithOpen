@@ -122,6 +122,7 @@ test('a roof on posts stands where the survey saw its deck; without one, over a 
   assert.ok(Math.abs(coverHeight(p({}),100.2)-7.28)<.01);
   assert.equal(coverHeight(p({levels:[{y:7.8,area:90}]}),100.2),3.1);
   assert.ok(Math.abs(coverHeight(p({levels:[]},{f:{area:218,seen:{mid:9.5}}}),100.2)-8.48)<.01,'a sloped or stepped one at the middle of what was seen');
+  assert.equal(coverHeight(p({levels:[]},{f:{area:218,seen:{mid:14.5}}}),100.2),3.1,'no table on stilts');
   assert.equal(coverHeight(p({good:false}),100.2),3.1);
   assert.equal(coverHeight(p({levels:[{y:1.9,area:210}]}),100.2),3.1,'a car park is not a roof');
   assert.ok(coverHeight(p({},{fuel:true}),100.2)<=5);
