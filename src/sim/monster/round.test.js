@@ -88,6 +88,27 @@ test('its temper holds a blow: never past two at once, and the last blow is its 
   assert.equal(round.hit({part:'head'}).kind,'last');
   assert.equal(round.state,'topple');
 });
+test('a throw it must wait for: it staggers round to where it may fall, to nowhere else, and waits there for the shell',()=>{
+  const lanes=[],round=createRound({length:700,emit:(type,e)=>{if (type==='lane') lanes.push(e.index);}});
+  round.start();
+  while (round.state==='walk') {round.update(.5);round.hit({part:'belly',power:1.3});}
+  round.sway(3,1);
+  const throws=round.throws;
+  round.thrown(true);round.ask(0,.6);round.ask(2,0); // the first one asks
+  assert.equal(round.throws,throws+1);assert.equal(round.held,0,'nothing is in the air yet');
+  for (let t=0;t<.5;t+=.1) round.update(.1);
+  assert.deepEqual(lanes,[]);
+  round.update(.2);
+  assert.deepEqual(lanes,[0]);
+  round.hold();
+  for (let t=0;t<20;t+=.1) round.update(.1);
+  assert.deepEqual(lanes,[0]);
+  round.missed();
+  for (let t=0;t<9;t+=.1) round.update(.1);
+  assert.deepEqual(lanes.slice(0,2),[0,1],'and goes on swaying if that shell is lost after all');
+  round.hit({part:'head'});
+  assert.equal(round.state,'topple');
+});
 test('shares and windows',()=>{
   assert.equal(shareOf(6),1);assert.ok(shareOf(1)<.2);assert.equal(shareOf(60),1.6);
   assert.equal(windowOf(1),5);assert.equal(windowOf(20),12);

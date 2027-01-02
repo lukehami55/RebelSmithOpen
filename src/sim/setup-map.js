@@ -2,6 +2,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {withinLower48} from '../data/lower48.js';
 import {mapLibre,style,mapLimits} from '../ui/map.js';
+import {STATE_NAMES} from './state-names.js';
 
 const CLOSE=13; // closer than this a click means a spot, not a region
 const START='<svg viewBox="0 0 44 56" width="44" height="56" aria-hidden="true"><path d="M22 55 10 37H4L13 3h27L31 37h-5z" fill="#0b0c0e" stroke="#8bf718" stroke-width="2.5"/><circle cx="22" cy="20" r="7" fill="#8bf718"/></svg>';
@@ -15,6 +16,10 @@ const FOE='<svg viewBox="0 0 64 78" width="64" height="78" aria-hidden="true"><p
 export async function createSetupMap({container,panel=null,onPick,onMove,onDrag,route=false,foe=false}) {
   const gl=await mapLibre(),look=style();
   look.sources.outside.tolerance=.05; // at .2 a dark wedge lies over south Texas when the whole country is seen
+  // The map tiles name the states from zoom 3 on. In a small window the whole country is seen from farther away.
+  look.sources.states={type:'geojson',data:{type:'FeatureCollection',features:STATE_NAMES.map(([name,...coordinates])=>({type:'Feature',properties:{name},geometry:{type:'Point',coordinates}}))}};
+  const near=look.layers.findIndex(l=>l.id==='stateName'),{'source-layer':_layer,filter:_filter,...far}=look.layers[near];
+  look.layers.splice(near,0,{...far,id:'stateFar',source:'states',minzoom:0,maxzoom:far.minzoom});
   const map=new gl.Map({container,style:look,...mapLimits,maxBounds:[[-175,-5],[-10,66]],minZoom:2.6,maxZoom:19.5,maxPitch:0,dragRotate:false,pitchWithRotate:false,
     renderWorldCopies:false,attributionControl:false,fadeDuration:120});
   /** The panel and the dark before it cover a side: what is flown to stands in the middle of the rest. */

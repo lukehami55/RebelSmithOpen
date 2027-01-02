@@ -48,6 +48,11 @@ test('what stands over the blow in a tall one sinks as one',()=>{
   for (let i=1;i<at.length;i++) assert.ok(Math.abs(far(at[i],at[0])-far(high[i].c,high[0].c))<1e-6,'keeps its shape');
   assert.ok(Math.abs(turned(list[0],2))<.15,'hardly leans');
 });
+test('one that leans comes down with every part of it: no foot of it swings up and hangs there while the rest falls',()=>{
+  const wide=[sheet([0,0,60],[60,0,0],[0,200,0]),sheet([60,0,60],[0,0,-60],[0,200,0]),sheet([60,0,0],[-60,0,0],[0,200,0]),sheet([0,0,0],[0,0,60],[0,200,0])],clusters=panels(wide,{cell:6,seed:2}),list=fallingTower(clusters,{x:30,z:30,base:0,height:200,material:'glass'},{x:30,y:32,z:30},60,()=>.5,{lean:{dx:1,dz:0,by:.7}}),high=clusters.filter(c=>c.sec>=0);
+  assert.ok(high.length>50);
+  for (const c of high) for (let t=.4,last=c.c[1];t<3.4;t+=.4) {const y=carried(list[c.sec],c.c,t)[1];assert.ok(y<last+.02,`${c.c} at ${t.toFixed(1)}: ${last} -> ${y}`);last=y;}
+});
 test('a front that breaks off high up tumbles as it comes down; it does not spin like a drill',()=>{
   const clusters=panels([sheet([0,140,8],[18,0,0],[0,14,0])],{cell:2.4,seed:2}),list=fallingBays(clusters,()=>0,()=>[0,1],()=>1);
   assert.equal(list.length,1);

@@ -2,6 +2,8 @@
 // fly off trailing smoke. One that strikes an open spot is three times the size of one that does not. The wounds go on smoking.
 import {BURST} from '../../game/fx/particles.js';
 const R=Math.random,r=(a,b)=>a+R()*(b-a);
+/** What flies off it is the stone it wears, no two alike: grey, some of it mossy or scorched. Black pieces read as holes in the sky. */
+export const STONE=()=>{const k=r(.62,1.15),moss=R()<.3?1:0;return [(.29-.02*moss)*k,.28*k,(.255-.045*moss)*k];};
 
 export function createBlows({effects,creature,quality=1}) {
   const {particles:p,glow,debris}=effects;
@@ -26,7 +28,7 @@ export function createBlows({effects,creature,quality=1}) {
     // Its plates: large enough to follow down into the street.
     for (let i=0,n=Math.round((9+20*k)*q);i<n;i++) {
       const v=out(r(7,24)*(.8+.35*k),1.5),big=r(.5,1.3)*(1+.9*k);
-      debris.piece(i%3?'chunk':'slab',{x:ox,y:oy,z:oz,vx:v.vx,vy:v.vy+r(3,14),vz:v.vz,size:[big,big*r(.3,.5),big*r(.6,1)],color:[.07,.068,.064],life:26,spin:r(2,7),trail:i%3===0?r(1.2,2.6):0},R);
+      debris.piece('chunk',{x:ox,y:oy,z:oz,vx:v.vx,vy:v.vy+r(3,14),vz:v.vz,size:[big,big*r(.5,.8),big*r(.65,1)],color:STONE(),life:26,spin:r(2,7),trail:i%3===0?r(1.2,2.6):0},R);
     }
   }
   /** The last wounds smoke, and now and then a drop of fire falls from one. */

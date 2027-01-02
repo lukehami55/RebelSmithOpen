@@ -39,6 +39,23 @@ test('a tile that lost its survey is made again when nothing else is wanted, and
   assert.equal(w.sent.length,2,'nothing left to do');
 });
 
+test('a game that has planned on the town keeps it as it stands: held, nothing is put in or asked for, and a new place lets go',()=>{
+  const w=world([tile(0,0),tile(2,0)]),m=new Mender(w,{unseenBy:()=>true});
+  assert.equal(m.hopeful,true);
+  m.update(0);m.update(10000);
+  assert.equal(w.sent.length,1);
+  m.held=true;
+  m.receive(whole(w.sent[0]));
+  for (let t=10001;t<90000;t+=500) m.update(t);
+  assert.deepEqual(w.put,[]);assert.equal(w.sent.length,1);
+  m.held=false;m.update(90001);
+  assert.deepEqual(w.put,['0,0'],'what came meanwhile was kept in hand');
+  m.held=true;m.reset();
+  assert.equal(m.held,false);
+  m.count.failed=1;
+  assert.equal(m.hopeful,false,'the service has nothing new: no longer waited for');
+});
+
 test('while the service is silent it is asked ever more rarely, another tile each time',()=>{
   const w=world([tile(0,0),tile(1,0)]),m=new Mender(w,{unseenBy:()=>true}),at=[];
   m.update(0);

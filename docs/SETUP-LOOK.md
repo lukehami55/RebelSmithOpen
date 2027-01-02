@@ -17,7 +17,8 @@ Every setup here is drawn with the numbers of RebelSmith's own setup screens (Co
 | Card picture | fills the card from its top; not chosen: multiplied by .87 .91 .96 |
 | Caption | 24, the lowest 41, centred; the dark behind it over 47 % of the card, to `#04080c` .9 |
 | Check | at 16, 15 inside the card; radius 10, `#8bf718`, rim 1.4, tick 2.5 |
-| Under the pointer | bar 54 by 4, radius 2, `#f5f7fa`, top centre, 4 down |
+| Map credit | on a dark foot 50 high, so that no name of a town lies under it |
+| Under the pointer, or the pin the next click drops | the whole edge in `#f5f7fa`, 3.3 wide; a chosen card keeps its green inside it. (The bar of 54 by 4 of the other games touched the heading here.) |
 | Play | x+30, 106 above the foot, 78 high, sides 30, cut 12, `#c7fa32`→`#5ee202`; 61, `#0d1114`; shadow 4 below, black .5→.68. Not possible yet: the small plate |
 | Dark round the panel | `side = smoothstep((1280u−464)/306)`, `rim = .34·smoothstep(((u−.248)²/.285² + (v−.49)²/.59² − .21)/1.12)`, `#0d1114` |
 | After Play | the panel goes .56 of the width to the right, `x²(1.6−.6x)`, in .55 s; the dark goes .66 of it |

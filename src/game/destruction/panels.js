@@ -32,10 +32,23 @@ function faceOf(n,p) {
 }
 
 /**
- * pieces: loose pieces (world/destruction lift). cell: size of a panel in metres. seed: numbers differ, cuts differ.
+ * pieces: loose pieces (world/destruction lift). cell: size of a panel in metres. seed: numbers differ, cuts differ. limit: so many cut
+ * triangles; what comes after them is cut three times as coarse, never left out (a tower whose lower storeys had used them up was gone
+ * from one picture to the next, and its roof hung in the sky).
  * -> clusters
  */
 export function panels(pieces,options) {const g=panelsIn(pieces,options);for (;;) {const n=g.next();if (n.done) return n.value;}}
+/** How much there is of them, square metres of what is to be cut, and how many triangles: {area, faces}. */
+export function* skinIn(pieces,least=1) {
+  let area=0,faces=0;
+  for (const {data,stride:S,count} of pieces) for (let t=0;t<count;t+=3) {
+    if (t%6000===0) yield;
+    const a=t*S,b=a+S,c=b+S,ux=data[b]-data[a],uy=data[b+1]-data[a+1],uz=data[b+2]-data[a+2],vx=data[c]-data[a],vy=data[c+1]-data[a+1],vz=data[c+2]-data[a+2];
+    const n=Math.hypot(uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx)/2;
+    if (n>least) {area+=n;faces++;}
+  }
+  return {area,faces};
+}
 /** The same a little at a time: yields now and then, returns the clusters. */
 export function* panelsIn(pieces,{cell=1.5,seed=1,limit=40000}={}) {
   const faces=new Map(),clusters=new Map(),small=[];
@@ -45,10 +58,10 @@ export function* panelsIn(pieces,{cell=1.5,seed=1,limit=40000}={}) {
     if (!c) clusters.set(key,c={key,tris:[],face});
     c.tris.push([piece,tri]);count++;
   };
-  const edge=(k,salt)=>(k+(hash(k,salt,seed)-.5)*.5)*cell,tilt=(k,salt)=>(hash(k,salt+5,seed)-.5)*.5;
+  const edge=(k,salt,w=cell)=>(k+(hash(k,salt,seed)-.5)*.5)*w,tilt=(k,salt)=>(hash(k,salt+5,seed)-.5)*.5;
   for (const piece of pieces) {
     const S=piece.stride,data=piece.data;
-    for (let t=0;t<piece.count && count<limit;t+=3) {
+    for (let t=0;t<piece.count;t+=3) {
       if (t%600===0) yield;
       const a=data.subarray(t*S,(t+1)*S),b=data.subarray((t+1)*S,(t+2)*S),c=data.subarray((t+2)*S,(t+3)*S),tri=[a,b,c],n=cross([b[0]-a[0],b[1]-a[1],b[2]-a[2]],[c[0]-a[0],c[1]-a[1],c[2]-a[2]]),area=Math.hypot(...n)/2;
       if (area<1e-6) continue;
@@ -65,27 +78,27 @@ export function* panelsIn(pieces,{cell=1.5,seed=1,limit=40000}={}) {
         faces.set(f.key,face={...f,u,v:cross(f.n,u),salt:faces.size*17+3,v0:0,u0:0,strip:0});
         face.u0=dot(a,u);face.v0=dot(a,face.v);
       }
-      const U=p=>dot(p,face.u),V=p=>dot(p,face.v)-face.v0,us=tri.map(U),vs=tri.map(V),i0=Math.floor(Math.min(...us)/cell-1),i1=Math.ceil(Math.max(...us)/cell+1),j0=Math.floor(Math.min(...vs)/cell-1),j1=Math.ceil(Math.max(...vs)/cell+1);
+      const U=p=>dot(p,face.u),V=p=>dot(p,face.v)-face.v0,us=tri.map(U),vs=tri.map(V),broad=count>=limit,w=broad?cell*3:cell,i0=Math.floor(Math.min(...us)/w-1),i1=Math.ceil(Math.max(...us)/w+1),j0=Math.floor(Math.min(...vs)/w-1),j1=Math.ceil(Math.max(...vs)/w+1);
       if (strip) { // across only
         for (let i=i0;i<=i1;i++) {
-          let part=clip(tri,q=>edge(i,face.salt)-U(q));
-          part=part && clip(part,q=>U(q)-edge(i+1,face.salt));
+          let part=clip(tri,q=>edge(i,face.salt,w)-U(q));
+          part=part && clip(part,q=>U(q)-edge(i+1,face.salt,w));
           if (!part) continue;
-          for (let j=j0;j<=j1;j++) {let end=clip(part,q=>edge(j,face.salt+9)-V(q));end=end && clip(end,q=>V(q)-edge(j+1,face.salt+9));if (end) fan(end,q=>small.push([piece,q,middle(q)]));}
+          for (let j=j0;j<=j1;j++) {let end=clip(part,q=>edge(j,face.salt+9,w)-V(q));end=end && clip(end,q=>V(q)-edge(j+1,face.salt+9,w));if (end) fan(end,q=>small.push([piece,q,middle(q)]));}
         }
         continue;
       }
       // Courses first, then each course across by its own slanted cuts, like any broken wall.
       for (let j=j0;j<=j1;j++) {
-        let row=clip(tri,q=>edge(j,face.salt+9)-V(q));
-        row=row && clip(row,q=>V(q)-edge(j+1,face.salt+9));
+        let row=clip(tri,q=>edge(j,face.salt+9,w)-V(q));
+        row=row && clip(row,q=>V(q)-edge(j+1,face.salt+9,w));
         if (!row) continue;
-        const salt=face.salt+j*31,mid2=(j+.5)*cell;
+        const salt=face.salt+j*31,mid2=(j+.5)*w;
         for (let i=i0;i<=i1;i++) {
-          const e0=edge(i,salt),t0=tilt(i,salt),e1=edge(i+1,salt),t1=tilt(i+1,salt);
+          const e0=edge(i,salt,w),t0=tilt(i,salt),e1=edge(i+1,salt,w),t1=tilt(i+1,salt);
           let part=clip(row,q=>e0+t0*(V(q)-mid2)-U(q));
           part=part && clip(part,q=>U(q)-e1-t1*(V(q)-mid2));
-          if (part) fan(part,q=>put(`${f.key}:${i}:${j}`,face,piece,q));
+          if (part) fan(part,q=>put(`${f.key}:${i}:${j}${broad?'b':''}`,face,piece,q));
         }
       }
     }
