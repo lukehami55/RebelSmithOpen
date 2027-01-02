@@ -584,7 +584,7 @@ test('a photograph is given up by the time left to its ground, at any speed',()=
   // Who stands still waits for what is beside them, not for what they stand on, unless the loading screen is up.
   assert.ok(!late(30,0,60000));
   assert.ok(late(-100,0,7000));
-  assert.ok(!late(-100,0,60000,{quick:true}));
+  assert.ok(!late(-100,0,60000,{waited:true}));
   // Heights are given up only at speed, as ever.
   assert.ok(!tooLate(box(50),0,{now:9000,who:at(14)}));
 });

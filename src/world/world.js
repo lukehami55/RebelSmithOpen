@@ -502,12 +502,12 @@ export class World {
   /** Where the player is and is going, for everyone that orders work by it. */
   tell(player) {
     const t=this.told,now=performance.now();
-    player.owed=this.owed;player.busy=this.pending.size>0;player.quick=Boolean(this.quick);
-    const same=t && Boolean(t.owed)===player.owed && Boolean(t.quick)===player.quick && Boolean(t.busy)===player.busy && (t.look ?? null)===(player.look ?? null) && Boolean(t.waited)===Boolean(player.waited);
+    player.owed=this.owed;player.busy=this.pending.size>0;
+    const same=t && Boolean(t.owed)===player.owed && Boolean(t.busy)===player.busy && (t.look ?? null)===(player.look ?? null) && Boolean(t.waited)===Boolean(player.waited);
     if (same && now-t.at<150 && Math.hypot(player.x-t.x,player.z-t.z)<40 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<6 && Math.abs(player.turn-(t.turn ?? 0))<.05) return;
     if (same && now-t.at<2000 && Math.hypot(player.x-t.x,player.z-t.z)<12 && Math.hypot(player.vx-t.vx,player.vz-t.vz)<3) return;
     this.told={...player,at:now};
-    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,quick:player.quick,busy:player.busy,road:player.road ?? null,deadlines:player.deadlines}});
+    for (const worker of [...this.workers,...this.distance,...this.scouts,this.net]) worker.postMessage({type:'player',player:{x:player.x,z:player.z,vx:player.vx,vz:player.vz,turn:player.turn,view:player.view,look:player.look ?? null,waited:Boolean(player.waited),owed:player.owed,busy:player.busy,road:player.road ?? null,deadlines:player.deadlines}});
   }
 
   receive(data,slot=null) {

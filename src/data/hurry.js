@@ -12,6 +12,8 @@ export const wantedSoon=(key,bounds,who=player)=>(who.deadlines?.get(key) ?? eta
 
 /** Does the player wait for tiles behind the loading screen? */
 export const awaited=(who=player)=>Boolean(who.owed);
+/** Are they not in yet, whatever it is they still wait for? */
+export const arriving=(who=player)=>Boolean(who.waited);
 
 // Metres of ground ahead that are not left to wait for longer than LONG ms, however slowly the player comes: about the next tile.
 const NEXT=256,LONG=15000,REST=3;
@@ -24,8 +26,8 @@ export function tooLate(bounds,began,{patience=6000,before=12,from=26,now=perfor
   const speed=Math.hypot(who.vx,who.vz),waited=now-began;
   if (waited<=patience || from && speed<=from) return false;
   const gap=gapToBox(who.x,who.z,bounds);
-  // Who stands still is on it or not; behind the loading screen (quick, also before it is known which tiles are waited for) there is time.
-  if (speed<REST) return gap<1 && !who.quick;
+  // Who stands still is on it or not; behind the loading screen, also before it is known which tiles are waited for, there is time.
+  if (speed<REST) return gap<1 && !arriving(who);
   return etaOf(bounds,who)<before && (gap<speed*before || gap<NEXT && waited>LONG);
 }
 
