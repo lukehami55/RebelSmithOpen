@@ -34,6 +34,8 @@ function roofOf(p) {
   return {eave:s.eave,slope:s.slope,ridge:[Math.cos(a),Math.sin(a)],hip:Boolean(s.hipped)};
 }
 
+// How far about a building the planner looks to say what it is, metres (only where a few are asked about).
+const NEAR=60;
 // How light a roof is drawn hangs on the roofs its tile sees around it (roofcolour.js levelOf): the tile's own 256 m and what it reads beyond.
 const TILE=256,HALO=64;
 function tilesOver(tile,list) {
@@ -51,10 +53,12 @@ function tilesOver(tile,list) {
 /**
  * tile: what a far patch knows, in the shape of a tile ({bounds, vectors, region, housing, imagery, evidence, origin}); heightAt: its ground.
  * -> Map(building id -> {wall, roof, top, face}); top: see roofOf; face: how its walls are opened (far-face.js). The planner writes on the buildings it is given: it gets its own.
+ * some: only these matter (b => boolean): they and what stands close about them are planned, no more.
  */
-export function standIns(tile,bounds,heightAt) {
-  const v=tile.vectors,own=v.buildings.map(b=>({...b})),out=new Map();
-  const plans=planBuildings({...tile,about:tilesOver(tile,own),bounds,padded:bounds,height:heightAt,far:heightAt,rawHeight:heightAt,decisions:{},degraded:[],still:new Map(),exposure:null,lidar:null,buildingPlan:null,vectors:{...v,buildings:own,nearBuildings:own}}).buildings;
+export function standIns(tile,bounds,heightAt,some=null) {
+  const v=tile.vectors,asked=some?v.buildings.filter(some):null,about=([x0,z0,x1,z1])=>!asked || asked.some(({box:q})=>x0<q[2]+NEAR && x1>q[0]-NEAR && z0<q[3]+NEAR && z1>q[1]-NEAR);
+  const own=v.buildings.filter(b=>about(b.box)).map(b=>({...b})),out=new Map();
+  const plans=planBuildings({...tile,about:tilesOver(tile,own),bounds,padded:bounds,height:heightAt,far:heightAt,rawHeight:heightAt,decisions:{},degraded:[],still:new Map(),exposure:null,lidar:null,buildingPlan:null,vectors:{...v,buildings:own,nearBuildings:own,places:v.places?.filter(q=>about([q.x,q.z,q.x,q.z]))}}).buildings;
   for (const p of plans) if (p.kind!=='canopy') out.set(p.id,{...tonesOf(p),top:roofOf(p),face:faceOf(p)});
   return out;
 }

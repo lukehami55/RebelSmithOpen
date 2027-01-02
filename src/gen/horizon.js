@@ -7,6 +7,7 @@ import {garageTop} from './garages/plan.js';
 import {worshipSites} from './buildings/worship.js';
 import {horizonTops,massesOf} from './buildings/parts-horizon.js';
 import {standIns} from './buildings/stand-in.js';
+import {TALL as HIGH} from './buildings/lot-line.js';
 import {outlined,rooftop} from './buildings/far-outline.js';
 import {unplanned,wallBytes} from './buildings/far-face.js';
 import {extent,geoBounds,overlaps,toGeo,toWorld,wrapLongitude} from '../data/geography.js';
@@ -210,8 +211,9 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   const wetNow=at(taken),roadNow=at(road),lotNow=at(lots);
   tile.yards=evidence?shade=>farHard({imagery:photo || mosaic(evidence.coarseColor),rawHeight:heightAt,groundTone:tile.groundTone,vectors:v,region,evidence},bounds,{shade,fine:Boolean(photo),taken:(x,z)=>wetNow(x,z)?1:roadNow(x,z)?3:lotNow(x,z)?2:0}):null;
   // A house keeps its walls and its roof when its tile comes: the tile's planner says here what they are.
-  let looks=null;
-  if (level===0 && !plain && v.buildings.length) try {looks=standIns(tile,bounds,heightAt);} catch (error) {console.warn('Far houses keep plain colours:',error);}
+  // In haste only what stands tall is asked about: seen from afar, and few. Else a tower of stone would turn to glass when the finer patch comes.
+  const some=plain?b=>(b.height || 0)>=HIGH:null;let looks=null;
+  if (level===0 && (some?v.buildings.some(some):!plain && v.buildings.length)) try {looks=standIns(tile,bounds,heightAt,some);} catch (error) {console.warn('Far houses keep plain colours:',error);}
   const spans=held.spans?farBridges(v,bounds,held.spans.found,held.spans.far,heightAt,origin):null;
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
