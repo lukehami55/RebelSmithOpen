@@ -79,7 +79,9 @@ test('a bell tower is as tall as the map says and has no deck',()=>{
 
 test('one level deck seen over most of a shop is its height, whatever the floors the map counts',()=>{
   const f={region:{},area:900,near:{}},seen={good:true,flat:true,deck:10.9,eave:10.5,ridge:11.4};
-  assert.deepEqual(massing('mainstreet',{...f,levels:1,height:10.9,seen},()=>.5),{storeys:1,floors:1,mapped:10.9,height:11.35,seen:true});
+  assert.deepEqual(massing('mainstreet',{...f,area:2400,levels:1,height:10.9,seen},()=>.5),{storeys:1,floors:1,mapped:10.9,height:11.35,seen:true});
+  const shop=massing('mainstreet',{...f,area:430,levels:1,height:10.9,seen},()=>.5);
+  assert.deepEqual([shop.storeys,shop.height],[3,11.35],'one shop window under seven metres of bare wall is no shop');assert.ok(shop.floors>1);
   assert.equal(massing('mainstreet',{...f,levels:3,height:28.5,seen:{...seen,deck:28.5}},()=>.5).height,28.95);
   assert.equal(massing('mainstreet',{...f,levels:3,height:28.5,seen:{...seen,deck:28.5}},()=>.5).storeys,7);
   assert.ok(Math.abs(massing('mainstreet',{...f,levels:3,height:12.1,seen:{...seen,deck:10.2}},()=>.5).height-10.65)<1e-6,'the deck that was seen, not the height on the map');

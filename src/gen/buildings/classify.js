@@ -135,6 +135,8 @@ function retail(f,ratio) {
 const hashy=f=>((f.seed ?? 0)%997)/997;
 
 const HOUSE_DEFAULT={florida:3.9,desert:3.8,california:4.3,hawaii:4,texas:4.4,southeast:4.6,south:4.8};
+/** From this floor area on, one floor of a main street may be a hall up to 14 m high; of 218 shops seen well the others with one row of windows end at 7.1 m. */
+const HALL=1200;
 /** Plausible storeys and height. typical: {scale} corrects neighbourhoods whose mapped heights are unusable. */
 export function massing(kind,f,random,lift=.2,storeysOf=null) {
   const {area,levels,region,seen}=f,mapped=f.height;
@@ -181,9 +183,9 @@ export function massing(kind,f,random,lift=.2,storeysOf=null) {
     const clear=seen?.good && (seen.flat && seen.deck || seen.mid);
     if (f.cornice && !clear) return {...f.cornice,mapped};
     const tall=f.height || (f.typical?Math.min(12,f.typical*(.85+random()*.25)):0),s=f.cornice?.storeys || levels || (!mapped && f.adjacentLevels) || (tall?Math.max(1,Math.min(5,Math.round((tall-.6)/3.9))):f.region.arid || f.region.warm?1+Math.floor(random()*1.4):1+Math.floor(random()*1.9));
-    // One level deck over most of the footprint is how high it is: a tall hall on one floor, or more floors than the map counts.
+    // One level deck over most of the footprint is how high it is: a hall on one tall floor, or more floors than the map counts.
     if (clear) {
-      const h=clear,most=s===1 && h<14 || h<s*6.2+1.5?s:Math.min(12,Math.round((h-.6)/3.9));
+      const h=clear,most=s===1 && h<14 && area>HALL || h<s*6.2+1.5?s:Math.min(12,Math.round((h-.6)/3.9));
       // Floors guessed from a height on the map far over the deck, or counted for a house that is no longer there or never was: the deck tells.
       const n=h>most*(levels?2.5:3)?most:Math.max(1,Math.round((h-.6)/3.9));
       // Rows of windows: what the map counted where that holds, else the count on photographs, which goes by h and up to 22 m.
