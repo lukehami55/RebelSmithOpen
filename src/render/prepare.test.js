@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,framed,linkedOf,withoutUnlinked,mayDraw,readyToDraw} from './prepare.js';
+import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,framed,linkedOf,withoutUnlinked,mayDraw,readyToDraw,restOf} from './prepare.js';
 
 test('while loading, no more programs are linked at a time than asked for, each is questioned once it is linked, and all get made',()=>{
   const programs=[],scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),made=new Set();
@@ -255,4 +255,11 @@ test('in play the slow lane goes one at a time and rests, what something waits f
   prepareLoading(4,1e9,now+=16);prepare.hurry([late[2]]);
   assert.equal(prepareLoading(4,1e9,now+=16),1);assert.equal(s.order.at(-1),'lane-3');
   s.link();assert.equal(prepareLoading(4,1e9,now+=16),0);
+});
+
+test('what was left over when play began is linked within about twenty seconds, also on a drive; later the slow lane rests long',()=>{
+  const drive={hushed:false,wanted:true,speed:14,cores:16},took=(cores,each=400)=>{let t=4000,n=0;while (n<37) {t+=each*(1+restOf({...drive,cores,played:t}));n++;}return t/1000;};
+  assert.equal(restOf({...drive,hushed:true,played:1000}),0);
+  assert.ok(took(16)<21,String(took(16)));assert.ok(took(8)<28,String(took(8)));
+  assert.equal(restOf({...drive,played:60000}),4);assert.equal(restOf({...drive,wanted:false,played:60000}),2);assert.equal(restOf({...drive,wanted:false,speed:0,played:60000}),.5);
 });

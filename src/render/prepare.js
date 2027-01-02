@@ -226,6 +226,14 @@ export function prepareLoading(most,ms=5,now=performance.now(),idle=false) {
   stats.ms+=performance.now()-t0;
   return lone.length+(flying.length || +!link.framed);
 }
+/**
+ * How long the slow lane rests after each program, as a share of what that took; 0: not now. Not in the first seconds (hushed). Then what was left
+ * over when play began is to be there soon: forty programs of four tenths of a second, with the long rest of a drive, took over a minute, and all
+ * that time a blast showed pieces in their plain look. Later on it is only what new country brings, and the cores are for the ground ahead.
+ * wanted: are tiles being made? speed: m/s; played: ms since play began.
+ */
+export const restOf=({hushed,wanted,speed,played,cores})=>hushed?0:played<FRESH?cores<12?.5:.1:wanted?4:speed<6?.5:2;
+const FRESH=30000;
 const linked=p=>Boolean(p?.program) && p.isReady();
 /** While a place is loading: can this be drawn without waiting for the driver? Its programs and its shadow's are begun, and linked. */
 export function linkedOf(o) {
