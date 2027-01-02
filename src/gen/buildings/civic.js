@@ -12,6 +12,7 @@ import {emitShell,placement,FADE} from './shell.js';
 import {solid,heightAt,within} from './roof.js';
 import {runs} from './faces.js';
 import {decompose} from './wings.js';
+import {domeOver} from './dome.js';
 import {gradeAlong} from './site.js';
 import {sillAt} from './threshold.js';
 import {driven} from './underfoot.js';
@@ -139,6 +140,7 @@ export function buildCivic(sink,p,tile,ctx,hall=null) {
   if (pitch) emitPitch(sink,p,floor,pitch,{style:painted?{...p.style,roof:painted,roofCode:ROOF.seam}:p.style,code,colour,seed});
   else flatRoof(sink,{ring,holes:b.holes ?? [],y:top-.7,parapet:.7,code:roof.code,colour:roof.colour,coping:scale(trim,.75),seed,frame:reg.frame,inner:scale(colour,.8),wings:p.wings});
   if (!pitch || pitch.partial) courtyards(sink,b.holes,{y0:g.lo-.4,floor,top:top-.7,code,colour,seed,facade:{floorH:fh,bay:2.8,style:1+(code===WALL.brick?16:0)}});
+  if (pitch && p.dome) domeOver(sink,p,floor,pitch);
   const avoid=pitch?[]:raisedDecks(sink,p,{y0:top-.7,code,colour:scale(colour,.97),roof});
   if (A>1800 && p.kind==='school' && !p.obs?.good && !pitch) {
     // The gym rises out of the block.

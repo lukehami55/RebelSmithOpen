@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {site,rectangle} from '../../catalogue/existing/sample-site.js';
 import {planBuildings,generateBuildings} from './index.js';
-import {belowRidge,blockPitch,decksBetween,hallRoof,measuredPitch,notArched,outbuildingSolids,pitchRefused} from './massroof.js';
+import {belowRidge,blockPitch,decksBetween,hallRoof,leaning,measuredPitch,notArched,outbuildingSolids,pitchRefused,stepped} from './massroof.js';
 import {blocksSeen,massParts} from './masses.js';
 import {area,frame,inside} from './poly.js';
 import {heightAt,ridgeOf,solid,within} from './roof.js';
@@ -224,4 +224,25 @@ test('a wall goes up to the eave over each stretch of it, and never above one',(
       for (let s=q.s0+len/Math.max(1,Math.round(len))/2;s<q.s1;s+=len/Math.max(1,Math.round(len))) assert.ok(q.y<=over(s)+1e-9,`${k}`);
     }
   }
+});
+
+test('a lean-to leans on something, and a piece that runs on over a step in the heights is cut there',()=>{
+  const S=o=>solid({slope:.4,axis:'u',type:'gable',hip:[false,false],over:[0,0,0,0],walls:true,...o}),main=S({rect:[0,0,20,12],eave:10});
+  // Its high side is on the hall for twenty metres and free for twelve.
+  const side=[1,3].find(rise=>{const s=S({rect:[0,12,32,18],type:'shed',eave:6,rise});return heightAt(s,10,12.1)>heightAt(s,10,17.9);}),lean=S({rect:[0,12,32,18],type:'shed',eave:6,rise:side}),out=leaning([main,lean]);
+  assert.equal(out.length,3);assert.equal(out[1].type,'shed');assert.equal(out[1].rect[2],20);
+  assert.ok(ridgeOf(out[2])<ridgeOf(lean)-.8);
+  const low=[];for (let u=21;u<32;u++) for (let v=13;v<18;v++) low.push([u,v,3.4]);
+  assert.ok(Math.abs(leaning([main,lean],low)[2].eave-3.4)<.01);
+  assert.equal(leaning([S({rect:[0,0,32,12],eave:10}),lean]).length,2);
+  // An annex of one storey in the corner of two wings of four comes out of one roof over all of it.
+  const all=S({rect:[0,0,36,24],eave:10}),seen=[];
+  for (let u=1;u<36;u+=2) for (let v=1;v<24;v+=2) seen.push([u,v,u>15 && v>15?7:15-Math.abs(v%8-4)*.4]);
+  const cut=stepped([all],seen),annex=cut.find(s=>within(s,30,20));
+  assert.ok(cut.length>2 && cut.length<5,`${cut.length}`);
+  assert.ok(annex.rect[0]>12 && annex.rect[1]>13 && !within(annex,5,20) && !within(annex,30,5));
+  // A steep gable is no step.
+  const steep=[];for (let u=1;u<36;u+=2) for (let v=1;v<14;v+=2) steep.push([u,v,9+(7-Math.abs(v-7))*.8]);
+  const gable=S({rect:[0,0,36,14],eave:9,slope:.8});
+  assert.deepEqual(stepped([gable],steep),[gable]);
 });

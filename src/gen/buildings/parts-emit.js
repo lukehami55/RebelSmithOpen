@@ -1,7 +1,8 @@
 // Surfaces of solids: wall panels, window grids, roofs, domes and steps. y is absolute unless a floor is given.
 import {polygon,box,post} from './mesh.js';
-import {clip} from './poly.js';
+import {area,clip} from './poly.js';
 import {FINISH,scale} from './style.js';
+import {capKnots,capShare,capSteps} from './capparts.js';
 
 export const STONE=100; // wall code of dressed stone: drawn by the facade material, without its windows
 const COURSE=.62,BLOCK=1.18;
@@ -47,8 +48,30 @@ export function facets(sink,roof,floor,cover,seed,frame) {
     polygon(b,pts,cover.colour,p=>[p[0]*tx+p[2]*tz,p[0]*wx+p[1]*wy+p[2]*wz],x);
   }
 }
+/** A cap (capparts.js) over its outline, whatever that is: rows of corners from the edge to the middle, each at the height the curve has there. */
+function shell(sink,s,roof,floor,cover,seed) {
+  const {cap,centre:[cx,cz]}=roof,b=sink.buf('bldgRoof'),extra=[cover.code*256+seed],knots=capKnots(cap).slice().reverse(),own=area(s.ring)<0?s.ring.slice().reverse():s.ring,ring=[],run=[0];
+  own.forEach((p,i)=>{const q=own[(i+1)%own.length],n=s.round?1:capSteps(Math.hypot(q[0]-p[0],q[1]-p[1]));for (let k=0;k<n;k++) ring.push([p[0]+(q[0]-p[0])*k/n,p[1]+(q[1]-p[1])*k/n]);});
+  const n=ring.length,steep=cap.rise/cap.r;
+  for (let i=1;i<=n;i++) run.push(run[i-1]+Math.hypot(ring[i%n][0]-ring[i-1][0],ring[i%n][1]-ring[i-1][1]));
+  const row=(k,flat)=>{
+    const at=b.count;
+    for (let i=0;i<=n;i++) {
+      const [x,z]=ring[i%n],d=Math.hypot(x-cx,z-cz) || 1,out=knots[k]===1?d:cap.k?knots[k]*d:Math.min(d,knots[k]*cap.r),t=Math.min(.995,out/cap.r),q=out/d;
+      const g=cap.k?steep*(capShare(cap,Math.max(0,t-.005))-capShare(cap,t+.005))/(t<.005?t+.005:.01):flat?0:steep/(1-cap.a),l=Math.hypot(1,g),px=cx+(x-cx)*q,pz=cz+(z-cz)*q;
+      b.vertex(px,floor+roof.at(px,pz),pz,(x-cx)/d*g/l,1/l,(z-cz)/d*g/l,run[i],(d-out)*l,cover.colour,extra);
+    }
+    return at;
+  };
+  for (let k=1;k<knots.length;k++) {
+    // A skirt meets its flat top in an edge, a ball has none.
+    const flat=!cap.k && knots[k-1]<=cap.a,lo=row(k-1,flat),hi=row(k,flat);
+    for (let i=0;i<n;i++) {b.tri(lo+i,hi+i,lo+i+1);if (knots[k]>0) b.tri(hi+i,hi+i+1,lo+i+1);}
+  }
+}
 /** Dome, onion or cone over a ring. `smooth`: round outlines are shaded as one surface. */
 export function loft(sink,s,roof,floor,cover,seed) {
+  if (roof.cap) return shell(sink,s,roof,floor,cover,seed);
   const b=cover.metal || !cover.smoothStone?sink.buf('bldgRoof'):sink.buf('bldgTrim'),trimmed=b.material==='bldgTrim';
   const ring=s.ring,n=ring.length,[cx,cz]=roof.centre,smooth=Boolean(s.round),R=s.round?.r ?? s.span/2;
   const extra=trimmed?[FINISH.concrete,0]:[cover.code*256+seed],P=(i,[k,y])=>[cx+(ring[i%n][0]-cx)*k,floor+roof.eave+s.rh*y,cz+(ring[i%n][1]-cz)*k];

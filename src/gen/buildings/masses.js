@@ -238,7 +238,7 @@ function single(ring) {
 /** A polygon of the outline as a flat part of that height, or null. */
 function solidOf(p,y1,storey) {
   const ring=storey?cleanRing(single(fromRing(p.outer)),.001):cleanRing(fromRing(p.outer),.12),holes=p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2 && Math.abs(area(q))>4);
-  return ring.length<3?null:whole(ring,holes,y1);
+  return ring.length<3?null:wholeMass(ring,holes,y1);
 }
 /** -> {solids, body, top, angle, form, masses:true, ground} or null where the roof is one level.
  *  storey: every part is at least that much higher or lower than the others and a bay wide; without it any clear step counts.
@@ -333,13 +333,18 @@ export function massParts(b,reg,obs,isInside,storey=0,hall=false) {
   solids.forEach((s,i)=>{s.id=`m${i}`;});
   if (solids.length<2 || solids.length>60) return null;
   solids.sort((p,q)=>q.area-p.area);
+  return massesOf(solids,frame.angle,obs.ground);
+}
+/** Solids as the one building they make: {solids, body: the height half of its plan reaches, top, angle, masses, ground, form}. */
+export function massesOf(solids,angle,ground) {
   const sum=solids.reduce((t,s)=>t+s.area,0),byHeight=solids.slice().sort((p,q)=>p.y1-q.y1);
   let left=sum*.5,body=byHeight[0].y1;
   for (const s of byHeight) {body=s.y1;if ((left-=s.area)<=0) break;}
-  return {solids,body,top:Math.max(...solids.map(s=>s.y1)),angle:frame.angle,masses:true,ground:obs.ground,form:{relief:byHeight.at(-1).y1-byHeight[0].y1,raised:false,formed:0,crown:false,tower:0}};
+  return {solids,body,top:Math.max(...solids.map(s=>s.y1)),angle,masses:true,ground,form:{relief:byHeight.at(-1).y1-byHeight[0].y1,raised:false,formed:0,crown:false,tower:0}};
 }
 
-const whole=(ring,holes,y1,o={})=>{
+/** One solid from the ground to y1 on an outline. */
+export const wholeMass=(ring,holes,y1,o={})=>{
   const b=orientedBox(ring),A=Math.abs(area(ring))-holes.reduce((sum,h)=>sum+Math.abs(area(h)),0);
   return {id:'m0',ring,holes,y0:0,y1,stated:true,shape:'flat',rh:0,dir:null,across:false,flatSaid:!o.rh,wall:'',roof:'',wallMat:'',roofMat:'',name:'',kind:'',round:null,area:A,span:b.d,length:b.w,
     box:ring.reduce((m,[x,z])=>[Math.min(m[0],x),Math.min(m[1],z),Math.max(m[2],x),Math.max(m[3],z)],[Infinity,Infinity,-Infinity,-Infinity]),...o};
@@ -347,11 +352,11 @@ const whole=(ring,holes,y1,o={})=>{
 /** A building of one height as the one mass it is, so that all of a kind are drawn by the kit of masses. vault: an arched hall with what stands low about it. */
 export function oneMass(b,reg,obs,y1,vault=null) {
   const holes=(b.holes ?? []).map(h=>cleanRing(h,.12)).filter(h=>h.length>2),ground=obs?.good || vault?obs.ground:null,form={relief:0,raised:false,formed:0,crown:false,tower:0},out={angle:reg.frame.angle,masses:true,ground,form};
-  if (!vault) return {solids:[whole(reg.ring,holes,y1)],body:y1,top:y1,...out};
+  if (!vault) return {solids:[wholeMass(reg.ring,holes,y1)],body:y1,top:y1,...out};
   const [u0,v0,u1,v1]=vault.rect,ring=[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(p=>reg.frame.world(...p)),all=polygonRegion([{outer:reg.ring,holes}]),hall=polygonRegion([{outer:ring,holes:[]}]);
   const L=vault.along?v1-v0:u1-u0,W=vault.along?u1-u0:v1-v0,arch={shape:'round',rh:vault.top-vault.eave,across:L<W},solids=[];
   const add=(region,y,o,least)=>{for (const p of toPolygons(region)) {
-    const r=cleanRing(fromRing(p.outer),.12),s=r.length>2 && whole(r,p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2),y,o);
+    const r=cleanRing(fromRing(p.outer),.12),s=r.length>2 && wholeMass(r,p.holes.map(q=>cleanRing(fromRing(q),.12)).filter(q=>q.length>2),y,o);
     if (s && s.area>least) solids.push({...s,id:`m${solids.length}`});
   }};
   add(vault.rest===null?all:intersect(all,hall),vault.top,arch,60);
@@ -383,4 +388,17 @@ export function nearer(parts,obs,cells,frame,now,isInside) {
 export function blocksSeen(parts,obs,frame,now,isInside) {
   const {was,is,held}=metBy(parts,obs,obs.cells,frame,now,isInside);
   return held>.75?is<was*.9:held>.6 && was-is>.5 && is<was*.6;
+}
+/** Whether the slopes `now` are clearly nearer to what was met than level blocks. */
+export function slopesNearer(parts,obs,frame,now,isInside) {
+  const {was,is}=metBy(parts,obs,obs.cells,frame,now,isInside);
+  return was<is*.85;
+}
+/**
+ * The same where the slopes fit the outline but lie far from what was met. Far nearer is not enough there: blocks of many heights come near to any roof, and on aerial
+ * photographs five of six such halls had tiled slopes. They have to hold three quarters of it.
+ */
+export function blocksNearer(parts,obs,frame,now,isInside) {
+  const {was,is,held}=metBy(parts,obs,obs.cells,frame,now,isInside);
+  return held>.75 && is<was*.6;
 }

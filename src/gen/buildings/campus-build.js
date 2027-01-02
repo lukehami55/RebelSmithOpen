@@ -12,6 +12,7 @@ import {WALLS} from './palette.js';
 import {pane,OPEN} from './openings.js';
 import {heightAt,mappedForm,solid,within} from './roof.js';
 import {inside} from './poly.js';
+import {domeOver} from './dome.js';
 
 /** Walls of a hall under a pitched roof, or null where the survey gives it none. */
 const laid=new WeakMap();
@@ -27,7 +28,7 @@ function layPitched(p,tile) {
   const partial=pitch.partial;
   if (HIPS_SEEN) pitch.solids=weighedEnds(p,pitch.solids,floor);
   if (partial) pitch.decks=decksBetween(p,pitch.solids,floor,pitch.eave);
-  const towers=p.campus.tower?[p.campus.tower]:towersOver(p,pitch.solids,floor),dormers=attic(p,pitch,towers);
+  const towers=p.campus.tower?[p.campus.tower]:towersOver(p,pitch.solids,floor).filter(t=>!(p.dome && Math.hypot(t.x-p.dome.x,t.z-p.dome.z)<p.dome.r+2)),dormers=attic(p,pitch,towers);
   pitch.solids.push(...dormers.map(d=>d.solid));
   const way=p.campus.way,front=edges[way?.i] ?? mainFront(edges),at=front && (way?way.s:front.len/2),look={...p.campus,pitched:true};
   // Roofs of one hall can start at different heights: a wall goes up to the eave over it, not to the lowest of them.
@@ -134,6 +135,7 @@ export function buildPitchedCampus(sink,p,tile) {
   }
   const doors=[...(front?.len>4?[front.at(at,0)]:[]),...(p.campus.way?.more ?? []).filter(q=>edges[q.i]).map(q=>edges[q.i].at(q.s,0))];
   for (const t of m.towers) roofTower(sink,p,floor,pitch.eave,t,{doors,storey:pitch.eave/look.floors});
+  if (p.dome) domeOver(sink,p,floor,pitch);
   sink.colliders.push({type:'prism',ring:p.reg.ring.map(q=>q.slice()),y0:g.lo-1,y1:top,kind:'building'});
   return true;
 }
