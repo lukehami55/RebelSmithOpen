@@ -75,7 +75,7 @@ export function createWrecking({world,view,destruct,effects,cars,prints,eye,qual
   };
 
   /** Has a building worked out, and stands it until release(). push: how it is struck; urgent: once released it does not wait its turn, nor burns; dust: see fall.js. */
-  function prepare(e,{dx,dz,x=e.x-dx*e.r,y=e.base+Math.min(e.height*.6,24),z=e.z-dz*e.r,speed=14,r=BREADTH+1,h=30,lean=.75,by='foot',urgent=false,dust}) {
+  function prepare(e,{dx,dz,x=e.x-dx*e.r,y=e.base+Math.min(e.height*.6,24),z=e.z-dz*e.r,speed=14,r=BREADTH+1,h=30,lean=.75,by='foot',urgent=false,dust=e.height>70?Math.max(.1,70/e.height):undefined}) { // the dust of a tall one stays low: spread over all its height it hangs in the sky in little balls
     if (e.fall || gone(e)) return e.fall ?? null;
     if (e.kept && safe) return null;
     const b=build.buildingOf(e.c);

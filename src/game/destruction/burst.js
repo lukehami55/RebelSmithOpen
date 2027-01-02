@@ -104,7 +104,8 @@ export function createBursts({source,world,wreck,stands,flung,groundCache,groupO
   /** Drawing of it all, over the next frames. show(): takes what stood there out of the picture. */
   function* draw(row,tile,plan,how,show,rem) {
     const burnt=Boolean(how.burnt),ground=groundCache(Math.min(...[...plan.go,...plan.fall,...plan.stay].map(n=>n.y0))+.5),at=how.at,scorch=n=>at && how.weapon!=='car' && how.weapon!=='bullet'?1-.55*Math.exp(-gap(n,at.x,at.y,at.z)/2.2):1;
-    const loose=[...plan.go,...plan.fall].map(n=>mesh(row,n,burnt,scorch(n)));
+    // The higher up in it the later: over its own foot, for what stood on the roof of a tower that has gone is hundreds of metres over the ground.
+    const loose=[...plan.go,...plan.fall].map(n=>mesh(row,n,burnt,scorch(n))),foot=loose.reduce((y,{n})=>Math.min(y,n.y0),Infinity);
     const once=()=>{show();for (const m of rem?.handle?.meshes ?? []) m.visible=true;return false;};
     // What stays is made first and shown together with what flies, in the frame in which the whole thing goes.
     if (rem) {
@@ -112,8 +113,9 @@ export function createBursts({source,world,wreck,stands,flung,groundCache,groupO
       for (const m of h.meshes) m.visible=false;
       if (rem.over) h.remove();else rem.handle=h;
     }
-    const h=yield* wreck.addIn(loose,{ruin:flung,ground,random:R,parent:groupOf(tile.key),hold:once,
-      move(c) {const n=c.n,go=flight(n,how,ground);return {...go,start:n.blow>0?(at?gap(n,at.x,at.y,at.z)/300:0):.06+R()*.3+.05*(n.y0-ground(n.x,n.z))};}});
+    const parts=how.carry?.sections ?? []; // of the tower it stood on (fall.js)
+    const h=yield* wreck.addIn(loose,{ruin:flung,ground,random:R,parent:groupOf(tile.key),hold:once,sections:parts,
+      move(c) {const n=c.n,carried=parts.length?how.carry.go(parts,c,R,ground):null;if (carried) return carried;const go=flight(n,how,ground);return {...go,start:n.blow>0?(at?gap(n,at.x,at.y,at.z)/300:0):.06+R()*.3+.05*(n.y0-foot)};}});
     dirty(h.box);
   }
   /** Bodies for what stands: upright boxes read off its triangles, as for any piece. */

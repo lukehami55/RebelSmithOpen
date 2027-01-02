@@ -146,7 +146,7 @@ export function createAudio({enabled=true,master=.8,world,hour}={}) {
     let v=GAIN[kind]*gain,tail=g;
     if (x!==null) {
       const dx=x-listener.x,dy=y-listener.y,dz=z-listener.z,d=Math.hypot(dx,dy,dz),reach=REACH[kind] ?? 60;
-      if (d>reach) return;
+      if (!(d<=reach)) return; // nor what is at no place at all
       v*=Math.pow(1-d/reach,1.5)/(1+d*(FALL[kind] ?? .035));later+=travel(d);
       const pan=ctx.createStereoPanner(),lp=filter('lowpass',Math.min(dull || 20000,AIR[kind]?240+14800*Math.exp(-d/AIR[kind]):lerp(15000,700,clamp(d/reach*1.2,0,1))),.5);
       // Right of facing (fx,fz) is (-fz,fx).

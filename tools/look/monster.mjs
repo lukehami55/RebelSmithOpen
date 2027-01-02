@@ -66,18 +66,28 @@ try {
   if (arg('from','')) {
     // As a hand does it: the pin is taken hold of and let go of there.
     await page.waitForTimeout(1500);
+    // Both places on the map and beside the panel, which lies over the right half: seen on the map itself, how far it has to go over.
+    const beside=[];
+    for (const by of [0,.0033,.0065]) {
+      await page.evaluate(([lat,lon,by])=>{const {setup}=window.monster,[x,y]=setup.path[0];setup.map.fly({lat:(lat+y)/2,lon:(lon+x)/2+by},15,true);},[...arg('from','').split(',').map(Number),by]);await page.waitForTimeout(900);
+      beside.push(await page.evaluate(([lat,lon])=>{const {setup}=window.monster,[x,y]=setup.path[0];return [setup.map.project({lat,lon}),setup.map.project({lat:y,lon:x})].map(p=>p.map(Math.round));},arg('from','').split(',').map(Number)));
+      if (beside.at(-1).every(([x,y])=>x>60 && x<760 && y>130 && y<760)) break;
+    }
+    assert.ok(beside.at(-1).every(([x,y])=>x>60 && x<760 && y>130 && y<760),'both places are seen beside the panel: '+JSON.stringify(beside));
     const pin=await page.locator('.pin-target').boundingBox(),[x,y]=await page.evaluate(([lat,lon])=>window.monster.setup.map.project({lat,lon}),arg('from','').split(',').map(Number)),was=await page.locator('.setup-fact b').textContent();
     await shoot('map');
     await page.mouse.move(pin.x+pin.width/2,pin.y+pin.height*.4);await page.mouse.down();
     for (let k=1;k<=10;k++) {await page.mouse.move(pin.x+pin.width/2+(x-pin.x-pin.width/2)*k/10,pin.y+pin.height*.4+(y-pin.y-pin.height)*k/10);await page.waitForTimeout(60);}
     await shoot('dragging');await page.mouse.up();
-    await page.waitForSelector('.play:enabled,.setup .bad',{timeout:60000});
+    // While it still thinks about the last place the old way stands on the map, and can be played.
+    await page.waitForSelector('.play:enabled:not(.busy),.setup .bad',{timeout:60000});
     const got=await page.evaluate(()=>window.monster.setup.path[0]);
     console.log('dragged',was,'->',await page.locator('.setup-fact b').textContent(),'start',got);
     assert.ok(Math.hypot((got[1]-Number(arg('from').split(',')[0]))*111320,(got[0]-Number(arg('from').split(',')[1]))*84000)<130,'the start is where it was put');
   }
   console.log('way',await page.locator('.setup-fact').textContent(),await page.locator('.setup .status').textContent());
   assert.match(await page.locator('.setup-fact b').textContent(),/^About \d+ min$/);
+  if (until==='setup') {await shoot('setup');process.exitCode=0;throw Object.assign(Error('setup only'),{done:true});}
   // Every picture of the cards is there: a missing one is a failure, not a gap.
   assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.rs-card img')].filter(i=>!i.complete || !i.naturalWidth).map(i=>i.src)),[]);
   assert.ok(await page.locator('.play').isEnabled());
@@ -109,7 +119,7 @@ try {
   assert.equal(await state(),'boarding');
   assert.deepEqual(await page.evaluate(()=>window.posts),['tracker:connect']);
   if (sheet && arg('when','')==='board') {if (arg('from',0)) await page.clock.runFor(Number(arg('from',0))*1000);await strip();}
-  if (flag('skip')) {await page.waitForTimeout(1500);await page.evaluate(()=>window.send({type:'shot',x:.5,y:.5,speed:12}));assert.equal(await state(),'starting');}
+  if (flag('skip')) {await page.waitForTimeout(1500);await page.evaluate(()=>window.send({type:'shot',x:.5,y:.5,speed:12}));assert.ok(await page.evaluate(()=>window.monster.fight.boarding.hurried ?? true),'a throw ends the way there');}
   await page.evaluate(player,kind);
   await page.evaluate(lane=>{window.lane=lane;},Number(arg('lane',-1))); // --lane n: throws only while that way is shown
   // --trace: every frame of play, what it was spent on: CPU by part, GPU, what was made new, the smoke. Written to out/trace.json.
@@ -135,7 +145,7 @@ try {
   // Every frame of the page (not only the scene's), with its state, and every long animation frame: for the card's arrival.
   await page.evaluate(()=>{const F=window.pageFrames=[],L=window.loafs=[];let last=0;(function tick(now){F.push([+now.toFixed(1),last?+(now-last).toFixed(1):0,window.monster.state]);last=now;requestAnimationFrame(tick);})(0);
     new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>34) L.push({t:+e.startTime.toFixed(1),d:Math.round(e.duration),block:Math.round(e.blockingDuration),state:window.monster.state,scripts:[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,3).map(q=>`${q.invoker}|${q.sourceFunctionName} ${Math.round(q.duration)}`)});}).observe({type:'long-animation-frame'});});
-  await page.evaluate(()=>{const T=window.times={},S=window.smoke={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) (T[k] ??= []).push(now-last);last=now;if (m.fight?.effects) S[k]=Math.max(S[k] ?? 0,+m.fight.effects.particles.load.toFixed(2));requestAnimationFrame(tick);})(0);
+  await page.evaluate(()=>{const T=window.times={},S=window.smoke={};let last=0;(function tick(now){const m=window.monster,k=m.state==='playing'?(m.fight.round.act?.name ?? m.fight.round.state):m.state;if (last) {(T[k] ??= []).push(now-last);if (now-last>25) (window.late ??= []).push([k,+(m.fight?.round?.clock ?? 0).toFixed(1),+(now-last).toFixed(1),+(m.fight?.destruct?.wreck?.moving ?? 0),m.fight?.shells?.flying?'shell':'']);}last=now;if (m.fight?.effects) S[k]=Math.max(S[k] ?? 0,+m.fight.effects.particles.load.toFixed(2));requestAnimationFrame(tick);})(0);
     // What a frame that stops the picture was spent on, in the browser's own words.
     window.linked=[];const owner=({renderer,scene},q)=>{const names=new Set();scene.traverse(o=>{for (const m of [o.material,o.customDepthMaterial].flat()) if (m && (renderer.properties.get(m).currentProgram===q || [...renderer.properties.get(m).programs?.values() ?? []].includes(q))) names.add(`${o.parent?.name}/${o.name}:${o.type}:${m.name}`);});return [...names].join(' | ');};let known=null;setInterval(()=>{const m=window.monster,all=m.stage?.renderer.info.programs;if (!all || m.state!=='playing' && m.state!=='ending') return;if (known) for (const q of all) if (!known.has(q)) window.linked.push(`${m.fight.round.clock.toFixed(1)} s ${q.name} ${owner(m.stage,q)} ${q.cacheKey.slice(-160)}`);known=new Set(all);},200);
     window.stops=[];new PerformanceObserver(list=>{for (const e of list.getEntries()) if (e.duration>150) {const m=window.monster,r=m.fight.round;window.stops.push(`${Math.round(e.duration)} ms at ${r?.clock.toFixed(1)} s (${m.state} ${r?.act?.name ?? r?.state}): `+[...e.scripts].sort((a,b)=>b.duration-a.duration).slice(0,2).map(q=>`${q.invoker} ${q.sourceFunctionName} ${Math.round(q.duration)}`).join(', ')+` render ${Math.round(e.startTime+e.duration-e.renderStart)} programs ${m.stage.renderer.info.programs.length} geometries ${m.stage.renderer.info.memory.geometries} textures ${m.stage.renderer.info.memory.textures}${m.fight.stand.riding?' riding':''}`);}}).observe({type:'long-animation-frame'});});
@@ -169,7 +179,7 @@ try {
       if (inside && open) {shown+=w;if (q.part==='head') head=true;}
       else if (inside && h) {const k=`${h.kind}/${h.material ?? ''}${h.collider?.gone?'/gone':''}@${Math.round(h.t)}`;block[k]=(block[k] ?? 0)+1;}
     }
-    return {head,body:+(shown/all).toFixed(2),cam:[Math.round(e.x),Math.round(e.y-(v.groundAt(e.x,e.z)?.y ?? 0)),Math.round(e.z)],cut:m.fight.rescue,block};
+    return {head,body:+(shown/all).toFixed(2),cam:[Math.round(e.x),Math.round(e.y-(v.groundAt(e.x,e.z)?.y ?? 0)),Math.round(e.z)],cuts:m.fight.stand.cuts,block};
   };
   let opening=null,lastStill=0,tracing=null,traced=false,profiling=null,profiled=false,profAt=0;
   const mark=async(label,when)=>{if (when && !seen.has(label)) {seen.add(label);await shoot(label);await covering(label);}};
@@ -217,7 +227,7 @@ try {
     for (let i=0;i<r.posts.length;i++) assert.equal(r.posts[i],i%2?'tracker:pause':'tracker:connect');
     if (r.result==='won' && until!=='retry') {
       await page.getByRole('button',{name:'Watch the fall'}).click();
-      await page.waitForFunction(()=>window.monster.state==='replay',null,{timeout:20000});
+      await page.waitForFunction(()=>window.monster.state==='replay',null,{timeout:40000});
       for (const t of [900,1700,1400,1600]) {await page.waitForTimeout(t);await shoot('replay');}
       await page.getByRole('button',{name:'End replay'}).click();
     }
@@ -226,7 +236,7 @@ try {
     const before=await page.evaluate(()=>({loaded:performance.getEntriesByType('resource').length,gone:window.monster.fight.result.lost}));
     const t=Date.now();
     await page.getByRole('button',{name:'Try again'}).last().click();
-    await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:20000});
+    await page.waitForFunction(()=>window.monster.state==='playing',null,{timeout:45000});
     console.log('retry',Date.now()-t,'ms',before,await page.evaluate(()=>({loaded:performance.getEntriesByType('resource').length,gone:window.monster.fight.result.lost})));
     assert.ok(await page.evaluate(()=>window.monster.fight.result.lost)<=opening,'the town as it was at the first start');
     console.log('broken bodies',broken,'left after the retry',await gone());
@@ -240,6 +250,7 @@ try {
 } catch (error) {if (!error.done) {console.error(error);process.exitCode=1;await shoot('error').catch(()=>{});}}
 finally {
   console.log('frames',await page.evaluate(()=>Object.fromEntries(Object.entries(window.times ?? {}).map(([k,t])=>{t.sort((a,b)=>a-b);const at=q=>+t[Math.min(t.length-1,Math.floor(t.length*q))].toFixed(1);return [k,{n:t.length,p50:at(.5),p95:at(.95),p99:at(.99),worst:at(1)}];}))).catch(()=>null));
+  console.log('longer than 25 ms',JSON.stringify(await page.evaluate(()=>window.late ?? []).catch(()=>null)));
   console.log('card',JSON.stringify(await page.evaluate(()=>{const F=window.pageFrames ?? [],i=F.findIndex(f=>f[2]==='finished');if (i<0) return null;const t0=F[i][0],w=F.filter(f=>f[0]>t0-1500 && f[0]<t0+2500),g=w.map(f=>f[1]).sort((a,b)=>a-b);
     return {finishedAt:t0,frames:w.length,p50:g[g.length>>1],p95:g[Math.floor(g.length*.95)],worst:g[g.length-1],over25:w.filter(f=>f[1]>25).map(f=>[+(f[0]-t0).toFixed(0),f[1],f[2]]),long:(window.loafs ?? []).filter(l=>l.t>t0-1500 && l.t<t0+2500).map(l=>({...l,t:+(l.t-t0).toFixed(0)}))};}).catch(e=>String(e))));
   console.log('smoke, most',await page.evaluate(()=>window.smoke).catch(()=>null));

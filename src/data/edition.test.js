@@ -4,10 +4,10 @@ import {MapSource,RELEASE,UnknownSource} from './sources.js';
 
 /** A map source on servers that answer as said: read(base,version) gives an HTTP status (200: it answers), catalogue() a name or throws. */
 function source(status,catalogue) {
-  const s=new MapSource(()=>{}),asked=[];
+  const s=new MapSource(()=>{}),asked=[],bases=[];
   s.readTheme=async (theme,bbox,c,url,version)=>{
-    asked.push(version);
-    const code=status(url.startsWith('https://tiles.')?0:1,version);
+    const base=url.startsWith('https://tiles.')?0:1,code=status(base,version);
+    asked.push(version);bases.push(base);
     if (code!==200) throw new Error(`${theme}: HTTP ${code}`);
     return {tiles:[{address:[14,0,0]}],errors:[],missing:[],version,zoom:14};
   };
@@ -19,7 +19,7 @@ function source(status,catalogue) {
     const name=catalogue?.();
     return name?new Response(JSON.stringify({latest:name})):new Response('',{status:429});
   };
-  return {s,asked,count:()=>catalogues,done:()=>{globalThis.fetch=real;}};
+  return {s,asked,bases,count:()=>catalogues,done:()=>{globalThis.fetch=real;}};
 }
 const context=()=>({signal:new AbortController().signal,count() {}}),NEXT='2099-01-01.0';
 /** The waits between rounds are part of the rule, not of the test. */
@@ -39,8 +39,17 @@ test('the edition is the one the game names, and nobody is asked for it',async t
   assert.equal(await s.release(),RELEASE);
   assert.deepEqual([asked,count()],[[RELEASE],0]);
 });
+test('the store itself is asked first, and the address in front of it only when the store does not answer',async t=>{
+  for (const [status,bases] of [[()=>200,[1]],[base=>base?503:200,[1,0]]]) {
+    const {s,bases:tried,done}=source(status,()=>NEXT);
+    t.after(done);
+    assert.equal((await s.theme('buildings',[0,0,1,1],context())).version,RELEASE);
+    done();
+    assert.deepEqual(tried,bases);
+  }
+});
 test('a server that is busy, or one mirror that lacks it, is no reason for another edition',async t=>{
-  for (const status of [()=>503,()=>429,base=>base?404:503]) {
+  for (const status of [()=>503,()=>429,base=>base?404:503,base=>base?503:410]) {
     const {s,asked,count,done}=source(status,()=>NEXT);
     t.after(done);
     await assert.rejects(quick(t,()=>s.theme('transportation',[0,0,1,1],context())),UnknownSource);

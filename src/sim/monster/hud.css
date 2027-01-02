@@ -16,16 +16,6 @@
 .city-bar .lost{background:#fff3df;transition:transform .55s cubic-bezier(.5,0,.3,1) .32s}
 [data-part="2"] .now{background:linear-gradient(90deg,#ff2412,#ff6a22)}
 [data-part="3"] .now{background:linear-gradient(90deg,#d9001b,#ff2f22)}
-.city-sign{position:absolute;left:0;top:0;width:15vmin;height:17.7vmin;margin:-17.7vmin 0 0 -7.5vmin;display:none;overflow:visible}
-.city-sign .shade{fill:rgb(0 0 0 / .45);transform:translate(0,3px)}
-.city-sign .plate{fill:var(--neon);stroke:#071000;stroke-width:3}
-.city-sign .good{fill:none;stroke:#071000;stroke-width:13}
-.city-sign .bad{display:none}
-.city-sign.no .plate{fill:#ff2c17;stroke:#1c0300}
-.city-sign.no .good{display:none}
-.city-sign.no .bad{display:block}
-.city-sign .house{fill:#1c0300}
-.city-sign .cross{fill:none;stroke:#fff;stroke-width:9}
 .city-goal{position:absolute;top:var(--pad);background:rgb(10 13 16 / .86)}
 .city-foe{left:50%;transform:translateX(-50%);width:clamp(240px,38vw,900px);padding:.62em 1.5em .8em;clip-path:polygon(.9em 0,100% 0,calc(100% - .9em) 100%,0 100%)}
 .city-foe>div:first-child{display:flex;justify-content:space-between;align-items:baseline}
@@ -40,33 +30,34 @@
 .city-goal.near b{color:#ff6a4f}
 .city-goal .key{pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:4px;font-size:inherit;height:max(46px,3.8em);min-width:max(42px,3em);background:#ffffff12}
 .city-goal .key i{width:4px;height:1.1em;background:currentColor}
-.city-call{position:absolute;bottom:9%;left:50%;transform:translateX(-50%);text-align:center;width:max-content;max-width:94%;
-  padding:.28em 1.15em .34em;font:italic 800 clamp(26px,3.5vw,84px)/1 var(--display);text-transform:uppercase;clip-path:var(--slant);background:rgb(10 13 16 / .84)}
+/* What has just happened: the strip at the bottom left of the RebelSmith games, its lime edge and its slanted end. */
+.city-call{--h:clamp(38px,5.6vh,96px);position:absolute;left:1.2vw;bottom:max(30px,3.2vh);width:max-content;max-width:60%;height:var(--h);margin:0;padding:0 calc(var(--h)*.86) 0 calc(var(--h)*.42);
+  font:italic 800 calc(var(--h)*.58)/var(--h) var(--display);text-transform:uppercase;white-space:nowrap;color:#fff;text-shadow:none;background:linear-gradient(90deg,#8ff51a calc(var(--h)*.11),#1f2427f2 0);clip-path:polygon(0 0,100% 0,calc(100% - var(--h)*.33) 100%,0 100%)}
+.city-call::after{content:"";position:absolute;top:0;bottom:0;right:calc(var(--h)*.165);width:calc(var(--h)*.42);transform:skewX(-18.4deg);background:linear-gradient(90deg,#5f9e1d 0 21%,#0000 0 47%,#8ff51a 0)}
 .city-call:empty{display:none}
-.city-call.hot{background:#ff5a1c;color:#140602;text-shadow:none}
-.city-call.good{background:var(--neon);color:var(--black);text-shadow:none}
-.city-call.high{bottom:auto;top:15%}
 .city-ring{position:absolute;left:0;top:0;width:13vmin;height:13vmin;margin:-6.5vmin;overflow:visible;display:none}
 .city-ring circle{fill:none;stroke-width:5;vector-effect:non-scaling-stroke}
-.city-ring .back{stroke:rgb(0 0 0 / .45);stroke-width:9}
-.city-ring .left{stroke:#ffd27a;stroke-linecap:butt;transform:rotate(-90deg);transform-origin:50px 50px}
+.city-ring .back{stroke:rgb(0 0 0 / .5);stroke-width:11}
+.city-ring .left{stroke:#ffd27a;stroke-width:7;stroke-linecap:butt;transform:rotate(-90deg);transform-origin:50px 50px}
+.city-ring g{transform-origin:50px 50px}
 .city-ring path{fill:#ffd27a;stroke:rgb(0 0 0 / .5);stroke-width:1.5}
 .city-hold{position:fixed;left:0;top:0;width:84px;height:84px;margin:-42px;pointer-events:none;z-index:7}
 .city-hold circle{fill:none;stroke-width:6;stroke:rgb(0 0 0 / .5)}
 .city-hold .fill{stroke:var(--neon);transform:rotate(-90deg);transform-origin:42px 42px}
 .city-danger{position:absolute;inset:0;opacity:0;box-shadow:inset 0 0 16vmin rgb(255 60 20 / .5);transition:opacity .5s}
-.city-cover{position:fixed;inset:0;z-index:32;background:#060709;display:grid;place-items:center}
-.city-cover img{height:clamp(40px,8vmin,90px);width:auto}
-.city-cut{position:fixed;inset:0;z-index:5;background:#060709;pointer-events:none;opacity:0}
+/* The picture behind the card is the same shot going on: it is not greyed, not brought nearer and not frozen, and nothing of it jumps when the
+   card comes or goes. */
+body:has(.city-end) #scene{filter:none!important;transform:none!important;animation:none!important;transition:none!important}
 @media (prefers-reduced-motion:no-preference){
   .city-call{animation:city-in .22s ease-out}
   .city-ring.new{animation:city-ring .4s cubic-bezier(.2,.8,.3,1)}
+  /* The four points beat inward: in here. */
+  .city-ring.new g{animation:city-points .62s ease-in-out .4s infinite alternate}
 }
-@keyframes city-in{from{opacity:0;transform:translate(-50%,.5em)}}
+@keyframes city-in{from{opacity:0;transform:translateX(-1em)}}
+@keyframes city-points{to{transform:scale(.8)}}
 @keyframes city-ring{from{opacity:0;scale:2.4}}
 .city-end .chase-recap h1{font-size:min(15vw,27vh);white-space:nowrap}
 @media (max-width:820px){.city-foe{left:var(--pad);transform:none;width:44vw}}
 .city-warm{position:fixed;inset:0;z-index:99;opacity:.004;pointer-events:none;overflow:hidden}
-.city-warm-filter{position:absolute;left:0;top:0;width:96px;height:96px;background:linear-gradient(#456,#a98);will-change:transform;transform:scale(1.08);filter:saturate(.48) contrast(1.12);animation:city-warm-freeze 2s linear infinite}
-.city-warm-filter.lost{left:100px;filter:grayscale(1) contrast(1.18)}
-@keyframes city-warm-freeze{50%{transform:scale(1.02);filter:saturate(.8) contrast(1.04)}}
+

@@ -8,7 +8,7 @@ import {withinLower48} from '../data/lower48.js';
 import {kindOf,score} from './place-match.js';
 import {metres} from '../game/nav/geo.js';
 
-const BASES=['https://tiles.overturemaps.org','https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles'];
+const BASES=['https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com/tiles','https://tiles.overturemaps.org'];
 const STORE='rebelsmith-places-2',BLOCK=12,MOST=3.5e6,HELD=60;
 const blocks=new Map(); // `${z}/${x}/${y}` -> records | Promise
 let archive=null,release=null,store=null;

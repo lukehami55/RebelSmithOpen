@@ -299,6 +299,10 @@ function layer(scene,capacity,additive,uniforms,hung=null) {
       if (age[i]>=life[i]) {alive[i]=0;free[spare++]=i;if (cover) cover[i]=null;continue;}
       const k=i*3,d=Math.exp(-drag[i]*dt);
       v[k]*=d;v[k+1]=v[k+1]*d+lift[i]*dt;v[k+2]*=d;
+      if (hung?.wash) { // under turning blades: out and down
+        const g=hung.wash,ax=p[k]-g.x,ay=p[k+1]-g.y,az=p[k+2]-g.z,d2=ax*ax+az*az;
+        if (d2<210 && ay<7 && ay>-24) {const l=Math.sqrt(d2) || 1,w=(1-d2/210)*(1-Math.max(0,-ay)/24)*dt;v[k]+=ax/l*46*w;v[k+2]+=az/l*46*w;v[k+1]-=30*w;}
+      }
       if (wind[i]) {const w=wind[i]*dt;v[k]+=(windX-v[k])*w;v[k+2]+=(windZ-v[k+2])*w;}
       p[k]+=v[k]*dt;p[k+1]+=v[k+1]*dt;p[k+2]+=v[k+2]*dt;
       if (sway[i]) {const w=sway[i]*dt,f=seed[i]*6.283;p[k]+=Math.sin(age[i]*1.3+f)*w;p[k+1]+=Math.sin(age[i]*.9+f*3)*w*.4;p[k+2]+=Math.sin(age[i]*1.1+f*2)*w;}
@@ -338,7 +342,7 @@ export function createParticles(scene,{detail=1,room=1}={}) {
   const map={value:noiseTexture()},uLight={value:new THREE.Color(.95,.97,1)},uSunTint={value:new THREE.Color(1,.95,.86)},uSunView={value:new THREE.Vector3(0,1,0)},uDark={value:0},wind={x:1.5,z:.8},uFire={value:Array.from({length:LIT},()=>new THREE.Vector4())},uFireTint={value:Array.from({length:LIT},()=>new THREE.Vector3())};
   // sky(x,y,z): what is over a place, asked once for each puff: {roof: height of a ceiling (1e6: none), x, z, edge: metres to where it ends, eight
   // ways round, out: the way out, sun: the height from which the sun is seen (-1e6: from the ground)}, or null.
-  const hung={sky:null},smoke=layer(scene,Math.round(1250*detail*room),false,{map,uLight,uSunTint,uSunView,uDark,uFire,uFireTint},hung),fire=layer(scene,Math.round(800*detail),true,{map,uFire,uFireTint});
+  const hung={sky:null,wash:null},smoke=layer(scene,Math.round(1250*detail*room),false,{map,uLight,uSunTint,uSunView,uDark,uFire,uFireTint},hung),fire=layer(scene,Math.round(800*detail),true,{map,uFire,uFireTint});
   let clock=0;
   const all={map,wind,smoke:smoke.emit,fire:fire.emit,volume:smoke.emit,light:uLight.value,
     flame(o) {o.kind=FLAME;smoke.emit(o);},
@@ -362,6 +366,8 @@ export function createParticles(scene,{detail=1,room=1}={}) {
     },
     through:smoke.through,
     set sky(f) {hung.sky=f;},
+    /** {x,y,z}: something with blades hangs there and blows the smoke about; null: nothing does. */
+    set wash(at) {hung.wash=at;},
     get live() {return smoke.live+fire.live;},
     get load() {return smoke.live/smoke.capacity;},
     clear() {smoke.clear();fire.clear();},
