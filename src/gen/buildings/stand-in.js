@@ -4,6 +4,7 @@ import {planBuildings} from './plan.js';
 import {farWall,farRoof} from './mean-tones.js';
 import {ROOF,mix} from './style.js';
 import {area} from './poly.js';
+import {faceOf} from './far-face.js';
 
 const HOMES=/^(house|mobilehome|rowhouse|townhouse|tripledecker)$/,OWN=/^(garage|shed|barn|church)$/;
 
@@ -49,11 +50,11 @@ function tilesOver(tile,list) {
 
 /**
  * tile: what a far patch knows, in the shape of a tile ({bounds, vectors, region, housing, imagery, evidence, origin}); heightAt: its ground.
- * -> Map(building id -> {wall, roof, top}); top: see roofOf. The planner writes on the buildings it is given: it gets its own.
+ * -> Map(building id -> {wall, roof, top, face}); top: see roofOf; face: how its walls are opened (far-face.js). The planner writes on the buildings it is given: it gets its own.
  */
 export function standIns(tile,bounds,heightAt) {
   const v=tile.vectors,own=v.buildings.map(b=>({...b})),out=new Map();
   const plans=planBuildings({...tile,about:tilesOver(tile,own),bounds,padded:bounds,height:heightAt,far:heightAt,rawHeight:heightAt,decisions:{},degraded:[],still:new Map(),exposure:null,lidar:null,buildingPlan:null,vectors:{...v,buildings:own,nearBuildings:own}}).buildings;
-  for (const p of plans) if (p.kind!=='canopy') out.set(p.id,{...tonesOf(p),top:roofOf(p)});
+  for (const p of plans) if (p.kind!=='canopy') out.set(p.id,{...tonesOf(p),top:roofOf(p),face:faceOf(p)});
   return out;
 }
