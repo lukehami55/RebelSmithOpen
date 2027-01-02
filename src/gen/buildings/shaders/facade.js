@@ -8,6 +8,7 @@
 // 8 balcony door, 9 glazed walkway, 10 stadium concourse, 11 classroom window wall over a coloured panel,
 // 12 groups of tall sashes under a stone lintel, 13 strips of windows and panels between piers, 14 narrow windows in twos,
 // 15 narrow strips of one window and dark panels. Add 16 for brick, 32 for panel, 48 for concrete/stone walls (0 = stucco/EIFS).
+import {COATED} from './coated.js';
 import {BRICK,LAPS,MOTTLE,surfaceMaterial,SUN_LOCAL,WINDOW_LIGHT,REVEAL,WEATHERING} from './common.js';
 
 const PARS=/* glsl */`
@@ -17,6 +18,7 @@ ${SUN_LOCAL}
 ${REVEAL}
 ${WEATHERING}${MOTTLE}${LAPS?BRICK:''}
 ${WINDOW_LIGHT}
+${COATED}
 `;
 const SURFACE=/* glsl */`
 {
@@ -251,6 +253,9 @@ ${LAPS?`    float mj,sunk;
       inr=mix(inr,cloth*(.28+.12*wy),blind);
       inr=mix(inr,vec3(.085),far);
       vec3 glassTint=style>1.5 && style<4.5?mix(vec3(.55,.68,.74),mix(vec3(.6,.66,.66),vec3(.5,.6,.72),step(.6,fract(seed*7.3))),fract(seed*3.7)):vec3(.95,1.,.98);
+      // A glass front has the tint of its tone, and lets less light out the darker it is.
+      bool curtain=style>2.5 && style<3.5;
+      if (curtain) glassTint=coatTint(vTone)*mix(.45,1.,smoothstep(.02,.2,coatLight(vTone)));
       vec3 frameCol=twin || fract(seed*3.3)<.55?vec3(.045,.045,.045):vec3(.42,.42,.41);
       if (style<.5 || sash) frameCol=fract(seed*5.1)<(sash?.82:.6)?vec3(.66,.65,.62):vec3(.09,.08,.07);
       vec3 spCol=mix(vec3(.03,.04,.045),vTone*.35,fract(seed*11.)*.6);
@@ -262,7 +267,8 @@ ${LAPS?`    float mj,sunk;
       gRough=mix(gRough,.4,inside*frame);
       gRough=mix(gRough,mix(.067+.042*r1,.17,far),glass);
       // Coated glass mirrors more of the sky than clear glass.
-      float f0=style>1.5 && style<4.5?mix(.16,.34,fract(seed*9.1)):.085;
+      float f0=curtain?coatGain(vTone):style>1.5 && style<4.5?mix(.08,.2,fract(seed*9.1)):.085;
+      if (curtain) gCoat=mix(vec3(1.),coatTint(vTone),glass);
       // One plane of coated glass catches the sky, even across suites.
       gF0=mix(.04,f0*(.92+.17*smoothstep(-.15,.7,V.y)),glass);
       gSun=mix(gSun,gsun,inside);

@@ -9,6 +9,7 @@ import {wallOdds as stockOdds} from './wall-stock.js';
 import {wallOdds,wallShares} from './tract.js';
 import {flatLook} from './flats.js';
 import {rowOf,paintedRow} from './types.js';
+import {SLAB,STONEWORK,glassColour,glassOdds,skinOfColour,solidSkin,wordOf} from './tower-skin.js';
 import {WALLS,FRONTS,ROOFS,ACCENT,rgb,nearest} from './palette.js';
 import {WALL,ROOF,fitRoof,mappedWall,mix,luminance,brickColour,stoneColour,stuccoColour,sidingColour,adobeColour,commercialWall,accentColour,houseStyle} from './style.js';
 
@@ -133,6 +134,7 @@ function masonryBlock(p,height) {
 // recessed glazing grids. Concrete fins are solid geometry on style 4.
 export function officeForm(p,height) {
   const {f,b}=p,mat=b.facadeMaterial ?? '';
+  if (height>=SLAB) return tallForm(p,height,wordOf(b));
   const year=f.year || (!p.built?.replaced && p.built?.year);
   const broad=f.area>=750 && f.wid>=19;
   if (/glass/.test(mat)) return 'curtain';
@@ -141,8 +143,19 @@ export function officeForm(p,height) {
       (!mat || /concrete/.test(mat))) return 'brutalist';
   if (height<=21 && !f.downtown && (f.lot?.parking>.06 || f.lot?.aisles || f.lot?.apron>=10)) return 'suburban';
   if (/concrete/.test(mat)) return 'punched';
-  if (height>=50 || height>=25 && (year>=1980 || !year && p.era==='new') && broad) return 'curtain';
   return 'punched';
+}
+
+const idOf=b=>hashString(String(b.parentId ?? b.family ?? b.id));
+/** The draws of a tall building's wall: of their own, so that nothing else of it is drawn anew. */
+const skinStream=p=>rng((idOf(p.b)^0x5e31)>>>0);
+const carLot=f=>!f.downtown && Boolean(f.lot?.parking>.06 || f.lot?.aisles || f.lot?.apron>=10);
+// The map's word on the material, then on the colour, then the odds (tower-skin.js).
+function tallForm(p,height,mat) {
+  const {f,b}=p,said=mat?null:skinOfColour(b.facadeColor);
+  if (/glass/.test(mat) || said==='glass') return 'curtain';
+  if (!mat && !said && !masonryBlock(p,height) && skinStream(p)()<glassOdds({year:f.year,height,area:f.area,lot:carLot(f)})) return 'curtain';
+  return (!mat || /concrete/.test(mat)) && f.year>=1955 && f.year<=1982 && f.area>=750 && f.wid>=19 && skinStream(p)()>.55?'brutalist':'punched';
 }
 
 /**
@@ -151,37 +164,45 @@ export function officeForm(p,height) {
  * clad: 0 plaster, 1 brick, 2 panel, 3 stone or concrete. every: a balcony on each n-th bay.
  */
 export function homeTower(p,height,random) {
-  const known=p.f.year || p.built?.year || {old:1926,mid:1968,new:2010}[p.era] || 1975;
+  // Where a large plate among small homes made the census's year a guess, a tower may be of any age.
+  const guess=!p.f.year && height>=40 && (p.built?.replaced || !p.built && !p.era),known=p.f.year || (guess?weighted(random,p.f.area<800?[[1926,5],[1952,1],[1970,2],[2012,2]]:[[1926,2],[1952,1.2],[1970,3],[1990,1.5],[2012,2.3]]):0) || p.built?.year || {old:1926,mid:1968,new:2010}[p.era] || 1975;
   // The tallest among old houses are seldom of their age.
   const year=!p.f.year && known<1955 && height>45 && random()<.45?2009:known;
   if (year<1942) return {year,age:'old',style:0,clad:random()<.8?1:3,every:3};
   if (year<1960) return {year,age:'plain',style:random()<.85?0:8,clad:1,every:4};
   if (year<1984) return {year,age:'slab',style:weighted(random,[[8,5],[0,2],[1,2]]),clad:weighted(random,[[1,4],[3,3.4],[2,1.2],[0,.8]]),every:2};
   if (year<2004) return {year,age:'late',style:weighted(random,[[8,4],[0,3],[1,2]]),clad:weighted(random,[[1,3.4],[3,3.4],[0,2]]),every:3};
-  return {year,age:'new',style:weighted(random,[[8,4],[1,2],[4,2],[3,height>45?3:.4]]),clad:weighted(random,[[2,4.5],[1,2.4],[3,1.8]]),every:3};
+  const pane=glassOdds({year:p.f.year,height,home:true});
+  return {year,age:'new',style:random()<pane?3:weighted(random,[[8,5],[1,2],[4,1]]),clad:weighted(random,[[2,4.5],[1,2.4],[3,1.8]]),every:3};
 }
 
 // The pressed and common brick of the old city rows: redder and darker than what is laid now.
 const ROW_BRICK=['#8a4636','#7d3f33','#93503c','#74403a','#8f5a48','#6b3a33'].map(rgb);
 /** Towers and offices; all parts of one building share it. */
 export function towerFinish(p) {
-  const b=p.b,random=rng(hashString(String(b.parentId ?? b.family ?? b.id))^0x77);
+  const b=p.b,random=rng(idOf(b)^0x77);
   const use=towerUse(p),ward=use==='medical';
   const residential=use==='residential' || use==='office' && p.f.zone?.residential && (p.kind==='midrise' || p.kind==='tower'),height=p.massing.height ?? 20;
-  const mat=b.facadeMaterial ?? '';
-  let clad,style;
+  const mat=height>=SLAB?wordOf(b):b.facadeMaterial ?? '',pickSkin=skinStream(p);pickSkin();
+  let clad,style,skin=null;
   if (/glass/.test(mat)) style=3;
   if (/brick/.test(mat)) clad=1;else if (/metal/.test(mat)) clad=2;else if (/stone|concrete|marble/.test(mat)) clad=3;else if (/plaster|stucco|adobe/.test(mat)) clad=0;
   const form=ward?'medical':use==='office' && !residential?officeForm(p,height):null;
   if (form==='brutalist') {style=4;clad=3;}
   if (form==='suburban') {style=2;clad??=height<12?1:2;}
-  if (form==='punched') {style=0;clad??=p.era==='old' || masonryBlock(p,height)?1:3;}
+  if (form==='punched' && height>=SLAB && !masonryBlock(p,height)) {
+    const said=mat?null:skinOfColour(b.facadeColor);
+    skin=solidSkin({year:p.f.year,area:p.f.area,lot:carLot(p.f),broad:mat!==(b.facadeMaterial ?? ''),pick:pickSkin});
+    style=skin.style;clad??=said?said==='brick'?1:3:skin.clad;
+    if (style===4 && /brick|stone|marble/.test(mat)) style=1;
+  }
+  if (form==='punched' && !skin) {style=0;clad??=p.era==='old' || masonryBlock(p,height)?1:3;}
   if (form==='curtain') style=3;
   // Wards: single windows in brick before the war's end, bands of glass between courses of brick or precast since the sixties.
   const wardYear=p.f.year || p.built?.year || (p.era==='old'?1935:p.era==='mid'?1968:1995);
   const home=residential?homeTower(p,height,random):null;
   style??=ward?(wardYear<1958?0:height<9 && wardYear<1985?0:2):home?home.style:use==='hotel'?7:
-    height>55?weighted(random,[[3,4],[4,3],[1,2.4],[2,1]]):height>24?weighted(random,[[1,3],[2,2],[3,1.6],[4,1.2],[5,.8]]):weighted(random,[[2,3],[1,3],[5,.5],[3,.6]]);
+    height>55?weighted(random,[[3,.8],[4,1.5],[0,2],[1,2.6],[2,1.5]]):height>24?weighted(random,[[1,3],[2,2],[3,.5],[4,1],[5,.8]]):weighted(random,[[2,3],[1,3],[5,.5],[3,.6]]);
   if (ward && !mat && !b.facadeColor && !p.district?.adobe) clad=height<32 && p.era!=='new'?1:3;
   clad??=home?home.clad:weighted(random,[[1,2.6],[2,2.2],[3,3],[0,.8]]);
   const adobe=(/adobe/.test(mat) || p.district?.adobe && !mat && !b.facadeColor) && height<24 && style!==3;
@@ -196,7 +217,8 @@ export function towerFinish(p) {
     [null,[[0,odds[0]+.15],[1,.1],[2,.3+odds[1]+odds[2]*.6],[3,.07]],[[5,3],[3,3],[4,1.5],[6,1]],[[2,4],[3,2],[4,1]]][clad];
   const entries=blend?FRONTS[weighted(random,blend)]:adobe?WALLS.adobe:style===3?WALLS.glass:clad===1?home?.age==='old'?WALLS.brick:[...WALLS.brick,...WALLS.brickTan]:clad===2?WALLS.panel:clad===3?[...WALLS.stone,...WALLS.concrete]:sunny && !b.facadeColor?WALLS.stuccoLight:WALLS.commercial;
   const mapped=/^#[\da-f]{6}$/i.test(b.facadeColor ?? '')?rgb(b.facadeColor):null;
-  const colour=mapped?nearest(entries,mapped):pick(random,ward && clad===1?WALLS.brick:entries);
+  const tall=height>=SLAB && clad===3 && style!==3 && !ward,stock=pick(random,ward && clad===1?WALLS.brick:entries);
+  const colour=mapped?nearest(tall?STONEWORK:entries,mapped):style===3?glassColour(pickSkin):skin?.colours && clad===3?pick(pickSkin,skin.colours):stock;
   return {use,form,residential,age:home?.age ?? null,every:home?.every ?? 3,style,clad,colour,bay:form==='brutalist'?3.1:style===3?1.5:style===4?3+random()*1.5:style===2?3+random()*.8:style===5?4.4:style===7?3.9:ward?3.3:residential?3.3+random()*.5:2.8+random()*.9,
     floorH:residential || use==='hotel'?3.1:3.75+random()*.25,frame:(home?.age==='old'?random()*0+.9:random())<.6?[.05,.05,.05]:[.4,.4,.4]};
 }
