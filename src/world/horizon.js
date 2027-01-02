@@ -221,7 +221,7 @@ export class Horizon {
   }
   terrain(level,texture,[w,n,e,s]) {
     const material=new THREE.MeshLambertMaterial();
-    const own={...this.ground.uniforms,cover:{value:texture},coverBox:{value:new THREE.Vector4(w,n,1/(e-w),1/(s-n))}};
+    const own={...this.ground.uniforms,cover:{value:texture},coverBox:{value:new THREE.Vector4(w,n,1/(e-w),1/(s-n))},coverLush:{value:new THREE.Matrix3().multiplyScalar(-1)}};
     material.onBeforeCompile=p=>{Object.assign(p.uniforms,own);groundProgram(p,'ground');this.hide(p,level);if (level===0) farShade(p);else p.fragmentShader=p.fragmentShader.replace('if (shoreD<5.)','if (false)');
       p.vertexShader=p.vertexShader.replace('#include <common>','#include <common>\nvarying float vWall;').replace('#include <begin_vertex>','#include <begin_vertex>\nvWall=1.-length(normal);');
       p.fragmentShader=p.fragmentShader.replace('#include <common>','#include <common>\nvarying float vWall;').replace('#include <color_fragment>',`${WALL}\n#include <color_fragment>`);};

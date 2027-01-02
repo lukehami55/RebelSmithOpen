@@ -159,7 +159,7 @@ export class Together {
     for (const e of ['childadded','childremoved']) h.group.removeEventListener(e,h.changed);
     return false;
   }
-  /** mesh: still, in world metres. Its material may name what it alone holds of its look: own={look,uniforms:{cover,coverBox,coverMarks}}. */
+  /** mesh: still, in world metres. Its material may name what it alone holds of its look: own={look,uniforms:{cover,coverBox,coverMarks,coverLush}}. */
   join(mesh) {
     const m=Array.isArray(mesh.material)?mesh.material[0]:mesh.material,g=mesh.geometry,own=m.own ?? null;
     if (Array.isArray(mesh.material) && mesh.material.length>1 || !g.index || m.transparent && !m.lies || mesh.customDepthMaterial || mesh.isInstancedMesh || mesh.isSkinnedMesh) return false;
@@ -452,6 +452,7 @@ export class Together {
     const {gl,renderer}=this;
     map.coverBox.setValue(gl,own.coverBox.value);
     map.coverMarks?.setValue(gl,own.coverMarks?.value ?? 0);
+    if (own.coverLush) map.coverLush?.setValue(gl,own.coverLush.value);
     renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY,renderer.properties.get(own.cover.value).__webglTexture,unit);
   }
 }

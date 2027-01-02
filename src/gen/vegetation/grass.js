@@ -42,12 +42,13 @@ float grassHeight(vec2 p) {
   return mix(mix(texelFetch(uHeight,a,0).r,texelFetch(uHeight,ivec2(b.x,a.y),0).r,f.x),
     mix(texelFetch(uHeight,ivec2(a.x,b.y),0).r,texelFetch(uHeight,b,0).r,f.x),f.y);
 }
-// rgb: the turf's colour, a: how much it lies under crowns
+// rgb: the turf's colour, a: how much it lies under crowns (behind the point; before it how much lusher the photo has it than all round, in 32 steps, 16 for no more)
+vec4 grassTexel(ivec2 a){vec4 t=texelFetch(uTint,a,0);t.a=fract(t.a);return t;}
 vec4 grassTint(vec2 p) {
   vec2 q=p*.5-.5,i=floor(q),f=q-i;
   ivec2 a=ivec2(mod(i,${FIELD/2}.)),b=ivec2(mod(i+1.,${FIELD/2}.));
-  return mix(mix(texelFetch(uTint,a,0),texelFetch(uTint,ivec2(b.x,a.y),0),f.x),
-    mix(texelFetch(uTint,ivec2(a.x,b.y),0),texelFetch(uTint,b,0),f.x),f.y);
+  return mix(mix(grassTexel(a),grassTexel(ivec2(b.x,a.y)),f.x),
+    mix(grassTexel(ivec2(a.x,b.y)),grassTexel(b),f.x),f.y);
 }
 ${SEASON_GLSL}
 uniform vec4 uRest,uWild;uniform vec2 uTurf;uniform float uDay;
@@ -165,6 +166,8 @@ if (grassMown && (grassLot<0. || grassLot>=27.)) {
 // And all that is mown grows green to its edges where it rains, or is let go straw where summers are dry (the ground does the same).
 if (grassMown) {
   grassTone.rgb=mix(grassTone.rgb,vec3(.083,.121,.052)*mix(vec3(1.),lawnTone(grassLot,grassRest),.5)*mix(.88,1.1,grassPatchy),.77*uTurf.x);
+  // (Each blade asks the texel nearest to it, give or take a step, so that there is no line between two.)
+  if (uTurf.x>0.) grassTone.rgb*=mix(vec3(1.),lawnDrift(floor(texelFetch(uTint,ivec2(mod(floor(grassXZ*.5+vec2(grassRand,grassSeed)-.5),${FIELD/2}.)),0).a)/31.-.5+(grassPatchy-.5)*.3),uTurf.x*(1.-grassRest));
   grassTone.rgb=mix(grassTone.rgb,vec3(.24,.21,.134),uTurf.y*(grassLot>=0. && grassLot<9.?.25:.9)*mix(.72,1.,grassPatchy));
 }
 vec3 grassBase=grassTone.rgb*(1.+.32*grassDetail*(grassHash(grassXZ*3.1)-.5));
@@ -231,7 +234,7 @@ export function createGrass({world,quality='balanced',uniforms={}}={}) {
 
   const fillHeight=(i,j)=>{height[mod(j,FIELD)*FIELD+mod(i,FIELD)]=heightAt(i+.5,j+.5);};
   const fillCover=(i,j)=>{cover[mod(j,FIELD*FINE)*FIELD*FINE+mod(i,FIELD*FINE)]=coverAt((i+.5)/FINE,(j+.5)/FINE);};
-  const fillTint=(i,j)=>{const c=tintAt((i+.5)*2,(j+.5)*2);tint.set([c[0],c[1],c[2],c[4] ?? 0],(mod(j,FIELD/2)*FIELD/2+mod(i,FIELD/2))*4);};
+  const fillTint=(i,j)=>{const c=tintAt((i+.5)*2,(j+.5)*2);tint.set([c[0],c[1],c[2],Math.floor(Math.max(0,Math.min(1,.5+(c[5] ?? 0)))*31.99)+.99*(c[4] ?? 0)],(mod(j,FIELD/2)*FIELD/2+mod(i,FIELD/2))*4);};
   // The field is a window about the eye on three wrapped lattices: what stays in it when the eye moves is kept. Each lattice lists
   // rectangles [i0,i1,j0,j1) (texels, world-fixed): `fresh` came into the window and is unread (its cover says UNREAD, which grows
   // nothing); `stale` is read again after a tile came or went, its old texels standing till then. Rows are read nearest first, a

@@ -29,6 +29,9 @@ vec3 lawnTone(float lot,float rest){
   t=mix(vec3(.98,1.014,.905),t,mix(vec3(.22,.05,.2),vec3(1.),rest)); // (the mean of the five by their shares, so that a street of them is as light and as green as before)
   return mix(t,vec3(1.)+(t-1.)*vec3(.55,.5,.4),rest);
 }
+// What the picture from the air says of one place against the country round it, c: how much lusher (gen/ground/cover.js). The dry side is lighter and yellower, by as much as in
+// the pictures themselves (54 tiles in 20 towns, cells of ten metres).
+vec3 lawnDrift(float c){return 1.+clamp(-c,-.25,.4)*vec3(.99,.5,.75);}
 // Mower stripes: blades laid from the eye are paler than those laid toward it, so they show looking along them and fade looking across.
 // eye: from the point to the eye, flat and of length one; px: metres a pixel covers there.
 float lawnStripe(vec2 n,float lot,vec2 eye,float px){

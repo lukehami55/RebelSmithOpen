@@ -86,6 +86,7 @@ uniform mediump sampler2DArray cover;
 uniform vec4 coverBox; // west, north, 1/width, 1/height
 uniform vec3 pal[9];   // lush parched rough forest soil gravel sand crop bed
 uniform float coverMarks; // texels across, 0 where the cover has no marks layer
+uniform mat3 coverLush; // the usual lushness of turf, every 128 m of the tile, a column to a row from north to south; below 0: the far country, whose cover says it in layer 2
 uniform float roadFilm,roadRain,roadMirror,roadNight,roadPools;
 uniform vec3 uCrop;uniform vec4 uRest,uWild;uniform vec2 uTurf;uniform float uDay; // the season's grass and fields (environment.js)
 // Earth between thin grass is dulled by last year's straw and dust: in red country, too, no orange patch lies in a green lawn.
@@ -323,6 +324,12 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
 `:''}${WORN?`    // Dry and green run into one another while the grass grows; there is no line round a dry patch.
     cDry=mix(cDry,cLawn,.7*(1.-gRest)*(1.-gWorn));
 `:'    cDry=mix(cDry,cLawn,.7*uTurf.x*(1.-gRest)*(1.-gWorn));\n'}    if (gLot>=0.) {vec3 own=mix(vec3(1.),lawnTone(gLot,gRest),(1.-smoothstep(.5,1.6,pixel))*(1.-.25*uTurf.x));cLawn*=own;cDry*=mix(vec3(1.),own,.7);}
+    if (uTurf.x>0.) {
+      vec2 at=clamp(((w-coverBox.xy)*coverBox.zw*264.-4.)/128.,0.,2.),knot=min(floor(at),1.);at-=knot;ivec2 k=ivec2(knot);
+      float gUsual=coverLush[0][0]<0.?C.g:mix(mix(coverLush[k.y][k.x],coverLush[k.y][k.x+1],at.x),mix(coverLush[k.y+1][k.x],coverLush[k.y+1][k.x+1],at.x),at.y);
+      vec3 own=mix(vec3(1.),lawnDrift(C.r-gUsual+(patchy-.5)*.3),uTurf.x*(1.-gRest));
+      cLawn*=own;cDry*=own;
+    }
     vec3 cRough=mix(mix(pal[2],pal[0],wet*.3),pal[1]*.8,strawy*.42*(1.15-wet)*(1.-.5*uTurf.x))*mix(.72,1.2,clump)*mix(.92,1.08,broad)*mix(vec3(1.),vec3(.86,1.02,.8),uTurf.x*(1.-uWild.a));
     // Tall grass stands dead and tan from autumn until the new growth has hidden it.
     vec3 gTall=pal[2];
@@ -351,7 +358,7 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
     float gCrown=0.,gWear=.12;
     if (A.x+A.y>.05 && range<260.) {
       // Under crowns, a step off the paving (nearer, that channel is the paving's).
-      gCrown=C.g*smoothstep(.45,.9,(C.b*255.-128.)/32.);
+      gCrown=(coverLush[0][0]<0.?.47:C.g)*smoothstep(.45,.9,(C.b*255.-128.)/32.);
       // While it grows a lawn is worn where nobody keeps it, under crowns and within a stride of the paving, and whole elsewhere: of 37 summer
       // streets half show next to no brown grass, a quarter over an eighth, one in ten over a third. The picture from the air does not tell which.
       vec4 mixed=lawnMix(n,gCrown+uTurf.x*(.9*gCrown+.6*(1.-smoothstep(.1,1.,(C.b*255.-128.)/32.))),gLot);gWear+=mixed.y;
@@ -1028,7 +1035,13 @@ export function groundProgram(program,kind) {
 
 }
 
-/** source: {key, cover: texture|null, bounds} of the tile; null for fixed kinds. */
+/** The usual lushness of turf at a place of a tile's cover, as the shader reads coverLush. */
+const usualOf=({lush,bounds},x,z)=>{
+  if (!lush) return .59;
+  const u=Math.max(0,Math.min(2,((x-bounds[0])/(bounds[2]-bounds[0])*264-4)/128)),v=Math.max(0,Math.min(2,((z-bounds[1])/(bounds[3]-bounds[1])*264-4)/128)),i=Math.min(1,Math.floor(u)),j=Math.min(1,Math.floor(v)),a=u-i,b=v-j,o=j*3+i;
+  return (lush[o]*(1-a)+lush[o+1]*a)*(1-b)+(lush[o+3]*(1-a)+lush[o+4]*a)*b;
+};
+/** source: {key, cover: texture|null, bounds, lush} of the tile; null for fixed kinds. */
 export function createGroundMaterials(textures) {
   const cache=new Map(),edges=WORN?new EdgeMap():null;
   const blank=new THREE.DataArrayTexture(new Uint8Array([255,0,0,0, 0,0,0,0, 150,110,0,255]),1,1,3);
@@ -1036,7 +1049,7 @@ export function createGroundMaterials(textures) {
   const shared={uFrost:{value:.7},uAnchor,...localUniforms,dropTime:env.uTime,roadFilm:env.uWet,roadRain:env.uRain,roadMirror:env.uMirror,roadPools:env.uPools,roadNight:env.uNight,uRest:env.uRest,uWild:env.uWild,uTurf:env.uTurf,uDay:env.uDay,uCrop:env.uCrop,detailColor:{value:textures.color},detailNormal:{value:textures.normal},stoneGrain:{value:textures.stones},...(LEAVES?{leafScan:{value:textures.leaf},leafLie:{value:textures.leafLie}}:{}),pal:{value:NAMES.map(()=>new THREE.Vector3())},...(edges?{edges:{value:edges.texture}}:{})};
   function build(kind,source) {
     const uniforms={...shared,cover:{value:source?.cover ?? blank},coverMarks:{value:source?.cover?.image?.depth>3?source.cover.image.width:0},
-      coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)}};
+      coverBox:{value:source?new THREE.Vector4(source.bounds[0],source.bounds[1],1/(source.bounds[2]-source.bounds[0]),1/(source.bounds[3]-source.bounds[1])):new THREE.Vector4(0,0,1,1)},coverLush:{value:new THREE.Matrix3().fromArray(source?.lush ?? Array(9).fill(.59))}};
     const material=new THREE.MeshLambertMaterial();
     if (kind==='deck') material.defines={GROUND_DECK:1};
     if (WORN && (kind==='sidewalk' || DRIVES.has(kind))) material.defines={GROUND_LAID:1};
@@ -1121,7 +1134,7 @@ export function createGroundMaterials(textures) {
       if (cls===3) return mix(p[3],p[2],.2);
       return turf;
     },
-    /** Grass cover: {tint:[r,g,b] linear, class, crown: 0..1 under trees that shed}, or just the class for fine samples. Null off open ground. */
+    /** Grass cover: {tint:[r,g,b] linear, class, crown: 0..1 under trees that shed, lush: how much greener the photo has it than the country round it}, or just the class for fine samples. Null off open ground. */
     coverAt(cover,x,z,arid=false,classOnly=false) {
       const {data,size,bounds}=cover,cell=(bounds[2]-bounds[0])/size,plane=size*size*4;
       const i=Math.max(0,Math.min(size-1,Math.floor((x-bounds[0])/cell))),j=Math.max(0,Math.min(size-1,Math.floor((z-bounds[1])/cell)));
@@ -1156,7 +1169,7 @@ export function createGroundMaterials(textures) {
         const lot=data[c+3]-LOT;
         return lot>=0 && lot<KEPT*TURNS && (cls===1 || cls===6 || cls===8)?16+lot+(cls===1?0:cls===6?48:96):cls;
       }
-      return {tint:this.turf(mix4(plane*2)/255,at),class:cls,crown:edge>.5?data[c+1]/255:0};
+      return {tint:this.turf(mix4(plane*2)/255,at),class:cls,crown:edge>.5?data[c+1]/255:0,lush:mix4(plane*2)/255-usualOf(cover,x,z)};
     },
     setRegion(region) {
       // How hard the frost works on the roads: none by the Gulf, all of it from the Ohio north and in the mountains.

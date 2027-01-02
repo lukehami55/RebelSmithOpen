@@ -48,7 +48,7 @@ import {meshRegion,mergePackets,rimPacket,shareCorners,skirtPacket,stepped,surfa
 import {cellAt,createGrid,distanceTo,fillRegion,sampler} from './raster.js';
 import {planWater,shoreCode,shoreCover,waterMeshes,waterMeta} from '../water/index.js';
 import {signedDistance} from './distance.js';
-import {CLASS,MOWN_ROW,readCover,weightMaps,shoulders} from './cover.js';
+import {CLASS,MOWN_ROW,lushKnots,readCover,weightMaps,shoulders} from './cover.js';
 import {readVerge} from './verge.js';
 import {evidenceSteps} from '../vegetation/read.js';
 import {chooseDrives,chooseLots} from './finish.js';
@@ -477,7 +477,7 @@ export function* groundSteps(tile) {
   tile.verge=regions.road.length?readVerge(tile,read,roadOnly ?? toPlain):null;
   if (regions.road.length) shoulders(maps,coverBounds,tile,read,roadOnly ?? toPlain,toCurbed,clearance,tile.verge);
   const bare=bareOf(coverBounds,code,built,maps,aggregate);
-  const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds};
+  const cover={...packCover(maps,age,bare,shoreCode(water,coverBounds,COVER_SIZE)),bounds:coverBounds,lush:lushKnots(tile,tile.bounds)};
   const seen=tile.evidence?.coarseColor;
   if (seen && tile.imagery) cover.rock=bareAmong(rockCountry({height:tile.rawHeight,color:seen,origin:tile.origin},coverBounds,COVER_SIZE),rock,tile.rawHeight,coverBounds,COVER_SIZE);
   sheetAge(sheet,cover);

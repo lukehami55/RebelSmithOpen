@@ -19,7 +19,7 @@ import {regionAt} from '../core/region.js';
 import {hashPoint} from '../core/rng.js';
 import {fixedOf} from '../core/fixed.js';
 import {anchorOf,toAnchor,fromAnchor} from '../core/anchor.js';
-import {readCover,weightMaps,CLASS} from './ground/cover.js';
+import {lushField,readCover,weightMaps,CLASS} from './ground/cover.js';
 import {createGrid,fillPolygon} from './ground/raster.js';
 import {corridor,fromRing,polygonRegion} from './ground/clip.js';
 import {samples} from '../core/line.js';
@@ -215,7 +215,7 @@ function build(level,bounds,heights,n,image,imageSize,vectors,region,ruralCrops,
   // Triangles in order of the cell that hides them (a near tile for the near ring, a near-ring patch for the far one): the page draws only
   // the cells still open, not fragments the shader would throw away (world/horizon.js).
   const cell=level?PATCH[0]:TILE;
-  return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps,null,null,tall ?? new Uint8Array(COVER[level]**2)),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
+  return {level,bounds,bridges:spans?.parts ?? [],cover:withRock(packCover(maps,lushField(maps,PATCH[level]/COVER[level]),null,tall ?? new Uint8Array(COVER[level]**2)),rockCountry({height:heightAt,color:evidence?evidence.coarseColor:tile.imagery?.color,origin},bounds,COVER[level])),terrain:byCell(terrain(level,bounds,heightAt,relief,wet.sink),cell),ribbons:byCell(ribbons(v,bounds,heightAt,tile,spans?.decks),cell),
     water:byCell(wet.sheet,cell),blocks:blocks(v.buildings,heightAt,origin,v.places,looks,facades?Math.hypot((w+bounds[2])/2,(nz+bounds[3])/2)<OUTLINED?2:1:0),trees:crowns?farTrees(crowns,region,origin):[]};
 }
 

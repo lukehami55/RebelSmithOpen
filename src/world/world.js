@@ -569,7 +569,7 @@ export class World {
       this.region=data.region;
       this.ground.setRegion(data.region.epa?regionAt(this.origin.centerLat,this.origin.centerLon):data.region.biome);
     }
-    const source={key:data.key,bounds:data.cover.bounds,cover:coverTexture(data.cover.data,data.cover.size)},group=new THREE.Group();
+    const source={key:data.key,bounds:data.cover.bounds,lush:data.cover.lush,cover:coverTexture(data.cover.data,data.cover.size)},group=new THREE.Group();
     group.matrixAutoUpdate=false;
     group.visible=false;
     for (const packet of data.meshes) {

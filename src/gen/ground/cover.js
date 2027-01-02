@@ -29,6 +29,50 @@ const FAR={paved:-.02,turf:.2,light:122,cast:0,fresh:0};
 export function lushness(turf,arid) {
   return arid?.1+.62*ramp(turf,-.045,.075):.3+.52*ramp(turf,-.11,.055);
 }
+const KNOT=128,STRIDE=8;
+/**
+ * The usual condition of the open turf about every knot of the world's 128 m lattice over bounds, row by row; in straight lines between them it is
+ * what a place is lush or dry against (render/lawn-shade.js), so that neither the month nor the camera of a picture shows, only what differs
+ * within it. Read from the picture alone, 128 m to either side, which all tiles round a knot hold alike: no step where they meet.
+ */
+export function lushKnots(tile,[w,n,e,s]) {
+  const {imagery,region:{arid}}=tile,out=[];
+  if (!imagery) {for (let z=n;z<=s;z+=KNOT) for (let x=w;x<=e;x+=KNOT) out.push((arid?90:150)/255);return out;}
+  const ground=groundToneOf(imagery),wide=evidenceOf(tile).tone,p=pixelReader(imagery),cal={},mean={},read=new Map();
+  const at=(i,j)=>{
+    const x=(i+.5)*STRIDE,z=(j+.5)*STRIDE;
+    if (!p.at(x,z) || p.v!==p.v) return NaN;
+    const {r,g,b,v}=p,l=r*.3+g*.59+b*.11,max=Math.max(r,g,b);
+    ground(x,z,cal);
+    // Smooth and lit: no crown, no shade, nothing paved.
+    const veg=(v-cal.paved)/Math.max(arid?.24:.16,cal.turf-cal.paved),fresh=(g-r)/Math.max(40,max)-cal.cast;
+    if (veg<(arid?.3:.24) || l<cal.lawn*.72 || l>225) return NaN;
+    for (let k=0;k<4;k++) if (p.colour(x+(k<2?k*2.4-1.2:0),z+(k<2?0:k*2.4-6)) && Math.abs(p.r*.3+p.g*.59+p.b*.11-l)>l*.1+3) return NaN;
+    return conditionOf(lushness(wide(x,z,mean).turf,arid),veg,fresh,cal.fresh-cal.cast,(r-b)/Math.max(30,max),v,arid);
+  };
+  for (let z=n;z<=s;z+=KNOT) for (let x=w;x<=e;x+=KNOT) {
+    // Where there is little to go by, what the country says, less what single places fall short of it on the whole.
+    let sum=12*(lushness(wide(x,z,mean).turf,arid)-.09),weight=12;
+    for (let j=Math.ceil((z-KNOT)/STRIDE);(j+.5)*STRIDE<z+KNOT;j++) for (let i=Math.ceil((x-KNOT)/STRIDE);(i+.5)*STRIDE<x+KNOT;i++) {
+      const key=i*65536+j;
+      let c=read.get(key);
+      if (c===undefined) read.set(key,c=at(i,j));
+      if (c!==c) continue;
+      const k=(1-Math.abs((i+.5)*STRIDE-x)/KNOT)*(1-Math.abs((j+.5)*STRIDE-z)/KNOT);
+      if (k>0) {sum+=c*k;weight+=k;}
+    }
+    // The smooth and lit samples are the better part of a lawn: .04 over the whole of it, at the middle of eleven towns.
+    out.push(sum/weight-.04);
+  }
+  return out;
+}
+/** The same for the far country, from its own cover: per cell, 0..255. */
+export function lushField({a,condition,size},metres) {
+  const sum=new Float32Array(size*size),w=new Float32Array(size*size),r=Math.max(1,Math.round(64/metres));
+  for (let i=0;i<w.length;i++) {w[i]=(a[i*4]+a[i*4+1])/255;sum[i]=condition[i]*w[i];}
+  const S=box(box(sum,size,size,r),size,size,r),W=box(box(w,size,size,r),size,size,r);
+  return condition.map((v,i)=>W[i]>.004?S[i]/W[i]:v);
+}
 
 /**
  * tile: needs imagery, vectors, region. taken(x,z): true on pavement, water and buildings; lawn(x,z): kept grass whatever is seen.
@@ -190,8 +234,7 @@ function classify(tile,bounds,step,{taken,isRoad,lawn=null},region) {
     if (lawn?.(x,z)) {data[i]=CLASS.lawn;condition[i]=Math.max(190,lush[i]*255);continue;}
     if (Number.isNaN(v) && fields.data[i]<2) {data[i]=rest(i);condition[i]=lush[i]*255;continue;}
     // Watered turf is leafier in infrared and greener than the ground round it; straw is neither. Only so much either way.
-    const apart=Math.max(-.24,Math.min(region.arid?.5:.2,(fresh[i]-usual[i])*(region.arid?4.5:2.4)+(v-.8)*.22));
-    const wet=turfCondition(lush[i]+apart,fresh[i],warm[i],v*span[i]+paved[i],region.arid);
+    const wet=conditionOf(lush[i],v,fresh[i],usual[i],warm[i],v*span[i]+paved[i],region.arid);
     condition[i]=Math.round(wet*255);
     if (beach.data[i]) {data[i]=CLASS.sand;continue;}
     if (marsh.data[i] && v>.2) {data[i]=CLASS.marsh;continue;}
@@ -356,6 +399,9 @@ function latticeRow(nodes,t,qc,out,r,cols,w,n,w0,n0,step,Q) {
   }
 }
 const ramp=(v,a,b)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t);};
+
+const conditionOf=(lush,veg,fresh,usual,warm,ndvi,arid)=>
+  turfCondition(lush+Math.max(-.24,Math.min(arid?.5:.2,(fresh-usual)*(arid?4.5:2.4)+(veg-.8)*.22)),fresh,warm,ndvi,arid);
 
 // In a dry spell even straw can be the greenest open ground in the neighbourhood.
 // Only lower the turf condition when warmth, lack of green and weak infrared agree.
