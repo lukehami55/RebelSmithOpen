@@ -1,32 +1,8 @@
 import {el} from '../dom.js';
-import {discs} from './flight.js';
 import {feet,relative,scorecard} from './course.js';
 
-export function discHud({root,flight,sample,onNext,onRestart,onSetup}) {
-  const label=root.querySelector('.ball');
-  root.classList.add('disc-hud');
-  root.querySelector('.board small:last-of-type').textContent='Throws';
-  root.querySelector('.board>div:last-child small').textContent='Basket';
-  const controls=el('div',{className:'disc-bag'});
-  root.append(controls);
-  const fields=[];
-  function option(label,list,set) {
-    const select=el('select',{'aria-label':label});
-    for (const [value,text] of list) select.append(el('option',{value,textContent:text}));
-    select.onchange=()=>{set(select.value);select.blur();};
-    fields.push(select);
-    controls.append(el('label',{},el('small',{textContent:label}),select));
-    return select;
-  }
-  const club=option('Disc',Object.entries(discs).map(([key,p])=>[key,p.name]),key=>{
-    flight.profile=discs[key];
-    const v={driver:24,mid:19,putter:11}[key];
-    sample.motion=[0,v*(key==='putter'?.18:.12),v];
-  });
-  option('Spin',[[1,'RHBH / LHFH'],[-1,'LHBH / RHFH']],v=>flight.hand=Number(v));
-  option('Release',[[0,'Flat'],[10,'Hyzer 10°'],[22,'Hyzer 22°'],[-10,'Anhyzer 10°'],[-22,'Anhyzer 22°']],v=>flight.hyzer=Number(v));
-  option('Nose',[[0,'Neutral'],[-3,'Down 3°'],[4,'Up 4°']],v=>flight.nose=Number(v));
-  option('Spin rate',[[1,'Auto'],[.75,'Lower'],[1.25,'Higher']],v=>flight.spinScale=Number(v));
+export function discHud({sample,onNext,onRestart,onSetup}) {
+  let here=[],after=[];
   const title=el('h1'),subtitle=el('p',{className:'lead'}),result=el('p',{className:'kicker'});
   const note=el('small',{className:'status'});
   const sheet=el('div',{className:'disc-scores'});
@@ -36,13 +12,15 @@ export function discHud({root,flight,sample,onNext,onRestart,onSetup}) {
     el('div',{className:'card'},result,title,subtitle,sheet,note,el('div',{className:'row'},next,again,button('Courses',onSetup))));
   document.body.append(card);
   return {
-    armed(on) {for (const select of fields) select.disabled=!on;},
+    /** Thrown by hand (?click): about as hard as the way to the basket asks for. */
+    far(m) {const v=m>85?24:m>32?19:11;sample.motion=[0,v*(v<12?.18:.12),v];},
     close() {card.hidden=true;},
+    /** The bar: the hole and its par, the throws so far, and from the second hole on how the round stands. */
+    cells:n=>[...here,[n,n===1?'throw':'throws'],...after],
     tee(course,scores) {
       const h=course.holes[scores.length];
-      label.textContent=`Hole ${h.number} · Par ${h.par}${h.estimated?'*':''} · ${scorecard(course.holes,scores).score}`;
-      club.value=h.length>85?'driver':h.length>32?'mid':'putter';
-      club.onchange();
+      here=[[h.number,'Hole',true],[h.par,'Par',true]];
+      after=scores.length?[[scorecard(course.holes,scores).score,'Score',true]]:[];
     },
     finish({holes,name},scores) {
       const n=scores.length,h=holes[n-1],done=n===holes.length;

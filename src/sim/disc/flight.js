@@ -6,21 +6,24 @@ export const discs={
   mid:{name:'Midrange',cd:.055,cl:.13,slope:2.32,induced:1.95,turn:.007,fade:.016,trim:15,skip:.22},
   putter:{name:'Putter',cd:.078,cl:.16,slope:2.55,induced:2.25,turn:.003,fade:.009,trim:12,skip:.12},
 };
+/** The disc a throw of this speed (m/s) is made with: one that flies flat at it. A driver thrown slowly falls short and hooks away. */
+export const discFor=speed=>speed<13.5?discs.putter:speed<23.5?discs.mid:discs.driver;
+/** hand: which way the disc turns, and so curves away at the end: 1 left (a right-hander's backhand), -1 right. The camera cannot see that. */
 export function golfDisc() {
-  return {id:'frisbee',name:'Disc Golf',disc:true,ground:false,release:1.2,radius:.012,width:.106,
+  return {id:'frisbee',name:'Disc Golf USA',disc:true,ground:false,release:1.2,radius:.012,width:.106,
     area:Math.PI*.106**2,mass:.175,plough:2.1,grip:.57,roll:3.4,bounce:.25,color:'#ff6619',
-    flight:{profile:discs.driver,hand:1,spinScale:1,hyzer:0,nose:0}};
+    flight:{profile:discs.mid,hand:1}};
 }
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function releaseDisc(s,plane,flight) {
   const horizontal=Math.hypot(s.vx,s.vz) || 1;
-  const pitch=clamp(Math.atan2(s.vy,horizontal)+flight.nose*Math.PI/180,-.8,1);
-  const bank=-flight.hand*flight.hyzer*Math.PI/180,along=-Math.sin(pitch)*Math.cos(bank),right=Math.sin(bank);
-  plane[0]=(along*s.vx-right*s.vz)/horizontal;
-  plane[1]=Math.cos(pitch)*Math.cos(bank);
-  plane[2]=(along*s.vz+right*s.vx)/horizontal;
+  // It leaves the hand flat along its own way: how it is tilted is not measured.
+  const pitch=clamp(Math.atan2(s.vy,horizontal),-.8,1),along=-Math.sin(pitch);
+  plane[0]=along*s.vx/horizontal;
+  plane[1]=Math.cos(pitch);
+  plane[2]=along*s.vz/horizontal;
   // rad/s. Backhand and forehand use opposite signs. No spin sensor is required.
-  s.spin=flight.hand*clamp(4.45*flight.spinScale*Math.hypot(horizontal,s.vy),24,150);
+  s.spin=flight.hand*clamp(4.45*Math.hypot(horizontal,s.vy),24,150);
 }
 
 // Precession: aerodynamic pitching torque / angular momentum gives the

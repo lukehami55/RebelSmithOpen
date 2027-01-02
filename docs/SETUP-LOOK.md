@@ -4,7 +4,7 @@ Every setup here is drawn with the numbers of RebelSmith's own setup screens (Co
 
 | Part | Value |
 |---|---|
-| Panel | x 735, width 670, centred on y 405; height 666 with two rows, 446 with one |
+| Panel | x 735, width 670, centred on y 405; height 666 with two rows, 446 with one; three rows (Disc Golf USA): 782, cards 134 high, tighter headings |
 | Plate | three nested shapes: 0 `#9cadb8`→`#677682`, inset 1.2 `#677682`→`#313c44`, inset 3 `#1e262b`→`#0d1114`; shadow 5 below, black .54→.69 |
 | Corners | cut 26 at top left and bottom right, 45 % of that at the other two |
 | Title | 60, Barlow Condensed ExtraBold Italic, `#f5f7fa`, x+31, y+10, height 76; its shadow 2 below, `#0d1114` |

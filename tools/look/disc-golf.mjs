@@ -46,7 +46,6 @@ try {
   await shot('approach');
   for (let i=0;i<3;i++) {
     await ready();
-    await page.selectOption('select[aria-label="Disc"]','putter');
     console.log(await page.evaluate(()=>{
       const {target,play,ball,yaw}=window.sim;
       play.place(target.x-1.4*Math.sin(yaw),target.y+ball.radius,target.z-1.4*Math.cos(yaw));

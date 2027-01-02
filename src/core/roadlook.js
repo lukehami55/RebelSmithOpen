@@ -7,5 +7,5 @@ function read() {
   set=new Set(String((globalThis.__roadlook ?? page) || 'islands,wear').split(',').filter(Boolean));
   return set;
 }
-export const roadLook=key=>{const s=read();return s.has(key) || s.has('all');};
+export const roadLook=key=>{const s=read();return s.has(key) || s.has('all') && !key.startsWith('old');};
 export function setRoadLook(value) {globalThis.__roadlook=value ?? '';set=null;}
