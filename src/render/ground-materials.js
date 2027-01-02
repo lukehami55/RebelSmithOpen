@@ -278,7 +278,7 @@ ${WORN?`      // Along paving the cells say how near that is, not whose the gras
     float wet=clamp(C.r*1.1-.03+(patchy-.5)*.3+(macro-.5)*.2,0.,1.);
     // What nobody waters is green or straw by the month and the country (uRest.w, grass-year.js), not by the day the picture was taken from the air:
     // that says only which patch is the better one. Where it is lush while all round it is burnt somebody does water it.
-    float gStraw=clamp(uRest.w*1.1-.04+(patchy-.5)*.4*(1.-uRest.w)*smoothstep(0.,.2,uRest.w),0.,1.),gWild=(gLot<0.?.7:gLot>=27.?.35:0.)*(1.-smoothstep(.72,.88,C.r)*smoothstep(.3,.6,uRest.w));
+    float gStraw=clamp(uRest.w*1.1-.04+(patchy-.5)*.4*(1.-uRest.w)*smoothstep(0.,.2,uRest.w),0.,1.),gWild=(gLot<0.?.7:gLot>=27.?.12:0.)*(1.-smoothstep(.72,.88,C.r)*smoothstep(.3,.6,uRest.w));
     wet=mix(wet,clamp(.98-gStraw+(patchy-.5)*.3+(macro-.5)*.2,0.,1.),gWild);
     // Where and while it rains a mown lawn is green to its edges: the picture from the air only says which part is the better one. Where summers
     // are dry a lawn is let go, but for the one in four that is fed and what is far greener than all round it (season-climate.js, uTurf).

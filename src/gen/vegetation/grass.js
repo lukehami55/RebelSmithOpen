@@ -159,8 +159,8 @@ if (grassLot>=0.) grassTone.rgb*=lawnTone(grassLot,grassRest)*(1.+lawnStripe(gra
 bool grassMown=grassKind==1 || grassKind==6 || grassKind==8;
 if (grassMown && (grassLot<0. || grassLot>=27.)) {
   float dry=clamp(uRest.w*1.1-.04+(grassPatchy-.5)*.4*(1.-uRest.w)*smoothstep(0.,.2,uRest.w),0.,1.),kept=smoothstep(1.07,1.12,grassTone.g/max(grassTone.r,.001))*smoothstep(.3,.6,uRest.w);
-  grassTone.rgb=mix(grassTone.rgb,mix(vec3(.121,.135,.082),vec3(.24,.21,.134),dry),(grassLot<0.?.7:.35)*(1.-kept));
-  grassWilt=mix(1.,smoothstep(.05,.6,dry),grassLot<0.?.95:.5);
+  grassTone.rgb=mix(grassTone.rgb,mix(vec3(.121,.135,.082),vec3(.24,.21,.134),dry),(grassLot<0.?.7:.12)*(1.-kept));
+  grassWilt=mix(1.,smoothstep(.05,.6,dry),grassLot<0.?.95:.17);
 }
 // And all that is mown grows green to its edges where it rains, or is let go straw where summers are dry (the ground does the same).
 if (grassMown) {
