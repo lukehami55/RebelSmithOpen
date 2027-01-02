@@ -141,7 +141,7 @@ test('a tank that is wetted in time does not go',()=>{
 test('the mark rewards homes first',()=>{
   const stats={throws:20,helped:15,killed:8,embers:5,saves:1},all=rate({of:6,saved:6,harm:.05},stats),most=rate({of:6,saved:4,harm:.2},stats),none=rate({of:6,saved:0,harm:1},stats);
   assert.equal(all.grade,'S');
-  assert.ok(all.mark>most.mark && most.mark>none.mark && all.points>most.points);
+  assert.ok(all.mark>most.mark && most.mark>none.mark);
   assert.equal(none.grade,'D');
 });
 

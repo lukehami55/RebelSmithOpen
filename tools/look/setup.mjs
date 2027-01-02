@@ -14,7 +14,7 @@ const GAMES={
   getaway:{query:'mode=chase',title:'Getaway',pins:[HERE.start,[40.7561,-73.9903]],way:true},
   city:{query:'mode=monster',title:'Save the City',pins:[[41.8789,-87.6359]],way:true},
   fire:{query:'mode=fire',title:'Fire Brigade',pins:[[39.9612,-82.9988]]},
-  disc:{query:'mode=disc-golf',title:'Disc Golf',pins:[]},
+  disc:{query:'mode=disc-golf',title:'Disc Golf USA',pins:[]},
 };
 const only=arg('only',Object.keys(GAMES).join()).split(','),highs=arg('high','810').split(',').map(Number),shots=arg('shots','');
 const server=arg('url','')?null:await createServer({logLevel:'error',server:{port:0,host:'127.0.0.1',hmr:false}});
@@ -31,7 +31,7 @@ const launcher=()=>{
 };
 async function look(name,high) {
   const g=GAMES[name],page=await browser.newPage({viewport:{width:Math.round(high*16/9),height:high}}),errors=[];
-  page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if (m.type()==='error') errors.push(m.text().slice(0,300));});
+  page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if (m.type()==='error' && !/stac\.overturemaps/.test(m.location().url)) /* asked too often, the catalogue refuses: then the built-in release serves */ errors.push(m.text().slice(0,300));});
   await page.addInitScript(launcher);
   try {
     await page.goto(`${root}simulator.html?qa&quality=low${g.query?'&'+g.query:''}`);

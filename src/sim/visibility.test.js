@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {poseOf} from '../ui/model.js';
 import {createFollow} from './follow.js';
+import {createEyeRoom,newWay} from './eye-room.js';
 import {createBallView} from './ball-view.js';
 import {createBall} from './ball.js';
 import {createContact} from './contact.js';
-import {grade,readLie} from './lie.js';
+import {crownOf,crownWidth} from './crowns.js';
+import {readLie} from './lie.js';
 import {PROJECTILES,groundOf} from './projectiles.js';
 import {readShot} from './shot.js';
 import {targetHit,TARGET} from './rules.js';
@@ -57,6 +59,39 @@ test('a crown between a distant chase camera and ball moves the lens off the blo
   s.vz=-45;s.z=30;follow.update(.1,s,.02);framed(camera,s);
 });
 
+test('where no simple way is clear, a path through the gaps is searched, and nothing of it is in leaves',()=>{
+  // Two hedges as high as the sky, the gap of one to the left and of the other to the right.
+  const brush=(x,z)=>Math.abs(z-5)<.6 && !(x>3 && x<7) || Math.abs(z-12)<.6 && !(x>-7 && x<-3)?.5:0;
+  const view=arena().view,room=createEyeRoom({...view,solids:{...view.solids,brush}}),way=newWay(),a={x:0,y:2,z:0},b={x:0,y:2,z:17},p={x:0,y:0,z:0};
+  assert.ok(room.way(a,b,way,1)===1 && !way.path,'never searched for while the ball flies');
+  assert.equal(room.way(a,b,way),0);
+  assert.ok(way.path && way.long>18 && way.long<45,`${way.long}`);
+  const was={...a};
+  for (let i=0;i<=200;i++) {
+    room.along(a,way,b,i/200,p);
+    assert.equal(brush(p.x,p.z),0,`in leaves at ${i}`);
+    assert.ok(Math.hypot(p.x-was.x,p.y-was.y,p.z-was.z)<way.long/200*1.6,`uneven at ${i}`);
+    Object.assign(was,p);
+  }
+  assert.ok(Math.hypot(p.x-b.x,p.y-b.y,p.z-b.z)<.01);
+});
+test('left far behind, the lens catches up at a pace, not in a leap',()=>{
+  const camera=lens(),follow=createFollow(camera,arena().view),s={x:0,y:.02,z:0,vx:0,vy:0,vz:11,mode:'air'};
+  follow.aim(s,0,.02,false);follow.chase();
+  for (let i=0;i<60;i++) {s.z+=11/30;follow.update(1/30,s,.02);}
+  // As after a wait behind a crown: the ball is forty metres on.
+  s.z+=40;
+  const previous=camera.position.clone();
+  for (let i=0;i<90;i++) {
+    s.z+=11/30;follow.update(1/30,s,.02);
+    const step=camera.position.distanceTo(previous);
+    // At most the 39 m/s in the middle of a way it has planned (catchUp).
+    assert.ok(step<=39/30+.01,`${step.toFixed(2)} m in picture ${i}`);
+    framed(camera,s);previous.copy(camera.position);
+  }
+  assert.ok(camera.position.distanceTo(s)<9);
+});
+
 test('the lens does not jump between shoulders and overhead through overlapping crowns',()=>{
   const a=arena([52,61].map(z=>({x:0,z,h:12,r:5,species:'oak'})));
   const camera=lens(),follow=createFollow(camera,a.view),s={x:0,y:.02,z:0,vx:0,vy:0,vz:52,mode:'air'};
@@ -98,15 +133,47 @@ test('the ball remains findable inside a crown, through rest and on the next sho
   }
 });
 
+const among=(trees,p)=>trees.some(t=>{const c=crownOf(t,0);return crownWidth(c,p.y)>Math.hypot(p.x-c.x,p.z-c.z);});
+test('the eye is never in leaves: at a lie under trees, on the way there and behind the ball, and it never jumps',()=>{
+  // A lie between crowns that reach over the stance behind it, and a lane of trees on both sides of the flight.
+  const trees=[{x:.6,z:-3.4,r:3,h:10,species:'oak'},{x:-4,z:-1,r:2.4,h:11,species:'spruce'},
+    ...[14,24,35,46].flatMap((z,i)=>[{x:3.4,z,r:3+i%2,h:11,species:'oak'},{x:-4,z:z+5,r:2.6,h:13,species:'spruce'}]),{x:1,z:62,r:4.5,h:12,species:'oak'}];
+  const a=arena(trees),camera=lens(),follow=createFollow(camera,a.view),s={x:0,y:.02,z:0,vx:0,vy:0,vz:0,mode:'rest'};
+  follow.from(poseOf(follow.arrival(s,0,.02)));follow.aim(s,0,.02,true);
+  const previous=camera.position.clone();
+  const see=name=>{
+    follow.update(1/60,s,.02);framed(camera,s);
+    assert.ok(!among(trees,camera.position),`${name}: in leaves at ${camera.position.toArray().map(v=>v.toFixed(1))}`);
+    assert.ok(camera.position.distanceTo(previous)<1.3,`${name}: a jump of ${camera.position.distanceTo(previous).toFixed(1)} m`);
+    previous.copy(camera.position);
+  };
+  for (let i=0;i<180;i++) see('the tee');
+  assert.ok(!follow.blending && Math.hypot(camera.position.x,camera.position.z)<6);
+  follow.chase();
+  for (let i=0;i<200;i++) {s.z=Math.min(60,i*.36);s.y=Math.max(.02,1.2+3*Math.sin(Math.min(1,s.z/60)*Math.PI));s.vz=s.z<60?21.6:0;s.mode=s.z<60?'air':'rest';see('the flight');}
+  follow.aim(s,.2,.02,true);
+  for (let i=0;i<180;i++) see('the next lie');
+  assert.ok(!follow.blending);
+});
+test('a crown that comes with a later tile moves the eye out of it, without a jump',()=>{
+  const trees=[],camera=lens(),s={x:0,y:.02,z:0};
+  // (The view reads the same list, so a tree pushed here is there from now on.)
+  const live=arena(trees);live.view.solids.crowns=(x,z,r,out)=>{out.length=0;out.push(...trees);return out;};
+  const moving=createFollow(camera,live.view);
+  moving.aim(s,0,.02,false);
+  trees.push({x:0,z:-3.2,r:2,h:6,species:'oak'});
+  const previous=camera.position.clone();
+  for (let i=0;i<120;i++) {moving.update(1/60,s,.02);assert.ok(camera.position.distanceTo(previous)<.6);previous.copy(camera.position);}
+  assert.ok(!among(trees,camera.position));
+});
 test('the live sight line identifies obstacles without changing aim',()=>{
-  assert.equal(grade(-2,50),'4% downhill');assert.equal(grade(1.4,142.6),'1% uphill');
   const a=arena([], (x,y,z,dx)=>Math.abs(dx)<.1?{t:8,kind:'tree'}:null);
   const s={x:0,y:.02,z:0},t={x:0,y:1.4,z:142.6};
-  assert.match(readLie(a,s,t,0,.02).warning,/Tree at/);
-  for (const yaw of [-.35,.35]) assert.equal(readLie(a,s,t,yaw,.02).warning,'');
+  assert.equal(readLie(a,s,t,0,.02).kind,'tree');
+  for (const yaw of [-.35,.35]) assert.equal(readLie(a,s,t,yaw,.02).kind,null);
   const canopy=h=>arena([{x:1,z:12,r:3,h,gy:0,species:'oak'}],()=>({kind:'building',t:20}));
-  assert.match(readLie(canopy(4),s,t,0,.02).warning,/Leaves at/);
-  assert.match(readLie(canopy(16),s,t,0,.02).warning,/Building at/);
+  assert.equal(readLie(canopy(4),s,t,0,.02).kind,'foliage');
+  assert.equal(readLie(canopy(16),s,t,0,.02).kind,'building');
 });
 
 test('only rejected shot envelopes trigger feedback, including JSON tracker messages',()=>{
