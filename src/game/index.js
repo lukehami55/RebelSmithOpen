@@ -83,9 +83,8 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   const rig=createCameraRig(camera,world);
   if (options.fov) rig.fov=options.fov;
   const burner=createBurner({effects,events});
-  // Destruction's looks are linked in the background after arrival (render/prepare.js), not before play.
-  // Destruction's looks are linked while the place is made, not in play (?looksearly=0: after arrival, in the slow lane, as before).
-  const destruct=createDestruction({scene,world,effects,events,renderer,camera,detail:tier.detail,link:prepare,early:new URLSearchParams(location.search).get('looksearly')!=='0'});
+  // What broken things look like is linked in the slow lane (render/prepare.js), for the most part after arrival; in Zombies before play.
+  const destruct=createDestruction({scene,world,effects,events,renderer,camera,detail:tier.detail,link:prepare});
   if (source.tiles) {
     world.damage=hit=>!world.kidsMode && !zombies && destruct.damage(hit);
     world.blast=(...args)=>!world.kidsMode && destruct.blast(...args);
@@ -361,7 +360,7 @@ export function createGame({scene,camera,renderer,world:source,dom,options={}}) 
   // every lit material while both peers wait.
   let prepared=null;
   function prepareZombies() {
-    warmReel();
+    warmReel();destruct.eager();
     if (!zombies) prepared ??= createEvacuation(scene,fleet);
   }
   function endZombies() {

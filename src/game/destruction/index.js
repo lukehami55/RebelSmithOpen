@@ -56,7 +56,7 @@ const spanOf=(list,more)=>{
 
 /** undo: keep what is needed to give the town back (mark, back). heaps: a material for the heaps of fallen buildings, else that of the ruins.
  *  burns: options for the fire (game/destruction/fire.js), such as homes:false for a game that keeps the fires of buildings itself. */
-export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null,early=false,burns={},undo=false,heaps=null}) {
+export function createDestruction({scene,world,effects,events,renderer,camera,detail=1,link=null,burns={},undo=false,heaps=null}) {
   const source=world.source,ledger=createLedger(),heap=createHeap(),R=rng(5150),r=(a,b)=>a+R()*(b-a),timers=[],jobs=[],jets=[],groups=new Map(),wear=new Map();
   // Shadows are drawn again only where casters changed (render/sun.js): give a building, a box, [x,y,z,r], or nothing for anywhere.
   const dirty=at=>{const s=sphereOf(at);if (s && source.castersNear) source.castersNear(...s);else source.castersDirty=true;};
@@ -65,7 +65,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   // What a placed thing was made of had no plaster on it: its pieces are scuffed, and what stands is near as clean as it was.
   const stands=ruin.clone(),flung=ruin.clone();stands.userData.grime=.1;flung.userData.grime=.4;
   world.eye=camera.position;
-  const wreck=createWreck(scene,{renderer,camera,heap,noise:effects.particles.map,onDirty:dirty}),bodies=createBodies(scene,world,{heap,onDirty:dirty,limit:Math.round(300*Math.min(1.3,detail))}),pieces=createPieces(world),shells=createShells(world),trees=createTrees(scene,world,{effects,events,onDirty:dirty});
+  const wreck=createWreck(scene,{renderer,camera,heap,noise:effects.particles.map,onDirty:dirty,isReady:link?.ready,ask:some=>{link(some,true,true);link.hurry(some,true);}}),bodies=createBodies(scene,world,{heap,onDirty:dirty,limit:Math.round(300*Math.min(1.3,detail))}),pieces=createPieces(world),shells=createShells(world),trees=createTrees(scene,world,{effects,events,onDirty:dirty});
   let beat=0,warmed=false,crush=()=>{},hurtCount=0,vehicles=()=>[],alight=()=>[],loud=0;
   const plants=()=>source.plants ?? null;
   // Rays meet a tall piece (a trailer, a boxcar, a bus, a tank) by its own box: its stand-in body stops at 2.1 m.
@@ -897,39 +897,35 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
     }
   });
 
-  // Every look destruction can show, as stand-ins hidden in the scene. With `early` (the game) they are put there with the first tile, while
-  // the place is made: the loading warm-up links them on the side and the drawing of everything before play (render/warm.js) gives
-  // them their shadow passes and first questions, so a shot straight after arrival makes no program. Without `link` they are there from the start, and the scene's
-  // own first drawing of one of everything (render/warm.js, before play) links them and their shadow passes. With `link` (the game's
-  // render/prepare.js, programs linked in the background with the frame's own target bound) they come LATE seconds into play, a few
-  // at a time, long before a weapon is likely out; warm(), when one comes out, links whatever is left at once.
+  // Every look destruction can show, as stand-ins hidden in the scene, put there with the first tile, while the place is made. Without `link` the
+  // scene's own first drawing of one of everything (render/warm.js, before play) links them all and their shadow passes. With `link` (the game's
+  // render/prepare.js) only the plainest piece, the ruin's own stuff and whole things knocked loose are linked before play, so that whatever
+  // breaks can be seen at once. What a piece of every other material looks like goes to the slow lane: play does not wait for two dozen long
+  // programs nobody may need. They come while nothing else is linked, at once when a weapon comes out (warm()), and first of all when such a
+  // piece is in the air (wreck.js draws it plain until then). eager(): all before play, for a game that begins with a blast.
   // They have the numbers of what the tiles bring (bytes, floats): a driver makes a program ready for those too.
-  let looks=null,waiting=[],played=0;
-  const LATE=8,BREAKS=/^(bldg|rec|yard|dock|boat|concrete|deck|stone|rail|bridge|water(Dock|Timber))/,forms=new Set();
+  let looks=null,eager=!link;
+  const lane=[],BREAKS=/^(bldg|rec|yard|dock|boat|concrete|deck|stone|rail|bridge|water(Dock|Timber))/,forms=new Set();
   const formed=(name,form)=>{const k=name+form.map(a=>a.name+a.size+a.normalized+a.type.name);return !forms.has(k) && Boolean(forms.add(k));};
+  function later(some) {
+    looks.add(...some);
+    if (eager) return;
+    lane.push(...some);link(some,true,true);
+    if (warmed) link.hurry?.(some);
+  }
   function stand(tile=null) {
     const brought=[];
     for (const p of tile?.packets ?? []) if (BREAKS.test(p.material)) {const form=formOf(p);if (form.length && formed(p.material,form) && materialFor(p.material)?.isMaterial) brought.push([materialFor(p.material),form]);}
-    if (looks && brought.length) {const more=wreck.warmers(brought);if (link && !early) waiting.push(...more);else looks.add(...more);}
+    if (looks && brought.length) later(wreck.warmers(brought));
     if (looks || !source.materials || !Object.keys(source.instancer?.prototypes ?? {}).length) return;
-    const bases=[...Object.keys(source.materials).filter(n=>BREAKS.test(n) && formed(n,PLAIN)).map(materialFor),ruin].filter(m=>m?.isMaterial).concat(brought);
+    const bases=Object.keys(source.materials).filter(n=>BREAKS.test(n) && formed(n,PLAIN)).map(materialFor).filter(m=>m?.isMaterial).concat(brought);
     // A room laid open, and a mound (walls.js), whose numbers are all floats.
     const own=[PLAIN,PLAIN.map(a=>({...a,normalized:false,type:Float32Array}))].map(form=>Object.assign(new THREE.Mesh(speck(form),ruin),{castShadow:true,receiveShadow:true,frustumCulled:false}));
     looks=new THREE.Group();looks.name='destruction looks';looks.visible=false;
-    const all=[...own,...wreck.warmers(bases),...bodies.warmers()];
-    if (link && !early) waiting=all;else looks.add(...all);
+    looks.add(...own,...wreck.warmers([ruin]),...bodies.warmers());
     scene.add(looks);
-  }
-  // A look and its shadow pass are linked by `link` (render/prepare.js) in its slow lane: one program at a time, resting between,
-  // so that linking them never crowds the frames of play; warm() (a weapon out) hands what is left at once.
-  function hand(some,now=false) {looks.add(...some);link(some,true,!now);}
-  // Tiles made while the place is built make the looks too (stand() on every tile): they are handed over only LATE seconds into
-  // play all the same, or the warm-up's drawing of everything (render/warm.js, at settle) would link all of them at once.
-  function feed(dt) {
-    played+=dt;
-    if (played<=LATE) return;
-    if (!looks) stand();
-    if (waiting.length) hand(waiting.splice(0));
+    const rest=wreck.warmers(bases);
+    if (rest.length) later(rest);
   }
   // The kinds of thing about the player are taken apart ahead of need, a sliver a frame, so that the first of a kind a car runs into costs no more than the next.
   let coming=[],around=null;
@@ -944,7 +940,7 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
   }
   function update(dt) {
     loud=Math.max(0,loud-dt*9);
-    if (link) feed(dt);else if (!looks) stand();
+    if (!looks) stand();
     {const t0=performance.now();pieces.prime(camera.position.x,camera.position.z,jobs.length?.4:1);const d=performance.now()-t0;if (d>12) slow.push(`prime ${d.toFixed(0)}`);}
     // Long sums, a slice a frame; pieces that stand in for what broke first.
     for (const end=performance.now()+3;quick.length && performance.now()<end;) if (step(quick)==='done') quick.shift();
@@ -998,9 +994,11 @@ export function createDestruction({scene,world,effects,events,renderer,camera,de
       if (!looks) return;
       warmed=true;
       // Whatever has not come yet goes to the linker at once, its shadow passes with it.
-      if (link) {const some=waiting.splice(0);if (some.length) hand(some,true);link.hurry?.();return;}
+      if (link) {link.hurry?.(lane);return;}
       if (renderer.compileAsync) {looks.visible=true;renderer.compileAsync(looks,camera,scene).catch(()=>{}).finally(()=>{looks.visible=false;});}
     },
+    /** All looks before play. */
+    eager() {eager=true;link?.hurry?.(lane.splice(0));},
     set onCrush(f) {crush=f;},
     /** With undo: the town as it stands now, and back to that. */
     mark:()=>past.mark(),

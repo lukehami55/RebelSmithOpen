@@ -41,7 +41,8 @@ export function speck(layout) {
   return g;
 }
 const same=(o,look,uses)=>[[o.material].flat().map(look).join(),o.castShadow,o.receiveShadow,o.isInstancedMesh,Boolean(o.instanceColor),o.isSkinnedMesh,o.isBatchedMesh,o.customDepthMaterial?.uuid,o.geometry.attributes.color?.itemSize,o.geometry.isInstancedBufferGeometry,layoutOf(o.geometry,uses([o.material].flat()[0]))].join('|');
-function standIn(o) {
+/** One like it, drawn once wherever it stands. */
+export function standIn(o) {
   let m;
   if (o.isSkinnedMesh) {m=new THREE.SkinnedMesh(o.geometry,o.material);m.bind(o.skeleton,o.bindMatrix);}
   else if (o.isInstancedMesh) {

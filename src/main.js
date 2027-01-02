@@ -16,7 +16,7 @@ import {createWeights,drawOnce,lettersOf} from './render/warm.js';
 import {otherwise} from './render/add-light.js';
 import {nextFrame} from './render/send-layers.js';
 import {createFirstPicture} from './render/first-picture.js';
-import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,framed,linkedOf,withoutUnlinked} from './render/prepare.js';
+import {prepare,prepared,prepareLoading,prepareState,prepareTick,prepareWith,framed,linkedOf,withoutUnlinked,mayDraw} from './render/prepare.js';
 import {Instancer} from './render/instancer.js';
 import {VegetationLod} from './gen/vegetation/lod.js';
 import {createGrass} from './gen/vegetation/grass.js';
@@ -275,7 +275,8 @@ const instancer=new Instancer(scene,kinds,{
 });
 Object.assign(world,{ground,materials,instancer});
 const localSky=createLocalSky(world,settings.quality!=='low');
-warmWorld(scene,materials,ground);
+// What no tile has brought yet is not waited for: a tile that brings it is linked with its own meshes, and shown when it is.
+prepare(warmWorld(scene,materials,ground).children,true,true);
 const horizon=new Horizon({scene,world,ground,water:materials.water,trees:plants});
 // The far country's own looks are linked before play too (hidden stand-ins), and a patch's meshes as it is installed.
 scene.add(horizon.standIns());
@@ -652,7 +653,7 @@ function warm(now) {
   // A third of the frame, however long the machine takes over one: with a fixed few milliseconds a slow one linked a program a frame, and
   // hundreds were left when the last tile stood.
   // (The few that take the driver long are not waited for: what draws with them comes last.)
-  if (prepareLoading(LINKS,Math.max(5,frameTime*300))<=prepareState().lone && !prepareState().waiting) rehearse(now);else ahead(now,false);
+  if (prepareLoading(LINKS,Math.max(5,frameTime*300),now,true)<=prepareState().lone && !prepareState().waiting) rehearse(now);else ahead(now,false);
   if (now-sentAt>2500 && view.send(6)) sentAt=now;
 }
 // The first picture took one to three seconds, in one frame: each program's first use, the buffers and pictures of all that stands, its vertex
@@ -685,7 +686,7 @@ const programOf=m=>renderer.properties.get(m).currentProgram;
 const weigh=createWeights(programOf,lettersOf(renderer));
 const PASSES=2; // of the frame's own passes, new ones in one picture nobody sees
 /** Draws kinds that are not in `met` yet, up to a weight of `most`: how many it drew. */
-const kindsOf=(met,most,ready=null)=>drawOnce(scene,()=>withoutUnlinked(()=>view.render(most<Infinity?PASSES:Infinity)),met,most,programOf,world.together,ready,weigh);
+const kindsOf=(met,most,ready=mayDraw)=>drawOnce(scene,()=>withoutUnlinked(()=>view.render(most<Infinity?PASSES:Infinity)),met,most,programOf,world.together,ready,weigh);
 /** All stands where the first picture will find it. */
 function aim() {
   const {x,y,z,yaw}=arriveAt,s=Math.sin(yaw),k=Math.cos(yaw);
@@ -807,9 +808,10 @@ function updateLoading(now) {
 let frames=0;
 const forward=new THREE.Vector3(),focus=new THREE.Vector3(),free={on:false,x:0,y:120,z:0,yaw:0,pitch:-.3};
 let vx=0,vz=0,px=0,pz=0,frameTime=0;
-// Background linking (render/prepare.js slow lane: destruction's looks) goes on only while the player is calm: on a laptop a drive or a
-// flight needs every core for the ground ahead. ?calm=0: always (perf audit).
-const CALM=params.get('calm')!=='0',calm=()=>!CALM || Math.hypot(vx,vz)<6 && !world.queue.length && !world.pending.size;
+// Background linking (render/prepare.js slow lane: what broken things look like, kinds of ground not met yet) goes on only while no tile is
+// wanted, one program at a time: on a laptop a drive or a flight needs every core for the ground ahead. How long it rests after each, as a
+// share of what that took: 0 is not now. ?calm=0: always (perf audit).
+const CALM=params.get('calm')!=='0',calm=()=>state==='settle'?0:!CALM?.5:world.hushed || world.queue.length || world.pending.size?0:Math.hypot(vx,vz)<6?.5:2;
 function step(now) {
   const dt=Math.min(.1,Math.max(.001,(now-last)/1000));
   last=now;
