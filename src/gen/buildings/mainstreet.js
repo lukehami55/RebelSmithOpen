@@ -23,7 +23,8 @@ import {buildGallery} from './gallery.js';
 import {wharfWall} from './waterfront.js';
 import {touchesWall} from './public-wall.js';
 import {hallWall,marquee,bayHall} from './landmark-fronts.js';
-import {soleCounter} from './street-wall.js';
+import {soleCounter,soleBank} from './street-wall.js';
+import {bankFloor} from './bank-front.js';
 import {fireEscape,windowUnit} from './upstairs.js';
 import {cutFace,cornerPiece,roundCorner,openToCorner,cutTo,drawCorner,returnWall,onWalk,oldLook,shut} from './corner-shop.js';
 import {longCover,drawLongCover} from './long-cover.js';
@@ -90,7 +91,7 @@ function shopRow(p,e,edges,n) {
   const tenants=tenantsOn(p,walls[e.i] ?? e,walls,n*per),cuts=frontCuts(p,e,n);
   // A bay round the corner that holds the pin of a shop is that shop's.
   const other=end=>{const q=e.role==='front' && roundCorner(p,e,edges,end);return Boolean(q && busySide(p,q) && shopRow(p,q,edges,frontCount(p,q)).at(end?0:-1).shops.at(end?0:-1).t);};
-  const row=Array.from({length:n},(_,i)=>shopsOf(p,e,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i),
+  const row=Array.from({length:n},(_,i)=>shopsOf(p,e,i,cuts[i],cuts[i+1],per,tenants.filter(q=>Math.floor(q.i/per)===i),soleBank(p)?[]:
     [i===0 && cornerPiece(p,e,edges,0,cuts[1],other(0)),i===n-1 && cornerPiece(p,e,edges,1,cuts[n]-cuts[n-1],other(1))]));
   // Who has the building alone has one door in its front, in the middle where the map does not say, and windows beside it.
   const one=soleCounter(p),bays=one && row.flatMap(q=>q.shops);
@@ -319,8 +320,8 @@ function facade(sink,p,e,s0,s1,f,o) {
   // when a low single-storey shop has very little parapet to spare.
   const band=Math.min(.72,(top-head)*.42,f.look==='bracket'?top-head-1:Infinity),up=f.rise+(f.crest?.5+.06*w:0);
   // Shops: one or two to a front, each with its own door.
-  const {stair,shops}=o.unit,low=Math.min(y0,floor),old=oldLook(f),open=[];
-  if (!adobe && !o.gallery && !o.walk) for (const q of shops) if (!hall(p,e,q,o) && !touchesWall(p,e,q.s0+.42,q.s1-.42)) q.opening=(q.pieces ?? []).reduce((v,c)=>openToCorner(v,q.s0,q.s1,c),shopOpening(q,{seed,old}));
+  const {stair,shops}=o.unit,low=Math.min(y0,floor),old=oldLook(f),open=[],bank=!adobe && !o.gallery && !o.walk && soleBank(p);
+  if (!adobe && !bank && !o.gallery && !o.walk) for (const q of shops) if (!hall(p,e,q,o) && !touchesWall(p,e,q.s0+.42,q.s1-.42)) q.opening=(q.pieces ?? []).reduce((v,c)=>openToCorner(v,q.s0,q.s1,c),shopOpening(q,{seed,old}));
   // Who has the building alone has one shopfront in it, of one make and colour.
   if (soleCounter(p)) for (const q of shops) if (q.opening) q.opening.k=p.seed>>>0;
   // A bay beside the one door of a bank is a window.
@@ -336,7 +337,8 @@ function facade(sink,p,e,s0,s1,f,o) {
   }
   // The sign field ends under the first upstairs windows, or below the cornice of a one-storey front.
   const inset=/pier|stonefront|deco|bracket/.test(f.look)?.42:.08,signTop=Math.min(from-.12+(storeys<2?9:0),top-(f.look==='bracket'?1.05:.5));
-  for (const q of shops) {
+  if (bank) bankFloor(sink,p,e,shops,{y0,head,signTop,seed,old,trim:f.trim,wall:f.colour,sash:f.shop,inset,tenant:soleCounter(p)});
+  else for (const q of shops) {
     if (touchesWall(p,e,q.s0+.42,q.s1-.42)) continue;
     if (o.gallery && !q.t && !p.biz?.tenants?.some(t=>t.food || /store|shop|boutique|market/.test(t.place?.category))) {
       const h=Math.min(3.4,o.gallery.y-y0-.65);
