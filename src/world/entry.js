@@ -2,7 +2,7 @@
 // shows is made first, what lies behind it after, and play begins when all of it stands that is large enough in the picture to be
 // seen for what it is. The rest arrives while the player is there; world/reveal.js puts it in where nobody can tell.
 import * as THREE from 'three';
-import {TILE} from './scheduler.js';
+import {TILE,gapTo} from './scheduler.js';
 import {STANDIN} from './arrival.js';
 
 /**
@@ -34,6 +34,20 @@ export function sizeInPicture(camera,[w,n,e,s],low,high) {
   }
   const across=Math.min(1,x1)-Math.max(-1,x0),up=Math.min(1,y1)-Math.max(-1,y0);
   return across>0 && up>0?across*up/4:0;
+}
+
+/**
+ * The tiles within `reach` metres of a start that the first view does not ask for: behind and beside, where the car may be in a quarter of a
+ * minute. tiles: keys to choose from; need: those that must stand.
+ */
+export function besideStart(tiles,start,need,reach) {
+  return new Set([...tiles].filter(k=>!need.has(k) && gapTo(start.x,start.z,...k.split(',').map(Number))<reach));
+}
+/** Is the wait over? need: all of them stand; beside: for those only `most` ms more. since: when the others stood (0: not yet). -> {over, since} */
+export function waitedFor(need,beside,stands,since,now,most) {
+  if (![...need].every(stands)) return {over:false,since:0};
+  since||=now;
+  return {over:now-since>=most || [...beside].every(stands),since};
 }
 
 /** A camera at a pose of the arrival (ui/model.js poseOf): {x,y,z,yaw,pitch}. */

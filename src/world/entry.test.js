@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cameraAt,entryTiles,guessStart,lookOf,NEAR,NOTICE,sizeInPicture} from './entry.js';
+import {besideStart,cameraAt,entryTiles,guessStart,lookOf,NEAR,NOTICE,sizeInPicture,waitedFor} from './entry.js';
 import {etaOf,needOf,outOfView,UNSHOWN} from './arrival.js';
 import {Reveal} from './reveal.js';
 
@@ -120,4 +120,24 @@ test('a tile that has to go in in full view has what stood for it melt away; one
   assert.ok(seen.shown && seen.melting>0);
   assert.ok(unseen.shown && !unseen.melting);
   assert.equal(world.late.size,0);
+});
+
+test('what lies close by but out of the first view is made in the same go, and waited for only a moment',()=>{
+  const need=entryTiles(about(),start,[eye],flat),beside=besideStart(about(),start,need,300);
+  const gap=k=>{const [x,z]=k.split(',').map(Number),b=box(x,z);return Math.hypot(Math.max(b[0]-128,0,128-b[2]),Math.max(b[1]-128,0,128-b[3]));};
+  for (const k of about()) assert.equal(need.has(k) || beside.has(k),need.has(k) || gap(k)<300,k);
+  for (const k of beside) assert.ok(!need.has(k) && gap(k)>NEAR,k);
+  const near=besideStart(about(),{x:20,z:20},new Set(['0,0']),300);
+  assert.ok(near.has('1,0') && near.has('-1,-1') && !near.has('0,0') && !near.has('3,0'));
+  const made=new Set(['a']),stands=k=>made.has(k),need2=new Set(['a','b']),more=new Set(['c']);
+  let w=waitedFor(need2,more,stands,0,1000,2000);
+  assert.deepEqual(w,{over:false,since:0}); // its clock does not run before the others stand
+  made.add('b');
+  w=waitedFor(need2,more,stands,w.since,5000,2000);
+  assert.deepEqual(w,{over:false,since:5000});
+  assert.equal(waitedFor(need2,more,stands,w.since,6999,2000).over,false);
+  assert.equal(waitedFor(need2,more,stands,w.since,7000,2000).over,true);
+  made.add('c');
+  assert.equal(waitedFor(need2,more,stands,w.since,5100,2000).over,true);
+  assert.equal(waitedFor(need2,new Set(),stands,0,9,2000).over,true); // nothing beside: no wait at all
 });
