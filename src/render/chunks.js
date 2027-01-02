@@ -27,9 +27,21 @@ const STREET_AIR=/* glsl */`
   float scatter = max(0.,dot(dir.xz,sun));
   scatter *= scatter;
   scatter *= scatter;
-  // On a clean day a street's length of air is nothing: trees at two hundred metres are as dark as the near ones.
-  float air = mix( .4, 1.77, smoothstep( .0001, .00017, plain ) ) + 5.3 * warmth * scatter * scatter;
-  thick += min(plain,.00016) * d * air / (1. + .0036*d + .014*abs(climb));
+  // A street's length of air is next to nothing on any day: over 82 photographs trees at two hundred metres are .01 to .04 of the sky's light paler than near ones.
+  // The glow of a low sun down a street is of the dust near the ground, whatever the country's air is like.
+  float air = .4 * min(plain,.00016) + 5.3 * min(1.75*plain,.00016) * warmth * scatter * scatter;
+  thick += d * air / (1. + .0036*d + .014*abs(climb));
+`;
+
+/**
+ * A clear sky is blue down to two degrees above the horizon and nearly white below that (sRGB saturation .06 to .18 in photographs, .3 two degrees up), and
+ * that lowest light is what distance fades into. `low` is the air at the horizon, `up` the sine of the look's height. Warm or grey air is left as it is.
+ */
+export const RIM=/* glsl */`
+  vec3 rimOf( vec3 low, float up ) {
+    float pale = 1.12 * dot( low, vec3( .2126, .7152, .0722 ) ), blue = max( 0.0, low.b - 1.35 * low.r );
+    return mix( low, vec3( pale ), blue / ( blue + .35 * pale + 1e-5 ) * smoothstep( .15, .4, pale ) * ( 1.0 - smoothstep( .0, .045, up ) ) );
+  }
 `;
 
 /** How deep the fog on the ground is: at this height above its foot it is a third as thick. */
@@ -202,7 +214,7 @@ export const HAZE_VERTEX_PARS=/* glsl */`
     struct DirectionalLight {vec3 direction;vec3 color;};
     uniform DirectionalLight directionalLights[ NUM_DIR_LIGHTS ];
   #endif
-  ${MIST}
+  ${MIST}${RIM}
 #endif
 `;
 export const HAZE_VERTEX=/* glsl */`
@@ -226,7 +238,7 @@ export const HAZE_VERTEX=/* glsl */`
   float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
   facing *= facing;
   vHazeKeep = through;
-  vHazeAdd = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) ) * ( 1.0 - through ) * mix( 1.0, ${FROM_ABOVE}, exp( -mist * 3.0 ) );
+  vHazeAdd = mix( rimOf( mix( fogColor, toward, facing ), dir.y ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) ) * ( 1.0 - through ) * mix( 1.0, ${FROM_ABOVE}, exp( -mist * 3.0 ) );
 }
 #endif
 `;
@@ -305,7 +317,7 @@ export function installChunks() {
   varying vec3 vHaze;
   uniform vec3 fogColor;
   uniform float fogDensity;
-  ${MIST}
+  ${MIST}${RIM}
   // Air takes blue out of what lies behind it and puts the light of the sky in that direction in its place: far hills
   // turn to the sky they stand before, never past it.
   vec3 hazeOver( vec3 colour, vec3 toward, vec3 highAway, vec3 highToward, vec2 sun ) {
@@ -319,7 +331,7 @@ export function installChunks() {
     vec3 through = exp( -max( 0.0, thick ) * ${DROPS} - mist ) * ( 1.0 - smoothstep( 9500.0, 13400.0, d ) );
     float facing = .5 + .5 * dot( normalize( dir.xz + 1e-5 ), normalize( sun + 1e-5 ) );
     facing *= facing;
-    vec3 haze = mix( mix( fogColor, toward, facing ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) );
+    vec3 haze = mix( rimOf( mix( fogColor, toward, facing ), dir.y ), mix( highAway, highToward, facing ), smoothstep( .0, .17, dir.y ) );
     return colour * through + haze * ( 1.0 - through ) * mix( 1.0, ${FROM_ABOVE}, exp( -mist * 3.0 ) );
   }
 #endif

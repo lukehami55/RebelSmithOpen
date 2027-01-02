@@ -20,7 +20,7 @@ import {COVER} from './sky-cover.js';
 export const SKIES={
   fair:{direct:1.08,more:.95,veil:.05,air:1,wet:0,held:1.63,trial:{milk:.2}},
   clear:{direct:1.18,more:.72,veil:0,air:.9,wet:0,held:2.45,trial:{milk:.15}},
-  high:{direct:.98,more:1.08,veil:.25,air:1.15,wet:0,held:1.68,trial:{milk:.2},days:[{share:.5},{share:.5,from:'high2'}]},
+  high:{direct:.98,more:1.08,veil:.25,air:1.6,wet:0,held:1.68,trial:{milk:.2},days:[{share:.5},{share:.5,from:'high2'}]},
   broken:{direct:.93,more:1.24,veil:.3,air:1.2,wet:0,held:1.4,trial:{relief:1.5,milk:.25,low:.09,held:1},days:[{share:1,from:'broken2',even:1.8}]},
   grey:{direct:.045,more:3.2,veil:.92,air:1.5,wet:.22,of:'grey1',relief:1.9,held:1.91,days:[
     {share:.3,relief:2.4,held:1.6,even:0,low:.05}, // heavy, in ribs and rolls
@@ -28,8 +28,8 @@ export const SKIES={
     {share:.2,more:3.3,relief:1.6,held:2.9,even:.1,low:.05}, // thin and pale
     {share:.2,more:2.9,relief:1.6,held:.7,even:.1,low:.05}, // low, dull and dark
   ]},
-  haze:{direct:.98,more:1.08,veil:.25,air:1.8,wet:0,of:'clear',milk:.45,held:2.33},
-  veil:{direct:.74,more:1.4,veil:.5,air:1.35,wet:0,relief:1.45,held:1.07,trial:{relief:1.2,milk:.3},days:[{share:.5,held:1.6,relief:1,even:.25},{share:.5,held:2.95,relief:1,even:.25,milk:.6}]},
+  haze:{direct:.98,more:1.08,veil:.25,air:3,wet:0,of:'clear',milk:.45,held:2.33},
+  veil:{direct:.74,more:1.4,veil:.5,air:2,wet:0,relief:1.45,held:1.07,trial:{relief:1.2,milk:.3},days:[{share:.5,held:1.6,relief:1,even:.25},{share:.5,held:2.95,relief:1,even:.25,milk:.6}]},
   white:{direct:.05,more:3.1,veil:.9,air:1.35,wet:0,relief:2.1,held:3.15},
   rained:{direct:.09,more:3,veil:.85,air:1.6,wet:.9,of:'grey2',relief:1.5,held:1.1,days:[{share:.5,relief:2.1,held:1.13,even:1.5,low:.14},{share:.5,from:'grey1',relief:1.6,held:2.9,even:.1,low:.05}]},
 };
