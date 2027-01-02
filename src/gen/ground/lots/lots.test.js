@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createGrid,fillPolygon} from '../raster.js';
 import {detectPavement} from '../pavement.js';
+import {SCALE} from '../clip.js';
 import {figures,readEvidence} from '../evidence.js';
 import {collide,corners,StallSet} from './stalls.js';
 import {strokes} from './lettering.js';
@@ -59,6 +60,18 @@ test('painted rows are read where they are, each stall on its lines, and both ti
   const A=near(a.stalls),B=near(b.stalls);
   assert.ok(A.size>8);
   assert.deepEqual([...A].sort(),[...B].sort());
+});
+
+test('where the infrared is a guess grey ground is no lot; rows of stalls that are seen on it are',()=>{
+  const area=region=>region.reduce((sum,q)=>sum+Math.abs((q.outer ?? q).reduce((a,p,i,r)=>{const n=r[(i+1)%r.length],[x,z,u,v]=p.X===undefined?[...p,...n]:[p.X/SCALE,p.Y/SCALE,n.X/SCALE,n.Y/SCALE];return a+x*v-u*z;},0)/2),0);
+  const of=(rows,source)=>{const imagery=picture({pads:[[60,60,200,150]],rows});imagery.blocks=new Map(['0,0','-1,0','0,-1','-1,-1'].map(key=>[key,{key,source}]));const {region,stalls}=read(tileAt(0,0,imagery),[60,100,200,106]);return {m2:area(region),stalls:stalls.length};};
+  const rows=[{x:75,z:112,length:100,depth:11,pitch:2.75}];
+  assert.ok(of([],'naip').m2>8000,'with infrared the grey ground is a lot');
+  for (const source of ['naip without infrared','basemap']) {
+    assert.ok(of([],source).m2<200,`${source}: ${of([],source).m2}`);
+    const seen=of(rows,source);
+    assert.ok(seen.stalls>30 && seen.m2>1200 && seen.m2<4000,`${source}: ${JSON.stringify(seen)}`);
+  }
 });
 
 test('slanted rows keep their slant',()=>{

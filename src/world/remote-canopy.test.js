@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {askCanopy,attachCanopy,serveCanopy} from './remote-canopy.js';
+import {askCanopy,attachCanopy,pictureOf,serveCanopy} from './remote-canopy.js';
 import {Turns} from './turns.js';
 import {buildSite} from '../gen/vegetation/site.js';
 import {canopyFrom} from '../gen/vegetation/read.js';
@@ -21,7 +21,7 @@ test('scout transfers repeatable canopy results without detaching photos or site
     rgb[i]=40+i%53;rgb[i+1]=rgb[i]+35;rgb[i+2]=42;
     cir[i]=185;cir[i+1]=55;
   }
-  const block={key:'0,0',bounds:[0,0,512,512],size,rgb,cir};
+  const block={key:'0,0',bounds:[0,0,512,512],size,rgb,cir,stamp:'a'};
   // Force the reference through point lookups, independent of the row shortcut.
   const expected=canopyFrom(imagerySampler([block]),bounds,{kindAt:full.kindAt,cropAt:full.cropAt});
   assert.ok(expected);
@@ -30,13 +30,18 @@ test('scout transfers repeatable canopy results without detaching photos or site
   const port={postMessage(message,transfer) {answer=structuredClone(message,{transfer});}};
   serveCanopy(port,()=>({imagery:{retained:()=>block}}));
   for (let id=1;id<=2;id++) {
-    await port.onmessage({data:{id,bounds,keys:['0,0'],box:[grid.w,grid.n,grid.e,grid.s],step:grid.step,kind,crop}});
+    await port.onmessage({data:{id,bounds,keys:['0,0'],pictures:[pictureOf(block)],box:[grid.w,grid.n,grid.e,grid.s],step:grid.step,kind,crop}});
     assert.equal(answer.error,undefined);
     assert.equal(answer.id,id);
     assert.ok(rgb.byteLength && cir.byteLength && kind.byteLength && crop.byteLength);
     const {grid:_,...layers}=expected.layers;
     assert.deepEqual(answer.canopy.layers,layers);
     for (const k of ['seg','depth','crowns']) assert.deepEqual(answer.canopy[k],expected[k]);
+  }
+  // A tile made of another picture of the same ground (the infrared came in between) is not given the crowns of this one.
+  for (const other of [{source:'naip without infrared'},{survey:'two'},{stamp:'b'}]) {
+    await port.onmessage({data:{id:3,bounds,keys:['0,0'],pictures:[pictureOf({...block,...other})],box:[grid.w,grid.n,grid.e,grid.s],step:grid.step,kind,crop}});
+    assert.deepEqual(answer,{id:3,evicted:true});
   }
 });
 

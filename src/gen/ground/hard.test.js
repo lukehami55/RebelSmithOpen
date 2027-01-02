@@ -153,13 +153,10 @@ test('beside a block with infrared the lawn of one without it is measured by its
   assert.ok(Math.abs(both(560,250).turf-alone(560,250).turf)<.01);
   assert.ok(Math.abs(both(460,250).turf-whole(460,250).turf)<.01);
 });
-test('a hazy picture without infrared says nothing of open ground; a clear one, and one with infrared, does',()=>{
-  const flat=b=>{for (let i=0;i<b.rgb.length;i++) if (i%4<3) b.rgb[i]=100+(b.rgb[i]-100)*.2;return b;};
-  assert.equal(sayless(flat(block(0,{guess:true}))),true);
-  assert.equal(sayless(flat(block(0))),false);
-  const clear=block(0,{guess:true});
-  for (let i=0;i<clear.rgb.length;i+=40) clear.rgb[i+1]=i%80?210:30;
-  assert.equal(sayless(clear),false);
+test('a picture whose infrared was guessed from its colours says nothing of open ground, nor does the mosaic; one with its own does',()=>{
+  assert.equal(sayless(block(0,{guess:true})),true);
+  assert.equal(sayless({...block(0,{guess:true}),source:'basemap'}),true);
+  assert.equal(sayless(block(0)),false);
 });
 test('without infrared what is strongly coloured is no pavement',()=>{
   assert.equal(paveScore(of({...yard,chroma:.35,fresh:-.17,blind:1})),0);
