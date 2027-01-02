@@ -118,11 +118,13 @@ export function decksOf(p,tile) {
     if (p.finish.form==='mansard') return [];
     const pitch=p.kind!=='mainstreet' && measuredPitch(p,floor);
     if (pitch) return surfacePlanes(pitch.solids,floor);
-    if (p.steps) return mainstreetMass(p,tile).parts.flatMap(q=>{
+    const row=p.kind==='mainstreet' && mainstreetMass(p,tile);
+    if (row?.pitch) return surfacePlanes(row.pitch.solids,row.floor);
+    if (p.steps) return row.parts.flatMap(q=>{
       const up=over(q.roofY).filter(d=>inside(...centroid(d.outer),q.ring));
       return [deck(q.roofY,q.ring,[...q.holes,...up.map(d=>d.outer)]),...up];
     });
-    y=p.kind==='mainstreet'?mainstreetMass(p,tile).parts[0].roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
+    y=row?row.parts[0].roofY:wallTop(p,floor,3.6)-(p.kind==='bigbox'?1:.75);
   } else return [];
   return stepped(y);
 }
