@@ -25,6 +25,7 @@ import {touchesWall} from './public-wall.js';
 import {hallWall,marquee,bayHall} from './landmark-fronts.js';
 import {soleCounter,soleBank} from './street-wall.js';
 import {bankFloor} from './bank-front.js';
+import {parapet} from './parapet.js';
 import {fireEscape,windowUnit} from './upstairs.js';
 import {cutFace,cornerPiece,roundCorner,openToCorner,cutTo,drawCorner,returnWall,onWalk,oldLook,shut} from './corner-shop.js';
 import {longCover,drawLongCover} from './long-cover.js';
@@ -342,6 +343,7 @@ function facade(sink,p,e,s0,s1,f,o) {
   }
   // The sign field ends under the first upstairs windows, or below the cornice of a one-storey front.
   const inset=/pier|stonefront|deco|bracket/.test(f.look)?.42:.08,signTop=Math.min(from-.12+(storeys<2?9:0),top-(f.look==='bracket'?1.05:.5));
+  let named=head;
   if (bank) bankFloor(sink,p,e,shops,{y0,head,signTop,seed,old,trim:f.trim,wall:f.colour,sash:f.shop,inset,tenant:soleCounter(p)});
   else for (const q of shops) {
     if (touchesWall(p,e,q.s0+.42,q.s1-.42)) continue;
@@ -381,6 +383,7 @@ function facade(sink,p,e,s0,s1,f,o) {
       // The name of a business that has the whole front stands over the middle of it.
       const all=shops.length>1 && soleCounter(p),c=(s0+s1)/2;
       const s=shopSign(sink,e.F,{s0:all?c-3.4:q.s0+inset,s1:all?c+3.4:q.s1-inset,...all && {mix:[40,40,75]},head,y1:signTop,y0,t:q.quiet?null:t,seed,k:q.opening.k,old,trim:f.trim,wall:f.colour,reach,canopy});
+      named=Math.max(named,s.y+(s.cover==='awning'?.25:0));
       if (canopy && !o.long) canopyOver(sink,e,q.s0,q.s1,glass.bar!=null && glass.bar>y0+2.65?glass.bar+.04:Math.min(head-.02,y0+3.15),f,tile);
       if (q.t && !q.quiet && !recipeById(q.t.brand) && !canopy && (seed+Math.round(q.s0))%3===0) {
         const {field,ink}=signColours(q.t,q.opening.k),as=c=>'#'+c.map(v=>Math.round(255*Math.min(1,v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055)).toString(16).padStart(2,'0')).join('');
@@ -392,6 +395,9 @@ function facade(sink,p,e,s0,s1,f,o) {
   const T=sink.buf('bldgTrim','all',false);
   if (/pier|stonefront|deco|bracket/.test(f.look)) for (const [s,cut] of [[s0+.2,0],[s1-.2,1]]) box(T,e.F,s-.22,s+.22,shops.some(q=>q.opening && q.pieces?.some(c=>c.end===cut && c.kind!=='pier'))?head+.05:y0,top-.75,0,f.look==='pier'?.14:.09,f.look==='deco'?mix(f.colour,f.trim,.6):scale(f.colour,f.code===WALL.brick?.93:1.04),STONE,'bd');
   upper(sink,e,s0,s1,f,{...o,from,contacts:p.contacts?.[e.i],lived:livedIn(p,f,o)});
+  // A wall with no windows in it over the shop carries something else.
+  const over=p.contacts?.[e.i];
+  if (o.rows<2 && !bank && !o.gallery && !o.walk && e.role!=='back' && !over?.length && !shaded(f,o,from,w)) parapet(sink,e,s0,s1,f,{y0:Math.max(from,named+.12),top,seed:(p.seed+Math.round(s0*16))>>>0,bays:shops.map(q=>[q.s0,q.s1])});
   crown(sink,e,s0,s1,f,{...o,up});
   if (adobe) vigas(sink,e,s0,s1,top-.9,f);
   if (adobe && storeys<3 && (p.f.seed>>3)%9<5 && !coveredAt(p,e,(s0+s1)/2)) portal(sink,e,s0,s1,y0,f,o);
