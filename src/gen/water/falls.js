@@ -221,13 +221,35 @@ function noise(p,size,salt) {
  * of all far from the banks.
  */
 const fullness=(seen,plan)=>{
-  const a=[0,0],b=[0,0];
-  return (crest,landing,drop)=>{
+  const a=[0,0],b=[0,0],bank=p=>-plan.distance(...p);
+  return Object.assign((crest,landing,drop)=>{
     seen(...crest,a);seen(...landing,b);
     const white=Math.max(a[0]*a[1],b[0]*b[1]),told=Math.max(a[1],b[1]),form=.5+.5*ease(5,14,drop)*(.45+.55*ease(4,16,-plan.distance(...crest)));
     return form+(white/Math.max(told,1e-3)-form)*told;
-  };
+  },{bank});
 };
+/**
+ * A high fall is seldom one sheet: its water leaves the lip where that lies lowest, in streams with dark wet rock between, and the less runs
+ * there the farther apart. No survey shows the notches of a lip, and the photograph only that there is white. But a river much wider than its
+ * fall is high runs over all of it, save near its banks: so out there, by the height of the fall, the streams part. out: metres from the bank.
+ * Returns how full it is at a point on the Earth, a share t of the way down, where the gaps have begun to close.
+ */
+export function parted(p,t,drop,out,full) {
+  const apart=ease(12,32,drop)*(1-ease(.25,.62,out/drop));
+  if (apart<=0) return full;
+  const n=noise(p,9.5,34)*.68+noise(p,3.4,35)*.32,edge=.56-.14*t;
+  return mix(full,full*ease(edge-.09,edge+.07,n),apart);
+}
+// How full a piece is at a share t along it, `down` of the way down; p: its crest there on the Earth, d: how far it falls.
+function fullAt(f,t,p,d,down) {
+  if (!f.full) return f.slim?.515:.5;
+  const a=along(f,t,0),b=along(f,t,f.half+f.run+Math.min(18,d*.25));
+  if (f.slim) return .34+.35*f.full(a,b,d);
+  // Nowhere does the edge of a dry place run straight down the rock, and a thread or two comes down there too.
+  const q=[p[0]+down*d*.35,p[1]-down*d*.35],wide=8*Math.min(1,d/9),x=(noise(q,3.1,31)-.5)*wide,z=(noise(q,3.1,32)-.5)*wide;
+  const full=f.full([a[0]+x,a[1]+z],[b[0]+x,b[1]+z],d),at=[p[0]+x,p[1]+z];
+  return Math.max(parted(at,down,d,f.full.bank?.(a) ?? 99,full),.42*ease(.6,.74,noise(at,2.3,33)));
+}
 /**
  * Where a fall goes over rock, metre by metre along a piece: {k: -1..1 along it, tail: metres past its end, top, foot, lip: how far the edge juts out,
  * full: 0..1 how full of water the fall is there, much: 0..1 how thick the water runs, ledge: how far a step in the rock throws it out}. Two pieces have the same where they meet.
@@ -238,11 +260,11 @@ function strands(f,origin) {
   const drop=f.high-f.low,slim=f.slim,n=Math.max(3,Math.min(14,Math.round(f.l/(slim?.34:Math.max(.7,Math.min(1.6,drop*.14)))))),out=[];
   for (let i=0;i<=n;i++) {
     const t=i/n,k=t*2-1,p=fixedOf(f.x+f.dx*k*f.l/2,f.z+f.dz*k*f.l/2,origin),top=mix(f.tops[0],f.tops[1],t),foot=mix(f.feet[0],f.feet[1],t),d=Math.max(0,top-foot),size=Math.min(1,d/6);
-    const wide=noise(p,slim?3.1:11,3),mid=noise(p,slim?1.3:3.7,4),fine=noise(p,slim?.6:1.5,5),seen=f.full?f.full(along(f,t,0),along(f,t,f.half+f.run+Math.min(18,d*.25)),d):.5,full=slim?.34+.35*seen:seen,raw=wide*.25+mid*.45+fine*.3+(full-.5)*.7,much=ease(.2,.47,raw);
+    const wide=noise(p,slim?3.1:11,3),mid=noise(p,slim?1.3:3.7,4),fine=noise(p,slim?.6:1.5,5),full=fullAt(f,t,p,d,.4),raw=wide*.25+mid*.45+fine*.3+(full-.5)*.7,much=ease(.2,.47,raw);
     const rough=slim?.4:1,ends=[0,1].map(e=>{const a=f.free[e]?(e?1-t:t)*f.l:9;return slim?.3*(1-ease(0,.8,a)):f.wet?.[e]?.5*(1-ease(0,Math.min(3,f.l),a)):.3*(1-ease(0,Math.min(1.2,f.l),a));}); // (spent before the next piece begins)
     // The edge lies lowest in notches, and below those the water gathers: the further down, the more. Of a high fall more again, but not at its foot, where spray closes it.
     const notch=ease(.3,.7,noise(p,6.5,9)*.6+mid*.4);
-    out.push({k,tail:0,much,raw,full,p,fine,edge:Math.max(...ends),gather:slim?0:(notch-.5)*size*(1-.45*full),more:slim?0:.8*ease(12,45,d),lip:rough*size*(noise(p,5,6)*1.1+fine*.35),ledge:rough*size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(slim?(1-much)*(.4+.6*mid):notch)});
+    out.push({k,tail:0,much,raw,full,flow:down=>slim || f.steps?full:fullAt(f,t,p,d,down),p,fine,edge:Math.max(...ends),gather:slim?0:(notch-.5)*size*(1-.45*full),more:slim?0:.8*ease(12,45,d),lip:rough*size*(noise(p,5,6)*1.1+fine*.35),ledge:rough*size*1.1*ease(.45,.8,noise(p,4.3,7)),at:.35+.35*noise(p,7,8),foot,top:top-Math.min(.45,d*.07)*(slim?(1-much)*(.4+.6*mid):notch)});
   }
   return f.strands=out;
 }
@@ -299,7 +321,7 @@ export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
     const o=y.length,columns=columnsOf(f,origin),rows=f.wild?rowsOf(f):ROWS;
     const last=!f.wild?0:f.steps?Math.max(...f.steps.map(s=>Math.sqrt(Math.max(.01,s.top-s.foot)/4.9))):rows.at(-1).tau; // (of a cascade that of its highest ledge)
     for (const r of rows) for (const c of columns) {
-      const t=f.wild?r.t:r;
+      const t=f.wild?r.t:r,full=c.flow?.(Math.max(0,t));
       const fan=c.tail && f.slim?.3+Math.min(1.8,(f.high-f.low)*.12)*Math.max(0,t):c.tail; // (a brook spreads a little on its way down)
       const q=spot(f,c,t<0?-f.half-.4:r.u===undefined?outAt(f,c,t):f.half-.1+r.u+(r.ledge?.5*(c.fine-.5):0)+(c.lip ?? 0)*(1-t)*.5,fan),by=t===1 || c.tail?beside(...q):NaN;
       let h=t<0?(f.wild?mix(...f.tops,(c.k+1)/2):c.top)+.01:r.y===undefined?c.top+.02-(c.top-c.foot+.12)*t*t:r.y-.1*t+(t<1?(c.fine-.5)*.3:0);
@@ -313,7 +335,7 @@ export function fallSheets(falls,bounds,{origin=null,beside=()=>NaN}={}) {
       // far down it lies), how full it is there, and
       // the seconds to its foot. Nothing where that is NaN.
       const dry=c.tail && !f.wet?.[c.k<0?0:1];
-      if (f.wild) pour.push(f.x+f.dx*(c.k*f.l/2+Math.sign(c.k)*c.tail),f.z+f.dz*(c.k*f.l/2+Math.sign(c.k)*c.tail),c.tail?Math.max(r.tau,Math.min(rows.at(-1).tau,Math.sqrt(Math.max(0,c.top-h)/4.9))):r.tau,c.tail && !f.slim || dry?-.35:(c.tail?Math.min(.3,c.full):c.full)+(c.raw-.5)*.8*(1-.7*c.full)+(c.gather ?? 0)*(.25+.75*Math.max(0,t))*(1+(c.more ?? 0)*(1-t*t))-(c.edge ?? 0)*1.6*(1-(f.slim?.8:.3)*Math.max(0,t)),last);
+      if (f.wild) pour.push(f.x+f.dx*(c.k*f.l/2+Math.sign(c.k)*c.tail),f.z+f.dz*(c.k*f.l/2+Math.sign(c.k)*c.tail),c.tail?Math.max(r.tau,Math.min(rows.at(-1).tau,Math.sqrt(Math.max(0,c.top-h)/4.9))):r.tau,c.tail && !f.slim || dry?-.35:(c.tail?Math.min(.3,full):full)+(c.raw-.5)*.8*(1-.7*full)+(c.gather ?? 0)*(.25+.75*Math.max(0,t))*(1+(c.more ?? 0)*(1-t*t))-(c.edge ?? 0)*1.6*(1-(f.slim?.8:.3)*Math.max(0,t)),last);
       else pour.push(NaN,0,0,0,0);
       flow.push(-f.dz*f.o*(1+t),f.dx*f.o*(1+t));
     }
@@ -337,7 +359,7 @@ export function fallRock(falls,bounds,origin,beside=()=>NaN,under=.9) {
       const p=fixedOf(f.x+f.dx*c.k*f.l/2,f.z+f.dz*c.k*f.l/2,origin),d=c.top-c.foot,at=(size,salt)=>noise([p[0]+t*d*.7,p[1]-t*d*.7],size,salt),rough=at(2.6,11)*.6+at(1.1,12)*.4;
       // (In a brook it stands up through the edge where next to no water runs. A wide fall has one lip.)
       const stands=level!==undefined?Math.max(CUT+.02,u-.45*rough*(t%1?1:.4)):u ?? Math.max(CUT+.02,outAt(f,c,t)-.14-(.1+.75*rough)*Math.min(1,d/4)*(t<.02?.4:1)-(f.crag?2.2*Math.min(1,t*3):0)),out=c.tail && u!==-.34 && u!==-.28 && !f.wet?.[c.k<0?0:1]?CUT+.02+(stands-CUT-.02)*.3:stands, // (into the bank, where there is one)
-        q=spot(f,c,out),high=c.top-.1-.12*rough+(f.slim && c.much<.1?.55*(1-c.much*10)*Math.min(1,d/5):0),by=t===1 || c.tail?beside(...q):NaN,y=level!==undefined && t<1?level-.25*rough:t<0?mix(...f.tops,(c.k+1)/2)-under-.05:t===1?Math.min(c.foot,Number.isFinite(by)?by:c.foot)-under-.3:high-(high-c.foot)*t*t;
+        q=spot(f,c,out),high=c.top-.1-.12*rough-(f.crag && c.flow?.55*(1-ease(.15,.45,c.full)):0)+(f.slim && c.much<.1?.55*(1-c.much*10)*Math.min(1,d/5):0),by=t===1 || c.tail?beside(...q):NaN,y=level!==undefined && t<1?level-.25*rough:t<0?mix(...f.tops,(c.k+1)/2)-under-.05:t===1?Math.min(c.foot,Number.isFinite(by)?by:c.foot)-under-.3:high-(high-c.foot)*t*t;
       position.push(q[0],c.tail && Number.isFinite(by)?Math.min(y,Math.max(c.foot,by)-.4):y,q[1]);
     }
     // Lit as it is shaped.

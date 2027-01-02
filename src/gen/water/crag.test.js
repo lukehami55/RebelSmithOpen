@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cragsOf,fallSheets,fallsOf} from './falls.js';
+import {cragsOf,fallSheets,fallsOf,parted} from './falls.js';
 import {buildRock} from '../rock/index.js';
 import {thinReady} from '../rock/thin.js';
 
@@ -61,6 +61,29 @@ test('at an open end in mid-river the rock goes down well under the pool, for th
     if (drop<8) {let past=0;for (let k=0;k<p.length/3;k++) if (p[k*3+2]<58.5 || p[k*3+2]>141.5) past++;assert.equal(past,0,'beside a low fall stands no block');}
     else assert.ok(all>40 && hung<all*.02,`drop ${drop}: ${hung} of ${all} corners hang`);
   }
+});
+
+test('a high fall parts into streams near its banks, by its height; a low one and the middle of a wide river do not',()=>{
+  const share=(t,drop,out)=>{let gaps=0;for (let k=0;k<4000;k++) if (parted([k*.37,k*.11],t,drop,out,1)<.3) gaps++;return gaps/4000;};
+  const top=share(0,70,15),foot=share(1,70,15);
+  assert.ok(top>.3 && top<.75,`${top}`);
+  assert.ok(foot<top-.15 && foot>.02,`${foot}`);
+  assert.equal(share(0,10,5),0);
+  assert.equal(share(0,50,40),0);
+});
+
+test('the edge of a dry place wanders on its way down, and pieces still agree where they meet',()=>{
+  const {tile,falls}=fall(18);
+  for (const f of falls) {f.strands=undefined;f.full=Object.assign(crest=>crest[1]<100?0:1,{bank:()=>99});}
+  const s=fallSheets(falls,tile.bounds,{origin,beside:()=>100}),rows=new Map(),spots=new Map();
+  for (let k=0;k<s.y.length;k++) {
+    const [x,z,tau,full]=s.pour.slice(k*5,k*5+4),key=tau.toFixed(3),spot=`${x.toFixed(2)},${z.toFixed(2)},${key}`;
+    if (spots.has(spot)) assert.ok(Math.abs(spots.get(spot)-full)<.05,`${spot}: ${spots.get(spot)} ${full}`);
+    spots.set(spot,full);
+    if (z>88 && z<112) {if (!rows.has(key)) rows.set(key,[]);rows.get(key).push([z,full]);}
+  }
+  const edges=[...rows.values()].map(list=>{list.sort((a,b)=>a[0]-b[0]);return list.findLast(([,v])=>v<.45)?.[0] ?? 88;});
+  assert.ok(Math.max(...edges)-Math.min(...edges)>1,`${edges}`);
 });
 
 test('where the bank is near the open end of a high fall the rock runs on into it',()=>{
