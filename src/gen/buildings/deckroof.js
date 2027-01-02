@@ -96,7 +96,8 @@ export function emitDeck(sink,p,floor,solids) {
   for (const s of decks) {
     const r=s.rect.slice();
     s.falls.forEach((f,k)=>{if (f) r[k<2?k+2:k-2]+=k<2?-s.wide:s.wide;});
-    if (r[2]-r[0]<1 || r[3]-r[1]<1) continue;
+    // However narrow: the slopes leave out all that lies level (emitRoof).
+    if (r[2]-r[0]<.002 || r[3]-r[1]<.002) continue;
     const q=polygonRegion([{outer:at(s,r),holes:[]}]);
     on=on?union(on,q):q;
   }

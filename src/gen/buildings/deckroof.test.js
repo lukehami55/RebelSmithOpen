@@ -52,3 +52,13 @@ test('two pieces of one deck roof meet without a valley, and the level middle is
   assert.ok(ys.length && ys.every(y=>y>113.7),'nothing of it lies under the deck');
   assert.ok(tris.some(q=>q[1]===114));
 });
+
+test('a narrow strip of the level middle is covered too',()=>{
+  const piece=rect=>solid({rect,eave:10,slope:.7,axis:'u',type:'gable',walls:true,over:[.5,.5,.5,.5]}),roofs=decked([piece([-13.7,-16.8,15.8,16.6]),piece([-19.6,-4.6,-13.7,4.8]),piece([-14.55,4.8,-13.7,16.6])],{wide:7.5,slope:.7,rise:5.25},10);
+  const at=[],none={vertex(){},tri(){},count:0},roof={count:0,vertex(x,y,z){at.push([x,z]);this.count++;},tri(a,b,c){const [p,q,r]=[a,b,c].map(i=>at[i]);area+=Math.abs((q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]))/2;}};
+  let area=0,level=0;
+  emitDeck({buf:k=>k==='bldgRoof'?roof:none,near:()=>none,instance(){}},hall(slopes),0,roofs);
+  for (let u=-16;u<17;u+=.1) for (let v=-18;v<18;v+=.1) level+=.01*Number(roofs.some(s=>within(s,u,v) && heightAt(s,u,v)>15.2499));
+  assert.ok(Math.abs(area-level)<4,`${area} of ${level}`);
+  assert.ok(Math.min(...at.map(q=>q[0]))<-7,'as far as the strip goes');
+});
