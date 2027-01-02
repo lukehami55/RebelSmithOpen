@@ -12,6 +12,7 @@ import {WAVE_GLSL} from './wave.js';
 import {rinkMaterial} from './rink-material.js';
 import {seasonal} from '../../render/season-shade.js';
 import {lampGain} from '../../core/albedo.js';
+import {turfSunlight} from '../../core/turf-light.js';
 
 const NOISE=/* glsl */`
 float rHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -30,7 +31,7 @@ const palette=()=>{
   return out;
 };
 
-function inject(m,key,{vertexPars='',vertex='',pars='',color='',rough='',uniforms={}}) {
+function inject(m,key,{vertexPars='',vertex='',pars='',color='',rough='',grass='',uniforms={}}) {
   m.onBeforeCompile=p=>{
     Object.assign(p.uniforms,uniforms);
     p.vertexShader=p.vertexShader.replace('#include <common>',`#include <common>\n${vertexPars}`)
@@ -40,7 +41,8 @@ function inject(m,key,{vertexPars='',vertex='',pars='',color='',rough='',uniform
       .replace('#include <roughnessmap_fragment>','float roughnessFactor=gRough;')
       .replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=gGlow;')
       .replace('#include <metalnessmap_fragment>','float metalnessFactor=gMetal;')
-      .replace('#include <normal_fragment_maps>','normal=normalize(normal+(viewMatrix*vec4(gBump,0.)).xyz);');
+      .replace('#include <normal_fragment_maps>','normal=normalize(normal+(viewMatrix*vec4(gBump,0.)).xyz);')
+      .replace('#include <lights_fragment_end>',(grass && turfSunlight(grass))+'#include <lights_fragment_end>');
   };
   m.customProgramCacheKey=()=>'rec-'+key;
   m.name=key;
@@ -186,7 +188,7 @@ export function fabricMaterial({instanced=false}={}) {
 
 /** Walls, fences, coping, timber: uv metres, color gamma 2, aBuild=(pattern, fade end). */
 export function buildMaterial() {
-  return inject(new THREE.MeshStandardMaterial({vertexColors:true}),'build',{uniforms:{uSnow:env.uSnow,uIce:env.uIce,uNight:env.uNight},
+  return inject(new THREE.MeshStandardMaterial({vertexColors:true}),'build',{uniforms:{uSnow:env.uSnow,uIce:env.uIce,uNight:env.uNight},grass:'abs(vBuild.x-10.)<.5?1.:0.',
     vertexPars:'attribute vec2 aBuild;uniform float uSnow,uIce;varying vec3 vTone;varying vec2 vUvM,vBuild;varying vec3 vAt;',
     // Snow banks (pattern 12) lie buried, deeper than any bank is tall, and rise as snow lies and the rink freezes.
     vertex:'vTone=color*color;vUvM=uv;vBuild=aBuild;if (aBuild.x>11.5) {float k=smoothstep(.04,.55,min(uSnow,uIce*1.4));transformed.y-=2.2*(1.-k);}vAt=(modelMatrix*vec4(transformed,1.)).xyz;',
@@ -267,6 +269,7 @@ export function buildMaterial() {
 /** Flat regions. color gamma 2, uv=(pattern code, seed), or (-1-u,v) in metres on a warning panel. */
 export function surfaceMaterial() {
   return inject(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),'surface',{
+    grass:'vKind.x>10.5 && vKind.x<11.5 || vKind.x>14.5 && vKind.x<18.5?1.:0.', // mown grass and a golf course's; what is woven lies flat
     vertexPars:'varying vec3 vTone,vAt;varying vec2 vKind;',
     vertex:'vTone=color*color;vKind=uv;vAt=(modelMatrix*vec4(position,1.)).xyz;',
     pars:lampGain('abs(vKind.x-20.)<.5')+'varying vec3 vTone,vAt;varying vec2 vKind;',

@@ -18,6 +18,7 @@ import {createLaneSheet} from './lane-sheet.js';
 import {lookKey,relook} from './surface-look.js';
 import {ASPHALT as AGED,lampGain,measured} from '../core/albedo.js';
 import {TURF_TONE,look,tone} from '../core/look.js';
+import {turfSunlight} from '../core/turf-light.js';
 import {BREADTH,STANDS,STONES} from './stones.js';
 import {LAWNS,SPAN} from './textures.js';
 import {EdgeMap} from './edge-map.js';
@@ -455,6 +456,7 @@ ${WORN?`    // Fed and watered unevenly, shaded here and dry there: a lawn goes 
       // The edge is cut a little below the turf.
       flatColor*=1.-.3*smoothstep(.12,.0,abs(bd))*(1.-smoothstep(20.,60.,range));
     }
+    turfShare=(A.x+A.y+A.z)*(1.-bed)*(1.-needle)*(1.-bare)*(1.-gFace.a);turfPale=flatColor.g;
     if (f<1.) {
 ${LAWNS?GROWN:`      vec3 blades=vec3(1.),worn=vec3(1.),litter=vec3(1.),grit=vec3(1.),grain=vec3(1.);
       float green=(1.-bed)*(1.-needle)*(1.-bare);
@@ -940,7 +942,7 @@ export function groundProgram(program,kind) {
   const worn=WORN && /^(concrete|driveConcrete|driveAsphalt)$/.test(kind);
   program.vertexShader=program.vertexShader.replace('#include <common>',`#include <common>\nvarying vec3 vGround;${worn?LAID_VERT:''}`)
     .replace('#include <worldpos_vertex>',`#include <worldpos_vertex>\nvGround=(modelMatrix*vec4(transformed,1.)).xyz;${worn?'\n#ifdef GROUND_LAID\nvRun=aRun;vLaid=aLaid;\n#endif\n':''}`);
-  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${STONED.has(kind)?lampGain():''}${PARS}${worn?LAID_PARS(kind):''}\nvec2 groundSlope=vec2(0.),stoneSlope=vec2(0.);float roadSheen=0.,turfSun=1.;`)
+  program.fragmentShader=program.fragmentShader.replace('#include <common>',`#include <common>\n${STONED.has(kind)?lampGain():''}${PARS}${worn?LAID_PARS(kind):''}\nvec2 groundSlope=vec2(0.),stoneSlope=vec2(0.);float roadSheen=0.,turfSun=1.,turfShare=0.,turfPale=1.;`)
     .replace('#include <map_fragment>',fragment(kind))
     .replace('#include <normal_fragment_maps>',`
       {
@@ -954,7 +956,7 @@ export function groundProgram(program,kind) {
         normal=normalize(mix(normal,nonPerturbedNormal,leafOver)-tx*leafLean.x-tz*leafLean.y);
       }`);
   if (STONED.has(kind)) program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',stoneGloss('*(1.-min(1.,roadFilm))'));
-  if (LAWNS && kind==='ground') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>','reflectedLight.directDiffuse*=turfSun;\n#include <lights_fragment_end>');
+  if (kind==='ground') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`${LAWNS?'reflectedLight.directDiffuse*=turfSun;\n':''}${turfSunlight('turfShare','nonPerturbedNormal','turfPale')}#include <lights_fragment_end>`);
   // The probe lights a wall off all the ground about it. A kerb's face looks straight at open road a hand away, which throws the sun back at it.
   if (kind==='concrete') program.fragmentShader=program.fragmentShader.replace('#include <lights_fragment_end>',`
     #if defined(GROUND_CURB) && NUM_DIR_LIGHTS > 0

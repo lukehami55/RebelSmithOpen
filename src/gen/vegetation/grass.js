@@ -9,6 +9,7 @@ import {LAWN_GLSL} from '../../render/lawn-shade.js';
 import {ANCHOR_PARS,uAnchor} from '../../render/anchor.js';
 import {lookKey,relook} from '../../render/surface-look.js';
 import {TURF_TONE,look} from '../../core/look.js';
+import {turfSunlight} from '../../core/turf-light.js';
 
 // Must match COVER in plan-planting.js. Ground classes of the ground kit map onto the same codes.
 const CLASS={lawn:1,rough:2,woodland:3,'woodland floor':3,gravel:4,sand:4,crop:5,dry:6,soil:0,none:0};
@@ -35,12 +36,13 @@ uniform vec3 uEye;
 uniform float uTime,uBlow;
 uniform vec2 uReach;
 uniform float uWidth;
-varying vec3 vGrass;
-float grassHeight(vec2 p) {
+varying vec3 vGrass,vSlope;
+// how far it rises along x and z, and how high it is
+vec3 grassHeight(vec2 p) {
   vec2 q=p-.5,i=floor(q),f=q-i;
   ivec2 a=ivec2(mod(i,${FIELD}.)),b=ivec2(mod(i+1.,${FIELD}.));
-  return mix(mix(texelFetch(uHeight,a,0).r,texelFetch(uHeight,ivec2(b.x,a.y),0).r,f.x),
-    mix(texelFetch(uHeight,ivec2(a.x,b.y),0).r,texelFetch(uHeight,b,0).r,f.x),f.y);
+  float h=texelFetch(uHeight,a,0).r,x=texelFetch(uHeight,ivec2(b.x,a.y),0).r,z=texelFetch(uHeight,ivec2(a.x,b.y),0).r,d=texelFetch(uHeight,b,0).r;
+  return vec3(mix(x-h,d-z,f.y),mix(z-h,d-x,f.x),mix(mix(h,x,f.x),mix(z,d,f.x),f.y));
 }
 // rgb: the turf's colour, a: how much it lies under crowns
 vec4 grassTint(vec2 p) {
@@ -63,7 +65,8 @@ const vertexBody=`
 vec2 grassAt=blade.xy-.5;
 grassAt=vec2(iPatch.z*grassAt.x-iPatch.w*grassAt.y,iPatch.w*grassAt.x+iPatch.z*grassAt.y);
 vec2 grassXZ=iPatch.xy+grassAt*uReach.x;
-float grassGround=grassHeight(grassXZ);
+vec3 grassLie=grassHeight(grassXZ);float grassGround=grassLie.z;
+vSlope=(viewMatrix*vec4(-grassLie.x,1.,-grassLie.y,0.)).xyz;
 // A blade that will have no width (past its own reach, or on what grows nothing) is dropped before any of its work: the same picture.
 float grassFar=distance(uEye,vec3(grassXZ.x,grassGround,grassXZ.y)),grassLimit=uReach.y*(1.-.6*blade.z);
 if (grassFar>=grassLimit) {gl_Position=vec4(2.,2.,2.,1.);return;}
@@ -414,13 +417,14 @@ function createRing({patch,radius,blades,segments,width},index,shared) {
       .replace('#include <beginnormal_vertex>',vertexBody)
       .replace('#include <begin_vertex>','');
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nvarying vec3 vGrass;\n')
+      .replace('#include <common>','#include <common>\nvarying vec3 vGrass,vSlope;\n')
       .replace('#include <map_fragment>','diffuseColor.rgb=vGrass;')
       .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
+      .replace('#include <lights_fragment_end>',turfSunlight('1.','normalize(vSlope)')+'#include <lights_fragment_end>')
       .replace('#include <envmap_fragment>','');
     relook(shader,'grass');
   };
-  material.customProgramCacheKey=()=>'vegetation-grass-15'+lookKey();
+  material.customProgramCacheKey=()=>'vegetation-grass-16'+lookKey();
   const mesh=new THREE.Mesh(g,material);
   Object.assign(mesh,{frustumCulled:false,matrixAutoUpdate:false,receiveShadow:true,castShadow:false,name:`grass:${index}`});
   const frustum=new THREE.Frustum(),matrix=new THREE.Matrix4(),sphere=new THREE.Sphere();
