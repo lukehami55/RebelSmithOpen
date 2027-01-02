@@ -5,6 +5,7 @@ import {solid,ridgeOf,mappedForm,mappedProfile,heightAt,within} from './roof.js'
 import {roofSamples} from './read.js';
 import {fitRoofs} from './rooffit.js';
 import {closeEnds} from './roofends.js';
+import {levelOf} from './masses.js';
 import {rng} from '../../core/rng.js';
 import {inside,area,clip} from './poly.js';
 import {wallFaces} from './faces.js';
@@ -143,13 +144,66 @@ export function belowRidge(s,limit,obs) {
   return solid({...best,...(hip?{hip:[true,true],hipped:true}:{}),slope:top>limit?Math.max(.08,best.slope*(limit-best.eave)/(top-best.eave)):best.slope});
 }
 /** Whether what is known of a building already rules out a pitched roof over its walls. Takes a record or a plan. */
-export function pitchRefused({b,f,reg,obs,kind}) {
+export function pitchRefused(p) {
+  const {b,f,reg,obs,kind}=p;
   if (!obs?.good) {const form=mappedForm(b);return !form || form==='flat' || b.holes?.length>0 || !!f?.courts || !reg.orthogonal;}
   if (obs.flat || obs.pitch<9) return true;
   // Planes the returns call a roof, under an eave far below what the map says of the building, are not its roof (a sloped deck, a
   // setback, equipment): a five-storey block is not one storey under a gable. Spires make church heights say nothing.
-  const mapped=b?.height>0?b.height:f?.levels>0?f.levels*3.4:0;
-  return kind!=='church' && mapped>8 && obs.eave<mapped*.55;
+  return kind!=='church' && farUnder(p) && !hallSlopes(p);
+}
+const farUnder=({b,f,obs})=>{const mapped=b?.height>0?b.height:f?.levels>0?f.levels*3.4:0;return mapped>8 && obs.eave<mapped*.55;};
+/**
+ * Of a hall the map often has the height of its spire, and a porch makes the eave low. There the roof itself is asked: slopes where no one height holds
+ * half of it and the pieces fitted to it are clearly nearer to what the survey met than a level roof. One answer for a hall, from its plan on.
+ */
+const asked=new WeakMap();
+function hallSlopes(p) {
+  const {obs,campus,f}=p;
+  if (!campus?.age || !obs.cells) return false;
+  const was=asked.get(obs.cells);
+  if (was?.f===f) return was.yes;
+  const floor=obs.ground+.1,pitch=(levelOf(obs,p.reg.frame,p.b)?.share ?? 1)<.5 && measured(p,floor,{over:.5,least:2.9}),yes=Boolean(pitch && slopesSeen(p,pitch,floor));
+  asked.set(obs.cells,{f,yes});
+  return yes;
+}
+/** What the survey met of a building, in its own frame: [[u, v, height over `floor`]...]. */
+function cellsOver({obs,b,reg},floor) {
+  const c=obs.cells,out=[];
+  for (let n=0;c && n<c.y.length;n++) {
+    const x=c.x0+(n%c.cols+.5)*c.step,z=c.z0+(Math.floor(n/c.cols)+.5)*c.step,y=c.y[n]-floor;
+    if (y>2 && inside(x,z,b.outer)) out.push([...reg.frame.local(x,z),y]);
+  }
+  return out;
+}
+const middle=ys=>ys.sort((a,b)=>a-b)[ys.length>>1],off=(seen,h)=>seen.reduce((t,q)=>t+Math.min(6,Math.abs(h(q)-q[2])),0)/seen.length;
+/** Whether slopes are clearly nearer to what the survey met than one level roof at the height most of it has. */
+function slopesSeen(p,{solids,eave},floor) {
+  const roofs=solids.filter(s=>s.walls && !s.decor),seen=cellsOver(p,floor);
+  if (seen.length<20) return false;
+  const mid=middle(seen.map(q=>q[2]));
+  return off(seen,([u,v])=>Math.max(eave,...roofs.filter(s=>within(s,u,v)).map(s=>heightAt(s,u,v))))<off(seen,()=>mid)*.8;
+}
+/**
+ * The pieces of a roof of many, each as the heights over it say: which way its ridge runs, hips or gables, how steep, and where its eave lies. The traced planes
+ * tell little of such a roof, for few of its slopes are large. A piece stays as it was where that is not clearly nearer.
+ */
+function asMet(p,solids,floor,least) {
+  const seen=cellsOver(p,floor),top=p.obs.ground+p.obs.ridge-floor+1;
+  return solids.map(s=>{
+    if (!s.walls || s.decor || s.type!=='gable') return s;
+    const all=seen.filter(q=>within(s,q[0],q[1],-.5)),alone=all.filter(q=>!solids.some(o=>o!==s && o.walls && !o.decor && within(o,q[0],q[1]))),own=alone.length>all.length*.4?alone:all;
+    if (own.length<10) return s;
+    const W=s.rect[2]-s.rect[0],D=s.rect[3]-s.rect[1],miss=t=>off(own,q=>heightAt(t,q[0],q[1]));
+    let best=s,least1=miss(s)-.2;
+    for (const axis of ['u','v']) for (const hip of [false,true]) for (const slope of [.06,.2,.35,.5,.7,.95,1.25,1.6]) {
+      const half=(axis==='u'?D:W)/2;
+      if (slope*half>14 || (axis==='u'?W<D*.6:D<W*.6)) continue;
+      const at=e=>solid({...s,axis,slope,eave:e,hip:[hip,hip],hipped:hip}),low=at(0),t=at(Math.max(least,Math.min(top-slope*half,middle(own.map(q=>q[2]-heightAt(low,q[0],q[1])))))),m=miss(t);
+      if (m<least1) {best=t;least1=m;}
+    }
+    return best;
+  });
 }
 /** Measured pitched roof over commercial or civic walls: {solids, eave} relative to the floor, or null. */
 export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
@@ -167,10 +221,16 @@ export function measuredPitch(p,floor,{over=.5,least=2.9}={}) {
     const rise=ridgeOf(solids[0]),eave=Math.max(minimum,height-(p.b.height?rise:Math.min(.65,rise)));
     return {solids:solids.map(s=>solid({...s,eave})),eave};
   }
-  const solids=pitchedSolids({...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
+  const pitch=measured(p,floor,{over,least});
+  return pitch?.solids.loose && !slopesSeen(p,pitch,floor)?null:pitch;
+}
+function measured(p,floor,{over,least}) {
+  const {obs}=p,solids=pitchedSolids({massing:{},finish:{},...p,lift:floor-obs.ground},{eave:Math.max(least,obs.ground+obs.eave-floor+.2),slope:Math.tan(Math.min(50,obs.pitch)*Math.PI/180),over,cover:.94,maxRise:14});
   if (!solids) return null;
   const limit=obs.ground+obs.ridge-floor+1.3,tall=solids.map(s=>belowRidge(s.eave<least?solid({...s,eave:least}):s,limit,obs));
-  return {solids:tall,partial:solids.partial,eave:Math.min(...tall.map(s=>s.eave))};
+  const met=p.campus?.age && obs.cells && (solids.loose || farUnder(p))?asMet(p,tall,floor,least):tall;
+  met.loose=solids.loose;
+  return {solids:met,partial:solids.partial,eave:Math.min(...met.map(s=>s.eave))};
 }
 /**
  * The sloped roof of an office, inn or block of flats of about six storeys or fewer, where the survey shows one: {solids, eave} relative
@@ -237,10 +297,11 @@ export const pitchStyle=p=>p.finish.roof.code===ROOF.seam?{...p.style,roof:p.fin
 /** Wings at several angles, as of a fan of classrooms. What lies between them stays a low deck (`partial`). */
 function turnedSolids(p,{eave,slope,hip,over,maxRise}) {
   const {reg,obs}=p,A=Math.abs(area(reg.ring));
-  if (A<500 || A>14000 || !(p.finish.painted || obs?.good && !obs.flat)) return null;
+  if (A<(p.campus?.age?250:500) || A>14000 || !(p.finish.painted || obs?.good && !obs.flat)) return null;
   const dec=decomposeSkew(reg.local,{cell:Math.max(.6,Math.sqrt(A)/70),maxWings:8}),gaps=(p.b.holes ?? []).map(h=>h.map(q=>reg.frame.local(...q)));
-  if (!dec || dec.coverage<.88) return null;
-  const solids=[];
+  // A hall with many bays and turrets is no neat set of wings: what they leave is a deck, and what the survey met judges the whole.
+  if (!dec || dec.coverage<(p.campus?.age?.72:.88)) return null;
+  const loose=A<500 || dec.coverage<.88,solids=[];
   for (const w of dec.wings) {
     const [a,b,c,d]=w.rect,W=c-a,D=d-b,short=Math.min(W,D),cos=Math.cos(w.rot),sin=Math.sin(w.rot);
     if (short<5) continue;
@@ -252,7 +313,7 @@ function turnedSolids(p,{eave,slope,hip,over,maxRise}) {
     if (open>1) continue;
     solids.push(solid({rect:w.rect.slice(),rot:w.rot,eave,slope:Math.min(slope,maxRise/(short/2)),axis:W>=D?'u':'v',type:'gable',hip:hip?[true,true]:[false,false],hipped:hip,storeys:p.massing.storeys,over:[over,over,over,over]}));
   }
-  return solids.length===dec.wings.length?Object.assign(solids,{partial:true}):null;
+  return solids.length===dec.wings.length?Object.assign(solids,{partial:true,loose}):null;
 }
 
 /** A sloped metal roof read from its colour alone, where the survey is silent: {solids, eave} or null. */
